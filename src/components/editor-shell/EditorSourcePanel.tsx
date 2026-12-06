@@ -48,7 +48,16 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
           onBrushFillActiveChange={shell.setBrushFillActive}
           onBrushFillBrushSizeChange={shell.setBrushFillBrushSize}
           onBrushFillClear={shell.clearBrushFillMask}
+          pinOutlineMode={shell.pinOutlineMode}
+          pinOutlineDraft={shell.pinOutlineDraft}
+          pinOutlineLastGroupId={shell.pinOutlineLastGroupId}
+          onPinOutlineModeChange={shell.setPinOutlineMode}
+          onPinOutlineDraftChange={shell.setPinOutlineDraft}
+          onPinOutlineDeleteSelected={shell.deleteSelectedPin}
+          onPinOutlineClear={shell.clearPinOutlineDraft}
+          onPinOutlineLastGroupIdChange={shell.setPinOutlineLastGroupId}
           onInsert={editor.insertDecorationBatch}
+          onReplaceGroupBatch={editor.replaceDecorationGroupBatch}
           onStatus={setStatus}
           onAddReferenceImage={onAddReferenceImage}
         />

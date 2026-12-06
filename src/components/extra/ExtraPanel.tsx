@@ -12,12 +12,14 @@ import {
   ExtraWarnings,
   ImageImportPanel
 } from './ExtraPanelParts';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
+import { PinOutlinePanel } from './PinOutlinePanel';
 import { ReferenceImagePanel } from './ReferenceImagePanel';
 import { formatNumber } from './extraPanelModels';
 import { useExtraPanelController, type ExtraPanelProps } from './useExtraPanelController';
 
 type ExtraPanelToolTab = 'standard' | 'autoCreate';
-type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole';
+type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole' | 'pinOutline';
 
 const toolTabs: ExtraPanelToolTab[] = ['standard', 'autoCreate'];
 
@@ -31,7 +33,16 @@ export function ExtraPanel({
   onBrushFillActiveChange,
   onBrushFillBrushSizeChange,
   onBrushFillClear,
+  pinOutlineMode = 'off',
+  pinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT,
+  pinOutlineLastGroupId = null,
+  onPinOutlineModeChange,
+  onPinOutlineDraftChange,
+  onPinOutlineDeleteSelected,
+  onPinOutlineClear,
+  onPinOutlineLastGroupIdChange,
   onInsert,
+  onReplaceGroupBatch,
   onStatus,
   onAddReferenceImage
 }: ExtraPanelProps) {
@@ -57,6 +68,25 @@ export function ExtraPanel({
       onBrushFillActiveChange(false);
     }
   }, [brushFillActive, onBrushFillActiveChange, toolTab]);
+
+  useEffect(() => {
+    if (entry !== 'pinOutline' && pinOutlineMode !== 'off') {
+      onPinOutlineModeChange?.('off');
+    }
+  }, [entry, onPinOutlineModeChange, pinOutlineMode]);
+
+  useEffect(() => () => onPinOutlineModeChange?.('off'), [onPinOutlineModeChange]);
+
+  const enterPinOutline = useCallback(() => {
+    setEntry('pinOutline');
+    onPinOutlineModeChange?.('add');
+  }, [onPinOutlineModeChange]);
+
+  const leaveToChooser = useCallback(() => {
+    onPinOutlineModeChange?.('off');
+    onBrushFillActiveChange(false);
+    setEntry('chooser');
+  }, [onBrushFillActiveChange, onPinOutlineModeChange]);
 
   const changeToolTab = useCallback(
     (nextToolTab: ExtraPanelToolTab) => {
@@ -101,18 +131,49 @@ export function ExtraPanel({
               >
                 {t('extra.entry.imageToTwrole')}
               </button>
+              <button
+                type="button"
+                className="primary-button"
+                data-testid="extra-entry-pin-outline-button"
+                onClick={enterPinOutline}
+              >
+                {t('extra.entry.pinOutline')}
+              </button>
             </div>
           </div>
         ) : entry === 'referenceImage' ? (
           <div id="extra-panel-reference-image" role="tabpanel" aria-label={t('extra.entry.referenceImage')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={() => setEntry('chooser')}>
+            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
               {t('extra.entry.back')}
             </button>
             <ReferenceImagePanel onAddReferenceImage={onAddReferenceImage ?? (async () => undefined)} />
           </div>
+        ) : entry === 'pinOutline' ? (
+          <div id="extra-panel-pin-outline" role="tabpanel" aria-label={t('extra.entry.pinOutline')}>
+            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
+              {t('extra.entry.back')}
+            </button>
+            <PinOutlinePanel
+              decoOptions={decoOptions}
+              role={role}
+              mode={pinOutlineMode}
+              draft={pinOutlineDraft}
+              lastGroupId={pinOutlineLastGroupId}
+              onModeChange={(next) => onPinOutlineModeChange?.(next)}
+              onDraftChange={(next, opts) => onPinOutlineDraftChange?.(next, opts)}
+              onDeleteSelectedPin={() => onPinOutlineDeleteSelected?.()}
+              onClearDraft={() => onPinOutlineClear?.()}
+              onLastGroupIdChange={(id) => onPinOutlineLastGroupIdChange?.(id)}
+              onReplaceGroupBatch={
+                onReplaceGroupBatch ??
+                ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))
+              }
+              onStatus={onStatus}
+            />
+          </div>
         ) : (
           <div id="extra-panel-image-to-twrole" role="tabpanel" aria-label={t('extra.entry.imageToTwrole')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={() => setEntry('chooser')}>
+            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
               {t('extra.entry.back')}
             </button>
             <div className="extra-section extra-section-first extra-tool-tabs">

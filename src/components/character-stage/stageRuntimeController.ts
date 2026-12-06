@@ -1,6 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Application } from 'pixi.js';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
+import type {
+  PinOutlineDraft,
+  PinOutlineDraftChangeOptions,
+  PinOutlineInteractionMode
+} from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { beginReferenceImageDrag } from './dragInteractions';
@@ -8,6 +13,8 @@ import type {
   BrushDrawState,
   BrushFillState,
   DragState,
+  PinOutlineDragState,
+  PinOutlineStageState,
   StageCallbacks,
   StageRuntimeRefs,
   StageSceneBuildConfig,
@@ -24,6 +31,8 @@ interface StageRuntimeControllerOptions {
   brushFillActive: boolean;
   brushFillBrushSize: number;
   brushFillMask: BrushFillMask;
+  pinOutlineMode: PinOutlineInteractionMode;
+  pinOutlineDraft: PinOutlineDraft;
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
@@ -33,6 +42,7 @@ interface StageRuntimeControllerOptions {
   onSelectMultipleDecorations?(ids: string[]): void;
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
+  onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
 }
 
 export function useStageRuntimeController({
@@ -45,6 +55,8 @@ export function useStageRuntimeController({
   brushFillActive,
   brushFillBrushSize,
   brushFillMask,
+  pinOutlineMode,
+  pinOutlineDraft,
   headGlowAlwaysOn,
   referenceImages,
   layerOrder,
@@ -53,11 +65,16 @@ export function useStageRuntimeController({
   onSelectDecoration,
   onSelectMultipleDecorations,
   onClearSelection,
-  onBrushFillMaskChange
+  onBrushFillMaskChange,
+  onPinOutlineDraftChange
 }: StageRuntimeControllerOptions) {
   const appRef = useRef<Application | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const brushDrawRef = useRef<BrushDrawState | null>(null);
+  const pinOutlineDragRef = useRef<PinOutlineDragState | null>(null);
+  const stageScaleRef = useRef(stageScale);
+  const facingQuarterTurnsRef = useRef(facingQuarterTurns);
+  const canvasViewRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<StageSceneState | null>(null);
   const roleRef = useRef(role);
   const selectedIdsRef = useRef(selectedIds);
@@ -71,12 +88,18 @@ export function useStageRuntimeController({
     onSelectDecoration,
     onSelectMultipleDecorations,
     onClearSelection,
-    onBrushFillMaskChange
+    onBrushFillMaskChange,
+    onPinOutlineDraftChange
   });
   const brushFillRef = useRef<BrushFillState>({
     active: brushFillActive,
     brushSize: brushFillBrushSize,
     mask: brushFillMask
+  });
+  const pinOutlineRef = useRef<PinOutlineStageState>({
+    mode: pinOutlineMode,
+    draft: pinOutlineDraft,
+    hoveredTarget: null
   });
   const stageBuildGenerationRef = useRef(0);
   const stageTeardownRef = useRef<(() => void) | null>(null);
@@ -102,7 +125,8 @@ export function useStageRuntimeController({
       onSelectDecoration,
       onSelectMultipleDecorations,
       onClearSelection,
-      onBrushFillMaskChange
+      onBrushFillMaskChange,
+      onPinOutlineDraftChange
     };
     brushFillRef.current = {
       active: brushFillActive,
@@ -112,6 +136,17 @@ export function useStageRuntimeController({
     if (!brushFillActive) {
       brushDrawRef.current = null;
     }
+    pinOutlineRef.current = {
+      mode: pinOutlineMode,
+      draft: pinOutlineDraft,
+      hoveredTarget: pinOutlineMode === 'off' ? null : pinOutlineRef.current.hoveredTarget ?? null
+    };
+    if (pinOutlineMode === 'off') {
+      pinOutlineDragRef.current = null;
+    }
+    stageScaleRef.current = stageScale;
+    facingQuarterTurnsRef.current = facingQuarterTurns;
+    canvasViewRef.current = (appRef.current?.view as HTMLCanvasElement | undefined) ?? null;
     sceneBuildConfigRef.current = {
       stageScale,
       facingQuarterTurns,
@@ -122,10 +157,13 @@ export function useStageRuntimeController({
     brushFillActive,
     brushFillBrushSize,
     brushFillMask,
+    pinOutlineMode,
+    pinOutlineDraft,
     headGlowAlwaysOn,
     onCommitReferenceImageDrag,
     facingQuarterTurns,
     onBrushFillMaskChange,
+    onPinOutlineDraftChange,
     onClearSelection,
     onCommitDrag,
     onSelectDecoration,
@@ -144,6 +182,11 @@ export function useStageRuntimeController({
       selectedReferenceImageIdRef,
       callbacksRef,
       brushFillRef,
+      pinOutlineRef,
+      pinOutlineDragRef,
+      stageScaleRef,
+      facingQuarterTurnsRef,
+      canvasViewRef,
       sceneRef,
       dragRef,
       brushDrawRef,
@@ -168,6 +211,9 @@ export function useStageRuntimeController({
     appRef,
     dragRef,
     brushDrawRef,
+    pinOutlineDragRef,
+    pinOutlineRef,
+    stageScaleRef,
     referenceImagesRef,
     layerOrderRef,
     sceneRef,

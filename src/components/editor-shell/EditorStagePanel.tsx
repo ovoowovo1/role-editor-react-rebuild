@@ -42,8 +42,11 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           brushFillActive={shell.brushFillActive}
           brushFillBrushSize={shell.brushFillBrushSize}
           brushFillMask={shell.brushFillMask}
+          pinOutlineMode={shell.pinOutlineMode}
+          pinOutlineDraft={shell.pinOutlineDraft}
           headGlowAlwaysOn={shell.headGlowAlwaysOn}
           onBrushFillMaskChange={shell.setBrushFillMask}
+          onPinOutlineDraftChange={shell.setPinOutlineDraft}
         />
       </Suspense>
       <EditControls

@@ -5,6 +5,12 @@ import {
   commitBrushFillDraw
 } from './brushFillInteractions';
 import {
+  beginPinOutlinePointerDown,
+  commitPinOutlinePointerUp,
+  updatePinOutlineHover,
+  updatePinOutlinePointerMove
+} from './pinOutlineInteractions';
+import {
   beginDecorationDrag,
   commitDecorationDrag,
   updateDecorationDrag
@@ -46,12 +52,17 @@ export function createStagePointerHandlers(
   };
 
   const hasActivePointerOperation = (): boolean => Boolean(
-    refs.brushDrawRef.current || refs.dragRef.current || marquee
+    refs.brushDrawRef.current || refs.pinOutlineDragRef?.current || refs.dragRef.current || marquee
   );
 
   const applyPointerMove = (position: StagePointerPosition): boolean => {
     if (marquee) {
       const updated = updateMarqueeSelection(marquee, position, refs, CLICK_MOVE_TOLERANCE_SQUARED);
+      if (updated) onRenderRequest?.();
+      return updated;
+    }
+    if (refs.pinOutlineDragRef?.current) {
+      const updated = updatePinOutlinePointerMove(position, refs);
       if (updated) onRenderRequest?.();
       return updated;
     }
@@ -113,6 +124,12 @@ export function createStagePointerHandlers(
       return;
     }
 
+    if (refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
+      beginPinOutlinePointerDown(event, pointerPosition(event), refs);
+      onRenderRequest?.();
+      return;
+    }
+
     const scene = refs.sceneRef.current;
     if (!scene || !scene.decorationInteractionEnabled) return;
 
@@ -167,6 +184,10 @@ export function createStagePointerHandlers(
 
     if (schedulePointerMove(event) && pointerDown) {
       pointerDown.emptyStageTarget = false;
+    } else if (!hasActivePointerOperation() && refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
+      if (updatePinOutlineHover(pointerPosition(event), refs)) {
+        onRenderRequest?.();
+      }
     }
   };
 
@@ -181,6 +202,10 @@ export function createStagePointerHandlers(
       return true;
     }
     if (commitBrushFillDraw(refs)) {
+      onRenderRequest?.();
+      return true;
+    }
+    if (commitPinOutlinePointerUp(refs)) {
       onRenderRequest?.();
       return true;
     }

@@ -1,5 +1,11 @@
 import { useRef, useState } from 'react';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
+import {
+  EMPTY_PIN_OUTLINE_DRAFT,
+  type PinOutlineDraft,
+  type PinOutlineDraftChangeOptions,
+  type PinOutlineInteractionMode
+} from '../types/pinOutline';
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
 import type { RoleDocument } from '../types/role';
 import type { ReferenceImageLayer } from '../types/referenceImage';
@@ -34,8 +40,11 @@ interface CharacterStageProps {
   brushFillActive?: boolean;
   brushFillBrushSize?: number;
   brushFillMask?: BrushFillMask;
+  pinOutlineMode?: PinOutlineInteractionMode;
+  pinOutlineDraft?: PinOutlineDraft;
   headGlowAlwaysOn?: boolean;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
+  onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
 }
 
 export function CharacterStage({
@@ -57,8 +66,11 @@ export function CharacterStage({
   brushFillActive = false,
   brushFillBrushSize = 18,
   brushFillMask = { points: [] },
+  pinOutlineMode = 'off',
+  pinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT,
   headGlowAlwaysOn = false,
-  onBrushFillMaskChange
+  onBrushFillMaskChange,
+  onPinOutlineDraftChange
 }: CharacterStageProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -76,6 +88,8 @@ export function CharacterStage({
     brushFillActive,
     brushFillBrushSize,
     brushFillMask,
+    pinOutlineMode,
+    pinOutlineDraft,
     headGlowAlwaysOn,
     referenceImages,
     layerOrder,
@@ -84,7 +98,8 @@ export function CharacterStage({
     onSelectDecoration,
     onSelectMultipleDecorations,
     onClearSelection,
-    onBrushFillMaskChange
+    onBrushFillMaskChange,
+    onPinOutlineDraftChange
   });
   const { surfaceSize, viewportSize } = useStageSurfaceMetrics(
     viewportRef,
@@ -125,6 +140,10 @@ export function CharacterStage({
     selectedIds,
     brushFillActive,
     brushFillMask,
+    pinOutlineMode,
+    pinOutlineDraft,
+    stageScale,
+    facingQuarterTurns,
     sceneVersion,
     appRef: stageRuntime.appRef,
     roleRef: stageRuntime.roleRef,
@@ -132,6 +151,8 @@ export function CharacterStage({
     sceneRef: stageRuntime.sceneRef,
     dragRef: stageRuntime.dragRef,
     brushDrawRef: stageRuntime.brushDrawRef,
+    pinOutlineRef: stageRuntime.pinOutlineRef,
+    pinOutlineDragRef: stageRuntime.pinOutlineDragRef,
     headGlowAlwaysOn,
     referenceImages,
     layerOrder,

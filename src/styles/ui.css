@@ -762,3 +762,269 @@ dialog.modal.modal--large {
     height: 44px;
   }
 }
+
+/* Pin Outline (Extra Panel - Modern Web Guidance) */
+.visually-hidden {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.pin-outline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pin-outline-compact-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pin-outline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pin-outline-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.pin-outline-mini-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pin-outline-mini-actions .primary-button {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.pin-outline-disclosure {
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  padding-top: 6px;
+}
+
+.pin-outline-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pin-outline-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pin-outline-disclosure > summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.pin-outline-disclosure[open] > summary::before {
+  rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pin-outline-disclosure > summary::before {
+    transition: rotate 160ms ease;
+  }
+}
+
+.pin-outline-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(232, 252, 255, 0.78);
+}
+
+.pin-outline-edge-select {
+  min-width: 132px;
+  max-width: 65%;
+  height: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.72);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pin-outline-edge-select:hover,
+.pin-outline-edge-select:focus-visible {
+  border-color: #38bdf8;
+}
+
+.pin-outline-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.pin-outline-legend {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.pin-outline-material-locked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.pin-outline-material-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.pin-outline-material-meta span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pin-outline-material-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pin-outline-material-radio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.35);
+  color: inherit;
+  font-size: 10px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pin-outline-material-radio:has(:checked) {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.pin-outline-material-radio:has(:focus-visible) {
+  outline: 2px solid #8ee8ff;
+  outline-offset: 2px;
+}
+
+.pin-outline-curve-controls,
+.pin-outline-formula-controls,
+.pin-outline-advanced-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pin-outline-xy-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pin-outline-xy-row label,
+.pin-outline-formula-input {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.pin-outline-xy-row input,
+.pin-outline-formula-input input {
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.65);
+  color: inherit;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.pin-outline-formula-input input[aria-invalid='true'] {
+  border-color: #f87171;
+}
+
+.pin-outline-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pin-outline-chip {
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.5);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pin-outline-chip:hover {
+  border-color: #38bdf8;
+}
+
+.pin-outline-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pin-outline-slider input[type='range'] {
+  width: 100%;
+  accent-color: #38bdf8;
+}
+
+.pin-outline-summary-strip {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(8, 43, 57, 0.55);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

@@ -26,7 +26,25 @@ export function EditorShell() {
   const editor = useRoleEditor();
   const [status, setStatus] = useState(t('status.ready'));
   const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab);
-  const session = useEditorSessionController({ editor, setStatus });
+  const pinHistory = useMemo(
+    () => ({
+      canUndo: shell.canUndoPinOutline,
+      canRedo: shell.canRedoPinOutline,
+      mutationVersion: shell.pinOutlineMutationVersion,
+      undo: shell.undoPinOutline,
+      redo: shell.redoPinOutline,
+      clearRedo: shell.clearPinOutlineRedo
+    }),
+    [
+      shell.canRedoPinOutline,
+      shell.canUndoPinOutline,
+      shell.clearPinOutlineRedo,
+      shell.pinOutlineMutationVersion,
+      shell.redoPinOutline,
+      shell.undoPinOutline
+    ]
+  );
+  const session = useEditorSessionController({ editor, setStatus, pinHistory });
   const {
     reference,
     clearSelection,
@@ -66,7 +84,13 @@ export function EditorShell() {
     layerListRef.current?.scrollToSelected();
   }, []);
 
-  useEditorShellShortcuts(editor, setStatus, reference, undo, redo, scrollToSelectedLayer);
+  const handleDeletePinShortcut = useCallback(() => {
+    if (shell.pinOutlineMode === 'off' || shell.pinOutlineDraft.pins.length === 0) return false;
+    shell.deleteSelectedPin();
+    return true;
+  }, [shell.deleteSelectedPin, shell.pinOutlineDraft.pins.length, shell.pinOutlineMode]);
+
+  useEditorShellShortcuts(editor, setStatus, reference, undo, redo, scrollToSelectedLayer, handleDeletePinShortcut);
 
   const openShortcuts = useCallback(() => shell.setShortcutsOpen(true), [shell.setShortcutsOpen]);
   const closeShortcuts = useCallback(() => shell.setShortcutsOpen(false), [shell.setShortcutsOpen]);

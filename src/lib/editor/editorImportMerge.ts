@@ -1,8 +1,9 @@
 import type { DecorationGroup, DecorationLayer, EditorClipboardItem, PartOption, RoleDocument } from '../../types/role';
 import { createId } from '../math';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
-import { syncGroups } from './editorRoleUtils';
-import { descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds } from './groupTree';
+import { getHeadLayerIndex } from './layerOrdering';
+import { shiftHeadLayerForDeletedIndexes, shiftHeadLayerForInsert, syncGroups } from './editorRoleUtils';
+import { descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds, withGroupMembers } from './groupTree';
 import { nextGroupId } from './headLayerMutations';
 
 export function nextGroupName(role: RoleDocument): string {
@@ -148,17 +149,19 @@ export function insertDecorationBatchIntoRole(
   decorations: DecorationLayer[],
   groupName: string,
   settings: InsertDraftSettings
-): { role: RoleDocument; copiedIds: string[] } | null {
+): { role: RoleDocument; copiedIds: string[]; groupId: string | null } | null {
   const copied = decorations.map((item) => copyDecoration(item));
   if (!copied.length) return null;
 
   const baseRole = insertDecorations(role, copied, settings);
   const copiedIds = copied.map((item) => item.id);
   const groups: DecorationGroup[] = [...(baseRole.groups ?? [])];
+  let groupId: string | null = null;
 
   if (copiedIds.length >= 2) {
+    groupId = createId('group');
     groups.push({
-      id: createId('group'),
+      id: groupId,
       name: groupName.trim() || nextGroupName(baseRole),
       itemIds: copiedIds,
       members: copiedIds.map((id) => ({ type: 'layer', id })),
@@ -173,6 +176,89 @@ export function insertDecorationBatchIntoRole(
       groups,
       updatedAt: new Date().toISOString()
     }),
-    copiedIds
+    copiedIds,
+    groupId
+  };
+}
+
+export function replaceDecorationGroupBatchIntoRole(
+  role: RoleDocument,
+  replaceGroupId: string | null | undefined,
+  decorations: DecorationLayer[],
+  groupName: string,
+  settings: InsertDraftSettings
+): { role: RoleDocument; copiedIds: string[]; groupId: string | null } | null {
+  if (!decorations.length) return null;
+  const existingGroups = role.groups ?? [];
+  const targetGroup = replaceGroupId ? existingGroups.find((group) => group.id === replaceGroupId) : undefined;
+  if (!targetGroup) {
+    return insertDecorationBatchIntoRole(role, decorations, groupName, settings);
+  }
+
+  const groupsById = groupById(existingGroups);
+  const removeLayerIds = new Set(descendantLayerIdsFromIndex(groupsById, targetGroup.id));
+  const deletedIndexes: number[] = [];
+  for (let index = 0; index < role.decorations.length; index += 1) {
+    if (removeLayerIds.has(role.decorations[index].id)) {
+      deletedIndexes.push(index);
+    }
+  }
+  const insertIndex = deletedIndexes.length > 0 ? deletedIndexes[0] : 0;
+
+  const oldHeadIndex = getHeadLayerIndex(role);
+  const remainingDecorations = role.decorations.filter((item) => !removeLayerIds.has(item.id));
+  const afterDelete: RoleDocument = {
+    ...role,
+    decorations: remainingDecorations
+  };
+  shiftHeadLayerForDeletedIndexes(afterDelete, oldHeadIndex, deletedIndexes);
+
+  const copied = decorations.map((item) => copyDecoration(item));
+  const copiedIds = copied.map((item) => item.id);
+  const boundedInsertIndex = Math.max(0, Math.min(afterDelete.decorations.length, insertIndex));
+  const nextDecorations = [
+    ...afterDelete.decorations.slice(0, boundedInsertIndex),
+    ...copied,
+    ...afterDelete.decorations.slice(boundedInsertIndex)
+  ];
+  const nextRole: RoleDocument = {
+    ...afterDelete,
+    decorations: nextDecorations
+  };
+  shiftHeadLayerForInsert(nextRole, boundedInsertIndex, copied.length);
+
+  const survivingGroups: DecorationGroup[] = existingGroups
+    .filter((group) => group.id !== targetGroup.id)
+    .map((group) =>
+      withGroupMembers(
+        group,
+        membersForGroup(group).filter((member) =>
+          member.type === 'group' ? member.id !== targetGroup.id : !removeLayerIds.has(member.id)
+        ),
+        existingGroups
+      )
+    );
+
+  let groupId: string | null = null;
+  if (copiedIds.length >= 2) {
+    groupId = createId('group');
+    survivingGroups.push({
+      id: groupId,
+      name: groupName.trim() || targetGroup.name || nextGroupName(nextRole),
+      itemIds: copiedIds,
+      members: copiedIds.map((id) => ({ type: 'layer', id })),
+      visible: targetGroup.visible !== false,
+      collapsed: targetGroup.collapsed === true
+    });
+  }
+
+  return {
+    role: syncGroups({
+      ...nextRole,
+      groups: survivingGroups,
+      updatedAt: new Date().toISOString()
+    }),
+    copiedIds,
+    groupId
   };
 }

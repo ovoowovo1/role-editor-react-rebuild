@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
+import type {
+  PinOutlineDraft,
+  PinOutlineDraftChangeOptions,
+  PinOutlineInteractionMode
+} from '../../types/pinOutline';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import {
   type BrushFillMask
@@ -22,7 +27,20 @@ export interface ExtraPanelProps {
   onBrushFillActiveChange(active: boolean): void;
   onBrushFillBrushSizeChange(size: number): void;
   onBrushFillClear(): void;
+  pinOutlineMode?: PinOutlineInteractionMode;
+  pinOutlineDraft?: PinOutlineDraft;
+  pinOutlineLastGroupId?: string | null;
+  onPinOutlineModeChange?(mode: PinOutlineInteractionMode): void;
+  onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  onPinOutlineDeleteSelected?(): void;
+  onPinOutlineClear?(): void;
+  onPinOutlineLastGroupIdChange?(groupId: string | null): void;
   onInsert(decorations: DecorationLayer[], groupName: string): number;
+  onReplaceGroupBatch?(
+    replaceGroupId: string | null,
+    decorations: DecorationLayer[],
+    groupName: string
+  ): { count: number; groupId: string | null };
   onStatus(message: string): void;
   onAddReferenceImage?(file: File): Promise<void>;
 }

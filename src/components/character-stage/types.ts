@@ -1,6 +1,11 @@
 import type { MutableRefObject } from 'react';
-import type { Container, Graphics, Sprite } from 'pixi.js';
+import type { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
+import type {
+  PinOutlineDraft,
+  PinOutlineDraftChangeOptions,
+  PinOutlineInteractionMode
+} from '../../types/pinOutline';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
@@ -61,6 +66,25 @@ export interface BrushDrawState {
   points: BrushFillPoint[];
 }
 
+export interface PinOutlineHoverTarget {
+  kind: 'pin' | 'control' | 'edge';
+  pinId: string;
+}
+
+export interface PinOutlineStageState {
+  mode: PinOutlineInteractionMode;
+  draft: PinOutlineDraft;
+  hoveredTarget?: PinOutlineHoverTarget | null;
+}
+
+export interface PinOutlineDragState {
+  kind: 'pin' | 'control';
+  pinId: string;
+  draft: PinOutlineDraft;
+  moved: boolean;
+  isNewPin?: boolean;
+}
+
 export interface StageCallbacks {
   onCommitDrag(selectionIds: readonly string[], dx: number, dy: number): void;
   onCommitReferenceImageDrag?(id: string, dx: number, dy: number): void;
@@ -68,6 +92,7 @@ export interface StageCallbacks {
   onSelectMultipleDecorations?(ids: string[]): void;
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
+  onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
 }
 
 export interface BrushFillState {
@@ -115,6 +140,10 @@ export interface StageSceneState {
   brushFillOverlay: Container;
   brushFillCommittedGraphic: Graphics;
   brushFillDraftGraphic: Graphics;
+  pinOutlineOverlay?: Container;
+  pinOutlineGraphic?: Graphics;
+  pinOutlineLabelsContainer?: Container;
+  pinOutlineLabelPool?: Text[];
   marqueeSelectionGraphic?: Graphics;
   selectionDragVisualKey: string;
   selectionDragVisualsById: Map<string, Container>;
@@ -140,6 +169,11 @@ export interface StageRuntimeRefs {
   selectedReferenceImageIdRef: MutableRefObject<string | null>;
   callbacksRef: MutableRefObject<StageCallbacks>;
   brushFillRef: MutableRefObject<BrushFillState>;
+  pinOutlineRef?: MutableRefObject<PinOutlineStageState>;
+  pinOutlineDragRef?: MutableRefObject<PinOutlineDragState | null>;
+  stageScaleRef?: MutableRefObject<number>;
+  facingQuarterTurnsRef?: MutableRefObject<number>;
+  canvasViewRef?: MutableRefObject<HTMLCanvasElement | null>;
   sceneRef: MutableRefObject<StageSceneState | null>;
   dragRef: MutableRefObject<DragState | null>;
   brushDrawRef: MutableRefObject<BrushDrawState | null>;

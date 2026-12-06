@@ -22,7 +22,8 @@ export function useEditorShellShortcuts(
   reference?: ReferenceApi,
   undoOverride?: () => void,
   redoOverride?: () => void,
-  onScrollToSelected?: () => void
+  onScrollToSelected?: () => void,
+  onDeletePinOverride?: (() => boolean) | undefined
 ) {
   const shortcutActions = useMemo(
     () => ({
@@ -43,6 +44,7 @@ export function useEditorShellShortcuts(
         setStatus(t('status.createdGroup'));
       },
       deleteSelected: () => {
+        if (onDeletePinOverride?.()) return;
         if (reference?.selectedImage) reference.removeImage(reference.selectedImage.id);
         else editor.deleteSelected();
       },
@@ -61,7 +63,7 @@ export function useEditorShellShortcuts(
       ratioBy: editor.ratioSelectedBy,
       scrollToSelected: onScrollToSelected
     }),
-    [editor, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
+    [editor, onDeletePinOverride, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
   );
 
   useKeyboardShortcuts(shortcutActions);

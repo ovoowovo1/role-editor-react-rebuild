@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { DEFAULT_INSERT_SETTINGS } from './editorInsertSettings';
-import { insertDecorationBatchIntoRole, mergeImportedDecorationsIntoRole, remapImportedGroups } from './editorImportMerge';
+import {
+  insertDecorationBatchIntoRole,
+  mergeImportedDecorationsIntoRole,
+  remapImportedGroups,
+  replaceDecorationGroupBatchIntoRole
+} from './editorImportMerge';
 
 function layer(id: string): DecorationLayer {
   return {
@@ -158,10 +163,51 @@ describe('editor import merge helpers', () => {
     const result = insertDecorationBatchIntoRole(role(), [layer('a'), layer('b')], 'Batch', DEFAULT_INSERT_SETTINGS);
 
     expect(result?.copiedIds).toHaveLength(2);
+    expect(result?.groupId).toBeTruthy();
     expect(result?.role.groups[0]).toMatchObject({
       name: 'Batch',
       itemIds: result?.copiedIds
     });
+  });
+
+  it('replaces an existing decoration group atomically while preserving headLayerIndex', () => {
+    const initial = role({
+      headLayerIndex: 2,
+      decorations: [layer('keep-top'), layer('old-1'), layer('old-2'), layer('keep-bottom')],
+      groups: [group('outline-group', [{ type: 'layer', id: 'old-1' }, { type: 'layer', id: 'old-2' }])]
+    });
+
+    const replaced = replaceDecorationGroupBatchIntoRole(
+      initial,
+      'outline-group',
+      [layer('new-1'), layer('new-2'), layer('new-3')],
+      'Pin Outline',
+      DEFAULT_INSERT_SETTINGS
+    );
+
+    expect(replaced).not.toBeNull();
+    expect(replaced?.copiedIds).toHaveLength(3);
+    expect(replaced?.role.decorations).toHaveLength(5);
+    expect(replaced?.role.decorations[0].id).toBe('keep-top');
+    expect(replaced?.role.decorations[4].id).toBe('keep-bottom');
+    expect(replaced?.role.headLayerIndex).toBe(4);
+    expect(replaced?.role.groups).toHaveLength(1);
+    expect(replaced?.role.groups[0].id).toBe(replaced?.groupId);
+    expect(replaced?.role.groups[0].itemIds).toEqual(replaced?.copiedIds);
+  });
+
+  it('falls back to inserting a new group when replaceGroupId no longer exists', () => {
+    const initial = role({ decorations: [layer('keep')] });
+    const result = replaceDecorationGroupBatchIntoRole(
+      initial,
+      'deleted-group',
+      [layer('n1'), layer('n2')],
+      'Fresh Outline',
+      DEFAULT_INSERT_SETTINGS
+    );
+    expect(result?.role.decorations).toHaveLength(3);
+    expect(result?.role.groups).toHaveLength(1);
+    expect(result?.role.groups[0].name).toBe('Fresh Outline');
   });
 });
 

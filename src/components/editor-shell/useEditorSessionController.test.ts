@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveHistorySource } from './useEditorSessionController';
+import {
+  popChronologicalHistorySource,
+  resolveHistorySource,
+  type HistorySource
+} from './useEditorSessionController';
 
 describe('editor session history routing', () => {
   it('prefers the most recent role history and falls back to image history', () => {
@@ -15,5 +19,16 @@ describe('editor session history routing', () => {
   it('does nothing when neither history has an available operation', () => {
     expect(resolveHistorySource('role', false, false)).toBeNull();
     expect(resolveHistorySource('image', false, false)).toBeNull();
+  });
+
+  it('pops interleaved pin and role history sources in exact chronological order', () => {
+    const timeline: HistorySource[] = ['pin', 'pin', 'role', 'pin'];
+    const availability = { role: true, image: false, pin: true };
+
+    expect(popChronologicalHistorySource(timeline, availability, 'pin')).toBe('pin');
+    expect(popChronologicalHistorySource(timeline, availability, 'pin')).toBe('role');
+    expect(popChronologicalHistorySource(timeline, availability, 'pin')).toBe('pin');
+    expect(popChronologicalHistorySource(timeline, availability, 'pin')).toBe('pin');
+    expect(timeline).toHaveLength(0);
   });
 });

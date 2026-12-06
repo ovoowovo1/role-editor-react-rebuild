@@ -20,7 +20,7 @@ import { createStagePointerHandlers } from './stageInteractions';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { gafSources } from '../../mock/gafManifest';
 import { destroyReferenceImageDisplay } from './referenceImageVisuals';
-import { drawBrushFillOverlay } from './stageOverlayVisuals';
+import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { buildStageScene } from './stageSceneBuilder';
 import type {
   BrushFillState,
@@ -119,7 +119,14 @@ export function useStageSceneLifecycle({
       const currentRole = roleRef.current;
       applyHeadLayerDisplayTransform(scene.headLayerClip, currentRole);
       drawBrushFillOverlay(scene, brushFillRef.current.mask);
-      setDecorationInteractionEnabled(scene, !brushFillRef.current.active);
+      if (stageRuntimeRefs.pinOutlineRef) {
+        drawPinOutlineOverlay(scene, stageRuntimeRefs.pinOutlineRef.current, stageScale, facingQuarterTurns);
+      }
+      const pinInteractive = (stageRuntimeRefs.pinOutlineRef?.current.mode ?? 'off') !== 'off';
+      setDecorationInteractionEnabled(
+        scene,
+        !brushFillRef.current.active && !pinInteractive
+      );
       syncDecorationDisplayRecords(scene, currentRole);
       if (stageRuntimeRefs.referenceImagesRef) {
         syncReferenceImages(
@@ -150,11 +157,26 @@ export function useStageSceneLifecycle({
       stage.on('pointerupoutside', pointerHandlers.handleUpOutside);
       stage.on('pointercancel', pointerHandlers.handleUpOutside);
 
+      const canvasView = app.view as HTMLCanvasElement | undefined;
+      if (stageRuntimeRefs.canvasViewRef) {
+        stageRuntimeRefs.canvasViewRef.current = canvasView ?? null;
+      }
+      const handleContextMenu = (event: MouseEvent) => {
+        if (stageRuntimeRefs.pinOutlineRef && stageRuntimeRefs.pinOutlineRef.current.mode !== 'off') {
+          event.preventDefault();
+        }
+      };
+      canvasView?.addEventListener('contextmenu', handleContextMenu);
+
       stageTeardownRef.current = () => {
+        canvasView?.removeEventListener('contextmenu', handleContextMenu);
         cleanupTextureListeners();
         pointerHandlers.dispose();
         dragRef.current = null;
         stageRuntimeRefs.brushDrawRef.current = null;
+        if (stageRuntimeRefs.pinOutlineDragRef) {
+          stageRuntimeRefs.pinOutlineDragRef.current = null;
+        }
         for (const record of scene.referenceImageDisplays.values()) {
           destroyReferenceImageDisplay(record);
         }

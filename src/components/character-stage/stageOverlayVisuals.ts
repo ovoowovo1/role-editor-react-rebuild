@@ -1,6 +1,13 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
+import {
+  defaultCurveControlPoint,
+  getEdgeConfig,
+  samplePinOutlineBoundary
+} from '../../lib/conversion/pinOutlineGeometry';
+import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import { createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
+import type { PinOutlineStageState } from './types';
 
 let cachedControllerGlowFilter: ReturnType<typeof createDecoSelectionGlowFilter> | null = null;
 
@@ -63,6 +70,209 @@ export function appendBrushFillDraft(
 ): void {
   drawBrushPoints(scene.brushFillDraftGraphic, points, false);
   if (points.length) scene.brushFillOverlay.visible = true;
+}
+
+interface PinOutlineOverlayScene {
+  pinOutlineOverlay?: Container;
+  pinOutlineGraphic?: Graphics;
+  pinOutlineLabelsContainer?: Container;
+  pinOutlineLabelPool?: Text[];
+}
+
+let cachedPinLabelStyle: TextStyle | null = null;
+function getPinLabelStyle(): TextStyle {
+  cachedPinLabelStyle ??= new TextStyle({
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    fontSize: 11,
+    fontWeight: '700',
+    fill: '#ffffff',
+    stroke: '#0f172a',
+    strokeThickness: 3,
+    align: 'center'
+  });
+  return cachedPinLabelStyle;
+}
+
+function syncPinNumberLabels(
+  scene: PinOutlineOverlayScene,
+  pins: readonly { id: string; x: number; y: number }[],
+  invScale: number,
+  facingQuarterTurns: number,
+  interactive: boolean
+): void {
+  const container = scene.pinOutlineLabelsContainer;
+  if (!container) return;
+  const pool = (scene.pinOutlineLabelPool ??= []);
+  const counterRotation = -quarterTurnRotationRadians(facingQuarterTurns);
+  const labelOffset = Math.max(1.8, 9 * invScale);
+  const offsetCos = Math.cos(counterRotation);
+  const offsetSin = Math.sin(counterRotation);
+
+  for (let i = 0; i < pins.length; i += 1) {
+    let label = pool[i];
+    if (!label) {
+      try {
+        label = new Text(String(i + 1), getPinLabelStyle());
+        label.anchor.set(0.5, 0.5);
+        label.resolution = 2;
+        label.eventMode = 'none';
+        container.addChild(label);
+        pool.push(label);
+      } catch {
+        // Headless test environments without a 2D canvas context skip text labels safely.
+        return;
+      }
+    }
+    const pin = pins[i];
+    const nextText = String(i + 1);
+    if (label.text !== nextText) label.text = nextText;
+    // Place badge slightly up-right in screen space so it never obscures the pin crosshair.
+    const ox = labelOffset * 0.85;
+    const oy = -labelOffset * 0.85;
+    label.position.set(
+      pin.x + (offsetCos * ox - offsetSin * oy),
+      pin.y + (offsetSin * ox + offsetCos * oy)
+    );
+    label.scale.set(invScale);
+    label.rotation = counterRotation;
+    label.alpha = interactive ? 0.96 : 0.65;
+    label.visible = true;
+  }
+
+  for (let i = pins.length; i < pool.length; i += 1) {
+    pool[i].visible = false;
+  }
+}
+
+export function drawPinOutlineOverlay(
+  scene: PinOutlineOverlayScene,
+  state: PinOutlineStageState,
+  stageScale = 1,
+  facingQuarterTurns = 0
+): void {
+  const overlay = scene.pinOutlineOverlay;
+  const graphic = scene.pinOutlineGraphic;
+  if (!overlay || !graphic) return;
+
+  graphic.clear();
+  const pins = state.draft.pins;
+  const interactive = state.mode !== 'off';
+  if (!interactive && pins.length === 0) {
+    overlay.visible = false;
+    overlay.eventMode = 'none';
+    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
+    return;
+  }
+
+  overlay.visible = pins.length > 0;
+  overlay.eventMode = 'none';
+  if (!pins.length) {
+    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
+    return;
+  }
+
+  const invScale = 1 / Math.max(1, Number.isFinite(stageScale) ? stageScale : 1);
+  const strokeW = Math.max(0.22, 1.6 * invScale);
+  const selectedStrokeW = Math.max(0.32, 2.6 * invScale);
+  const pinRadius = Math.max(0.85, 5.2 * invScale);
+  const hoverRingRadius = Math.max(1.4, 9 * invScale);
+  const crossHalf = Math.max(1.0, 6.2 * invScale);
+  const handleRadius = Math.max(0.75, 4.6 * invScale);
+  const hovered = state.hoveredTarget;
+
+  const sampled = samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale));
+
+  // Semi-transparent interior tint when closed.
+  if (sampled.isClosed && sampled.polygon.length >= 3) {
+    graphic.beginFill(0x38bdf8, interactive ? 0.11 : 0.045);
+    graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
+    for (let i = 1; i < sampled.polygon.length; i += 1) {
+      graphic.lineTo(sampled.polygon[i].x, sampled.polygon[i].y);
+    }
+    graphic.closePath();
+    graphic.endFill();
+  }
+
+  // Draw each edge polyline with selection / hover / error styling.
+  for (const edge of sampled.edges) {
+    if (edge.points.length < 2) continue;
+    const isError = Boolean(edge.error);
+    const isSelected = state.draft.selectedEdgePinId === edge.pinId;
+    const isHovered = hovered?.kind === 'edge' && hovered.pinId === edge.pinId;
+    const color = isError ? 0xf87171 : isSelected ? 0xfacc15 : isHovered ? 0x7dd3fc : 0x38bdf8;
+    const width = isSelected || isError || isHovered ? selectedStrokeW : strokeW;
+    graphic.lineStyle({ width, color, alpha: interactive ? 0.96 : 0.55 });
+    graphic.moveTo(edge.points[0].x, edge.points[0].y);
+    for (let i = 1; i < edge.points.length; i += 1) {
+      graphic.lineTo(edge.points[i].x, edge.points[i].y);
+    }
+  }
+
+  // Draw Bezier curve control handles when interactive.
+  if (interactive && pins.length >= 2) {
+    const edgeCount = pins.length >= 3 ? pins.length : 1;
+    for (let i = 0; i < edgeCount; i += 1) {
+      const a = pins[i];
+      const b = pins[(i + 1) % pins.length];
+      const cfg = getEdgeConfig(state.draft, a.id);
+      if (cfg.mode !== 'curve') continue;
+      const fallback = defaultCurveControlPoint(a, b);
+      const cx = Number.isFinite(cfg.controlX) ? (cfg.controlX as number) : fallback.x;
+      const cy = Number.isFinite(cfg.controlY) ? (cfg.controlY as number) : fallback.y;
+      const isSelected = state.draft.selectedEdgePinId === a.id;
+      const isHovered = hovered?.kind === 'control' && hovered.pinId === a.id;
+
+      graphic.lineStyle({ width: Math.max(0.18, 1.1 * invScale), color: 0xfde047, alpha: 0.65 });
+      graphic.moveTo(a.x, a.y);
+      graphic.lineTo(cx, cy);
+      graphic.lineTo(b.x, b.y);
+
+      if (isHovered) {
+        graphic.lineStyle({ width: strokeW, color: 0xfef08a, alpha: 0.85 });
+        graphic.beginFill(0xfacc15, 0.22);
+        graphic.drawCircle(cx, cy, hoverRingRadius);
+        graphic.endFill();
+      }
+
+      graphic.lineStyle({ width: strokeW, color: 0x0f172a, alpha: 0.95 });
+      graphic.beginFill(isSelected || isHovered ? 0xfacc15 : 0xfef08a, 0.95);
+      graphic.moveTo(cx, cy - handleRadius);
+      graphic.lineTo(cx + handleRadius, cy);
+      graphic.lineTo(cx, cy + handleRadius);
+      graphic.lineTo(cx - handleRadius, cy);
+      graphic.closePath();
+      graphic.endFill();
+    }
+  }
+
+  // Draw pin markers + hover ring.
+  for (let i = 0; i < pins.length; i += 1) {
+    const pin = pins[i];
+    const isSelected = state.draft.selectedPinId === pin.id;
+    const isHovered = hovered?.kind === 'pin' && hovered.pinId === pin.id;
+    const fillColor = isSelected ? 0xfacc15 : i === 0 ? 0x4ade80 : 0x38bdf8;
+    const alpha = interactive ? 0.96 : 0.6;
+
+    if (isHovered || isSelected) {
+      graphic.lineStyle({ width: strokeW, color: isSelected ? 0xfacc15 : 0x7dd3fc, alpha: 0.85 });
+      graphic.beginFill(fillColor, 0.2);
+      graphic.drawCircle(pin.x, pin.y, hoverRingRadius);
+      graphic.endFill();
+    }
+
+    graphic.lineStyle({ width: strokeW, color: 0x0f172a, alpha });
+    graphic.beginFill(fillColor, alpha);
+    graphic.drawCircle(pin.x, pin.y, pinRadius);
+    graphic.endFill();
+
+    graphic.lineStyle({ width: Math.max(0.18, 1.3 * invScale), color: 0x0f172a, alpha });
+    graphic.moveTo(pin.x - crossHalf, pin.y - crossHalf);
+    graphic.lineTo(pin.x + crossHalf, pin.y + crossHalf);
+    graphic.moveTo(pin.x + crossHalf, pin.y - crossHalf);
+    graphic.lineTo(pin.x - crossHalf, pin.y + crossHalf);
+  }
+
+  syncPinNumberLabels(scene, pins, invScale, facingQuarterTurns, interactive);
 }
 
 export function createLargeMultiDragPreview(width: number, height: number): Container {

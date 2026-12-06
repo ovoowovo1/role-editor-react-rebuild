@@ -2,6 +2,7 @@ import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
 import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
+import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform } from './actorVisuals';
 import {
@@ -12,10 +13,10 @@ import {
   syncDisguiseChildOrder,
   syncSelectionControllerForIds,
 } from './sceneSync';
-import { drawBrushFillOverlay } from './stageOverlayVisuals';
+import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { gafSources } from '../../mock/gafManifest';
-import type { BrushDrawState, DragState, ReferenceImageOptions, StageSceneState } from './types';
+import type { BrushDrawState, DragState, PinOutlineDragState, PinOutlineStageState, ReferenceImageOptions, StageSceneState } from './types';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 
 interface StageDisplaySyncOptions {
@@ -23,6 +24,10 @@ interface StageDisplaySyncOptions {
   selectedIds: string[];
   brushFillActive: boolean;
   brushFillMask: BrushFillMask;
+  pinOutlineMode: PinOutlineInteractionMode;
+  pinOutlineDraft: PinOutlineDraft;
+  stageScale: number;
+  facingQuarterTurns: number;
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
@@ -34,6 +39,8 @@ interface StageDisplaySyncOptions {
   sceneRef: MutableRefObject<StageSceneState | null>;
   dragRef: MutableRefObject<DragState | null>;
   brushDrawRef: MutableRefObject<BrushDrawState | null>;
+  pinOutlineRef: MutableRefObject<PinOutlineStageState>;
+  pinOutlineDragRef: MutableRefObject<PinOutlineDragState | null>;
   scheduleDeferredStageSync(run: () => void): void;
   cancelDeferredStageSync(): void;
 }
@@ -47,6 +54,10 @@ export function useStageDisplaySync({
   selectedIds,
   brushFillActive,
   brushFillMask,
+  pinOutlineMode,
+  pinOutlineDraft,
+  stageScale,
+  facingQuarterTurns,
   headGlowAlwaysOn,
   referenceImages,
   layerOrder,
@@ -58,6 +69,8 @@ export function useStageDisplaySync({
   sceneRef,
   dragRef,
   brushDrawRef,
+  pinOutlineRef,
+  pinOutlineDragRef,
   scheduleDeferredStageSync,
   cancelDeferredStageSync
 }: StageDisplaySyncOptions): void {
@@ -66,10 +79,18 @@ export function useStageDisplaySync({
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    setDecorationInteractionEnabled(scene, !brushFillActive && !dragRef.current);
+    const pinActive = pinOutlineMode !== 'off';
+    const toolActive = brushFillActive || pinActive;
+    setDecorationInteractionEnabled(scene, !toolActive && !dragRef.current);
     const canvas = appRef.current?.view as HTMLCanvasElement | undefined;
-    if (canvas) canvas.style.cursor = brushFillActive ? 'crosshair' : '';
-  }, [appRef, brushFillActive, dragRef, sceneRef, sceneVersion]);
+    if (canvas) {
+      canvas.style.cursor = brushFillActive || pinOutlineMode === 'add'
+        ? 'crosshair'
+        : pinOutlineMode === 'edit'
+          ? 'default'
+          : '';
+    }
+  }, [appRef, brushFillActive, pinOutlineMode, dragRef, sceneRef, sceneVersion]);
 
   useEffect(() => {
     const syncDisplays = (repairDependentPaths: boolean) => {
@@ -157,6 +178,22 @@ export function useStageDisplaySync({
     drawBrushFillOverlay(scene, brushFillMask);
     requestStageRender(appRef.current);
   }, [appRef, brushDrawRef, brushFillMask, sceneRef, sceneVersion]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || pinOutlineDragRef.current) return;
+    drawPinOutlineOverlay(
+      scene,
+      {
+        mode: pinOutlineMode,
+        draft: pinOutlineDraft,
+        hoveredTarget: pinOutlineRef.current.hoveredTarget
+      },
+      stageScale,
+      facingQuarterTurns
+    );
+    requestStageRender(appRef.current);
+  }, [appRef, facingQuarterTurns, pinOutlineDraft, pinOutlineDragRef, pinOutlineMode, pinOutlineRef, sceneRef, sceneVersion, stageScale]);
 
   useEffect(() => {
     const scene = sceneRef.current;

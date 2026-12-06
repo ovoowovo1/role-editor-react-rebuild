@@ -82,11 +82,19 @@ export function buildStageScene({
   brushFillOverlay.eventMode = 'none';
   brushFillOverlay.addChild(brushFillCommittedGraphic, brushFillDraftGraphic);
 
+  const pinOutlineOverlay = new Container();
+  const pinOutlineGraphic = new Graphics();
+  const pinOutlineLabelsContainer = new Container();
+  pinOutlineOverlay.visible = false;
+  pinOutlineOverlay.eventMode = 'none';
+  pinOutlineLabelsContainer.eventMode = 'none';
+  pinOutlineOverlay.addChild(pinOutlineGraphic, pinOutlineLabelsContainer);
+
   const marqueeSelectionGraphic = new Graphics();
   marqueeSelectionGraphic.visible = false;
   marqueeSelectionGraphic.eventMode = 'none';
 
-  disguiseRoot.addChild(selectionDragController, brushFillOverlay, marqueeSelectionGraphic, headLayerSelectionOverlay);
+  disguiseRoot.addChild(selectionDragController, brushFillOverlay, pinOutlineOverlay, marqueeSelectionGraphic, headLayerSelectionOverlay);
 
   const updatePosition = () => {
     const host = hostRef.current;
@@ -115,6 +123,10 @@ export function buildStageScene({
     brushFillOverlay,
     brushFillCommittedGraphic,
     brushFillDraftGraphic,
+    pinOutlineOverlay,
+    pinOutlineGraphic,
+    pinOutlineLabelsContainer,
+    pinOutlineLabelPool: [],
     marqueeSelectionGraphic,
     selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),

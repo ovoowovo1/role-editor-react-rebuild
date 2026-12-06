@@ -165,6 +165,7 @@ export function syncDisguiseChildOrder(
   const fullOrder = orderedChildren.concat(
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
+    scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
     scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : []
   );
   scene.layerOrder = [...requestedOrder];
