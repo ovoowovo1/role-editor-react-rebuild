@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react';
-import { Container, type FederatedPointerEvent, Graphics } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import type { Rectangle } from 'pixi.js';
 import type { RoleDocument } from '../../types/role';
 import {
@@ -23,7 +23,6 @@ export function buildStageScene({
   stageScale,
   facingQuarterTurns,
   bodyAnimationLabel,
-  onSelectionDragPointerDown,
   onPositionUpdated
 }: {
   stage: Container;
@@ -35,7 +34,6 @@ export function buildStageScene({
   stageScale: number;
   facingQuarterTurns: number;
   bodyAnimationLabel: string;
-  onSelectionDragPointerDown(event: FederatedPointerEvent, scene: StageSceneState): void;
   onPositionUpdated?(): void;
 }): StageSceneState {
   stage.removeChildren();
@@ -68,6 +66,10 @@ export function buildStageScene({
   headLayerSelectionOverlay.eventMode = 'none';
   headLayerSelectionOverlay.addChild(headLayerSelectionVisual);
 
+  const hoverHighlightOverlay = new Container();
+  hoverHighlightOverlay.visible = false;
+  hoverHighlightOverlay.eventMode = 'none';
+
   const selectionDragController = new Container();
   const selectionDragControllerGraphic = new Graphics();
   const selectionDragControllerVisuals = new Container();
@@ -94,7 +96,14 @@ export function buildStageScene({
   marqueeSelectionGraphic.visible = false;
   marqueeSelectionGraphic.eventMode = 'none';
 
-  disguiseRoot.addChild(selectionDragController, brushFillOverlay, pinOutlineOverlay, marqueeSelectionGraphic, headLayerSelectionOverlay);
+  disguiseRoot.addChild(
+    hoverHighlightOverlay,
+    selectionDragController,
+    brushFillOverlay,
+    pinOutlineOverlay,
+    marqueeSelectionGraphic,
+    headLayerSelectionOverlay
+  );
 
   const updatePosition = () => {
     const host = hostRef.current;
@@ -120,6 +129,10 @@ export function buildStageScene({
     selectionDragController,
     selectionDragControllerGraphic,
     selectionDragControllerVisuals,
+    hoverHighlightOverlay,
+    hoverHighlightDecoId: null,
+    hoverHighlightDisplayKey: '',
+    hoverHighlightVisual: null,
     brushFillOverlay,
     brushFillCommittedGraphic,
     brushFillDraftGraphic,
@@ -145,10 +158,6 @@ export function buildStageScene({
     lastDisguiseChildOrder: [],
     updatePosition
   };
-
-  selectionDragController.on('pointerdown', (event: FederatedPointerEvent) => {
-    onSelectionDragPointerDown(event, scene);
-  });
 
   return scene;
 }

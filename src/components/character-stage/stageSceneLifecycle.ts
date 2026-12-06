@@ -15,7 +15,7 @@ import {
   syncDisguiseChildOrder,
   syncSelectionControllerForIds
 } from './sceneSync';
-import { beginDecorationDrag } from './dragInteractions';
+import { hideHoverHighlight } from './selectionControllerSync';
 import { createStagePointerHandlers } from './stageInteractions';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { gafSources } from '../../mock/gafManifest';
@@ -100,17 +100,6 @@ export function useStageSceneLifecycle({
         bodyAnimationLabel: weaponAtlasNeedsLoad(bodyAnimationLabel)
           ? DEFAULT_ACTOR_BODY_ANIMATION_LABEL
           : bodyAnimationLabel,
-        onSelectionDragPointerDown: (event, currentScene) => {
-          if (event.shiftKey || event.ctrlKey || event.metaKey) return;
-          const targetId = currentScene.selectionDragTargetId;
-          if (!targetId) return;
-          beginDecorationDrag(
-            targetId,
-            { x: event.global.x, y: event.global.y },
-            currentScene.disguiseRoot,
-            stageRuntimeRefs
-          );
-        },
         onPositionUpdated: () => requestStageRender(app)
       });
       sceneRef.current = scene;
@@ -143,11 +132,17 @@ export function useStageSceneLifecycle({
       );
       syncDisguiseChildOrder(scene, currentRole, stageRuntimeRefs.layerOrderRef?.current);
       scene.updatePosition();
-      const cleanupTextureListeners = ensureRenderWhenTexturesLoad(app, [
-        ...urls,
-        gafSources.actorTexture,
-        gafSources.decorationsTexture
-      ]);
+      const cleanupTextureListeners = ensureRenderWhenTexturesLoad(
+        app,
+        [
+          ...urls,
+          gafSources.actorTexture,
+          gafSources.decorationsTexture
+        ],
+        () => {
+          scene.decorationHitIndex = null;
+        }
+      );
       requestStageRender(app);
 
       const pointerHandlers = createStagePointerHandlers(stageRuntimeRefs, () => requestStageRender(app));
@@ -167,11 +162,14 @@ export function useStageSceneLifecycle({
         }
       };
       canvasView?.addEventListener('contextmenu', handleContextMenu);
+      canvasView?.addEventListener('pointerleave', pointerHandlers.handlePointerLeave);
 
       stageTeardownRef.current = () => {
         canvasView?.removeEventListener('contextmenu', handleContextMenu);
+        canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
         cleanupTextureListeners();
         pointerHandlers.dispose();
+        hideHoverHighlight(scene);
         dragRef.current = null;
         stageRuntimeRefs.brushDrawRef.current = null;
         if (stageRuntimeRefs.pinOutlineDragRef) {

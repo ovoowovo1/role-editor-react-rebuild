@@ -1,4 +1,5 @@
 import type { FederatedPointerEvent } from 'pixi.js';
+import type { RoleDocument } from '../../types/role';
 import {
   appendBrushFillPoint,
   beginBrushFillDraw,
@@ -15,7 +16,7 @@ import {
   commitDecorationDrag,
   updateDecorationDrag
 } from './dragInteractions';
-import { hitTestDecorationAt } from './decorationHitIndex';
+import { createHeadOccluder, hitTestDecorationAt } from './decorationHitIndex';
 import {
   beginMarqueeSelection,
   commitMarqueeSelection,
@@ -24,14 +25,50 @@ import {
   type MarqueeSelectionState
 } from './marqueeInteractions';
 import { ensureDecorationHitIndex } from './sceneSync';
-import type { StagePointerPosition, StageRuntimeRefs } from './types';
+import { hideHoverHighlight, syncHoverHighlight } from './selectionControllerSync';
+import type { StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 
 export { beginDecorationDrag } from './dragInteractions';
 
 const CLICK_MOVE_TOLERANCE_SQUARED = 4 ** 2;
+const HIT_TOLERANCE_SCREEN_PX = 4.5;
 
 function pointerPosition(event: FederatedPointerEvent): StagePointerPosition {
   return { x: event.global.x, y: event.global.y };
+}
+
+function isUnselectedReferenceImageTarget(
+  scene: StageSceneState | null,
+  selectedReferenceImageId: string | null,
+  target: unknown
+): boolean {
+  if (!scene?.referenceImageDisplays || !target) return false;
+  for (const [id, record] of scene.referenceImageDisplays) {
+    if (record.container === target) {
+      return id !== selectedReferenceImageId;
+    }
+  }
+  return false;
+}
+
+function hitTestStageDecoration(
+  scene: StageSceneState,
+  role: RoleDocument,
+  global: StagePointerPosition
+): string | null {
+  const local = scene.disguiseRoot.toLocal(global);
+  const wt = scene.disguiseRoot.worldTransform;
+  const disguiseScale = wt ? Math.hypot(wt.a, wt.b) : 1;
+  const toleranceRadius = disguiseScale > 1e-6
+    ? HIT_TOLERANCE_SCREEN_PX / disguiseScale
+    : HIT_TOLERANCE_SCREEN_PX;
+  const headOccluder = createHeadOccluder(scene.headLayerClip, scene.disguiseRoot);
+  return hitTestDecorationAt(
+    ensureDecorationHitIndex(scene, role),
+    local.x,
+    local.y,
+    { toleranceRadius, headOccluder }
+  );
 }
 
 export function createStagePointerHandlers(
@@ -41,6 +78,8 @@ export function createStagePointerHandlers(
   let pointerDown: { x: number; y: number; emptyStageTarget: boolean } | null = null;
   let pendingMove: StagePointerPosition | null = null;
   let moveRafId = 0;
+  let pendingHover: StagePointerPosition | null = null;
+  let hoverRafId = 0;
   let pendingSelectRafId = 0;
   let marquee: MarqueeSelectionState | null = null;
 
@@ -54,6 +93,60 @@ export function createStagePointerHandlers(
   const hasActivePointerOperation = (): boolean => Boolean(
     refs.brushDrawRef.current || refs.pinOutlineDragRef?.current || refs.dragRef.current || marquee
   );
+
+  const cancelScheduledHover = () => {
+    if (hoverRafId) cancelAnimationFrame(hoverRafId);
+    hoverRafId = 0;
+    pendingHover = null;
+  };
+
+  const clearHover = () => {
+    cancelScheduledHover();
+    const scene = refs.sceneRef.current;
+    if (scene?.hoverHighlightDecoId) {
+      hideHoverHighlight(scene);
+      onRenderRequest?.();
+    }
+    const canvas = refs.canvasViewRef?.current;
+    if (canvas && scene?.decorationInteractionEnabled && canvas.style.cursor === 'pointer') {
+      canvas.style.cursor = '';
+    }
+  };
+
+  const applyHoverMove = (position: StagePointerPosition): void => {
+    if (hasActivePointerOperation()) return;
+    const scene = refs.sceneRef.current;
+    if (!scene || !scene.decorationInteractionEnabled) return;
+
+    const hitId = hitTestStageDecoration(scene, refs.roleRef.current, position);
+    const canvas = refs.canvasViewRef?.current;
+    if (canvas) {
+      canvas.style.cursor = hitId ? 'pointer' : '';
+    }
+
+    const hoverDeco = hitId && !refs.selectedIdsRef.current.includes(hitId)
+      ? (scene.decorationsById?.get(hitId) ??
+        refs.roleRef.current.decorations.find((deco) => deco.id === hitId) ??
+        null)
+      : null;
+    const nextHoverId = hoverDeco?.id ?? null;
+    if (nextHoverId !== (scene.hoverHighlightDecoId ?? null)) {
+      syncHoverHighlight(scene, hoverDeco);
+      onRenderRequest?.();
+    }
+  };
+
+  const scheduleHoverUpdate = (event: FederatedPointerEvent): void => {
+    pendingHover = pointerPosition(event);
+    if (!hoverRafId) {
+      hoverRafId = requestAnimationFrame(() => {
+        hoverRafId = 0;
+        const position = pendingHover;
+        pendingHover = null;
+        if (position) applyHoverMove(position);
+      });
+    }
+  };
 
   const applyPointerMove = (position: StagePointerPosition): boolean => {
     if (marquee) {
@@ -112,10 +205,15 @@ export function createStagePointerHandlers(
   };
 
   const handlePointerDown = (event: FederatedPointerEvent) => {
+    clearHover();
+    const scene = refs.sceneRef.current;
+    const isPassThroughTarget =
+      event.target === event.currentTarget ||
+      isUnselectedReferenceImageTarget(scene, refs.selectedReferenceImageIdRef.current, event.target);
     pointerDown = {
       x: event.global.x,
       y: event.global.y,
-      emptyStageTarget: event.target === event.currentTarget
+      emptyStageTarget: isPassThroughTarget
     };
 
     if (refs.brushFillRef.current.active) {
@@ -130,25 +228,15 @@ export function createStagePointerHandlers(
       return;
     }
 
-    const scene = refs.sceneRef.current;
     if (!scene || !scene.decorationInteractionEnabled) return;
 
     const additive = Boolean(event.shiftKey || event.ctrlKey || event.metaKey);
-    const canHitTestTarget =
-      event.target === event.currentTarget ||
-      (additive && event.target === scene.selectionDragController);
-    if (refs.dragRef.current || !canHitTestTarget) return;
+    if (refs.dragRef.current || !isPassThroughTarget) return;
 
     const local = scene.disguiseRoot.toLocal(event.global);
-    const hitId = hitTestDecorationAt(
-      ensureDecorationHitIndex(scene, refs.roleRef.current),
-      local.x,
-      local.y
-    );
+    const hitId = hitTestStageDecoration(scene, refs.roleRef.current, pointerPosition(event));
     if (!hitId) {
-      if (event.target === event.currentTarget) {
-        marquee = beginMarqueeSelection(local.x, local.y, additive);
-      }
+      marquee = beginMarqueeSelection(local.x, local.y, additive);
       return;
     }
 
@@ -182,11 +270,15 @@ export function createStagePointerHandlers(
       pointerDown.emptyStageTarget = false;
     }
 
-    if (schedulePointerMove(event) && pointerDown) {
-      pointerDown.emptyStageTarget = false;
-    } else if (!hasActivePointerOperation() && refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
-      if (updatePinOutlineHover(pointerPosition(event), refs)) {
-        onRenderRequest?.();
+    if (schedulePointerMove(event)) {
+      if (pointerDown) pointerDown.emptyStageTarget = false;
+    } else if (!hasActivePointerOperation()) {
+      if (refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
+        if (updatePinOutlineHover(pointerPosition(event), refs)) {
+          onRenderRequest?.();
+        }
+      } else if (refs.sceneRef.current?.decorationInteractionEnabled) {
+        scheduleHoverUpdate(event);
       }
     }
   };
@@ -217,11 +309,14 @@ export function createStagePointerHandlers(
   };
 
   const handleUp = (event: FederatedPointerEvent) => {
-    const shouldClearSelection = Boolean(
-      pointerDown?.emptyStageTarget &&
-      event.target === event.currentTarget &&
-      true
-    );
+    const isEmptyUpTarget =
+      event.target === event.currentTarget ||
+      isUnselectedReferenceImageTarget(
+        refs.sceneRef.current,
+        refs.selectedReferenceImageIdRef.current,
+        event.target
+      );
+    const shouldClearSelection = Boolean(pointerDown?.emptyStageTarget && isEmptyUpTarget);
     pointerDown = null;
 
     if (finishPointerOperation(event)) return;
@@ -236,10 +331,15 @@ export function createStagePointerHandlers(
     finishPointerOperation(event);
   };
 
+  const handlePointerLeave = () => {
+    clearHover();
+  };
+
   const dispose = () => {
     pointerDown = null;
     marquee = null;
     drawMarqueeSelectionBox(refs, null);
+    clearHover();
     if (pendingSelectRafId) cancelAnimationFrame(pendingSelectRafId);
     pendingSelectRafId = 0;
     cancelScheduledMove();
@@ -250,6 +350,7 @@ export function createStagePointerHandlers(
     handleMove,
     handleUp,
     handleUpOutside,
+    handlePointerLeave,
     dispose
   };
 }

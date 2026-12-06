@@ -137,6 +137,10 @@ export interface StageSceneState {
   selectionDragController: Container;
   selectionDragControllerGraphic: Graphics;
   selectionDragControllerVisuals: Container;
+  hoverHighlightOverlay?: Container;
+  hoverHighlightDecoId?: string | null;
+  hoverHighlightDisplayKey?: string;
+  hoverHighlightVisual?: Container | null;
   brushFillOverlay: Container;
   brushFillCommittedGraphic: Graphics;
   brushFillDraftGraphic: Graphics;

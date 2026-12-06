@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FederatedPointerEvent } from 'pixi.js';
-import type { BrushDrawState, DragState, StageRuntimeRefs } from './types';
+import type { BrushDrawState, DragState, StageRuntimeRefs, StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({
   appendBrushFillPoint: vi.fn(),
@@ -23,7 +23,8 @@ vi.mock('./dragInteractions', () => ({
 }));
 
 vi.mock('./stageOverlayVisuals', () => ({
-  getCachedControllerGlowFilter: vi.fn(() => ({}))
+  getCachedControllerGlowFilter: vi.fn(() => ({})),
+  getCachedHoverGlowFilter: vi.fn(() => ({ kind: 'hover-glow' }))
 }));
 
 vi.mock('./pixiVisuals', () => ({
@@ -387,5 +388,167 @@ describe('stage pointer interactions', () => {
     handlers.handleUp(pointerEvent(80, 80, stage, stage));
 
     expect(onSelectMultipleDecorations).toHaveBeenCalledWith(['deco-b', 'deco-a']);
+  });
+
+  it('switches selection when clicking a different deco while another is already selected', () => {
+    const refs = makeRuntimeRefs();
+    const onSelectDecoration = vi.fn();
+    refs.callbacksRef.current.onSelectDecoration = onSelectDecoration;
+    refs.selectedIdsRef.current = ['deco-a'];
+
+    const disguiseRoot = new Container();
+    disguiseRoot.toLocal = (pt) => pt as never;
+    const containerA = new Container();
+    containerA.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const containerB = new Container();
+    containerB.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const decoA = {
+      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
+      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoB = {
+      id: 'deco-b', code: 'c2', assetId: 'a2', name: 'B',
+      x: 15, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoDisplays = new Map([
+      ['deco-a', { container: containerA, displayKey: 'k1', transformKey: 't1' }],
+      ['deco-b', { container: containerB, displayKey: 'k2', transformKey: 't2' }]
+    ]);
+    refs.roleRef.current = { decorations: [decoB, decoA] } as never;
+    refs.sceneRef.current = {
+      disguiseRoot,
+      decorationInteractionEnabled: true,
+      decoDisplays,
+      decorationsById: new Map([['deco-a', decoA], ['deco-b', decoB]]),
+      decorationHitIndex: buildDecorationHitIndex([decoB, decoA], decoDisplays)
+    } as never;
+
+    const handlers = createStagePointerHandlers(refs);
+    const stage = {};
+    handlers.handlePointerDown(pointerEvent(15, 0, stage, stage));
+
+    expect(refs.selectedIdsRef.current).toEqual(['deco-b']);
+    expect(beginDecorationDrag).toHaveBeenCalledWith('deco-b', { x: 15, y: 0 }, disguiseRoot, refs, ['deco-b']);
+    raf.runNext();
+    expect(onSelectDecoration).toHaveBeenCalledWith('deco-b', false);
+  });
+
+  it('passes through unselected reference images to hit decos, while preserving selected reference image clicks', () => {
+    const refs = makeRuntimeRefs();
+    const onSelectDecoration = vi.fn();
+    refs.callbacksRef.current.onSelectDecoration = onSelectDecoration;
+    refs.selectedIdsRef.current = [];
+    refs.selectedReferenceImageIdRef.current = null;
+
+    const disguiseRoot = new Container();
+    disguiseRoot.toLocal = (pt) => pt as never;
+    const refContainer = new Container();
+    const decoContainer = new Container();
+    decoContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const deco = {
+      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
+      x: 30, y: 30, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoDisplays = new Map([['deco-a', { container: decoContainer, displayKey: 'k1', transformKey: 't1' }]]);
+    refs.roleRef.current = { decorations: [deco] } as never;
+    refs.sceneRef.current = {
+      disguiseRoot,
+      decorationInteractionEnabled: true,
+      decoDisplays,
+      decorationsById: new Map([['deco-a', deco]]),
+      referenceImageDisplays: new Map([['ref-1', { container: refContainer, sprite: {} as never, displayKey: 'img' }]]),
+      decorationHitIndex: buildDecorationHitIndex([deco], decoDisplays)
+    } as never;
+
+    const handlers = createStagePointerHandlers(refs);
+    const stage = {};
+
+    // Unselected reference image passes through to hit deco-a
+    handlers.handlePointerDown(pointerEvent(30, 30, refContainer, stage));
+    expect(beginDecorationDrag).toHaveBeenCalledWith('deco-a', { x: 30, y: 30 }, disguiseRoot, refs, ['deco-a']);
+    raf.runNext();
+    expect(onSelectDecoration).toHaveBeenCalledWith('deco-a', false);
+
+    // Selected reference image blocks deco hit-test and does not clear selection
+    vi.mocked(beginDecorationDrag).mockClear();
+    refs.selectedReferenceImageIdRef.current = 'ref-1';
+    handlers.handlePointerDown(pointerEvent(30, 30, refContainer, stage));
+    handlers.handleUp(pointerEvent(30, 30, refContainer, stage));
+    expect(beginDecorationDrag).not.toHaveBeenCalled();
+    expect(refs.callbacksRef.current.onClearSelection).not.toHaveBeenCalled();
+  });
+
+  it('updates hover highlight and pointer cursor on idle move and clears on leave', () => {
+    const refs = makeRuntimeRefs();
+    const fakeCanvas = { style: { cursor: '' } } as unknown as HTMLCanvasElement;
+    refs.canvasViewRef = { current: fakeCanvas };
+    refs.selectedIdsRef.current = ['deco-selected'];
+
+    const disguiseRoot = new Container();
+    disguiseRoot.toLocal = (pt) => pt as never;
+    const containerSelected = new Container();
+    containerSelected.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const containerOther = new Container();
+    containerOther.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const decoSelected = {
+      id: 'deco-selected', code: 'c1', assetId: 'a1', name: 'Sel',
+      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoOther = {
+      id: 'deco-other', code: 'c2', assetId: 'a2', name: 'Other',
+      x: 50, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoDisplays = new Map([
+      ['deco-selected', { container: containerSelected, displayKey: 'k1', transformKey: 't1' }],
+      ['deco-other', { container: containerOther, displayKey: 'k2', transformKey: 't2' }]
+    ]);
+    const hoverOverlay = new Container();
+    hoverOverlay.visible = false;
+    refs.roleRef.current = { decorations: [decoOther, decoSelected] } as never;
+    const scene = {
+      disguiseRoot,
+      decorationInteractionEnabled: true,
+      decoDisplays,
+      decorationsById: new Map([['deco-selected', decoSelected], ['deco-other', decoOther]]),
+      decorationHitIndex: buildDecorationHitIndex([decoOther, decoSelected], decoDisplays),
+      hoverHighlightOverlay: hoverOverlay,
+      hoverHighlightDecoId: null,
+      hoverHighlightDisplayKey: '',
+      hoverHighlightVisual: null,
+      failedTextures: new Set()
+    } as unknown as StageSceneState;
+    refs.sceneRef.current = scene;
+
+    const onRenderRequest = vi.fn();
+    const handlers = createStagePointerHandlers(refs, onRenderRequest);
+    const stage = {};
+
+    // Hovering unselected deco shows hover overlay + pointer cursor
+    handlers.handleMove(pointerEvent(50, 0, stage, stage));
+    raf.runNext();
+    expect(fakeCanvas.style.cursor).toBe('pointer');
+    expect(hoverOverlay.visible).toBe(true);
+    expect(scene.hoverHighlightDecoId).toBe('deco-other');
+    expect(onRenderRequest).toHaveBeenCalledTimes(1);
+
+    // Hovering already-selected deco keeps pointer cursor but hides blue hover overlay
+    handlers.handleMove(pointerEvent(0, 0, stage, stage));
+    raf.runNext();
+    expect(fakeCanvas.style.cursor).toBe('pointer');
+    expect(hoverOverlay.visible).toBe(false);
+    expect(scene.hoverHighlightDecoId).toBeNull();
+
+    // Moving to empty space clears pointer cursor
+    handlers.handleMove(pointerEvent(200, 200, stage, stage));
+    raf.runNext();
+    expect(fakeCanvas.style.cursor).toBe('');
+
+    // Re-hover then leave clears both cursor and overlay
+    handlers.handleMove(pointerEvent(50, 0, stage, stage));
+    raf.runNext();
+    expect(hoverOverlay.visible).toBe(true);
+    handlers.handlePointerLeave();
+    expect(hoverOverlay.visible).toBe(false);
+    expect(fakeCanvas.style.cursor).toBe('');
   });
 });

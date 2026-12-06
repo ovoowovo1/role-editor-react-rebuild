@@ -14,7 +14,12 @@ import {
   createDisguiseEntryDisplay
 } from './pixiVisuals';
 import type { StageSceneState } from './types';
-import { syncHeadLayerSelection, syncSelectionDragController } from './selectionControllerSync';
+import {
+  hideHoverHighlight,
+  syncHeadLayerSelection,
+  syncHoverHighlight,
+  syncSelectionDragController
+} from './selectionControllerSync';
 import { syncReferenceImageDisplayRecords } from './referenceImageVisuals';
 import { buildDecorationHitIndex, type DecorationHitIndex } from './decorationHitIndex';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
@@ -163,6 +168,7 @@ export function syncDisguiseChildOrder(
   // render above the role children while the original deco containers keep
   // their role-defined z-order.
   const fullOrder = orderedChildren.concat(
+    scene.hoverHighlightOverlay ? [scene.hoverHighlightOverlay] : [],
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
     scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
@@ -186,6 +192,9 @@ export function setDecorationInteractionEnabled(
 ): void {
   if (scene.decorationInteractionEnabled === enabled) return;
   scene.decorationInteractionEnabled = enabled;
+  if (!enabled) {
+    hideHoverHighlight(scene);
+  }
   for (const { container } of scene.referenceImageDisplays?.values?.() ?? []) {
     container.eventMode = enabled ? 'static' : 'none';
     container.cursor = enabled ? 'pointer' : 'default';
@@ -200,7 +209,9 @@ export function ensureDecorationHitIndex(
     scene.decorationHitIndex = buildDecorationHitIndex(
       role.decorations,
       scene.decoDisplays,
-      scene.layerOrder
+      scene.layerOrder,
+      undefined,
+      clampedHeadLayerIndex(role)
     );
   }
   return scene.decorationHitIndex;
@@ -301,6 +312,10 @@ export function syncDecorationDisplayRecords(
     orderCache.delete(scene);
   }
   scene.decorationHitIndex = null;
+  if (scene.hoverHighlightDecoId) {
+    const hovered = decorationsById.get(scene.hoverHighlightDecoId) ?? null;
+    syncHoverHighlight(scene, hovered);
+  }
   displaySyncCache.set(scene, { decorations: role.decorations, pending });
 }
 

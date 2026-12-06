@@ -20,3 +20,15 @@ export function createDecoSelectionGlowFilter(options: DecoSelectionGlowFilterOp
     alpha: 1
   });
 }
+
+export function createDecoHoverGlowFilter(): GlowFilter {
+  return new GlowFilter({
+    distance: 3,
+    outerStrength: 2.5,
+    innerStrength: 0,
+    color: 0x38bdf8,
+    quality: 1,
+    knockout: true,
+    alpha: 0.9
+  });
+}

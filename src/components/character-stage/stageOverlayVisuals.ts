@@ -6,14 +6,20 @@ import {
   samplePinOutlineBoundary
 } from '../../lib/conversion/pinOutlineGeometry';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
-import { createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
+import { createDecoHoverGlowFilter, createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
 import type { PinOutlineStageState } from './types';
 
 let cachedControllerGlowFilter: ReturnType<typeof createDecoSelectionGlowFilter> | null = null;
+let cachedHoverGlowFilter: ReturnType<typeof createDecoHoverGlowFilter> | null = null;
 
 export function getCachedControllerGlowFilter(): ReturnType<typeof createDecoSelectionGlowFilter> {
   if (!cachedControllerGlowFilter) cachedControllerGlowFilter = createDecoSelectionGlowFilter({ knockout: true });
   return cachedControllerGlowFilter;
+}
+
+export function getCachedHoverGlowFilter(): ReturnType<typeof createDecoHoverGlowFilter> {
+  if (!cachedHoverGlowFilter) cachedHoverGlowFilter = createDecoHoverGlowFilter();
+  return cachedHoverGlowFilter;
 }
 
 interface BrushFillOverlayScene {

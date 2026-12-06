@@ -1,33 +1,26 @@
-import { Container, Rectangle } from 'pixi.js';
+import type { Container } from 'pixi.js';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import { clamp } from '../../lib/math';
 import {
   decorationDisplayKey,
-  mergeBounds,
-  pointBounds,
   selectionControllerPosition,
-  selectionDragHitRect,
   selectionDragVisualKey,
-  shouldUsePointBoundsForSelection,
-  type LocalBounds
+  shouldUsePointBoundsForSelection
 } from '../../lib/stage/characterStageHelpers';
-import { createDecorationVisual } from './pixiVisuals';
-import { getCachedControllerGlowFilter } from './stageOverlayVisuals';
+import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
+import { getCachedControllerGlowFilter, getCachedHoverGlowFilter } from './stageOverlayVisuals';
 import type { StageSceneState } from './types';
-import { directDisplayTransformInRoot, getDisplayRootPosition } from './sceneGeometry';
 
-interface StablePointSelection {
+interface StableSelectionOverlay {
   selected: readonly DecorationLayer[];
   controller: Container;
   targetId: string;
   centerX: number;
   centerY: number;
-  hitArea: Rectangle;
-  hitRect: { x: number; y: number; width: number; height: number };
 }
 
-const stablePointSelections = new WeakMap<StageSceneState, StablePointSelection>();
+const stableSelectionOverlays = new WeakMap<StageSceneState, StableSelectionOverlay>();
 
 function sameOrderedSelection(
   previous: readonly DecorationLayer[],
@@ -40,73 +33,21 @@ function sameOrderedSelection(
   return true;
 }
 
-function containerBoundsInRoot(container: Container, root: Container): LocalBounds {
-  const localBounds = container.getLocalBounds();
-  if (
-    !Number.isFinite(localBounds.width) ||
-    !Number.isFinite(localBounds.height) ||
-    localBounds.width <= 0 ||
-    localBounds.height <= 0
-  ) {
-    const position = getDisplayRootPosition(container, root);
-    return pointBounds(position.x, position.y);
-  }
-
-  let bounds: LocalBounds | null = null;
-  const corners = [
-    { x: localBounds.x, y: localBounds.y },
-    { x: localBounds.x + localBounds.width, y: localBounds.y },
-    { x: localBounds.x + localBounds.width, y: localBounds.y + localBounds.height },
-    { x: localBounds.x, y: localBounds.y + localBounds.height }
-  ];
-
-  const direct = directDisplayTransformInRoot(container, root);
-  for (const corner of corners) {
-    const local = direct ? direct.apply(corner) : root.toLocal(container.toGlobal(corner));
-    bounds = mergeBounds(bounds, {
-      minX: local.x,
-      minY: local.y,
-      maxX: local.x,
-      maxY: local.y
-    });
-  }
-
-  return bounds ?? pointBounds(container.x, container.y);
-}
-
 export function hideSelectionDragController(scene: StageSceneState): void {
-  stablePointSelections.delete(scene);
+  stableSelectionOverlays.delete(scene);
   scene.selectionDragTargetId = null;
   scene.selectionDragVisualKey = '';
   scene.selectionDragVisualsById.clear();
   scene.selectionDragVisualDisplayKeysById.clear();
   scene.selectionDragController.visible = false;
   scene.selectionDragController.eventMode = 'none';
+  scene.selectionDragController.cursor = 'default';
   scene.selectionDragController.hitArea = null;
   scene.selectionDragController.filters = null;
   scene.selectionDragControllerGraphic.clear();
   scene.selectionDragControllerVisuals.removeChildren().forEach((child) => {
     if (!child.destroyed) child.destroy({ children: true });
   });
-}
-
-function selectionBounds(scene: StageSceneState, selectedDecorations: DecorationLayer[]): LocalBounds | null {
-  let bounds: LocalBounds | null = null;
-
-  if (shouldUsePointBoundsForSelection(selectedDecorations.length)) {
-    for (const deco of selectedDecorations) {
-      bounds = mergeBounds(bounds, pointBounds(deco.x, deco.y));
-    }
-    return bounds;
-  }
-
-  for (const deco of selectedDecorations) {
-    const record = scene.decoDisplays.get(deco.id);
-    if (!record) continue;
-    bounds = mergeBounds(bounds, containerBoundsInRoot(record.container, scene.disguiseRoot));
-  }
-
-  return bounds;
 }
 
 function replaceControllerVisualOrder(root: Container, visuals: Container[]): void {
@@ -187,19 +128,19 @@ export function syncSelectionDragController(
     return;
   }
 
-  // A large overlay uses only immutable layer coordinates for its bounds.
-  // Small selections still need actual Pixi bounds, which can change when a
-  // texture becomes ready without a new layer object.
-  const previous = stablePointSelections.get(scene);
+  const previous = stableSelectionOverlays.get(scene);
   const controller = scene.selectionDragController;
-  if (previous && previous.controller === controller && controller.visible &&
-    controller.eventMode === 'static' && controller.cursor === 'pointer' &&
+  if (
+    previous &&
+    previous.controller === controller &&
+    controller.visible &&
+    controller.eventMode === 'none' &&
+    controller.hitArea === null &&
     scene.selectionDragTargetId === previous.targetId &&
-    controller.position.x === previous.centerX && controller.position.y === previous.centerY &&
-    controller.hitArea === previous.hitArea &&
-    previous.hitArea.x === previous.hitRect.x && previous.hitArea.y === previous.hitRect.y &&
-    previous.hitArea.width === previous.hitRect.width && previous.hitArea.height === previous.hitRect.height &&
-    sameOrderedSelection(previous.selected, selectedDecorations)) {
+    controller.position.x === previous.centerX &&
+    controller.position.y === previous.centerY &&
+    sameOrderedSelection(previous.selected, selectedDecorations)
+  ) {
     return;
   }
 
@@ -210,44 +151,89 @@ export function syncSelectionDragController(
     return;
   }
 
-  const bounds = selectionBounds(scene, visibleSelections);
-  if (!bounds) {
-    hideSelectionDragController(scene);
-    return;
-  }
-
   const center = selectionControllerPosition(visibleSelections);
-  const hitRect = selectionDragHitRect(bounds, center.x, center.y);
-  const hitArea = new Rectangle(hitRect.x, hitRect.y, hitRect.width, hitRect.height);
 
   scene.selectionDragTargetId = target.id;
-  scene.selectionDragController.position.set(center.x, center.y);
-  scene.selectionDragController.visible = true;
-  scene.selectionDragController.eventMode = 'static';
-  scene.selectionDragController.cursor = 'pointer';
-  scene.selectionDragController.hitArea = hitArea;
-  scene.selectionDragController.filters = [getCachedControllerGlowFilter()];
+  controller.position.set(center.x, center.y);
+  controller.visible = true;
+  // Purely visual selection glow overlay: stage-level pixel hit-testing handles all clicks.
+  controller.eventMode = 'none';
+  controller.cursor = 'default';
+  controller.hitArea = null;
+  controller.filters = [getCachedControllerGlowFilter()];
   syncSelectionDragControllerVisuals(scene, visibleSelections, center.x, center.y);
   scene.selectionDragControllerGraphic.clear();
-  scene.selectionDragControllerGraphic.beginFill(0x000000, 0.001);
-  scene.selectionDragControllerGraphic.drawRect(hitArea.x, hitArea.y, hitArea.width, hitArea.height);
-  scene.selectionDragControllerGraphic.endFill();
 
   if (shouldUsePointBoundsForSelection(visibleSelections.length)) {
-    stablePointSelections.set(scene, {
-      // The filtered array is privately owned and exactly matches the input
-      // order if no layers were hidden. Otherwise snapshot the full selection.
+    stableSelectionOverlays.set(scene, {
       selected: visibleSelections.length === selectedDecorations.length ? visibleSelections : selectedDecorations.slice(),
       controller,
       targetId: target.id,
       centerX: center.x,
-      centerY: center.y,
-      hitArea,
-      hitRect
+      centerY: center.y
     });
   } else {
-    stablePointSelections.delete(scene);
+    stableSelectionOverlays.delete(scene);
   }
+}
+
+export function hideHoverHighlight(scene: StageSceneState): void {
+  const overlay = scene.hoverHighlightOverlay;
+  if (!overlay) {
+    scene.hoverHighlightDecoId = null;
+    return;
+  }
+  scene.hoverHighlightDecoId = null;
+  scene.hoverHighlightDisplayKey = '';
+  overlay.visible = false;
+  overlay.eventMode = 'none';
+  overlay.filters = null;
+  if (scene.hoverHighlightVisual) {
+    if (scene.hoverHighlightVisual.parent === overlay) {
+      overlay.removeChild(scene.hoverHighlightVisual);
+    }
+    if (!scene.hoverHighlightVisual.destroyed) {
+      scene.hoverHighlightVisual.destroy({ children: true });
+    }
+    scene.hoverHighlightVisual = null;
+  }
+}
+
+export function syncHoverHighlight(
+  scene: StageSceneState,
+  deco: DecorationLayer | null
+): void {
+  const overlay = scene.hoverHighlightOverlay;
+  if (!overlay) return;
+  if (!deco || deco.visible === false || deco.opacity <= 0) {
+    hideHoverHighlight(scene);
+    return;
+  }
+
+  const displayKey = decorationDisplayKey(deco);
+  let visual = scene.hoverHighlightVisual ?? null;
+  if (!visual || visual.destroyed || scene.hoverHighlightDisplayKey !== displayKey) {
+    if (visual) {
+      if (visual.parent === overlay) overlay.removeChild(visual);
+      if (!visual.destroyed) visual.destroy({ children: true });
+    }
+    visual = createDecorationVisual(deco, scene.failedTextures);
+    if (!visual) {
+      hideHoverHighlight(scene);
+      return;
+    }
+    visual.eventMode = 'none';
+    visual.cursor = 'default';
+    overlay.addChild(visual);
+    scene.hoverHighlightVisual = visual;
+    scene.hoverHighlightDisplayKey = displayKey;
+  }
+
+  applyDecorationDisplayTransform(visual, deco);
+  overlay.eventMode = 'none';
+  overlay.filters = [getCachedHoverGlowFilter()];
+  overlay.visible = true;
+  scene.hoverHighlightDecoId = deco.id;
 }
 
 export function syncHeadLayerSelection(

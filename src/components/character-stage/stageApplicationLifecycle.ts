@@ -32,7 +32,8 @@ export function requestStageRender(app: Application | null | undefined): void {
 
 export function ensureRenderWhenTexturesLoad(
   app: Application | null | undefined,
-  urls: readonly string[]
+  urls: readonly string[],
+  onTextureLoaded?: () => void
 ): () => void {
   if (!app || app.stage?.destroyed || !urls.length) return () => {};
   const cleanups: Array<() => void> = [];
@@ -40,7 +41,10 @@ export function ensureRenderWhenTexturesLoad(
     if (!url) continue;
     const baseTexture = Texture.from(url).baseTexture;
     if (baseTexture.valid) continue;
-    const onReady = () => requestStageRender(app);
+    const onReady = () => {
+      onTextureLoaded?.();
+      requestStageRender(app);
+    };
     baseTexture.once('loaded', onReady);
     baseTexture.once('update', onReady);
     cleanups.push(() => {

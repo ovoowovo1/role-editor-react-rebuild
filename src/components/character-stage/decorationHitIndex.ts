@@ -1,12 +1,41 @@
 import type { Container } from 'pixi.js';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import { displayTransformPatchForDecoration } from '../../lib/stage/characterStageHelpers';
+import {
+  ALPHA_HIT_THRESHOLD,
+  computeShapesTightLocalBounds,
+  extractContainerSpriteShapes,
+  sampleShapesAlphaAt,
+  type AlphaSampler,
+  type SpriteHitShape
+} from './atlasAlphaMap';
+import { directDisplayTransformInRoot } from './sceneGeometry';
 import type { DecoDisplayRecord } from './types';
 
 const DEFAULT_CELL_SIZE = 32;
 const MAX_COVERED_CELLS_PER_ENTRY = 64;
 const FALLBACK_HALF_EXTENT = 8;
 const DET_EPSILON = 1e-12;
+
+const RING_1_OFFSETS: readonly (readonly [number, number])[] = [
+  [0.5, 0],
+  [-0.5, 0],
+  [0, 0.5],
+  [0, -0.5]
+];
+
+const DIAG = Math.SQRT1_2;
+const RING_2_OFFSETS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [DIAG, DIAG],
+  [0, 1],
+  [-DIAG, DIAG],
+  [-1, 0],
+  [-DIAG, -DIAG],
+  [0, -1],
+  [DIAG, -DIAG]
+];
 
 export interface DecorationHitEntry {
   id: string;
@@ -26,6 +55,7 @@ export interface DecorationHitEntry {
   localMinY: number;
   localMaxX: number;
   localMaxY: number;
+  shapes: readonly SpriteHitShape[] | null;
 }
 
 export interface DecorationHitIndex {
@@ -33,6 +63,27 @@ export interface DecorationHitIndex {
   rows: Map<number, Map<number, DecorationHitEntry[]>>;
   wideEntries: DecorationHitEntry[];
   entriesById: Map<string, DecorationHitEntry>;
+  headOrderIndex: number;
+}
+
+export interface StageHeadOccluder {
+  containsOpaquePoint(x: number, y: number, alphaSampler?: AlphaSampler): boolean;
+}
+
+export interface DecorationHitTestOptions {
+  toleranceRadius?: number;
+  headOccluder?: StageHeadOccluder | null;
+  alphaSampler?: AlphaSampler;
+}
+
+interface CachedDisplayShape {
+  shapes: readonly SpriteHitShape[];
+  localBounds: {
+    localMinX: number;
+    localMinY: number;
+    localMaxX: number;
+    localMaxY: number;
+  } | null;
 }
 
 function localBoundsForContainer(container: Container): {
@@ -65,12 +116,74 @@ function localBoundsForContainer(container: Container): {
   };
 }
 
+export function createHeadOccluder(
+  headLayerClip: Container | null | undefined,
+  disguiseRoot: Container
+): StageHeadOccluder | null {
+  if (!headLayerClip || headLayerClip.visible === false || headLayerClip.alpha <= 0) {
+    return null;
+  }
+  const shapes = extractContainerSpriteShapes(headLayerClip);
+  if (!shapes.length) return null;
+
+  const localBounds = computeShapesTightLocalBounds(shapes);
+  if (!localBounds) return null;
+
+  let matrix = directDisplayTransformInRoot(headLayerClip, disguiseRoot);
+  if (!matrix) {
+    headLayerClip.transform.updateLocalTransform();
+    matrix = headLayerClip.transform.localTransform;
+  }
+  const { a, b, c, d, tx, ty } = matrix;
+  const det = a * d - b * c;
+  if (Math.abs(det) <= DET_EPSILON) return null;
+
+  const { localMinX, localMinY, localMaxX, localMaxY } = localBounds;
+  const x0 = a * localMinX + c * localMinY + tx;
+  const y0 = b * localMinX + d * localMinY + ty;
+  const x1 = a * localMaxX + c * localMinY + tx;
+  const y1 = b * localMaxX + d * localMinY + ty;
+  const x2 = a * localMinX + c * localMaxY + tx;
+  const y2 = b * localMinX + d * localMaxY + ty;
+  const x3 = a * localMaxX + c * localMaxY + tx;
+  const y3 = b * localMaxX + d * localMaxY + ty;
+
+  const minX = Math.min(x0, x1, x2, x3);
+  const minY = Math.min(y0, y1, y2, y3);
+  const maxX = Math.max(x0, x1, x2, x3);
+  const maxY = Math.max(y0, y1, y2, y3);
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+    return null;
+  }
+
+  return {
+    containsOpaquePoint(x: number, y: number, alphaSampler?: AlphaSampler): boolean {
+      if (x < minX || x > maxX || y < minY || y > maxY) return false;
+      const dx = x - tx;
+      const dy = y - ty;
+      const localX = (d * dx - c * dy) / det;
+      const localY = (-b * dx + a * dy) / det;
+      if (
+        localX < localMinX ||
+        localX > localMaxX ||
+        localY < localMinY ||
+        localY > localMaxY
+      ) {
+        return false;
+      }
+      const alpha = sampleShapesAlphaAt(shapes, localX, localY, alphaSampler);
+      return alpha !== null && alpha >= ALPHA_HIT_THRESHOLD;
+    }
+  };
+}
+
 export function createDecorationHitEntry(
   deco: DecorationLayer,
   record: DecoDisplayRecord,
-  orderIndex: number
+  orderIndex: number,
+  sharedShapeCache?: Map<string, CachedDisplayShape>
 ): DecorationHitEntry | null {
-  if (!deco.visible || deco.opacity <= 0) return null;
+  if (deco.visible === false || deco.opacity <= 0) return null;
 
   const patch = displayTransformPatchForDecoration(deco);
   const cos = Math.cos(patch.rotationRadians);
@@ -82,7 +195,37 @@ export function createDecorationHitEntry(
   const det = a * d - b * c;
   if (Math.abs(det) <= DET_EPSILON) return null;
 
-  const { localMinX, localMinY, localMaxX, localMaxY } = localBoundsForContainer(record.container);
+  let shapes: readonly SpriteHitShape[] | null = null;
+  let localBounds: {
+    localMinX: number;
+    localMinY: number;
+    localMaxX: number;
+    localMaxY: number;
+  };
+
+  const hasChildren = Boolean(record.container.children && record.container.children.length > 0);
+  const cacheKey = hasChildren && record.displayKey ? record.displayKey : '';
+  const cached = cacheKey ? sharedShapeCache?.get(cacheKey) : undefined;
+  if (cached) {
+    if (!cached.localBounds) return null;
+    shapes = cached.shapes.length ? cached.shapes : null;
+    localBounds = cached.localBounds;
+  } else {
+    const extracted = hasChildren ? extractContainerSpriteShapes(record.container) : [];
+    if (extracted.length > 0) {
+      const tight = computeShapesTightLocalBounds(extracted);
+      if (cacheKey) {
+        sharedShapeCache?.set(cacheKey, { shapes: extracted, localBounds: tight });
+      }
+      if (!tight) return null;
+      shapes = extracted;
+      localBounds = tight;
+    } else {
+      localBounds = localBoundsForContainer(record.container);
+    }
+  }
+
+  const { localMinX, localMinY, localMaxX, localMaxY } = localBounds;
   const x0 = a * localMinX + c * localMinY + patch.x;
   const y0 = b * localMinX + d * localMinY + patch.y;
   const x1 = a * localMaxX + c * localMinY + patch.x;
@@ -117,7 +260,8 @@ export function createDecorationHitEntry(
     localMinX,
     localMinY,
     localMaxX,
-    localMaxY
+    localMaxY,
+    shapes
   };
 }
 
@@ -158,89 +302,257 @@ export function buildDecorationHitIndex(
   decorations: readonly DecorationLayer[],
   decoDisplays: ReadonlyMap<string, DecoDisplayRecord>,
   layerOrder?: readonly string[],
-  cellSize = DEFAULT_CELL_SIZE
+  cellSize = DEFAULT_CELL_SIZE,
+  headLayerIndex?: number
 ): DecorationHitIndex {
-  const index: DecorationHitIndex = {
-    cellSize: Math.max(1, cellSize),
-    rows: new Map(),
-    wideEntries: [],
-    entriesById: new Map()
-  };
-
   const orderById = new Map<string, number>();
+  const hasExplicitOrder = Boolean(layerOrder?.length);
   if (layerOrder?.length) {
     for (let i = 0; i < layerOrder.length; i += 1) {
       orderById.set(layerOrder[i], i);
     }
   }
 
+  const hasFallbackHeadIndex = !hasExplicitOrder && headLayerIndex !== undefined && Number.isFinite(headLayerIndex);
+  const clampedHead = hasFallbackHeadIndex
+    ? Math.max(0, Math.min(decorations.length, Math.round(headLayerIndex!)))
+    : -1;
+  const headOrderIndex = hasExplicitOrder
+    ? (orderById.get(HEAD_LAYER_ID) ?? -Infinity)
+    : hasFallbackHeadIndex
+      ? decorations.length - clampedHead
+      : -Infinity;
+
+  const index: DecorationHitIndex = {
+    cellSize: Math.max(1, cellSize),
+    rows: new Map(),
+    wideEntries: [],
+    entriesById: new Map(),
+    headOrderIndex
+  };
+
+  const sharedShapeCache = new Map<string, CachedDisplayShape>();
+
   for (let i = 0; i < decorations.length; i += 1) {
     const deco = decorations[i];
     const record = decoDisplays.get(deco.id);
     if (!record) continue;
     // Canonical decoration array is top-first when no explicit layerOrder exists.
-    const orderIndex = orderById.get(deco.id) ?? (decorations.length - 1 - i);
-    const entry = createDecorationHitEntry(deco, record, orderIndex);
+    const fallbackOrder = hasFallbackHeadIndex
+      ? (i < clampedHead ? decorations.length - i : decorations.length - 1 - i)
+      : (decorations.length - 1 - i);
+    const orderIndex = orderById.get(deco.id) ?? fallbackOrder;
+    const entry = createDecorationHitEntry(deco, record, orderIndex, sharedShapeCache);
     if (entry) insertEntry(index, entry);
   }
 
   return index;
 }
 
-function entryContainsPoint(entry: DecorationHitEntry, x: number, y: number): boolean {
+function entryContainsOrientedPoint(
+  entry: DecorationHitEntry,
+  x: number,
+  y: number
+): { localX: number; localY: number } | null {
   if (x < entry.minX || x > entry.maxX || y < entry.minY || y > entry.maxY) {
-    return false;
+    return null;
   }
   const dx = x - entry.tx;
   const dy = y - entry.ty;
   const localX = (entry.d * dx - entry.c * dy) / entry.det;
   const localY = (-entry.b * dx + entry.a * dy) / entry.det;
-  return (
-    localX >= entry.localMinX &&
-    localX <= entry.localMaxX &&
-    localY >= entry.localMinY &&
-    localY <= entry.localMaxY
-  );
+  if (
+    localX < entry.localMinX ||
+    localX > entry.localMaxX ||
+    localY < entry.localMinY ||
+    localY > entry.localMaxY
+  ) {
+    return null;
+  }
+  return { localX, localY };
 }
 
-/**
- * Returns the topmost visible decoration ID at `(x, y)` in `disguiseRoot`
- * local coordinates, or `null` if no decoration is under the point.
- */
-export function hitTestDecorationAt(
-  index: DecorationHitIndex | null | undefined,
+function entryHitsPoint(
+  entry: DecorationHitEntry,
+  x: number,
+  y: number,
+  alphaSampler?: AlphaSampler
+): boolean {
+  const local = entryContainsOrientedPoint(entry, x, y);
+  if (!local) return false;
+  if (!entry.shapes || entry.shapes.length === 0) return true;
+  const alpha = sampleShapesAlphaAt(entry.shapes, local.localX, local.localY, alphaSampler);
+  return alpha === null ? true : alpha >= ALPHA_HIT_THRESHOLD;
+}
+
+function collectPointCandidates(
+  index: DecorationHitIndex,
   x: number,
   y: number
-): string | null {
-  if (!index || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-
-  let bestId: string | null = null;
-  let bestOrder = -Infinity;
-
+): DecorationHitEntry[] {
+  const candidates: DecorationHitEntry[] = [];
   const cellX = Math.floor(x / index.cellSize);
   const cellY = Math.floor(y / index.cellSize);
   const bucket = index.rows.get(cellY)?.get(cellX);
   if (bucket) {
     for (let i = 0; i < bucket.length; i += 1) {
       const entry = bucket[i];
-      if (entry.orderIndex <= bestOrder) continue;
-      if (entryContainsPoint(entry, x, y)) {
-        bestOrder = entry.orderIndex;
-        bestId = entry.id;
+      if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY) {
+        candidates.push(entry);
+      }
+    }
+  }
+  for (let i = 0; i < index.wideEntries.length; i += 1) {
+    const entry = index.wideEntries[i];
+    if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY) {
+      candidates.push(entry);
+    }
+  }
+  if (candidates.length > 1) {
+    candidates.sort((a, b) => b.orderIndex - a.orderIndex);
+  }
+  return candidates;
+}
+
+function collectBoxCandidates(
+  index: DecorationHitIndex,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+  minOrderIndex: number
+): DecorationHitEntry[] {
+  const minCellX = Math.floor(left / index.cellSize);
+  const maxCellX = Math.floor(right / index.cellSize);
+  const minCellY = Math.floor(top / index.cellSize);
+  const maxCellY = Math.floor(bottom / index.cellSize);
+
+  const seen = new Set<string>();
+  const candidates: DecorationHitEntry[] = [];
+
+  for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+    const row = index.rows.get(cellY);
+    if (!row) continue;
+    for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+      const bucket = row.get(cellX);
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i += 1) {
+        const entry = bucket[i];
+        if (entry.orderIndex < minOrderIndex || seen.has(entry.id)) continue;
+        if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
+        seen.add(entry.id);
+        candidates.push(entry);
       }
     }
   }
 
   for (let i = 0; i < index.wideEntries.length; i += 1) {
     const entry = index.wideEntries[i];
-    if (entry.orderIndex <= bestOrder) continue;
-    if (entryContainsPoint(entry, x, y)) {
-      bestOrder = entry.orderIndex;
-      bestId = entry.id;
+    if (entry.orderIndex < minOrderIndex || seen.has(entry.id)) continue;
+    if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
+    seen.add(entry.id);
+    candidates.push(entry);
+  }
+
+  if (candidates.length > 1) {
+    candidates.sort((a, b) => b.orderIndex - a.orderIndex);
+  }
+  return candidates;
+}
+
+function findRingHit(
+  candidates: readonly DecorationHitEntry[],
+  x: number,
+  y: number,
+  radius: number,
+  offsets: readonly (readonly [number, number])[],
+  headOrderIndex: number,
+  headOccluder: StageHeadOccluder | null | undefined,
+  alphaSampler: AlphaSampler | undefined
+): string | null {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const entry = candidates[i];
+    const behindHead = Boolean(headOccluder && entry.orderIndex < headOrderIndex);
+    for (let j = 0; j < offsets.length; j += 1) {
+      const sx = x + offsets[j][0] * radius;
+      const sy = y + offsets[j][1] * radius;
+      if (!entryHitsPoint(entry, sx, sy, alphaSampler)) continue;
+      if (behindHead && headOccluder!.containsOpaquePoint(sx, sy, alphaSampler)) continue;
+      return entry.id;
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns the topmost visible decoration ID at `(x, y)` in `disguiseRoot`
+ * local coordinates, or `null` if no decoration is under the point.
+ *
+ * Pass 1 checks exact pixel alpha (respecting head layer occlusion).
+ * Pass 2 (optional `toleranceRadius`) checks nearby pixels only when Pass 1 misses.
+ */
+export function hitTestDecorationAt(
+  index: DecorationHitIndex | null | undefined,
+  x: number,
+  y: number,
+  options?: DecorationHitTestOptions
+): string | null {
+  if (!index || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+
+  const headOccluder = options?.headOccluder;
+  const alphaSampler = options?.alphaSampler;
+  let headOccludedAtCenter: boolean | null = null;
+
+  const checkHeadAtCenter = (): boolean => {
+    if (!headOccluder) return false;
+    if (headOccludedAtCenter === null) {
+      headOccludedAtCenter = headOccluder.containsOpaquePoint(x, y, alphaSampler);
+    }
+    return headOccludedAtCenter;
+  };
+
+  // Pass 1: exact pixel hit in top-to-bottom painter order.
+  const candidates = collectPointCandidates(index, x, y);
+  for (let i = 0; i < candidates.length; i += 1) {
+    const entry = candidates[i];
+    if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) {
+      break;
+    }
+    if (entryHitsPoint(entry, x, y, alphaSampler)) {
+      return entry.id;
     }
   }
 
-  return bestId;
+  // Pass 2: small screen-space forgiveness radius when clicking in empty space near thin/tiny decos.
+  const radius = options?.toleranceRadius ?? 0;
+  if (!Number.isFinite(radius) || radius <= 0) return null;
+
+  const minOrder = headOccluder && checkHeadAtCenter() ? index.headOrderIndex : -Infinity;
+  const nearby = collectBoxCandidates(index, x - radius, y - radius, x + radius, y + radius, minOrder);
+  if (!nearby.length) return null;
+
+  const ring1Hit = findRingHit(
+    nearby,
+    x,
+    y,
+    radius,
+    RING_1_OFFSETS,
+    index.headOrderIndex,
+    headOccluder,
+    alphaSampler
+  );
+  if (ring1Hit) return ring1Hit;
+
+  return findRingHit(
+    nearby,
+    x,
+    y,
+    radius,
+    RING_2_OFFSETS,
+    index.headOrderIndex,
+    headOccluder,
+    alphaSampler
+  );
 }
 
 /**

@@ -6,21 +6,33 @@ import { makeDecorationLayer } from '../../test/roleFixtures';
 import type { StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({
+  applyDecorationDisplayTransform: vi.fn((wrapper: Container, deco: { x: number; y: number; rotation: number; scaleX: number; scaleY: number; opacity: number; visible: boolean }) => {
+    wrapper.position.set(deco.x, deco.y);
+    wrapper.rotation = (deco.rotation * Math.PI) / 180;
+    wrapper.scale.set(deco.scaleX, deco.scaleY);
+    wrapper.alpha = deco.opacity;
+    wrapper.visible = deco.visible !== false;
+  }),
   createDecorationVisual: vi.fn(() => new Container()),
-  getCachedControllerGlowFilter: vi.fn(() => ({ kind: 'controller-selection-filter' }))
+  getCachedControllerGlowFilter: vi.fn(() => ({ kind: 'controller-selection-filter' })),
+  getCachedHoverGlowFilter: vi.fn(() => ({ kind: 'hover-highlight-filter' }))
 }));
 
 vi.mock('./pixiVisuals', () => ({
+  applyDecorationDisplayTransform: mocks.applyDecorationDisplayTransform,
   createDecorationVisual: mocks.createDecorationVisual
 }));
 
 vi.mock('./stageOverlayVisuals', () => ({
-  getCachedControllerGlowFilter: mocks.getCachedControllerGlowFilter
+  getCachedControllerGlowFilter: mocks.getCachedControllerGlowFilter,
+  getCachedHoverGlowFilter: mocks.getCachedHoverGlowFilter
 }));
 
 import {
+  hideHoverHighlight,
   hideSelectionDragController,
   syncHeadLayerSelection,
+  syncHoverHighlight,
   syncSelectionDragController,
   syncSelectionDragControllerVisuals
 } from './selectionControllerSync';
@@ -30,6 +42,10 @@ function makeScene(): StageSceneState {
     selectionDragController: new Container(),
     selectionDragControllerGraphic: { clear: vi.fn(), beginFill: vi.fn(), drawRect: vi.fn(), endFill: vi.fn() },
     selectionDragControllerVisuals: new Container(),
+    hoverHighlightOverlay: new Container(),
+    hoverHighlightDecoId: null,
+    hoverHighlightDisplayKey: '',
+    hoverHighlightVisual: null,
     selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),
     selectionDragVisualDisplayKeysById: new Map(),
@@ -55,24 +71,30 @@ describe('selection controller visuals', () => {
     );
   }
 
-  it('skips an unchanged large point-bounds overlay but rerenders transformed and reordered inputs', () => {
+  it('keeps selectionDragController visual-only and skips unchanged large overlays', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
     syncSelectionDragController(scene, selected, false);
+    const clear = scene.selectionDragControllerGraphic.clear;
     const draw = scene.selectionDragControllerGraphic.drawRect;
-    const originalHitArea = scene.selectionDragController.hitArea;
-    syncSelectionDragController(scene, selected.slice(), false);
 
-    expect(draw).toHaveBeenCalledOnce();
-    expect(scene.selectionDragController.hitArea).toBe(originalHitArea);
+    expect(scene.selectionDragController.visible).toBe(true);
+    expect(scene.selectionDragController.eventMode).toBe('none');
+    expect(scene.selectionDragController.hitArea).toBeNull();
+    expect(draw).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledOnce();
+
+    syncSelectionDragController(scene, selected.slice(), false);
+    expect(clear).toHaveBeenCalledOnce();
+
     const transformed = [{ ...selected[0], x: 250 }, ...selected.slice(1)];
     syncSelectionDragController(scene, transformed, false);
-    expect(draw).toHaveBeenCalledTimes(2);
+    expect(clear).toHaveBeenCalledTimes(2);
     expect(scene.selectionDragController.position.x).toBeCloseTo(60 + 250 / selected.length);
 
     const reordered = [...transformed].reverse();
     syncSelectionDragController(scene, reordered, false);
-    expect(draw).toHaveBeenCalledTimes(3);
+    expect(clear).toHaveBeenCalledTimes(3);
     expect(scene.selectionDragTargetId).toBe(reordered[0].id);
   });
 
@@ -80,12 +102,12 @@ describe('selection controller visuals', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
     syncSelectionDragController(scene, selected, false);
-    const draw = scene.selectionDragControllerGraphic.drawRect;
+    const clear = scene.selectionDragControllerGraphic.clear;
 
     selected[0] = { ...selected[0], x: 500 };
     syncSelectionDragController(scene, selected, false);
 
-    expect(draw).toHaveBeenCalledTimes(2);
+    expect(clear).toHaveBeenCalledTimes(2);
     expect(scene.selectionDragController.position.x).toBeCloseTo(60 + 500 / selected.length);
   });
 
@@ -93,56 +115,31 @@ describe('selection controller visuals', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
     const controller = scene.selectionDragController;
-    const draw = scene.selectionDragControllerGraphic.drawRect;
+    const clear = scene.selectionDragControllerGraphic.clear;
     syncSelectionDragController(scene, selected, false);
     const { x, y } = controller.position;
 
     controller.position.set(x + 50, y);
     syncSelectionDragController(scene, [...selected], false);
     expect(controller.position.x).toBe(x);
-    expect(draw).toHaveBeenCalledTimes(2);
+    expect(clear).toHaveBeenCalledTimes(2);
 
-    controller.eventMode = 'none';
+    controller.eventMode = 'static';
     syncSelectionDragController(scene, selected, false);
-    expect(controller.eventMode).toBe('static');
-    expect(draw).toHaveBeenCalledTimes(3);
+    expect(controller.eventMode).toBe('none');
+    expect(clear).toHaveBeenCalledTimes(3);
 
-    (controller.hitArea as Rectangle).width = 0;
+    controller.hitArea = new Rectangle(0, 0, 50, 50);
     syncSelectionDragController(scene, selected, false);
-    expect((controller.hitArea as Rectangle).width).toBeGreaterThan(0);
-    expect(draw).toHaveBeenCalledTimes(4);
+    expect(controller.hitArea).toBeNull();
+    expect(clear).toHaveBeenCalledTimes(4);
 
     syncSelectionDragController(scene, selected, true);
     expect(controller.visible).toBe(false);
     expect(controller.hitArea).toBeNull();
     syncSelectionDragController(scene, selected, false);
     expect(controller.visible).toBe(true);
-    expect(draw).toHaveBeenCalledTimes(5);
-  });
-
-  it('keeps recomputing precise bounds at the small visible-selection limit', () => {
-    const scene = makeScene();
-    const selected = makeLargeSelection();
-    selected[0] = { ...selected[0], visible: false };
-    const root = scene.disguiseRoot = new Container();
-    scene.decoDisplays = new Map();
-    for (const layer of selected) {
-      const container = new Container();
-      root.addChild(container);
-      scene.decoDisplays.set(layer.id, {
-        container, displayKey: '', transformKey: ''
-      });
-    }
-    const lead = scene.decoDisplays.get(selected[1].id)!.container;
-    const bounds = vi.spyOn(lead, 'getLocalBounds').mockReturnValue(new Rectangle(0, 0, 20, 10));
-    syncSelectionDragController(scene, selected, false);
-    const oldWidth = (scene.selectionDragController.hitArea as Rectangle).width;
-
-    bounds.mockReturnValue(new Rectangle(0, 0, 500, 10));
-    syncSelectionDragController(scene, selected.slice(), false);
-
-    expect(bounds).toHaveBeenCalledTimes(2);
-    expect((scene.selectionDragController.hitArea as Rectangle).width).toBeGreaterThan(oldWidth);
+    expect(clear).toHaveBeenCalledTimes(6);
   });
 
   it('updates transforms in place without creating or destroying visuals', () => {
@@ -212,6 +209,43 @@ describe('selection controller visuals', () => {
     expect(scene.selectionDragControllerVisuals.children).toHaveLength(0);
     expect(scene.selectionDragController.visible).toBe(false);
     expect(scene.selectionDragController.eventMode).toBe('none');
+  });
+
+  it('creates, updates in place, replaces, and hides the hover highlight overlay', () => {
+    const scene = makeScene();
+    const first = makeDecorationLayer('a', { assetId: 'asset-a', x: 10, y: 20 });
+
+    syncHoverHighlight(scene, first);
+    const firstVisual = scene.hoverHighlightVisual!;
+    expect(scene.hoverHighlightOverlay!.visible).toBe(true);
+    expect(scene.hoverHighlightOverlay!.eventMode).toBe('none');
+    expect(scene.hoverHighlightDecoId).toBe('a');
+    expect(mocks.createDecorationVisual).toHaveBeenCalledTimes(1);
+    expect(mocks.getCachedHoverGlowFilter).toHaveBeenCalledTimes(1);
+    expect(firstVisual.position).toMatchObject({ x: 10, y: 20 });
+
+    // Same displayKey reuses visual and updates transform in place
+    syncHoverHighlight(scene, { ...first, x: 40, y: -5 });
+    expect(scene.hoverHighlightVisual).toBe(firstVisual);
+    expect(mocks.createDecorationVisual).toHaveBeenCalledTimes(1);
+    expect(firstVisual.position).toMatchObject({ x: 40, y: -5 });
+
+    // Different asset replaces and destroys previous visual
+    const destroyFirst = vi.spyOn(firstVisual, 'destroy');
+    const second = makeDecorationLayer('b', { assetId: 'asset-b', x: 0, y: 0 });
+    syncHoverHighlight(scene, second);
+    expect(destroyFirst).toHaveBeenCalledOnce();
+    expect(mocks.createDecorationVisual).toHaveBeenCalledTimes(2);
+    expect(scene.hoverHighlightDecoId).toBe('b');
+
+    // Hiding destroys active visual and resets state
+    const secondVisual = scene.hoverHighlightVisual!;
+    const destroySecond = vi.spyOn(secondVisual, 'destroy');
+    hideHoverHighlight(scene);
+    expect(destroySecond).toHaveBeenCalledOnce();
+    expect(scene.hoverHighlightOverlay!.visible).toBe(false);
+    expect(scene.hoverHighlightDecoId).toBeNull();
+    expect(scene.hoverHighlightVisual).toBeNull();
   });
 
   it('renders a knockout green outline from a cloned head visual', () => {

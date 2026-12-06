@@ -16,7 +16,9 @@ vi.mock('./pixiVisuals', () => ({
 }));
 
 vi.mock('./selectionControllerSync', () => ({
+  hideHoverHighlight: vi.fn(),
   syncHeadLayerSelection: mocks.syncHeadLayerSelection,
+  syncHoverHighlight: vi.fn(),
   syncSelectionDragController: mocks.syncSelectionDragController
 }));
 

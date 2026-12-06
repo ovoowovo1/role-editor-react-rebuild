@@ -13,6 +13,7 @@ import {
   syncDisguiseChildOrder,
   syncSelectionControllerForIds,
 } from './sceneSync';
+import { hideHoverHighlight } from './selectionControllerSync';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { gafSources } from '../../mock/gafManifest';
@@ -122,10 +123,16 @@ export function useStageDisplaySync({
           layerOrder
         );
       }
-      ensureRenderWhenTexturesLoad(appRef.current, [
-        gafSources.decorationsTexture,
-        ...referenceImages.map((img) => img.src)
-      ]);
+      ensureRenderWhenTexturesLoad(
+        appRef.current,
+        [
+          gafSources.decorationsTexture,
+          ...referenceImages.map((img) => img.src)
+        ],
+        () => {
+          currentScene.decorationHitIndex = null;
+        }
+      );
       requestStageRender(appRef.current);
     };
 
@@ -163,6 +170,9 @@ export function useStageDisplaySync({
     // pending; the deferred display pass will restore it after the lookup is
     // current.
     if (!isDecorationDisplaySyncCurrent(scene, role)) return;
+    if (scene.hoverHighlightDecoId && selectedIds.includes(scene.hoverHighlightDecoId)) {
+      hideHoverHighlight(scene);
+    }
     syncSelectionControllerForIds(
       scene,
       selectedIds,
