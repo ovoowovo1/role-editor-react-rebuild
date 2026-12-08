@@ -1,5 +1,6 @@
-import { Suspense, lazy, memo } from 'react';
+import { Suspense, lazy, memo, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
+import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { EditControls } from '../EditControls';
 import type { useEditorShellUiState } from './useEditorShellUiState';
@@ -20,11 +21,61 @@ interface EditorStagePanelProps {
 }
 
 export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag }: EditorStagePanelProps) {
+  const blackFillActive = shell.blackAreaFillMode !== 'off';
+  const containment = useMemo(
+    () => (blackFillActive
+      ? validateDumpInsideTarget(shell.blackAreaFillDraft.target, shell.blackAreaFillDraft.dump)
+      : null),
+    [blackFillActive, shell.blackAreaFillDraft.dump, shell.blackAreaFillDraft.target]
+  );
+  const activePinMode = blackFillActive ? shell.blackAreaFillMode : shell.pinOutlineMode;
+  const activePinDraft = blackFillActive ? shell.blackAreaFillActiveZoneDraft : shell.pinOutlineDraft;
+  const editingDumpZone = blackFillActive && shell.blackAreaFillDraft.activeZone === 'dump';
+  const activePinTheme = blackFillActive
+    ? (editingDumpZone ? 'blackDump' : 'blackTarget')
+    : 'outline';
+  const secondaryOverlay = blackFillActive
+    ? (editingDumpZone
+        ? {
+            draft: shell.blackAreaFillInactiveZoneDraft,
+            theme: 'blackTarget' as const
+          }
+        : {
+            draft: shell.blackAreaFillInactiveZoneDraft,
+            theme: 'blackDump' as const,
+            outOfBoundsPinIds: containment?.outOfBoundsPinIds,
+            outOfBoundsEdgePinIds: containment?.outOfBoundsEdgePinIds
+          })
+    : null;
+  const pinOutlineConstrainPolygon = editingDumpZone
+    ? (containment?.targetClosed ? containment.targetPolygon : [])
+    : null;
+  const pinOutlineOutOfBoundsPinIds = editingDumpZone ? containment?.outOfBoundsPinIds : undefined;
+  const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? containment?.outOfBoundsEdgePinIds : undefined;
+  const activePinChange = blackFillActive ? shell.updateBlackAreaFillActiveZoneDraft : shell.setPinOutlineDraft;
+
+  const stageRole = useMemo(() => {
+    const preview = shell.blackAreaFillPreview;
+    if (!preview || preview.decorations.length === 0) return editor.role;
+    const hiddenIds = preview.hideGroupId
+      ? new Set(
+          (editor.role.groups ?? []).find((group) => group.id === preview.hideGroupId)?.itemIds ?? []
+        )
+      : null;
+    const baseDecorations = hiddenIds && hiddenIds.size > 0
+      ? editor.role.decorations.filter((deco) => !hiddenIds.has(deco.id))
+      : editor.role.decorations;
+    return {
+      ...editor.role,
+      decorations: [...preview.decorations, ...baseDecorations]
+    };
+  }, [editor.role, shell.blackAreaFillPreview]);
+
   return (
     <section className="edit-block">
       <Suspense fallback={<div className="stage-panel" />}>
         <CharacterStage
-          role={editor.role}
+          role={stageRole}
           selectedIds={editor.selectedDecorationIds}
           selectedReferenceImageId={reference.selectedId}
           bodyAnimationLabel={shell.bodyAnimationLabel}
@@ -42,11 +93,16 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           brushFillActive={shell.brushFillActive}
           brushFillBrushSize={shell.brushFillBrushSize}
           brushFillMask={shell.brushFillMask}
-          pinOutlineMode={shell.pinOutlineMode}
-          pinOutlineDraft={shell.pinOutlineDraft}
+          pinOutlineMode={activePinMode}
+          pinOutlineDraft={activePinDraft}
+          pinOutlineTheme={activePinTheme}
+          pinOutlineSecondaryOverlay={secondaryOverlay}
+          pinOutlineConstrainPolygon={pinOutlineConstrainPolygon}
+          pinOutlineOutOfBoundsPinIds={pinOutlineOutOfBoundsPinIds}
+          pinOutlineOutOfBoundsEdgePinIds={pinOutlineOutOfBoundsEdgePinIds}
           headGlowAlwaysOn={shell.headGlowAlwaysOn}
           onBrushFillMaskChange={shell.setBrushFillMask}
-          onPinOutlineDraftChange={shell.setPinOutlineDraft}
+          onPinOutlineDraftChange={activePinChange}
         />
       </Suspense>
       <EditControls

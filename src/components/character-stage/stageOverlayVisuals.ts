@@ -150,6 +150,40 @@ function syncPinNumberLabels(
   }
 }
 
+function pinThemeColors(theme: PinOutlineStageState['activeTheme']) {
+  if (theme === 'blackTarget') {
+    return {
+      edge: 0x38bdf8,
+      edgeHover: 0x7dd3fc,
+      fill: 0x0f172a,
+      fillAlphaInteractive: 0.38,
+      fillAlphaIdle: 0.22,
+      secondaryFillAlpha: 0.24,
+      pin: 0x38bdf8
+    };
+  }
+  if (theme === 'blackDump') {
+    return {
+      edge: 0xf97316,
+      edgeHover: 0xfdba74,
+      fill: 0xf97316,
+      fillAlphaInteractive: 0.2,
+      fillAlphaIdle: 0.1,
+      secondaryFillAlpha: 0.12,
+      pin: 0xfb923c
+    };
+  }
+  return {
+    edge: 0x38bdf8,
+    edgeHover: 0x7dd3fc,
+    fill: 0x38bdf8,
+    fillAlphaInteractive: 0.11,
+    fillAlphaIdle: 0.045,
+    secondaryFillAlpha: 0.06,
+    pin: 0x38bdf8
+  };
+}
+
 export function drawPinOutlineOverlay(
   scene: PinOutlineOverlayScene,
   state: PinOutlineStageState,
@@ -162,20 +196,18 @@ export function drawPinOutlineOverlay(
 
   graphic.clear();
   const pins = state.draft.pins;
+  const secondary = state.secondaryOverlay;
+  const hasSecondary = Boolean(secondary && secondary.draft.pins.length > 0);
   const interactive = state.mode !== 'off';
-  if (!interactive && pins.length === 0) {
+  if (!interactive && pins.length === 0 && !hasSecondary) {
     overlay.visible = false;
     overlay.eventMode = 'none';
     syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
     return;
   }
 
-  overlay.visible = pins.length > 0;
+  overlay.visible = pins.length > 0 || hasSecondary;
   overlay.eventMode = 'none';
-  if (!pins.length) {
-    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
-    return;
-  }
 
   const invScale = 1 / Math.max(1, Number.isFinite(stageScale) ? stageScale : 1);
   const strokeW = Math.max(0.22, 1.6 * invScale);
@@ -184,13 +216,15 @@ export function drawPinOutlineOverlay(
   const hoverRingRadius = Math.max(1.4, 9 * invScale);
   const crossHalf = Math.max(1.0, 6.2 * invScale);
   const handleRadius = Math.max(0.75, 4.6 * invScale);
+
+  const colors = pinThemeColors(state.activeTheme);
   const hovered = state.hoveredTarget;
+  const sampled = pins.length > 0 ? samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale)) : null;
 
-  const sampled = samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale));
-
-  // Semi-transparent interior tint when closed.
-  if (sampled.isClosed && sampled.polygon.length >= 3) {
-    graphic.beginFill(0x38bdf8, interactive ? 0.11 : 0.045);
+  // Draw active polygon interior tint FIRST when editing outer blackTarget so an inner orange dump zone renders cleanly on top.
+  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondary?.theme === 'blackDump';
+  if (drawActiveFillFirst && sampled && sampled.isClosed && sampled.polygon.length >= 3) {
+    graphic.beginFill(colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
     graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
     for (let i = 1; i < sampled.polygon.length; i += 1) {
       graphic.lineTo(sampled.polygon[i].x, sampled.polygon[i].y);
@@ -199,13 +233,64 @@ export function drawPinOutlineOverlay(
     graphic.endFill();
   }
 
-  // Draw each edge polyline with selection / hover / error styling.
+  // Draw inactive secondary zone.
+  if (secondary && secondary.draft.pins.length > 0) {
+    const secColors = pinThemeColors(secondary.theme);
+    const secSampled = samplePinOutlineBoundary(secondary.draft, Math.max(0.5, 1.0 * invScale));
+    if (secSampled.isClosed && secSampled.polygon.length >= 3) {
+      graphic.beginFill(secColors.fill, secColors.secondaryFillAlpha);
+      graphic.moveTo(secSampled.polygon[0].x, secSampled.polygon[0].y);
+      for (let i = 1; i < secSampled.polygon.length; i += 1) {
+        graphic.lineTo(secSampled.polygon[i].x, secSampled.polygon[i].y);
+      }
+      graphic.closePath();
+      graphic.endFill();
+    }
+    for (const edge of secSampled.edges) {
+      if (edge.points.length < 2) continue;
+      const isOutOfBounds = Boolean(secondary.outOfBoundsEdgePinIds?.has(edge.pinId));
+      graphic.lineStyle({
+        width: isOutOfBounds ? selectedStrokeW : strokeW,
+        color: isOutOfBounds ? 0xf87171 : secColors.edge,
+        alpha: isOutOfBounds ? 0.96 : 0.72
+      });
+      graphic.moveTo(edge.points[0].x, edge.points[0].y);
+      for (let i = 1; i < edge.points.length; i += 1) {
+        graphic.lineTo(edge.points[i].x, edge.points[i].y);
+      }
+    }
+    for (const pin of secondary.draft.pins) {
+      const isOutOfBounds = Boolean(secondary.outOfBoundsPinIds?.has(pin.id));
+      graphic.lineStyle({ width: Math.max(0.18, 1.0 * invScale), color: 0x0f172a, alpha: isOutOfBounds ? 0.95 : 0.65 });
+      graphic.beginFill(isOutOfBounds ? 0xf87171 : secColors.pin, isOutOfBounds ? 0.95 : 0.6);
+      graphic.drawCircle(pin.x, pin.y, pinRadius * (isOutOfBounds ? 0.9 : 0.72));
+      graphic.endFill();
+    }
+  }
+
+  if (!pins.length || !sampled) {
+    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
+    return;
+  }
+
+  // Semi-transparent interior tint when closed (if not already drawn first).
+  if (!drawActiveFillFirst && sampled.isClosed && sampled.polygon.length >= 3) {
+    graphic.beginFill(colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
+    graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
+    for (let i = 1; i < sampled.polygon.length; i += 1) {
+      graphic.lineTo(sampled.polygon[i].x, sampled.polygon[i].y);
+    }
+    graphic.closePath();
+    graphic.endFill();
+  }
+
+  // Draw each edge polyline with selection / hover / error / out-of-bounds styling.
   for (const edge of sampled.edges) {
     if (edge.points.length < 2) continue;
-    const isError = Boolean(edge.error);
+    const isError = Boolean(edge.error) || Boolean(state.outOfBoundsEdgePinIds?.has(edge.pinId));
     const isSelected = state.draft.selectedEdgePinId === edge.pinId;
     const isHovered = hovered?.kind === 'edge' && hovered.pinId === edge.pinId;
-    const color = isError ? 0xf87171 : isSelected ? 0xfacc15 : isHovered ? 0x7dd3fc : 0x38bdf8;
+    const color = isError ? 0xf87171 : isSelected ? 0xfacc15 : isHovered ? colors.edgeHover : colors.edge;
     const width = isSelected || isError || isHovered ? selectedStrokeW : strokeW;
     graphic.lineStyle({ width, color, alpha: interactive ? 0.96 : 0.55 });
     graphic.moveTo(edge.points[0].x, edge.points[0].y);
@@ -251,17 +336,22 @@ export function drawPinOutlineOverlay(
     }
   }
 
-  // Draw pin markers + hover ring.
+  // Draw pin markers + hover / out-of-bounds ring.
   for (let i = 0; i < pins.length; i += 1) {
     const pin = pins[i];
+    const isOutOfBounds = Boolean(state.outOfBoundsPinIds?.has(pin.id));
     const isSelected = state.draft.selectedPinId === pin.id;
     const isHovered = hovered?.kind === 'pin' && hovered.pinId === pin.id;
-    const fillColor = isSelected ? 0xfacc15 : i === 0 ? 0x4ade80 : 0x38bdf8;
+    const fillColor = isOutOfBounds ? 0xf87171 : isSelected ? 0xfacc15 : i === 0 ? 0x4ade80 : colors.pin;
     const alpha = interactive ? 0.96 : 0.6;
 
-    if (isHovered || isSelected) {
-      graphic.lineStyle({ width: strokeW, color: isSelected ? 0xfacc15 : 0x7dd3fc, alpha: 0.85 });
-      graphic.beginFill(fillColor, 0.2);
+    if (isOutOfBounds || isHovered || isSelected) {
+      graphic.lineStyle({
+        width: strokeW,
+        color: isOutOfBounds ? 0xf87171 : isSelected ? 0xfacc15 : colors.edgeHover,
+        alpha: 0.9
+      });
+      graphic.beginFill(fillColor, 0.22);
       graphic.drawCircle(pin.x, pin.y, hoverRingRadius);
       graphic.endFill();
     }

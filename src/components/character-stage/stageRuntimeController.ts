@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Application } from 'pixi.js';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
+import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type {
   PinOutlineDraft,
   PinOutlineDraftChangeOptions,
@@ -14,7 +15,9 @@ import type {
   BrushFillState,
   DragState,
   PinOutlineDragState,
+  PinOutlineSecondaryOverlay,
   PinOutlineStageState,
+  PinOutlineVisualTheme,
   StageCallbacks,
   StageRuntimeRefs,
   StageSceneBuildConfig,
@@ -33,6 +36,11 @@ interface StageRuntimeControllerOptions {
   brushFillMask: BrushFillMask;
   pinOutlineMode: PinOutlineInteractionMode;
   pinOutlineDraft: PinOutlineDraft;
+  pinOutlineTheme?: PinOutlineVisualTheme;
+  pinOutlineSecondaryOverlay?: PinOutlineSecondaryOverlay | null;
+  pinOutlineConstrainPolygon?: readonly Vec2[] | null;
+  pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
+  pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
@@ -57,6 +65,11 @@ export function useStageRuntimeController({
   brushFillMask,
   pinOutlineMode,
   pinOutlineDraft,
+  pinOutlineTheme = 'outline',
+  pinOutlineSecondaryOverlay = null,
+  pinOutlineConstrainPolygon = null,
+  pinOutlineOutOfBoundsPinIds,
+  pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn,
   referenceImages,
   layerOrder,
@@ -99,7 +112,12 @@ export function useStageRuntimeController({
   const pinOutlineRef = useRef<PinOutlineStageState>({
     mode: pinOutlineMode,
     draft: pinOutlineDraft,
-    hoveredTarget: null
+    hoveredTarget: null,
+    activeTheme: pinOutlineTheme,
+    secondaryOverlay: pinOutlineSecondaryOverlay,
+    constrainPolygon: pinOutlineConstrainPolygon,
+    outOfBoundsPinIds: pinOutlineOutOfBoundsPinIds,
+    outOfBoundsEdgePinIds: pinOutlineOutOfBoundsEdgePinIds
   });
   const stageBuildGenerationRef = useRef(0);
   const stageTeardownRef = useRef<(() => void) | null>(null);
@@ -139,7 +157,12 @@ export function useStageRuntimeController({
     pinOutlineRef.current = {
       mode: pinOutlineMode,
       draft: pinOutlineDraft,
-      hoveredTarget: pinOutlineMode === 'off' ? null : pinOutlineRef.current.hoveredTarget ?? null
+      hoveredTarget: pinOutlineMode === 'off' ? null : pinOutlineRef.current.hoveredTarget ?? null,
+      activeTheme: pinOutlineTheme,
+      secondaryOverlay: pinOutlineSecondaryOverlay,
+      constrainPolygon: pinOutlineConstrainPolygon,
+      outOfBoundsPinIds: pinOutlineOutOfBoundsPinIds,
+      outOfBoundsEdgePinIds: pinOutlineOutOfBoundsEdgePinIds
     };
     if (pinOutlineMode === 'off') {
       pinOutlineDragRef.current = null;
@@ -159,6 +182,11 @@ export function useStageRuntimeController({
     brushFillMask,
     pinOutlineMode,
     pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds,
     headGlowAlwaysOn,
     onCommitReferenceImageDrag,
     facingQuarterTurns,

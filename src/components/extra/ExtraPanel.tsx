@@ -13,13 +13,15 @@ import {
   ImageImportPanel
 } from './ExtraPanelParts';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
+import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
+import { BlackAreaFillPanel } from './BlackAreaFillPanel';
 import { PinOutlinePanel } from './PinOutlinePanel';
 import { ReferenceImagePanel } from './ReferenceImagePanel';
 import { formatNumber } from './extraPanelModels';
 import { useExtraPanelController, type ExtraPanelProps } from './useExtraPanelController';
 
 type ExtraPanelToolTab = 'standard' | 'autoCreate';
-type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole' | 'pinOutline';
+type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole' | 'pinOutline' | 'blackAreaFill';
 
 const toolTabs: ExtraPanelToolTab[] = ['standard', 'autoCreate'];
 
@@ -41,6 +43,17 @@ export function ExtraPanel({
   onPinOutlineDeleteSelected,
   onPinOutlineClear,
   onPinOutlineLastGroupIdChange,
+  blackAreaFillMode = 'off',
+  blackAreaFillDraft = EMPTY_BLACK_AREA_FILL_DRAFT,
+  blackAreaFillLastGroupId = null,
+  onBlackAreaFillModeChange,
+  onBlackAreaFillDraftChange,
+  onBlackAreaFillActiveZoneChange,
+  onBlackAreaFillDeleteSelected,
+  onBlackAreaFillClearZone,
+  onBlackAreaFillClearAll,
+  onBlackAreaFillLastGroupIdChange,
+  onBlackAreaFillPreviewChange,
   onInsert,
   onReplaceGroupBatch,
   onStatus,
@@ -73,20 +86,32 @@ export function ExtraPanel({
     if (entry !== 'pinOutline' && pinOutlineMode !== 'off') {
       onPinOutlineModeChange?.('off');
     }
-  }, [entry, onPinOutlineModeChange, pinOutlineMode]);
+    if (entry !== 'blackAreaFill' && blackAreaFillMode !== 'off') {
+      onBlackAreaFillModeChange?.('off');
+    }
+  }, [blackAreaFillMode, entry, onBlackAreaFillModeChange, onPinOutlineModeChange, pinOutlineMode]);
 
-  useEffect(() => () => onPinOutlineModeChange?.('off'), [onPinOutlineModeChange]);
+  useEffect(() => () => {
+    onPinOutlineModeChange?.('off');
+    onBlackAreaFillModeChange?.('off');
+  }, [onBlackAreaFillModeChange, onPinOutlineModeChange]);
 
   const enterPinOutline = useCallback(() => {
     setEntry('pinOutline');
     onPinOutlineModeChange?.('add');
   }, [onPinOutlineModeChange]);
 
+  const enterBlackAreaFill = useCallback(() => {
+    setEntry('blackAreaFill');
+    onBlackAreaFillModeChange?.('add');
+  }, [onBlackAreaFillModeChange]);
+
   const leaveToChooser = useCallback(() => {
     onPinOutlineModeChange?.('off');
+    onBlackAreaFillModeChange?.('off');
     onBrushFillActiveChange(false);
     setEntry('chooser');
-  }, [onBrushFillActiveChange, onPinOutlineModeChange]);
+  }, [onBlackAreaFillModeChange, onBrushFillActiveChange, onPinOutlineModeChange]);
 
   const changeToolTab = useCallback(
     (nextToolTab: ExtraPanelToolTab) => {
@@ -139,6 +164,14 @@ export function ExtraPanel({
               >
                 {t('extra.entry.pinOutline')}
               </button>
+              <button
+                type="button"
+                className="primary-button"
+                data-testid="extra-entry-black-area-fill-button"
+                onClick={enterBlackAreaFill}
+              >
+                {t('extra.entry.blackAreaFill')}
+              </button>
             </div>
           </div>
         ) : entry === 'referenceImage' ? (
@@ -164,6 +197,32 @@ export function ExtraPanel({
               onDeleteSelectedPin={() => onPinOutlineDeleteSelected?.()}
               onClearDraft={() => onPinOutlineClear?.()}
               onLastGroupIdChange={(id) => onPinOutlineLastGroupIdChange?.(id)}
+              onReplaceGroupBatch={
+                onReplaceGroupBatch ??
+                ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))
+              }
+              onStatus={onStatus}
+            />
+          </div>
+        ) : entry === 'blackAreaFill' ? (
+          <div id="extra-panel-black-area-fill" role="tabpanel" aria-label={t('extra.entry.blackAreaFill')}>
+            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
+              {t('extra.entry.back')}
+            </button>
+            <BlackAreaFillPanel
+              decoOptions={decoOptions}
+              role={role}
+              mode={blackAreaFillMode}
+              draft={blackAreaFillDraft}
+              lastGroupId={blackAreaFillLastGroupId}
+              onModeChange={(next) => onBlackAreaFillModeChange?.(next)}
+              onDraftChange={(next, opts) => onBlackAreaFillDraftChange?.(next, opts)}
+              onActiveZoneChange={(zone) => onBlackAreaFillActiveZoneChange?.(zone)}
+              onDeleteSelectedPin={() => onBlackAreaFillDeleteSelected?.()}
+              onClearZone={(zone) => onBlackAreaFillClearZone?.(zone)}
+              onClearAll={() => onBlackAreaFillClearAll?.()}
+              onLastGroupIdChange={(id) => onBlackAreaFillLastGroupIdChange?.(id)}
+              onPreviewChange={(preview) => onBlackAreaFillPreviewChange?.(preview)}
               onReplaceGroupBatch={
                 onReplaceGroupBatch ??
                 ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))

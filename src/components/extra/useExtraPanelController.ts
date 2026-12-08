@@ -6,6 +6,11 @@ import type {
   PinOutlineDraftChangeOptions,
   PinOutlineInteractionMode
 } from '../../types/pinOutline';
+import type {
+  BlackAreaFillDraft,
+  BlackAreaFillStagePreview,
+  BlackAreaFillZone
+} from '../../types/blackAreaFill';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import {
   type BrushFillMask
@@ -35,6 +40,17 @@ export interface ExtraPanelProps {
   onPinOutlineDeleteSelected?(): void;
   onPinOutlineClear?(): void;
   onPinOutlineLastGroupIdChange?(groupId: string | null): void;
+  blackAreaFillMode?: PinOutlineInteractionMode;
+  blackAreaFillDraft?: BlackAreaFillDraft;
+  blackAreaFillLastGroupId?: string | null;
+  onBlackAreaFillModeChange?(mode: PinOutlineInteractionMode): void;
+  onBlackAreaFillDraftChange?(draft: BlackAreaFillDraft, options?: PinOutlineDraftChangeOptions): void;
+  onBlackAreaFillActiveZoneChange?(zone: BlackAreaFillZone): void;
+  onBlackAreaFillDeleteSelected?(): void;
+  onBlackAreaFillClearZone?(zone: BlackAreaFillZone): void;
+  onBlackAreaFillClearAll?(): void;
+  onBlackAreaFillLastGroupIdChange?(groupId: string | null): void;
+  onBlackAreaFillPreviewChange?(preview: BlackAreaFillStagePreview | null): void;
   onInsert(decorations: DecorationLayer[], groupName: string): number;
   onReplaceGroupBatch?(
     replaceGroupId: string | null,

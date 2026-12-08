@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
+import type { Vec2 } from '../lib/conversion/pinOutlineGeometry';
 import {
   EMPTY_PIN_OUTLINE_DRAFT,
   type PinOutlineDraft,
@@ -9,6 +10,10 @@ import {
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
 import type { RoleDocument } from '../types/role';
 import type { ReferenceImageLayer } from '../types/referenceImage';
+import type {
+  PinOutlineSecondaryOverlay,
+  PinOutlineVisualTheme
+} from './character-stage/types';
 import {
   useBodyAnimationPlayback,
   useDeferredStageSync,
@@ -42,6 +47,11 @@ interface CharacterStageProps {
   brushFillMask?: BrushFillMask;
   pinOutlineMode?: PinOutlineInteractionMode;
   pinOutlineDraft?: PinOutlineDraft;
+  pinOutlineTheme?: PinOutlineVisualTheme;
+  pinOutlineSecondaryOverlay?: PinOutlineSecondaryOverlay | null;
+  pinOutlineConstrainPolygon?: readonly Vec2[] | null;
+  pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
+  pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   headGlowAlwaysOn?: boolean;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
@@ -68,6 +78,11 @@ export function CharacterStage({
   brushFillMask = { points: [] },
   pinOutlineMode = 'off',
   pinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT,
+  pinOutlineTheme = 'outline',
+  pinOutlineSecondaryOverlay = null,
+  pinOutlineConstrainPolygon = null,
+  pinOutlineOutOfBoundsPinIds,
+  pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn = false,
   onBrushFillMaskChange,
   onPinOutlineDraftChange
@@ -90,6 +105,11 @@ export function CharacterStage({
     brushFillMask,
     pinOutlineMode,
     pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds,
     headGlowAlwaysOn,
     referenceImages,
     layerOrder,
@@ -142,6 +162,11 @@ export function CharacterStage({
     brushFillMask,
     pinOutlineMode,
     pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds,
     stageScale,
     facingQuarterTurns,
     sceneVersion,

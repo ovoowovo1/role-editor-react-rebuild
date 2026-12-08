@@ -5,8 +5,10 @@ import {
   defaultCurveControlPoint,
   distancePointToSegmentSquared,
   getEdgeConfig,
+  pointInPolygon,
   samplePinOutlineBoundary
 } from '../../lib/conversion/pinOutlineGeometry';
+import { clampPointInsidePolygon } from '../../lib/conversion/blackAreaFillGeometry';
 import { drawPinOutlineOverlay } from './stageOverlayVisuals';
 import type { PinOutlineHoverTarget, StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 
@@ -193,14 +195,24 @@ export function updatePinOutlineHover(
   const nextHover = hit?.target ?? null;
   const prevHover = pinState.hoveredTarget ?? null;
 
+  const localForCursor = currentScene.disguiseRoot.toLocal(global);
+  const constrained = pinState.constrainPolygon;
+  const blockedAdd =
+    pinState.mode === 'add' &&
+    !nextHover &&
+    constrained != null &&
+    (constrained.length < 3 || !pointInPolygon(localForCursor.x, localForCursor.y, constrained));
+
   const cursor =
     nextHover?.kind === 'pin' || nextHover?.kind === 'control'
       ? 'grab'
       : nextHover?.kind === 'edge'
         ? 'pointer'
-        : pinState.mode === 'add'
-          ? 'crosshair'
-          : 'default';
+        : blockedAdd
+          ? 'not-allowed'
+          : pinState.mode === 'add'
+            ? 'crosshair'
+            : 'default';
   setStageCursor(refs, cursor);
 
   if (prevHover?.kind === nextHover?.kind && prevHover?.pinId === nextHover?.pinId) {
@@ -285,11 +297,18 @@ export function beginPinOutlinePointerDown(
   // 3. Hit edge -> Shift+Click inserts & starts dragging new pin; normal click selects edge.
   if (hit?.target.kind === 'edge' && hit.edgeIndex !== undefined) {
     if (event.shiftKey) {
+      let insX = hit.projLocalX ?? 0;
+      let insY = hit.projLocalY ?? 0;
+      if (pinState.constrainPolygon && pinState.constrainPolygon.length >= 3) {
+        const clamped = clampPointInsidePolygon(insX, insY, pinState.constrainPolygon);
+        insX = clamped.x;
+        insY = clamped.y;
+      }
       const inserted = insertPinOnEdge(
         draft,
         hit.edgeIndex,
-        hit.projLocalX ?? 0,
-        hit.projLocalY ?? 0
+        insX,
+        insY
       );
       if (refs.pinOutlineDragRef) {
         refs.pinOutlineDragRef.current = {
@@ -322,6 +341,11 @@ export function beginPinOutlinePointerDown(
   }
 
   const local = currentScene.disguiseRoot.toLocal(global);
+  if (pinState.constrainPolygon != null) {
+    if (pinState.constrainPolygon.length < 3 || !pointInPolygon(local.x, local.y, pinState.constrainPolygon)) {
+      return true;
+    }
+  }
   const newPin: PinPoint = {
     id: createId('pin'),
     x: round(local.x, 2),
@@ -358,7 +382,10 @@ export function updatePinOutlinePointerMove(
   const currentScene = refs.sceneRef.current;
   if (!drag || !pinState || pinState.mode === 'off' || !currentScene) return false;
 
-  const local = currentScene.disguiseRoot.toLocal(global);
+  const rawLocal = currentScene.disguiseRoot.toLocal(global);
+  const local = pinState.constrainPolygon && pinState.constrainPolygon.length >= 3
+    ? clampPointInsidePolygon(rawLocal.x, rawLocal.y, pinState.constrainPolygon)
+    : rawLocal;
   const nextX = round(local.x, 2);
   const nextY = round(local.y, 2);
 

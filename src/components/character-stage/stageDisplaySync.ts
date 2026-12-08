@@ -2,6 +2,7 @@ import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
 import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
+import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform } from './actorVisuals';
@@ -17,7 +18,16 @@ import { hideHoverHighlight } from './selectionControllerSync';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { gafSources } from '../../mock/gafManifest';
-import type { BrushDrawState, DragState, PinOutlineDragState, PinOutlineStageState, ReferenceImageOptions, StageSceneState } from './types';
+import type {
+  BrushDrawState,
+  DragState,
+  PinOutlineDragState,
+  PinOutlineSecondaryOverlay,
+  PinOutlineStageState,
+  PinOutlineVisualTheme,
+  ReferenceImageOptions,
+  StageSceneState
+} from './types';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 
 interface StageDisplaySyncOptions {
@@ -27,6 +37,11 @@ interface StageDisplaySyncOptions {
   brushFillMask: BrushFillMask;
   pinOutlineMode: PinOutlineInteractionMode;
   pinOutlineDraft: PinOutlineDraft;
+  pinOutlineTheme?: PinOutlineVisualTheme;
+  pinOutlineSecondaryOverlay?: PinOutlineSecondaryOverlay | null;
+  pinOutlineConstrainPolygon?: readonly Vec2[] | null;
+  pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
+  pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   stageScale: number;
   facingQuarterTurns: number;
   headGlowAlwaysOn: boolean;
@@ -57,6 +72,11 @@ export function useStageDisplaySync({
   brushFillMask,
   pinOutlineMode,
   pinOutlineDraft,
+  pinOutlineTheme = 'outline',
+  pinOutlineSecondaryOverlay = null,
+  pinOutlineConstrainPolygon = null,
+  pinOutlineOutOfBoundsPinIds,
+  pinOutlineOutOfBoundsEdgePinIds,
   stageScale,
   facingQuarterTurns,
   headGlowAlwaysOn,
@@ -197,13 +217,33 @@ export function useStageDisplaySync({
       {
         mode: pinOutlineMode,
         draft: pinOutlineDraft,
-        hoveredTarget: pinOutlineRef.current.hoveredTarget
+        hoveredTarget: pinOutlineRef.current.hoveredTarget,
+        activeTheme: pinOutlineTheme,
+        secondaryOverlay: pinOutlineSecondaryOverlay,
+        constrainPolygon: pinOutlineConstrainPolygon,
+        outOfBoundsPinIds: pinOutlineOutOfBoundsPinIds,
+        outOfBoundsEdgePinIds: pinOutlineOutOfBoundsEdgePinIds
       },
       stageScale,
       facingQuarterTurns
     );
     requestStageRender(appRef.current);
-  }, [appRef, facingQuarterTurns, pinOutlineDraft, pinOutlineDragRef, pinOutlineMode, pinOutlineRef, sceneRef, sceneVersion, stageScale]);
+  }, [
+    appRef,
+    facingQuarterTurns,
+    pinOutlineConstrainPolygon,
+    pinOutlineDraft,
+    pinOutlineDragRef,
+    pinOutlineMode,
+    pinOutlineOutOfBoundsEdgePinIds,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineRef,
+    pinOutlineSecondaryOverlay,
+    pinOutlineTheme,
+    sceneRef,
+    sceneVersion,
+    stageScale
+  ]);
 
   useEffect(() => {
     const scene = sceneRef.current;

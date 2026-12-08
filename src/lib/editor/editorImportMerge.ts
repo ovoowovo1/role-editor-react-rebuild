@@ -1,3 +1,4 @@
+import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import type { DecorationGroup, DecorationLayer, EditorClipboardItem, PartOption, RoleDocument } from '../../types/role';
 import { createId } from '../math';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
@@ -144,6 +145,23 @@ export function mergeImportedDecorationsIntoRole(
   };
 }
 
+function expandedPositionRangeForDecorations(
+  currentRange: number | undefined,
+  decorations: readonly DecorationLayer[]
+): number | undefined {
+  const effectiveCurrent =
+    typeof currentRange === 'number' && Number.isFinite(currentRange) && currentRange > 0
+      ? currentRange
+      : DEFAULT_POSITION_RANGE;
+  let maxDist = 0;
+  for (const deco of decorations) {
+    const dist = Math.hypot(deco.x, deco.y);
+    if (Number.isFinite(dist) && dist > maxDist) maxDist = dist;
+  }
+  if (maxDist <= effectiveCurrent) return currentRange;
+  return Math.min(MAX_POSITION_RANGE, Math.ceil(maxDist + 10));
+}
+
 export function insertDecorationBatchIntoRole(
   role: RoleDocument,
   decorations: DecorationLayer[],
@@ -170,9 +188,12 @@ export function insertDecorationBatchIntoRole(
     });
   }
 
+  const nextPositionRange = expandedPositionRangeForDecorations(baseRole.positionRange, copied);
+
   return {
     role: syncGroups({
       ...baseRole,
+      ...(nextPositionRange !== baseRole.positionRange ? { positionRange: nextPositionRange } : {}),
       groups,
       updatedAt: new Date().toISOString()
     }),
@@ -252,9 +273,12 @@ export function replaceDecorationGroupBatchIntoRole(
     });
   }
 
+  const nextPositionRange = expandedPositionRangeForDecorations(nextRole.positionRange, copied);
+
   return {
     role: syncGroups({
       ...nextRole,
+      ...(nextPositionRange !== nextRole.positionRange ? { positionRange: nextPositionRange } : {}),
       groups: survivingGroups,
       updatedAt: new Date().toISOString()
     }),

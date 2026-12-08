@@ -26,22 +26,39 @@ export function EditorShell() {
   const editor = useRoleEditor();
   const [status, setStatus] = useState(t('status.ready'));
   const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab);
+  const useBlackFillHistory = shell.blackAreaFillMode !== 'off';
   const pinHistory = useMemo(
-    () => ({
-      canUndo: shell.canUndoPinOutline,
-      canRedo: shell.canRedoPinOutline,
-      mutationVersion: shell.pinOutlineMutationVersion,
-      undo: shell.undoPinOutline,
-      redo: shell.redoPinOutline,
-      clearRedo: shell.clearPinOutlineRedo
-    }),
+    () => (useBlackFillHistory
+      ? {
+          canUndo: shell.canUndoBlackAreaFill,
+          canRedo: shell.canRedoBlackAreaFill,
+          mutationVersion: shell.blackAreaFillMutationVersion,
+          undo: shell.undoBlackAreaFill,
+          redo: shell.redoBlackAreaFill,
+          clearRedo: shell.clearBlackAreaFillRedo
+        }
+      : {
+          canUndo: shell.canUndoPinOutline,
+          canRedo: shell.canRedoPinOutline,
+          mutationVersion: shell.pinOutlineMutationVersion,
+          undo: shell.undoPinOutline,
+          redo: shell.redoPinOutline,
+          clearRedo: shell.clearPinOutlineRedo
+        }),
     [
+      shell.blackAreaFillMutationVersion,
+      shell.canRedoBlackAreaFill,
       shell.canRedoPinOutline,
+      shell.canUndoBlackAreaFill,
       shell.canUndoPinOutline,
+      shell.clearBlackAreaFillRedo,
       shell.clearPinOutlineRedo,
       shell.pinOutlineMutationVersion,
+      shell.redoBlackAreaFill,
       shell.redoPinOutline,
-      shell.undoPinOutline
+      shell.undoBlackAreaFill,
+      shell.undoPinOutline,
+      useBlackFillHistory
     ]
   );
   const session = useEditorSessionController({ editor, setStatus, pinHistory });
@@ -85,10 +102,22 @@ export function EditorShell() {
   }, []);
 
   const handleDeletePinShortcut = useCallback(() => {
+    if (shell.blackAreaFillMode !== 'off') {
+      if (shell.blackAreaFillActiveZoneDraft.pins.length === 0) return false;
+      shell.deleteSelectedBlackAreaFillPin();
+      return true;
+    }
     if (shell.pinOutlineMode === 'off' || shell.pinOutlineDraft.pins.length === 0) return false;
     shell.deleteSelectedPin();
     return true;
-  }, [shell.deleteSelectedPin, shell.pinOutlineDraft.pins.length, shell.pinOutlineMode]);
+  }, [
+    shell.blackAreaFillActiveZoneDraft.pins.length,
+    shell.blackAreaFillMode,
+    shell.deleteSelectedBlackAreaFillPin,
+    shell.deleteSelectedPin,
+    shell.pinOutlineDraft.pins.length,
+    shell.pinOutlineMode
+  ]);
 
   useEditorShellShortcuts(editor, setStatus, reference, undo, redo, scrollToSelectedLayer, handleDeletePinShortcut);
 

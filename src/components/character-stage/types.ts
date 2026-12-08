@@ -6,6 +6,7 @@ import type {
   PinOutlineDraftChangeOptions,
   PinOutlineInteractionMode
 } from '../../types/pinOutline';
+import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
@@ -71,10 +72,25 @@ export interface PinOutlineHoverTarget {
   pinId: string;
 }
 
+export type PinOutlineVisualTheme = 'outline' | 'blackTarget' | 'blackDump';
+
+export interface PinOutlineSecondaryOverlay {
+  draft: PinOutlineDraft;
+  theme: PinOutlineVisualTheme;
+  outOfBoundsPinIds?: ReadonlySet<string>;
+  outOfBoundsEdgePinIds?: ReadonlySet<string>;
+}
+
 export interface PinOutlineStageState {
   mode: PinOutlineInteractionMode;
   draft: PinOutlineDraft;
   hoveredTarget?: PinOutlineHoverTarget | null;
+  activeTheme?: PinOutlineVisualTheme;
+  secondaryOverlay?: PinOutlineSecondaryOverlay | null;
+  /** When non-null, new pins must be inside this polygon and drags clamp inside it. Empty array blocks adding pins. */
+  constrainPolygon?: readonly Vec2[] | null;
+  outOfBoundsPinIds?: ReadonlySet<string>;
+  outOfBoundsEdgePinIds?: ReadonlySet<string>;
 }
 
 export interface PinOutlineDragState {
