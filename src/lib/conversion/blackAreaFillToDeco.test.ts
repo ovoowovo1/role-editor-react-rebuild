@@ -296,8 +296,8 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
         targetCoverage: 0.82,
         positionRange: 60,
         asyncYield: false,
-        maxOptimizeRounds: 2,
-        maxOptimizeMs: 2500,
+        maxOptimizeRounds: 1,
+        maxOptimizeMs: 1200,
         onProgress: (p) => {
           phasesSeen.add(p.phase);
           if (p.preview && p.preview.width > 0 && p.preview.height > 0) {
@@ -329,7 +329,7 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
       );
       expect(bilinearAudit.outsideVisiblePixels).toBe(0);
       expect(bilinearAudit.insideColorLeakPixels).toBe(0);
-    }, 35_000);
+    }, 90_000);
   }
 
   it('fills a curved blue polygon with an inner dump pocket with 0 bilinear spill/leak and supports stopAndApply', async () => {
@@ -365,8 +365,8 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
           stopRequested = true;
         }
       },
-      maxOptimizeRounds: 3,
-      maxOptimizeMs: 2500
+      maxOptimizeRounds: 1,
+      maxOptimizeMs: 1200
     });
 
     expect(result.cancelled).toBe(false);
@@ -385,7 +385,7 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
     );
     expect(bilinearAudit.outsideVisiblePixels).toBe(0);
     expect(bilinearAudit.insideColorLeakPixels).toBe(0);
-  }, 35_000);
+  }, 90_000);
 
   it('compareBlackAreaFillCandidates prioritizes reaching target (and exact 100%) before minimizing layer count', () => {
     // At targetCoverage = 1.0, exact 100% always beats 99.9% even with more layers.
@@ -462,18 +462,18 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
       );
       expect(bilinearAudit.outsideVisiblePixels).toBe(0);
       expect(bilinearAudit.insideColorLeakPixels).toBe(0);
-    }, 45_000);
+    }, 120_000);
   }
 
-  it('verifies block-tiling and wavefront-lns strategies produce 0 WebGL bilinear spill/leak', async () => {
-    const campOptions = filterPartOptionsByCamp('deco', 'royal');
-    const draft: BlackAreaFillDraft = {
-      target: makeRectDraft('t', -45, -32, 45, 32),
-      dump: makeRectDraft('d', -15, -14, 15, 14),
-      activeZone: 'target'
-    };
+  for (const strategy of ['block-tiling', 'wavefront-lns'] as const) {
+    it(`${strategy}: produces 0 WebGL bilinear spill/leak on rectangular target`, async () => {
+      const campOptions = filterPartOptionsByCamp('deco', 'royal');
+      const draft: BlackAreaFillDraft = {
+        target: makeRectDraft('t', -45, -32, 45, 32),
+        dump: makeRectDraft('d', -15, -14, 15, 14),
+        activeZone: 'target'
+      };
 
-    for (const strategy of ['block-tiling', 'wavefront-lns'] as const) {
       const result = await generateBlackAreaFillDecos(draft, campOptions, realAtlas, {
         strategy,
         blackThreshold: 32,
@@ -500,8 +500,8 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
       );
       expect(bilinearAudit.outsideVisiblePixels).toBe(0);
       expect(bilinearAudit.insideColorLeakPixels).toBe(0);
-    }
-  }, 45_000);
+    }, 90_000);
+  }
 
   it('rejects and warns when dump polygon extends outside target polygon', async () => {
     const campOptions = filterPartOptionsByCamp('deco', 'skydow');

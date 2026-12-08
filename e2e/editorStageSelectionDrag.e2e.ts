@@ -272,5 +272,11 @@ test('passes through transparent cutout of an upper crescent deco to select the 
   await expect(row1).toHaveClass(/selected/);
   await expect(row2).not.toHaveClass(/selected/);
 
+  // Once the upper crescent IS selected, clicking inside its transparent cutout keeps it selected
+  // instead of falling through to the lower deco underneath.
+  await page.mouse.click(centerX, centerY);
+  await expect(row1).toHaveClass(/selected/);
+  await expect(row2).not.toHaveClass(/selected/);
+
   expectNoPageErrors(monitor);
 });

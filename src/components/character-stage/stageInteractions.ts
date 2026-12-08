@@ -32,6 +32,7 @@ export { beginDecorationDrag } from './dragInteractions';
 
 const CLICK_MOVE_TOLERANCE_SQUARED = 4 ** 2;
 const HIT_TOLERANCE_SCREEN_PX = 4.5;
+const SELECTED_GLOW_PAD_SCREEN_PX = 4;
 
 function pointerPosition(event: FederatedPointerEvent): StagePointerPosition {
   return { x: event.global.x, y: event.global.y };
@@ -54,7 +55,8 @@ function isUnselectedReferenceImageTarget(
 function hitTestStageDecoration(
   scene: StageSceneState,
   role: RoleDocument,
-  global: StagePointerPosition
+  global: StagePointerPosition,
+  selectedIds?: readonly string[]
 ): string | null {
   const local = scene.disguiseRoot.toLocal(global);
   const wt = scene.disguiseRoot.worldTransform;
@@ -62,12 +64,15 @@ function hitTestStageDecoration(
   const toleranceRadius = disguiseScale > 1e-6
     ? HIT_TOLERANCE_SCREEN_PX / disguiseScale
     : HIT_TOLERANCE_SCREEN_PX;
+  const selectedBoundsPadding = disguiseScale > 1e-6
+    ? SELECTED_GLOW_PAD_SCREEN_PX / disguiseScale
+    : SELECTED_GLOW_PAD_SCREEN_PX;
   const headOccluder = createHeadOccluder(scene.headLayerClip, scene.disguiseRoot);
   return hitTestDecorationAt(
     ensureDecorationHitIndex(scene, role),
     local.x,
     local.y,
-    { toleranceRadius, headOccluder }
+    { toleranceRadius, headOccluder, selectedIds, selectedBoundsPadding }
   );
 }
 
@@ -118,7 +123,12 @@ export function createStagePointerHandlers(
     const scene = refs.sceneRef.current;
     if (!scene || !scene.decorationInteractionEnabled) return;
 
-    const hitId = hitTestStageDecoration(scene, refs.roleRef.current, position);
+    const hitId = hitTestStageDecoration(
+      scene,
+      refs.roleRef.current,
+      position,
+      refs.selectedIdsRef.current
+    );
     const canvas = refs.canvasViewRef?.current;
     if (canvas) {
       canvas.style.cursor = hitId ? 'pointer' : '';
@@ -234,7 +244,12 @@ export function createStagePointerHandlers(
     if (refs.dragRef.current || !isPassThroughTarget) return;
 
     const local = scene.disguiseRoot.toLocal(event.global);
-    const hitId = hitTestStageDecoration(scene, refs.roleRef.current, pointerPosition(event));
+    const hitId = hitTestStageDecoration(
+      scene,
+      refs.roleRef.current,
+      pointerPosition(event),
+      refs.selectedIdsRef.current
+    );
     if (!hitId) {
       marquee = beginMarqueeSelection(local.x, local.y, additive);
       return;

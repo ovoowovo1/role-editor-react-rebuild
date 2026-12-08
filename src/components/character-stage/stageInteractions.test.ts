@@ -551,4 +551,70 @@ describe('stage pointer interactions', () => {
     expect(hoverOverlay.visible).toBe(false);
     expect(fakeCanvas.style.cursor).toBe('');
   });
+
+  it('blocks lower decos inside a selected upper deco glow margin during hover and click', () => {
+    const refs = makeRuntimeRefs();
+    const onSelectDecoration = vi.fn();
+    refs.callbacksRef.current.onSelectDecoration = onSelectDecoration;
+    const fakeCanvas = { style: { cursor: '' } } as unknown as HTMLCanvasElement;
+    refs.canvasViewRef = { current: fakeCanvas };
+    refs.selectedIdsRef.current = ['deco-top'];
+
+    const disguiseRoot = new Container();
+    disguiseRoot.toLocal = (pt) => pt as never;
+    const containerTop = new Container();
+    containerTop.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const containerBottom = new Container();
+    containerBottom.getLocalBounds = () => new Rectangle(-30, -30, 60, 60);
+    const decoTop = {
+      id: 'deco-top', code: 'c1', assetId: 'a1', name: 'Top',
+      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoBottom = {
+      id: 'deco-bottom', code: 'c2', assetId: 'a2', name: 'Bottom',
+      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoDisplays = new Map([
+      ['deco-top', { container: containerTop, displayKey: 'k1', transformKey: 't1' }],
+      ['deco-bottom', { container: containerBottom, displayKey: 'k2', transformKey: 't2' }]
+    ]);
+    const hoverOverlay = new Container();
+    hoverOverlay.visible = false;
+    refs.roleRef.current = { decorations: [decoTop, decoBottom] } as never;
+    const scene = {
+      disguiseRoot,
+      decorationInteractionEnabled: true,
+      decoDisplays,
+      decorationsById: new Map([['deco-top', decoTop], ['deco-bottom', decoBottom]]),
+      decorationHitIndex: buildDecorationHitIndex([decoTop, decoBottom], decoDisplays, ['deco-bottom', 'deco-top']),
+      hoverHighlightOverlay: hoverOverlay,
+      hoverHighlightDecoId: null,
+      hoverHighlightDisplayKey: '',
+      hoverHighlightVisual: null,
+      failedTextures: new Set()
+    } as unknown as StageSceneState;
+    refs.sceneRef.current = scene;
+
+    const handlers = createStagePointerHandlers(refs);
+    const stage = {};
+
+    // Hovering within deco-top's +4px glow halo (x=12) over deco-bottom does NOT highlight deco-bottom
+    handlers.handleMove(pointerEvent(12, 0, stage, stage));
+    raf.runNext();
+    expect(fakeCanvas.style.cursor).toBe('pointer');
+    expect(hoverOverlay.visible).toBe(false);
+    expect(scene.hoverHighlightDecoId).toBeNull();
+
+    // Clicking within deco-top's +4px glow halo drags deco-top instead of switching to deco-bottom
+    handlers.handlePointerDown(pointerEvent(12, 0, stage, stage));
+    expect(beginDecorationDrag).toHaveBeenCalledWith('deco-top', { x: 12, y: 0 }, disguiseRoot, refs);
+    expect(onSelectDecoration).not.toHaveBeenCalled();
+
+    // Clicking outside deco-top's bounds + 4px glow (x=22) selects exposed deco-bottom
+    vi.mocked(beginDecorationDrag).mockClear();
+    handlers.handlePointerDown(pointerEvent(22, 0, stage, stage));
+    raf.runNext();
+    expect(refs.selectedIdsRef.current).toEqual(['deco-bottom']);
+    expect(onSelectDecoration).toHaveBeenCalledWith('deco-bottom', false);
+  });
 });

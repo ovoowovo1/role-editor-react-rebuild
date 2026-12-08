@@ -269,4 +269,112 @@ describe('decorationHitIndex', () => {
     const index = buildDecorationHitIndex([c, b, a], displays);
     expect(hitTestDecorationsInRect(index, -5, -5, 45, 45)).toEqual(['b', 'a']);
   });
+
+  it('blocks lower decorations inside a selected decoration tight oriented bounds and glow padding while allowing upper and exposed decorations', () => {
+    const atlas = new BaseTexture();
+    const topAbove = makeDeco({ id: 'top-above', x: 0, y: 0 });
+    const upperRing = makeDeco({ id: 'upper-ring', x: 0, y: 0 });
+    const lowerWide = makeDeco({ id: 'lower-wide', x: 0, y: 0 });
+
+    const displays = new Map<string, DecoDisplayRecord>([
+      ['top-above', makeSpriteRecord(atlas, new Rectangle(0, 50, 10, 10), 'top-above')],
+      ['upper-ring', makeSpriteRecord(atlas, new Rectangle(0, 0, 40, 40), 'ring')],
+      ['lower-wide', makeSpriteRecord(atlas, new Rectangle(50, 0, 80, 40), 'wide')]
+    ]);
+
+    // upper-ring frame [0..40, 0..40]: hollow ring (outer r=18, inner r=10); local bounds [-20..20] without alpha map -> tight [-18..18] when sampled via custom sampler
+    // lower-wide frame [50..130, 0..40]: solid [-40..40, -20..20]
+    // top-above frame [0..10, 50..60]: solid [-5..5, -5..5]
+    const sampler: AlphaSampler = (_bt, x, y) => {
+      if (x >= 0 && x < 40 && y >= 0 && y < 40) {
+        const d = Math.hypot(x - 20, y - 20);
+        return d <= 18 && d >= 10 ? 255 : 0;
+      }
+      if (x >= 50 && x < 130 && y >= 0 && y < 40) return 255;
+      if (x >= 0 && x < 10 && y >= 50 && y < 60) return 255;
+      return 0;
+    };
+
+    // Case 1: Only upperRing + lowerWide (no topAbove)
+    const indexTwo = buildDecorationHitIndex(
+      [upperRing, lowerWide],
+      displays,
+      ['lower-wide', 'upper-ring']
+    );
+
+    // Unselected upperRing still passes through its transparent center (0, 0) to hit lowerWide
+    expect(hitTestDecorationAt(indexTwo, 0, 0, { alphaSampler: sampler, selectedIds: [] })).toBe('lower-wide');
+
+    // Selected upperRing blocks lowerWide inside its hollow center (0, 0)
+    expect(
+      hitTestDecorationAt(indexTwo, 0, 0, {
+        alphaSampler: sampler,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBe('upper-ring');
+
+    // Selected upperRing also blocks lowerWide inside its +4px glow halo around opaque pixels (r=18 -> x=21)
+    expect(
+      hitTestDecorationAt(indexTwo, 21, 0, {
+        alphaSampler: sampler,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBe('upper-ring');
+
+    // Empty corner of upperRing's rectangular AABB (18, 18) is outside opaque ring + 4px glow and not enclosed -> hits lowerWide
+    expect(
+      hitTestDecorationAt(indexTwo, 18, 18, {
+        alphaSampler: sampler,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBe('lower-wide');
+
+    // Exposed lowerWide outside upperRing's bounds + 4px glow (x=30) remains clickable
+    expect(
+      hitTestDecorationAt(indexTwo, 30, 0, {
+        alphaSampler: sampler,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBe('lower-wide');
+
+    // Case 2: Unselected topAbove ABOVE selected upperRing still wins at (0, 0)
+    const indexThree = buildDecorationHitIndex(
+      [topAbove, upperRing, lowerWide],
+      displays,
+      ['lower-wide', 'upper-ring', 'top-above']
+    );
+    expect(
+      hitTestDecorationAt(indexThree, 0, 0, {
+        alphaSampler: sampler,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBe('top-above');
+
+    // Case 3: Selected deco behind an opaque head does NOT intercept clicks on the head
+    const disguiseRoot = new Container();
+    const headClip = new Container();
+    const headSprite = new Sprite(new Texture(atlas, new Rectangle(50, 0, 20, 20)));
+    headSprite.anchor.set(0.5, 0.5);
+    headClip.addChild(headSprite);
+    disguiseRoot.addChild(headClip);
+    const headOccluder = createHeadOccluder(headClip, disguiseRoot);
+    const indexBehindHead = buildDecorationHitIndex(
+      [upperRing],
+      displays,
+      ['upper-ring', HEAD_LAYER_ID]
+    );
+    expect(
+      hitTestDecorationAt(indexBehindHead, 0, 0, {
+        alphaSampler: sampler,
+        headOccluder,
+        selectedIds: ['upper-ring'],
+        selectedBoundsPadding: 4
+      })
+    ).toBeNull();
+  });
 });

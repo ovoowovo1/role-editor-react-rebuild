@@ -527,6 +527,11 @@ function evaluatePlacementWithMasks(
     const wx = a * p.x + c * p.y + pose.x;
     const wy = b * p.x + d * p.y + pose.y;
     if (!pointStrictlyInSafeMask(grid, safeMask, wx, wy)) return -1;
+  }
+  for (let i = 0; i < nbLen; i += 1) {
+    const p = nonBlackHull[i];
+    const wx = a * p.x + c * p.y + pose.x;
+    const wy = b * p.x + d * p.y + pose.y;
     const pNext = nonBlackHull[(i + 1) % nbLen];
     const wxNext = a * pNext.x + c * pNext.y + pose.x;
     const wyNext = b * pNext.x + d * pNext.y + pose.y;

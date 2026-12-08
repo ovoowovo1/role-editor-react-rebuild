@@ -74,6 +74,10 @@ export interface DecorationHitTestOptions {
   toleranceRadius?: number;
   headOccluder?: StageHeadOccluder | null;
   alphaSampler?: AlphaSampler;
+  /** Currently selected decoration IDs whose tight oriented bounds (+ glow padding) block lower decorations. */
+  selectedIds?: readonly string[];
+  /** Extra disguiseRoot-local padding around selected decorations' tight oriented bounds (matching 4px selection glow). */
+  selectedBoundsPadding?: number;
 }
 
 interface CachedDisplayShape {
@@ -372,6 +376,112 @@ function entryContainsOrientedPoint(
   return { localX, localY };
 }
 
+function entryContainsExpandedOrientedPoint(
+  entry: DecorationHitEntry,
+  x: number,
+  y: number,
+  padWorld: number
+): boolean {
+  const pad = Number.isFinite(padWorld) && padWorld > 0 ? padWorld : 0;
+  if (
+    x < entry.minX - pad ||
+    x > entry.maxX + pad ||
+    y < entry.minY - pad ||
+    y > entry.maxY + pad
+  ) {
+    return false;
+  }
+  const dx = x - entry.tx;
+  const dy = y - entry.ty;
+  const localX = (entry.d * dx - entry.c * dy) / entry.det;
+  const localY = (-entry.b * dx + entry.a * dy) / entry.det;
+  const padLocalX = pad > 0 ? pad / Math.max(1e-6, Math.hypot(entry.a, entry.b)) : 0;
+  const padLocalY = pad > 0 ? pad / Math.max(1e-6, Math.hypot(entry.c, entry.d)) : 0;
+  return (
+    localX >= entry.localMinX - padLocalX &&
+    localX <= entry.localMaxX + padLocalX &&
+    localY >= entry.localMinY - padLocalY &&
+    localY <= entry.localMaxY + padLocalY
+  );
+}
+
+function isPointEnclosedInShapes(
+  entry: DecorationHitEntry,
+  localX: number,
+  localY: number,
+  alphaSampler?: AlphaSampler
+): boolean {
+  const shapes = entry.shapes;
+  if (!shapes || shapes.length === 0) return true;
+
+  const isOpaque = (lx: number, ly: number): boolean => {
+    const alpha = sampleShapesAlphaAt(shapes, lx, ly, alphaSampler);
+    return alpha === null || alpha >= ALPHA_HIT_THRESHOLD;
+  };
+
+  const spanX = entry.localMaxX - entry.localMinX;
+  const stepX = Math.max(1, spanX / 24);
+  let hasLeft = false;
+  for (let lx = localX - stepX; lx >= entry.localMinX; lx -= stepX) {
+    if (isOpaque(lx, localY)) {
+      hasLeft = true;
+      break;
+    }
+  }
+  if (hasLeft) {
+    for (let lx = localX + stepX; lx <= entry.localMaxX; lx += stepX) {
+      if (isOpaque(lx, localY)) return true;
+    }
+  }
+
+  const spanY = entry.localMaxY - entry.localMinY;
+  const stepY = Math.max(1, spanY / 24);
+  let hasUp = false;
+  for (let ly = localY - stepY; ly >= entry.localMinY; ly -= stepY) {
+    if (isOpaque(localX, ly)) {
+      hasUp = true;
+      break;
+    }
+  }
+  if (hasUp) {
+    for (let ly = localY + stepY; ly <= entry.localMaxY; ly += stepY) {
+      if (isOpaque(localX, ly)) return true;
+    }
+  }
+
+  return false;
+}
+
+function entryBlocksAsSelected(
+  entry: DecorationHitEntry,
+  x: number,
+  y: number,
+  padWorld: number,
+  alphaSampler?: AlphaSampler
+): boolean {
+  if (!entryContainsExpandedOrientedPoint(entry, x, y, padWorld)) return false;
+  if (!entry.shapes || entry.shapes.length === 0) return true;
+  if (entryHitsPoint(entry, x, y, alphaSampler)) return true;
+
+  const pad = Number.isFinite(padWorld) && padWorld > 0 ? padWorld : 0;
+  if (pad > 0) {
+    for (let i = 0; i < RING_1_OFFSETS.length; i += 1) {
+      if (entryHitsPoint(entry, x + RING_1_OFFSETS[i][0] * pad, y + RING_1_OFFSETS[i][1] * pad, alphaSampler)) {
+        return true;
+      }
+    }
+    for (let i = 0; i < RING_2_OFFSETS.length; i += 1) {
+      if (entryHitsPoint(entry, x + RING_2_OFFSETS[i][0] * pad, y + RING_2_OFFSETS[i][1] * pad, alphaSampler)) {
+        return true;
+      }
+    }
+  }
+
+  const local = entryContainsOrientedPoint(entry, x, y);
+  if (!local) return false;
+  return isPointEnclosedInShapes(entry, local.localX, local.localY, alphaSampler);
+}
+
 function entryHitsPoint(
   entry: DecorationHitEntry,
   x: number,
@@ -511,6 +621,22 @@ export function hitTestDecorationAt(
     return headOccludedAtCenter;
   };
 
+  // Resolve topmost selected decoration whose tight oriented bounds (+ glow padding) cover (x, y).
+  // Lower decorations underneath it are blocked so clicks/hovers inside a selected deco never fall through.
+  const selectedIds = options?.selectedIds;
+  const selectedPad = options?.selectedBoundsPadding ?? 0;
+  let blockingSelected: DecorationHitEntry | null = null;
+  if (selectedIds?.length) {
+    for (let i = 0; i < selectedIds.length; i += 1) {
+      const entry = index.entriesById.get(selectedIds[i]);
+      if (!entry) continue;
+      if (blockingSelected && entry.orderIndex <= blockingSelected.orderIndex) continue;
+      if (!entryBlocksAsSelected(entry, x, y, selectedPad, alphaSampler)) continue;
+      if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) continue;
+      blockingSelected = entry;
+    }
+  }
+
   // Pass 1: exact pixel hit in top-to-bottom painter order.
   const candidates = collectPointCandidates(index, x, y);
   for (let i = 0; i < candidates.length; i += 1) {
@@ -518,9 +644,16 @@ export function hitTestDecorationAt(
     if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) {
       break;
     }
+    if (blockingSelected && entry.orderIndex < blockingSelected.orderIndex) {
+      return blockingSelected.id;
+    }
     if (entryHitsPoint(entry, x, y, alphaSampler)) {
       return entry.id;
     }
+  }
+
+  if (blockingSelected) {
+    return blockingSelected.id;
   }
 
   // Pass 2: small screen-space forgiveness radius when clicking in empty space near thin/tiny decos.
