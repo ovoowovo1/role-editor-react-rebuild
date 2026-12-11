@@ -4,7 +4,7 @@ import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../.
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { referenceImageLayerToken } from '../../types/referenceImage';
 import { applyBaseGroupVisibilityUpdate, setGroupVisibleInRole } from './editorGroupMutations';
-import { applyRoleHistoryPatch, createHistoryIdPool, makeBaseRoleHistoryEntry, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import { descendantLayerIdsForGroup, membersForGroup } from './groupTree';
 import { setGroupVisibilityIncludingHead } from './headLayerMutations';
@@ -101,7 +101,7 @@ describe('nested group visibility', () => {
 
     const ordinary = nested(false);
     const unchanged = applyBaseGroupVisibilityUpdate(ordinary, 'root', true);
-    expect(makeBaseRoleHistoryEntry(ordinary, unchanged, createHistoryIdPool())).toBeNull();
+    expect(makeRoleHistoryEntry(ordinary, unchanged, undefined, undefined, createHistoryIdPool())).toBeNull();
     expect(setGroupVisibilityIncludingHead(ordinary, 'missing', false)).toBe(ordinary);
   });
 
@@ -118,9 +118,10 @@ describe('nested group visibility', () => {
 
       const entry = includeHead
         ? makeRoleHistoryEntry(before, after, ['a', HEAD_LAYER_ID], ['a', HEAD_LAYER_ID])
-        : makeBaseRoleHistoryEntry(before, after, createHistoryIdPool());
+        : makeRoleHistoryEntry(before, after, undefined, undefined, createHistoryIdPool());
       if (entry?.kind !== 'patch') throw new Error('Expected a visibility history patch.');
-      if ('selectionIds' in entry) expect(entry.selectionIds).toEqual(['a', HEAD_LAYER_ID]);
+      if (includeHead) expect(entry.selectionIds).toEqual(['a', HEAD_LAYER_ID]);
+      else expect(entry.selectionIds).toBeUndefined();
       const undone = applyRoleHistoryPatch(after, entry.patch, 'before');
       expect(undone).toEqual(before);
       const redone = applyRoleHistoryPatch(undone, entry.patch, 'after');

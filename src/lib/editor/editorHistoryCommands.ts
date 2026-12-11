@@ -2,139 +2,97 @@ import type { RoleDocument } from '../../types/role';
 import {
   applyDecorationTransformTarget,
   applyTranslateDelta,
-  captureDecorationTransforms,
-  pushLocalFutureEntry,
-  pushLocalHistoryEntry,
+  captureDecorationTransforms
 } from './editorTransformUtils';
 import { applyRoleHistoryPatch } from './editorRoleHistoryPatch';
-import type { LocalHistoryEntry } from './editorHistoryTypes';
+import type { RoleHistoryEntry } from './editorHistoryTypes';
 
-export type RoleHistoryStack = 'local' | 'base';
-
-/**
- * Local history entries carry selection-aware compact operations. The base
- * history is the fallback for updates that do not need that metadata.
- */
-export function resolveRoleHistoryStack(
-  localAvailable: boolean,
-  baseAvailable: boolean
-): RoleHistoryStack | null {
-  if (localAvailable) return 'local';
-  if (baseAvailable) return 'base';
-  return null;
-}
-
-export interface LocalHistoryCommandResult {
-  localPast: LocalHistoryEntry[];
-  localFuture: LocalHistoryEntry[];
+export interface RoleHistoryStepResult {
   nextRole: RoleDocument;
-  restoreSelectionIds: string[];
+  inverseEntry: RoleHistoryEntry;
+  restoreSelectionIds: string[] | undefined;
 }
 
-export function resolveLocalUndo(
+export function resolveRoleHistoryUndo(
   currentRole: RoleDocument,
-  localPast: LocalHistoryEntry[],
-  localFuture: LocalHistoryEntry[]
-): LocalHistoryCommandResult | null {
-  if (!localPast.length) return null;
-
-  const previous = localPast[localPast.length - 1];
-  const nextPast = localPast.slice(0, -1);
-
-  if (previous.kind === 'translate') {
+  entry: RoleHistoryEntry
+): RoleHistoryStepResult {
+  if (entry.kind === 'translate') {
     return {
-      localPast: nextPast,
-      localFuture: pushLocalFutureEntry(localFuture, previous),
-      nextRole: applyTranslateDelta(currentRole, previous.ids, -previous.dx, -previous.dy),
-      restoreSelectionIds: previous.selectionIds
+      nextRole: applyTranslateDelta(currentRole, entry.ids, -entry.dx, -entry.dy),
+      inverseEntry: entry,
+      restoreSelectionIds: entry.selectionIds
     };
   }
 
-  if (previous.kind === 'transform') {
-    const currentTarget = captureDecorationTransforms(currentRole, previous.selectionIds);
-    const nextFuture = currentTarget.length
-      ? pushLocalFutureEntry(localFuture, {
-          kind: 'transform',
-          target: currentTarget,
-          selectionIds: previous.selectionIds
-        })
-      : localFuture;
-
+  if (entry.kind === 'transform') {
+    const currentTarget = captureDecorationTransforms(currentRole, entry.selectionIds);
     return {
-      localPast: nextPast,
-      localFuture: nextFuture,
-      nextRole: applyDecorationTransformTarget(currentRole, previous.target),
-      restoreSelectionIds: previous.selectionIds
+      nextRole: applyDecorationTransformTarget(currentRole, entry.target),
+      inverseEntry: {
+        kind: 'transform',
+        target: currentTarget.length ? currentTarget : entry.target,
+        selectionIds: entry.selectionIds
+      },
+      restoreSelectionIds: entry.selectionIds
     };
   }
 
-  if (previous.kind === 'patch') {
-    return {
-      localPast: nextPast,
-      localFuture: pushLocalFutureEntry(localFuture, {
-        kind: 'patch',
-        patch: previous.patch,
-        selectionIds: previous.inverseSelectionIds,
-        inverseSelectionIds: previous.selectionIds
-      }),
-      nextRole: applyRoleHistoryPatch(currentRole, previous.patch, 'before'),
-      restoreSelectionIds: previous.selectionIds
-    };
-  }
+  const inverseEntry: RoleHistoryEntry =
+    entry.selectionIds === undefined && entry.inverseSelectionIds === undefined
+      ? { kind: 'patch', patch: entry.patch }
+      : {
+          kind: 'patch',
+          patch: entry.patch,
+          selectionIds: entry.inverseSelectionIds ?? entry.selectionIds,
+          inverseSelectionIds: entry.selectionIds
+        };
 
-  return null;
+  return {
+    nextRole: applyRoleHistoryPatch(currentRole, entry.patch, 'before'),
+    inverseEntry,
+    restoreSelectionIds: entry.selectionIds
+  };
 }
 
-export function resolveLocalRedo(
+export function resolveRoleHistoryRedo(
   currentRole: RoleDocument,
-  localPast: LocalHistoryEntry[],
-  localFuture: LocalHistoryEntry[]
-): LocalHistoryCommandResult | null {
-  if (!localFuture.length) return null;
-
-  const next = localFuture[0];
-  const nextFuture = localFuture.slice(1);
-
-  if (next.kind === 'translate') {
+  entry: RoleHistoryEntry
+): RoleHistoryStepResult {
+  if (entry.kind === 'translate') {
     return {
-      localPast: pushLocalHistoryEntry(localPast, next),
-      localFuture: nextFuture,
-      nextRole: applyTranslateDelta(currentRole, next.ids, next.dx, next.dy),
-      restoreSelectionIds: next.selectionIds
+      nextRole: applyTranslateDelta(currentRole, entry.ids, entry.dx, entry.dy),
+      inverseEntry: entry,
+      restoreSelectionIds: entry.selectionIds
     };
   }
 
-  if (next.kind === 'transform') {
-    const currentTarget = captureDecorationTransforms(currentRole, next.selectionIds);
-    const nextPast = currentTarget.length
-      ? pushLocalHistoryEntry(localPast, {
-          kind: 'transform',
-          target: currentTarget,
-          selectionIds: next.selectionIds
-        })
-      : localPast;
-
+  if (entry.kind === 'transform') {
+    const currentTarget = captureDecorationTransforms(currentRole, entry.selectionIds);
     return {
-      localPast: nextPast,
-      localFuture: nextFuture,
-      nextRole: applyDecorationTransformTarget(currentRole, next.target),
-      restoreSelectionIds: next.selectionIds
+      nextRole: applyDecorationTransformTarget(currentRole, entry.target),
+      inverseEntry: {
+        kind: 'transform',
+        target: currentTarget.length ? currentTarget : entry.target,
+        selectionIds: entry.selectionIds
+      },
+      restoreSelectionIds: entry.selectionIds
     };
   }
 
-  if (next.kind === 'patch') {
-    return {
-      localPast: pushLocalHistoryEntry(localPast, {
-        kind: 'patch',
-        patch: next.patch,
-        selectionIds: next.inverseSelectionIds,
-        inverseSelectionIds: next.selectionIds
-      }),
-      localFuture: nextFuture,
-      nextRole: applyRoleHistoryPatch(currentRole, next.patch, 'after'),
-      restoreSelectionIds: next.selectionIds
-    };
-  }
+  const inverseEntry: RoleHistoryEntry =
+    entry.selectionIds === undefined && entry.inverseSelectionIds === undefined
+      ? { kind: 'patch', patch: entry.patch }
+      : {
+          kind: 'patch',
+          patch: entry.patch,
+          selectionIds: entry.inverseSelectionIds ?? entry.selectionIds,
+          inverseSelectionIds: entry.selectionIds
+        };
 
-  return null;
+  return {
+    nextRole: applyRoleHistoryPatch(currentRole, entry.patch, 'after'),
+    inverseEntry,
+    restoreSelectionIds: entry.selectionIds
+  };
 }

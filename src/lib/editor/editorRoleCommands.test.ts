@@ -358,15 +358,13 @@ describe('editor role commands', () => {
     expect(commitTransientSession(null, transformBefore, ['a'], current, [])).toMatchObject({
       pendingTransform: { target: transformBefore, selectionIds: ['a'] },
       historyEntry: null,
-      restoreSelectionIds: ['a'],
-      commitBaseTransient: false
+      restoreSelectionIds: ['a']
     });
 
     const changedSnapshot = commitTransientSession(before, null, ['a'], current, ['fallback']);
     expect(changedSnapshot.pendingTransform).toBeNull();
     expect(changedSnapshot.historyEntry).toMatchObject({ kind: 'patch' });
     expect(changedSnapshot.restoreSelectionIds).toEqual(['a']);
-    expect(changedSnapshot.commitBaseTransient).toBe(true);
 
     const unchangedSnapshot = commitTransientSession(before, null, [], before, ['fallback']);
     expect(unchangedSnapshot.historyEntry).toBeNull();

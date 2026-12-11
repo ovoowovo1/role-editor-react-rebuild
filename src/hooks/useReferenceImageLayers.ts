@@ -16,10 +16,11 @@ import {
   type ReferenceImageLayer,
   type ReferenceImageTransformPatch
 } from '../types/referenceImage';
+import { useGlobalHistory, type GlobalHistoryController } from './useGlobalHistory';
 
 interface UseReferenceImageLayersOptions {
   positionRange?: number;
-  onMutation?(): void;
+  history?: GlobalHistoryController;
 }
 
 const EMPTY_LAYER_ORDER: string[] = [];
@@ -52,17 +53,18 @@ function loadImageSize(src: string, signal: AbortSignal): Promise<{ width: numbe
 
 export function useReferenceImageLayers({
   positionRange = DEFAULT_POSITION_RANGE,
-  onMutation
+  history
 }: UseReferenceImageLayersOptions = {}) {
+  const fallbackHistory = useGlobalHistory();
+  const globalHistory = history ?? fallbackHistory;
+
   const [images, setImages] = useState<ReferenceImageLayer[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [past, setPast] = useState<ReferenceImageHistorySnapshot[]>([]);
-  const [future, setFuture] = useState<ReferenceImageHistorySnapshot[]>([]);
   const [layerOrder, setLayerOrder] = useState<string[]>([]);
   const currentRef = useRef<ReferenceImageHistorySnapshot>({ images: [], selectedId: null, layerOrder: [] });
   const transientRef = useRef<ReferenceImageHistorySnapshot | null>(null);
   const [urlOwner] = useState(createReferenceImageUrlOwner);
-  const committedFutureRef = useRef(future);
+  const committedPrunedGenerationRef = useRef(globalHistory.prunedGeneration);
   const [clearGeneration, setClearGeneration] = useState(0);
   const [submittedUrls, setSubmittedUrls] = useState<string[]>([]);
   const committedClearGenerationRef = useRef(clearGeneration);
@@ -70,21 +72,15 @@ export function useReferenceImageLayers({
   useEffect(() => {
     currentRef.current = { images, selectedId, layerOrder };
     const wasCleared = committedClearGenerationRef.current !== clearGeneration;
-    const previousFuture = committedFutureRef.current;
-    // Dropped future entries are the only normal way an immutable URL can
-    // become unreachable; edits and undo/redo move current entries into history.
-    const discardedRedo = previousFuture !== future && previousFuture.length > 0 && future.length === 0;
+    const prunedChanged = committedPrunedGenerationRef.current !== globalHistory.prunedGeneration;
     committedClearGenerationRef.current = clearGeneration;
-    committedFutureRef.current = future;
-    if (!wasCleared && !discardedRedo && !submittedUrls.length) return;
+    committedPrunedGenerationRef.current = globalHistory.prunedGeneration;
+    if (!wasCleared && !prunedChanged && !submittedUrls.length) return;
 
-    const reachable = new Set(images.map((image) => image.src));
-    for (const history of [past, future]) {
-      for (const snapshot of history) {
-        for (const image of snapshot.images) reachable.add(image.src);
-      }
-    }
+    const reachable = globalHistory.collectReachableReferenceImageUrls();
+    for (const image of images) reachable.add(image.src);
     for (const image of transientRef.current?.images ?? []) reachable.add(image.src);
+
     const committedSubmissions = new Set(submittedUrls);
     urlOwner.collect(reachable, wasCleared ? clearGeneration : undefined, committedSubmissions);
     if (committedSubmissions.size) {
@@ -93,29 +89,33 @@ export function useReferenceImageLayers({
         return remaining.length === urls.length ? urls : remaining;
       });
     }
-  }, [clearGeneration, future, images, layerOrder, past, selectedId, submittedUrls, urlOwner]);
+  }, [clearGeneration, globalHistory, images, layerOrder, selectedId, submittedUrls, urlOwner]);
 
   useEffect(() => {
     urlOwner.activate();
     return () => urlOwner.deactivate();
   }, [urlOwner]);
 
-  const commitSnapshot = useCallback((next: ReferenceImageHistorySnapshot, record = true) => {
-    const previous = currentRef.current;
-    if (sameReferenceImageSnapshot(previous, next)) return false;
-    // Updates construct new arrays/objects only when changed. Retaining these
-    // immutable snapshots also preserves the large canonical layer-order array.
-    if (record) {
-      setPast((entries) => [...entries, previous]);
-      setFuture([]);
-      onMutation?.();
-    }
+  const applySnapshot = useCallback((next: ReferenceImageHistorySnapshot) => {
     currentRef.current = next;
     setImages(next.images);
     setSelectedId(next.selectedId);
     setLayerOrder(next.layerOrder ?? EMPTY_LAYER_ORDER);
+  }, []);
+
+  const commitSnapshot = useCallback((next: ReferenceImageHistorySnapshot, record = true) => {
+    const previous = currentRef.current;
+    if (sameReferenceImageSnapshot(previous, next)) return false;
+    if (record) {
+      globalHistory.push({
+        domain: 'reference-image',
+        before: previous,
+        after: next
+      });
+    }
+    applySnapshot(next);
     return true;
-  }, [onMutation]);
+  }, [applySnapshot, globalHistory]);
 
   const selectImage = useCallback((id: string | null) => {
     setSelectedId((current) => current === id ? current : id);
@@ -175,10 +175,12 @@ export function useReferenceImageLayers({
     if (!before) return;
     const current = currentRef.current;
     if (sameReferenceImageSnapshot(before, current)) return;
-    setPast((entries) => [...entries, before]);
-    setFuture([]);
-    onMutation?.();
-  }, [onMutation]);
+    globalHistory.push({
+      domain: 'reference-image',
+      before,
+      after: current
+    });
+  }, [globalHistory]);
 
   const removeImage = useCallback((id: string) => {
     const nextImages = currentRef.current.images.filter((image) => image.id !== id);
@@ -202,47 +204,12 @@ export function useReferenceImageLayers({
     });
   }, [commitSnapshot]);
 
-  const undo = useCallback(() => {
-    const previous = past[past.length - 1];
-    if (!previous) return false;
-    const current = currentRef.current;
-    setPast((entries) => entries.slice(0, -1));
-    setFuture((entries) => [current, ...entries]);
-    currentRef.current = previous;
-    setImages(previous.images);
-    setSelectedId(previous.selectedId);
-    setLayerOrder(previous.layerOrder ?? EMPTY_LAYER_ORDER);
-    onMutation?.();
-    return true;
-  }, [onMutation, past]);
-
-  const redo = useCallback(() => {
-    const next = future[0];
-    if (!next) return false;
-    const current = currentRef.current;
-    setFuture((entries) => entries.slice(1));
-    setPast((entries) => [...entries, current]);
-    currentRef.current = next;
-    setImages(next.images);
-    setSelectedId(next.selectedId);
-    setLayerOrder(next.layerOrder ?? EMPTY_LAYER_ORDER);
-    onMutation?.();
-    return true;
-  }, [future, onMutation]);
-
   const clear = useCallback(() => {
     const nextGeneration = urlOwner.prepareClear();
     transientRef.current = null;
-    currentRef.current = { images: [], selectedId: null, layerOrder: EMPTY_LAYER_ORDER };
-    setImages([]);
-    setSelectedId(null);
-    setLayerOrder(EMPTY_LAYER_ORDER);
-    setPast([]);
-    setFuture([]);
+    applySnapshot({ images: [], selectedId: null, layerOrder: EMPTY_LAYER_ORDER });
     setClearGeneration(nextGeneration);
-  }, [urlOwner]);
-
-  const clearRedo = useCallback(() => setFuture([]), []);
+  }, [applySnapshot, urlOwner]);
 
   const syncRoleLayerOrder = useCallback((roleLayerOrder: readonly string[]) => {
     const current = currentRef.current;
@@ -268,8 +235,7 @@ export function useReferenceImageLayers({
     layerOrder,
     selectedId,
     selectedImage,
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
+    applySnapshot,
     selectImage,
     addImageFile,
     updateImage,
@@ -277,10 +243,7 @@ export function useReferenceImageLayers({
     commitTransform,
     removeImage,
     toggleImageVisibility,
-    undo,
-    redo,
     clear,
-    clearRedo,
     syncRoleLayerOrder,
     reorderImage
   };

@@ -7,9 +7,12 @@ import type {
   RolePartScales,
   RoleParts
 } from '../../types/role';
-import { EDITOR_LOCAL_HISTORY_LIMIT } from '../../constants/editor';
+import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
+import type { PinOutlineDraft } from '../../types/pinOutline';
+import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
+import { EDITOR_HISTORY_LIMIT } from '../../constants/editor';
 
-export const LOCAL_HISTORY_LIMIT = EDITOR_LOCAL_HISTORY_LIMIT;
+export const HISTORY_LIMIT = EDITOR_HISTORY_LIMIT;
 
 export interface HistoryValueChange<T> {
   before: T;
@@ -79,11 +82,6 @@ export interface RoleHistoryPatch {
   };
 }
 
-export interface RoleHistoryBaseEntry {
-  kind: 'patch';
-  patch: RoleHistoryPatch;
-}
-
 export interface DecorationTransformTarget {
   id: string;
   x: number;
@@ -93,10 +91,23 @@ export interface DecorationTransformTarget {
   rotation: number;
 }
 
-export type LocalHistoryEntry =
-  | { kind: 'patch'; patch: RoleHistoryPatch; selectionIds: string[]; inverseSelectionIds: string[] }
+export type RoleHistoryEntry =
+  | {
+      kind: 'patch';
+      patch: RoleHistoryPatch;
+      selectionIds?: string[];
+      inverseSelectionIds?: string[];
+    }
   | { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }
   | { kind: 'transform'; target: DecorationTransformTarget[]; selectionIds: string[] };
+
+export type LocalHistoryEntry = RoleHistoryEntry;
+
+export type GlobalHistoryEntry =
+  | { domain: 'role'; entry: RoleHistoryEntry }
+  | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot }
+  | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
+  | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft };
 
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);

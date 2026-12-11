@@ -41,6 +41,8 @@ export interface BlackFillMaterial {
   classes: Uint8Array;
   /** `width * height`, alpha (0..255) for strictly pure-black pixels (not touching non-black). */
   blackAlpha: Uint8Array;
+  /** `width * height`, 1 iff all 4 WebGL 2x2 bilinear taps at `(x,y)..(x+1,y+1)` are `PIXEL_BLACK`. */
+  readonly bilinearSafeBlack: Uint8Array;
   blackCount: number;
   nonBlackCount: number;
   opaqueCount: number;
@@ -341,6 +343,24 @@ export function buildBlackFillMaterial(
     }
   }
 
+  // Exact WebGL 2x2 bilinear-opaque black map: 1 iff all 4 bilinear taps `(px,py)..(px+1,py+1)`
+  // are solid `PIXEL_BLACK`, guaranteeing a >= 245 pure black at any upscale/rotation.
+  const bilinearSafeBlack = new Uint8Array(total);
+  for (let py = 0; py < height - 1; py += 1) {
+    const row = py * width;
+    const nextRow = (py + 1) * width;
+    for (let px = 0; px < width - 1; px += 1) {
+      if (
+        classes[row + px] === PIXEL_BLACK &&
+        classes[row + px + 1] === PIXEL_BLACK &&
+        classes[nextRow + px] === PIXEL_BLACK &&
+        classes[nextRow + px + 1] === PIXEL_BLACK
+      ) {
+        bilinearSafeBlack[row + px] = 1;
+      }
+    }
+  }
+
   // Strictly pure-black alpha map (solid black + dark pure-black fringe NOT adjacent to non-black)
   // used to track multi-layer alpha compositing toward solid black along polygon borders.
   const blackAlpha = new Uint8Array(total);
@@ -464,6 +484,7 @@ export function buildBlackFillMaterial(
     height,
     classes,
     blackAlpha,
+    bilinearSafeBlack,
     blackCount,
     nonBlackCount,
     opaqueCount,
@@ -527,6 +548,19 @@ export function analyzeBlackFillMaterials(
       b.sepLength * b.blackRatio * Math.sqrt(b.blackCount) -
       a.sepLength * a.blackRatio * Math.sqrt(a.blackCount)
   );
+  const compactBootstrapScore = (m: BlackFillMaterial): number => {
+    const nbW = Math.max(1, m.nonBlackBox.maxX - m.nonBlackBox.minX);
+    const nbH = Math.max(1, m.nonBlackBox.maxY - m.nonBlackBox.minY);
+    const nbMin = Math.min(nbW, nbH);
+    const blackSpan = Math.max(
+      1,
+      Math.max(m.blackBox.maxX - m.blackBox.minX, m.blackBox.maxY - m.blackBox.minY)
+    );
+    return m.blackRatio * (blackSpan / nbMin) * Math.sqrt(m.blackCount);
+  };
+  const byCompactBootstrap = [...all].sort(
+    (a, b) => compactBootstrapScore(b) - compactBootstrapScore(a)
+  );
 
   const selected: BlackFillMaterial[] = [];
   const seen = new Set<string>();
@@ -541,9 +575,10 @@ export function analyzeBlackFillMaterials(
     }
   };
 
-  const third = Math.ceil(maxPoolSize / 3);
-  addFrom(byRatio, third);
-  addFrom(byBridge, third);
+  const quarter = Math.ceil(maxPoolSize / 4);
+  addFrom(byRatio, quarter);
+  addFrom(byBridge, quarter);
+  addFrom(byCompactBootstrap, quarter);
   addFrom(byArea, maxPoolSize - selected.length);
   addFrom(byRatio, maxPoolSize - selected.length);
 

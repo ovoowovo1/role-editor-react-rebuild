@@ -3,7 +3,7 @@ import { makeDecorationLayer, makeRoleDocument, makeDecorationGroup } from '../.
 import { applyTransformUpdate } from './editorTransformUpdates';
 import { applySingleTransformPatchToSelectedRole, nudgeSelectedRole, flipSelectedRole, applyGroupTransformToSelectedRole } from './editorGroupTransformCommands';
 import { snapshotGroupSelection, DECO_GROUP_IDENTITY } from './decoGroupTransform';
-import { createHistoryIdPool, makeBaseRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 
 function frozenRole() {
   const role = makeRoleDocument({
@@ -39,7 +39,7 @@ describe('immutable transform updates', () => {
       const next = applyTransformUpdate(role, updater);
       expect(next).toBe(role);
       expect(next.updatedAt).toBe(role.updatedAt);
-      expect(makeBaseRoleHistoryEntry(role, next, createHistoryIdPool())).toBeNull();
+      expect(makeRoleHistoryEntry(role, next, undefined, undefined, createHistoryIdPool())).toBeNull();
     }
     const boundary = makeRoleDocument({ positionRange: 60, decorations: [makeDecorationLayer('a', { x: 60 })] });
     expect(applyTransformUpdate(boundary, r => nudgeSelectedRole(r, ['a'], 10, 0))).toBe(boundary);

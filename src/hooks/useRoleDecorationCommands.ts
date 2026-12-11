@@ -22,7 +22,7 @@ import { useRoleTransformCommands } from './useRoleTransformCommands';
 interface UseRoleDecorationCommandsOptions {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
-  resetRole(next: RoleDocument, keepHistory?: boolean): void;
+  setRoleDirect(next: RoleDocument): void;
   insertDraftSettings: InsertDraftSettings;
   selectedDecorationIds: string[];
   stableSelectedIds: string[];
@@ -30,18 +30,18 @@ interface UseRoleDecorationCommandsOptions {
   selectedIdsRef: MutableRefObject<string[]>;
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
   commitRoleUpdate(updater: (current: RoleDocument) => RoleDocument, afterSelectionIds?: string[]): void;
-  recordLocalHistoryEntry(entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }): void;
+  recordRoleHistoryEntry(entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }): void;
   restoreSelection(ids: string[]): void;
-  updateRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
+  applySilentRoleUpdate(updater: (current: RoleDocument) => RoleDocument): void;
+  applySilentTransformUpdate(updater: (current: RoleDocument) => RoleDocument): void;
   updateBaseRoleAppearance(update: BaseRoleAppearanceUpdate): void;
-  updateTransformRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
 }
 
 export function useRoleDecorationCommands({
   role,
   roleRef,
-  resetRole,
+  setRoleDirect,
   insertDraftSettings,
   selectedDecorationIds,
   stableSelectedIds,
@@ -49,11 +49,11 @@ export function useRoleDecorationCommands({
   selectedIdsRef,
   commitRole,
   commitRoleUpdate,
-  recordLocalHistoryEntry,
+  recordRoleHistoryEntry,
   restoreSelection,
-  updateRole,
+  applySilentRoleUpdate,
+  applySilentTransformUpdate,
   updateBaseRoleAppearance,
-  updateTransformRole,
   withTransformHistory
 }: UseRoleDecorationCommandsOptions) {
   const transformCommands = useRoleTransformCommands({
@@ -63,17 +63,17 @@ export function useRoleDecorationCommands({
     stableSelectedIds,
     baseSelectedDecorations,
     selectedIdsRef,
-    updateRole,
-    updateTransformRole,
+    applySilentRoleUpdate,
+    applySilentTransformUpdate,
     commitRoleUpdate,
     withTransformHistory
   });
   const dragCommands = useRoleDragCommands({
     roleRef,
-    resetRole,
+    setRoleDirect,
     stableSelectedIds,
     selectedIdsRef,
-    recordLocalHistoryEntry,
+    recordRoleHistoryEntry,
     restoreSelection
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { referenceImageLayerToken } from '../../types/referenceImage';
 import { sameRole } from './editorHistoryTypes';
-import { applyRoleHistoryPatch, createHistoryIdPool, makeBaseRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import { layerIdsForRole } from './layerOrdering';
 import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
@@ -129,10 +129,10 @@ describe('editor group mutations', () => {
       expect(next.parts).toBe(current.parts);
       expect(next.partFrames).toBe(current.partFrames);
 
-      const baselineEntry = makeBaseRoleHistoryEntry(current, old, createHistoryIdPool());
-      const entry = makeBaseRoleHistoryEntry(current, next, createHistoryIdPool());
+      const baselineEntry = makeRoleHistoryEntry(current, old, undefined, undefined, createHistoryIdPool());
+      const entry = makeRoleHistoryEntry(current, next, undefined, undefined, createHistoryIdPool());
       expect(entry).toEqual(baselineEntry);
-      if (!entry) throw new Error('Expected a base history entry.');
+      if (entry?.kind !== 'patch') throw new Error('Expected a history patch entry.');
       expect(entry.patch.decorations.order).toBeNull();
       expect(entry.patch.decorations.fields).toHaveLength(0);
       const undone = applyRoleHistoryPatch(next, entry.patch, 'before');
@@ -159,7 +159,7 @@ describe('editor group mutations', () => {
     ] as const) {
       const after = applyGroupMetadataUpdate(before, update);
       expect(sameRole(before, after)).toBe(true);
-      expect(makeBaseRoleHistoryEntry(before, after, createHistoryIdPool())).toBeNull();
+      expect(makeRoleHistoryEntry(before, after, undefined, undefined, createHistoryIdPool())).toBeNull();
     }
 
     const legacy = makeRoleDocument({

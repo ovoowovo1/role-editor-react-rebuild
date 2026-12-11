@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import {
@@ -15,23 +15,9 @@ import {
 } from '../../types/blackAreaFill';
 import type { PartTab } from '../../types/role';
 import type { TopBarMode } from '../../constants/tabs';
+import { useGlobalHistory, type GlobalHistoryController } from '../../hooks/useGlobalHistory';
 
 const PLAYBACK_TOOL_VISIBLE_STORAGE_KEY = 'role-editor:playback-tool-visible';
-const PIN_OUTLINE_HISTORY_LIMIT = 100;
-
-interface PinOutlineHistoryState {
-  past: PinOutlineDraft[];
-  present: PinOutlineDraft;
-  future: PinOutlineDraft[];
-  mutationVersion: number;
-}
-
-const INITIAL_PIN_HISTORY: PinOutlineHistoryState = {
-  past: [],
-  present: EMPTY_PIN_OUTLINE_DRAFT,
-  future: [],
-  mutationVersion: 0
-};
 
 function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean {
   if (a.pins.length !== b.pins.length) return false;
@@ -59,20 +45,6 @@ function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean {
   return true;
 }
 
-interface BlackAreaFillHistoryState {
-  past: BlackAreaFillDraft[];
-  present: BlackAreaFillDraft;
-  future: BlackAreaFillDraft[];
-  mutationVersion: number;
-}
-
-const INITIAL_BLACK_AREA_FILL_HISTORY: BlackAreaFillHistoryState = {
-  past: [],
-  present: EMPTY_BLACK_AREA_FILL_DRAFT,
-  future: [],
-  mutationVersion: 0
-};
-
 function sameBlackAreaFillGeometry(a: BlackAreaFillDraft, b: BlackAreaFillDraft): boolean {
   return samePinGeometry(a.target, b.target) && samePinGeometry(a.dump, b.dump);
 }
@@ -87,7 +59,14 @@ function readPlaybackToolVisiblePreference(): boolean {
   }
 }
 
-export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabChange: (tab: PartTab) => void) {
+export function useEditorShellUiState(
+  initialTopBarMode: TopBarMode,
+  onPartTabChange: (tab: PartTab) => void,
+  history?: GlobalHistoryController
+) {
+  const fallbackHistory = useGlobalHistory();
+  const globalHistory = history ?? fallbackHistory;
+
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [insertSettingsOpen, setInsertSettingsOpen] = useState(false);
   const [weaponAnimationOpen, setWeaponAnimationOpen] = useState(false);
@@ -101,13 +80,25 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
   const [brushFillBrushSize, setBrushFillBrushSize] = useState(18);
   const [brushFillMask, setBrushFillMask] = useState<BrushFillMask>({ points: [] });
   const [pinOutlineMode, setPinOutlineModeState] = useState<PinOutlineInteractionMode>('off');
-  const [pinOutlineHistory, setPinOutlineHistory] = useState<PinOutlineHistoryState>(INITIAL_PIN_HISTORY);
+  const [pinOutlineDraft, setPinOutlineDraftState] = useState<PinOutlineDraft>(EMPTY_PIN_OUTLINE_DRAFT);
+  const pinOutlineDraftRef = useRef<PinOutlineDraft>(pinOutlineDraft);
   const [pinOutlineLastGroupId, setPinOutlineLastGroupId] = useState<string | null>(null);
   const [blackAreaFillMode, setBlackAreaFillModeState] = useState<PinOutlineInteractionMode>('off');
-  const [blackAreaFillHistory, setBlackAreaFillHistory] = useState<BlackAreaFillHistoryState>(INITIAL_BLACK_AREA_FILL_HISTORY);
+  const [blackAreaFillDraft, setBlackAreaFillDraftState] = useState<BlackAreaFillDraft>(EMPTY_BLACK_AREA_FILL_DRAFT);
+  const blackAreaFillDraftRef = useRef<BlackAreaFillDraft>(blackAreaFillDraft);
   const [blackAreaFillLastGroupId, setBlackAreaFillLastGroupId] = useState<string | null>(null);
   const [blackAreaFillPreview, setBlackAreaFillPreview] = useState<BlackAreaFillStagePreview | null>(null);
   const [headGlowAlwaysOn, setHeadGlowAlwaysOn] = useState(false);
+
+  const applyPinOutlineDraft = useCallback((nextDraft: PinOutlineDraft) => {
+    pinOutlineDraftRef.current = nextDraft;
+    setPinOutlineDraftState(nextDraft);
+  }, []);
+
+  const applyBlackAreaFillDraft = useCallback((nextDraft: BlackAreaFillDraft) => {
+    blackAreaFillDraftRef.current = nextDraft;
+    setBlackAreaFillDraftState(nextDraft);
+  }, []);
 
   const setBrushFillActive = useCallback((active: boolean) => {
     setBrushFillActiveState(active);
@@ -137,225 +128,152 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
 
   const setPinOutlineDraft = useCallback(
     (nextDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => {
-      setPinOutlineHistory((current) => {
-        const shouldRecord = options?.recordHistory !== false && !samePinGeometry(current.present, nextDraft);
-        if (!shouldRecord) {
-          return {
-            ...current,
-            present: nextDraft
-          };
-        }
-        const past = [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT);
-        return {
-          past,
-          present: nextDraft,
-          future: [],
-          mutationVersion: current.mutationVersion + 1
-        };
-      });
+      const previous = pinOutlineDraftRef.current;
+      const shouldRecord = options?.recordHistory !== false && !samePinGeometry(previous, nextDraft);
+      if (shouldRecord) {
+        globalHistory.push({
+          domain: 'pin-outline',
+          before: previous,
+          after: nextDraft
+        });
+      }
+      applyPinOutlineDraft(nextDraft);
     },
-    []
+    [applyPinOutlineDraft, globalHistory]
   );
 
-  const undoPinOutline = useCallback(() => {
-    setPinOutlineHistory((current) => {
-      if (!current.past.length) return current;
-      const previous = current.past[current.past.length - 1];
-      return {
-        ...current,
-        past: current.past.slice(0, -1),
-        present: previous,
-        future: [current.present, ...current.future].slice(0, PIN_OUTLINE_HISTORY_LIMIT)
-      };
-    });
-  }, []);
-
-  const redoPinOutline = useCallback(() => {
-    setPinOutlineHistory((current) => {
-      if (!current.future.length) return current;
-      const [next, ...rest] = current.future;
-      return {
-        ...current,
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: next,
-        future: rest
-      };
-    });
-  }, []);
-
-  const clearPinOutlineRedo = useCallback(() => {
-    setPinOutlineHistory((current) => (current.future.length ? { ...current, future: [] } : current));
-  }, []);
-
   const deleteSelectedPin = useCallback(() => {
-    setPinOutlineHistory((current) => {
-      const draft = current.present;
-      const targetId = draft.selectedPinId ?? draft.pins[draft.pins.length - 1]?.id;
-      if (!targetId) return current;
-      const pins = draft.pins.filter((pin) => pin.id !== targetId);
-      const edgesByPinId = { ...draft.edgesByPinId };
-      delete edgesByPinId[targetId];
-      const nextDraft: PinOutlineDraft = {
-        pins,
-        edgesByPinId,
-        selectedPinId: pins[pins.length - 1]?.id ?? null,
-        selectedEdgePinId: draft.selectedEdgePinId === targetId ? (pins[0]?.id ?? null) : draft.selectedEdgePinId
-      };
-      return {
-        past: [...current.past, draft].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: nextDraft,
-        future: [],
-        mutationVersion: current.mutationVersion + 1
-      };
+    const draft = pinOutlineDraftRef.current;
+    const targetId = draft.selectedPinId ?? draft.pins[draft.pins.length - 1]?.id;
+    if (!targetId) return;
+    const pins = draft.pins.filter((pin) => pin.id !== targetId);
+    const edgesByPinId = { ...draft.edgesByPinId };
+    delete edgesByPinId[targetId];
+    const nextDraft: PinOutlineDraft = {
+      pins,
+      edgesByPinId,
+      selectedPinId: pins[pins.length - 1]?.id ?? null,
+      selectedEdgePinId: draft.selectedEdgePinId === targetId ? (pins[0]?.id ?? null) : draft.selectedEdgePinId
+    };
+    globalHistory.push({
+      domain: 'pin-outline',
+      before: draft,
+      after: nextDraft
     });
-  }, []);
+    applyPinOutlineDraft(nextDraft);
+  }, [applyPinOutlineDraft, globalHistory]);
 
   const clearPinOutlineDraft = useCallback(() => {
-    setPinOutlineHistory((current) => {
-      if (current.present.pins.length === 0) return current;
-      return {
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: EMPTY_PIN_OUTLINE_DRAFT,
-        future: [],
-        mutationVersion: current.mutationVersion + 1
-      };
-    });
+    const previous = pinOutlineDraftRef.current;
+    if (previous.pins.length > 0) {
+      globalHistory.push({
+        domain: 'pin-outline',
+        before: previous,
+        after: EMPTY_PIN_OUTLINE_DRAFT
+      });
+      applyPinOutlineDraft(EMPTY_PIN_OUTLINE_DRAFT);
+    }
     setPinOutlineLastGroupId(null);
-  }, []);
+  }, [applyPinOutlineDraft, globalHistory]);
 
   const setBlackAreaFillDraft = useCallback(
     (nextDraft: BlackAreaFillDraft, options?: PinOutlineDraftChangeOptions) => {
-      setBlackAreaFillHistory((current) => {
-        const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(current.present, nextDraft);
-        if (!shouldRecord) {
-          return { ...current, present: nextDraft };
-        }
-        const past = [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT);
-        return {
-          past,
-          present: nextDraft,
-          future: [],
-          mutationVersion: current.mutationVersion + 1
-        };
-      });
+      const previous = blackAreaFillDraftRef.current;
+      const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(previous, nextDraft);
+      if (shouldRecord) {
+        globalHistory.push({
+          domain: 'black-area-fill',
+          before: previous,
+          after: nextDraft
+        });
+      }
+      applyBlackAreaFillDraft(nextDraft);
     },
-    []
+    [applyBlackAreaFillDraft, globalHistory]
   );
 
   const setBlackAreaFillActiveZone = useCallback((zone: BlackAreaFillZone) => {
-    setBlackAreaFillHistory((current) => (
-      current.present.activeZone === zone
-        ? current
-        : { ...current, present: { ...current.present, activeZone: zone } }
-    ));
-  }, []);
+    const current = blackAreaFillDraftRef.current;
+    if (current.activeZone === zone) return;
+    applyBlackAreaFillDraft({ ...current, activeZone: zone });
+  }, [applyBlackAreaFillDraft]);
 
   const updateBlackAreaFillActiveZoneDraft = useCallback(
     (nextZoneDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => {
-      setBlackAreaFillHistory((current) => {
-        const zone = current.present.activeZone;
-        const nextDraft: BlackAreaFillDraft = zone === 'target'
-          ? { ...current.present, target: nextZoneDraft }
-          : { ...current.present, dump: nextZoneDraft };
-        const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(current.present, nextDraft);
-        if (!shouldRecord) {
-          return { ...current, present: nextDraft };
-        }
-        return {
-          past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-          present: nextDraft,
-          future: [],
-          mutationVersion: current.mutationVersion + 1
-        };
-      });
+      const previous = blackAreaFillDraftRef.current;
+      const zone = previous.activeZone;
+      const nextDraft: BlackAreaFillDraft = zone === 'target'
+        ? { ...previous, target: nextZoneDraft }
+        : { ...previous, dump: nextZoneDraft };
+      const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(previous, nextDraft);
+      if (shouldRecord) {
+        globalHistory.push({
+          domain: 'black-area-fill',
+          before: previous,
+          after: nextDraft
+        });
+      }
+      applyBlackAreaFillDraft(nextDraft);
     },
-    []
+    [applyBlackAreaFillDraft, globalHistory]
   );
 
-  const undoBlackAreaFill = useCallback(() => {
-    setBlackAreaFillHistory((current) => {
-      if (!current.past.length) return current;
-      const previous = current.past[current.past.length - 1];
-      return {
-        ...current,
-        past: current.past.slice(0, -1),
-        present: previous,
-        future: [current.present, ...current.future].slice(0, PIN_OUTLINE_HISTORY_LIMIT)
-      };
-    });
-  }, []);
-
-  const redoBlackAreaFill = useCallback(() => {
-    setBlackAreaFillHistory((current) => {
-      if (!current.future.length) return current;
-      const [next, ...rest] = current.future;
-      return {
-        ...current,
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: next,
-        future: rest
-      };
-    });
-  }, []);
-
-  const clearBlackAreaFillRedo = useCallback(() => {
-    setBlackAreaFillHistory((current) => (current.future.length ? { ...current, future: [] } : current));
-  }, []);
-
   const deleteSelectedBlackAreaFillPin = useCallback(() => {
-    setBlackAreaFillHistory((current) => {
-      const zone = current.present.activeZone;
-      const draft = current.present[zone];
-      const targetId = draft.selectedPinId ?? draft.pins[draft.pins.length - 1]?.id;
-      if (!targetId) return current;
-      const pins = draft.pins.filter((pin) => pin.id !== targetId);
-      const edgesByPinId = { ...draft.edgesByPinId };
-      delete edgesByPinId[targetId];
-      const nextZoneDraft: PinOutlineDraft = {
-        pins,
-        edgesByPinId,
-        selectedPinId: pins[pins.length - 1]?.id ?? null,
-        selectedEdgePinId: draft.selectedEdgePinId === targetId ? (pins[0]?.id ?? null) : draft.selectedEdgePinId
-      };
-      const nextDraft: BlackAreaFillDraft = zone === 'target'
-        ? { ...current.present, target: nextZoneDraft }
-        : { ...current.present, dump: nextZoneDraft };
-      return {
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: nextDraft,
-        future: [],
-        mutationVersion: current.mutationVersion + 1
-      };
+    const previous = blackAreaFillDraftRef.current;
+    const zone = previous.activeZone;
+    const draft = previous[zone];
+    const targetId = draft.selectedPinId ?? draft.pins[draft.pins.length - 1]?.id;
+    if (!targetId) return;
+    const pins = draft.pins.filter((pin) => pin.id !== targetId);
+    const edgesByPinId = { ...draft.edgesByPinId };
+    delete edgesByPinId[targetId];
+    const nextZoneDraft: PinOutlineDraft = {
+      pins,
+      edgesByPinId,
+      selectedPinId: pins[pins.length - 1]?.id ?? null,
+      selectedEdgePinId: draft.selectedEdgePinId === targetId ? (pins[0]?.id ?? null) : draft.selectedEdgePinId
+    };
+    const nextDraft: BlackAreaFillDraft = zone === 'target'
+      ? { ...previous, target: nextZoneDraft }
+      : { ...previous, dump: nextZoneDraft };
+    globalHistory.push({
+      domain: 'black-area-fill',
+      before: previous,
+      after: nextDraft
     });
-  }, []);
+    applyBlackAreaFillDraft(nextDraft);
+  }, [applyBlackAreaFillDraft, globalHistory]);
 
   const clearBlackAreaFillZone = useCallback((zone: BlackAreaFillZone) => {
-    setBlackAreaFillHistory((current) => {
-      if (current.present[zone].pins.length === 0) return current;
-      const nextDraft: BlackAreaFillDraft = zone === 'target'
-        ? { ...current.present, target: EMPTY_PIN_OUTLINE_DRAFT }
-        : { ...current.present, dump: EMPTY_PIN_OUTLINE_DRAFT };
-      return {
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: nextDraft,
-        future: [],
-        mutationVersion: current.mutationVersion + 1
-      };
+    const previous = blackAreaFillDraftRef.current;
+    if (previous[zone].pins.length === 0) return;
+    const nextDraft: BlackAreaFillDraft = zone === 'target'
+      ? { ...previous, target: EMPTY_PIN_OUTLINE_DRAFT }
+      : { ...previous, dump: EMPTY_PIN_OUTLINE_DRAFT };
+    globalHistory.push({
+      domain: 'black-area-fill',
+      before: previous,
+      after: nextDraft
     });
-  }, []);
+    applyBlackAreaFillDraft(nextDraft);
+  }, [applyBlackAreaFillDraft, globalHistory]);
 
   const clearBlackAreaFillDraft = useCallback(() => {
-    setBlackAreaFillHistory((current) => {
-      if (current.present.target.pins.length === 0 && current.present.dump.pins.length === 0) return current;
-      return {
-        past: [...current.past, current.present].slice(-PIN_OUTLINE_HISTORY_LIMIT),
-        present: { ...EMPTY_BLACK_AREA_FILL_DRAFT, activeZone: current.present.activeZone },
-        future: [],
-        mutationVersion: current.mutationVersion + 1
+    const previous = blackAreaFillDraftRef.current;
+    if (previous.target.pins.length > 0 || previous.dump.pins.length > 0) {
+      const nextDraft: BlackAreaFillDraft = {
+        ...EMPTY_BLACK_AREA_FILL_DRAFT,
+        activeZone: previous.activeZone
       };
-    });
+      globalHistory.push({
+        domain: 'black-area-fill',
+        before: previous,
+        after: nextDraft
+      });
+      applyBlackAreaFillDraft(nextDraft);
+    }
     setBlackAreaFillLastGroupId(null);
-  }, []);
+  }, [applyBlackAreaFillDraft, globalHistory]);
 
   useEffect(() => {
     try {
@@ -414,35 +332,25 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
     setBrushFillMask,
     pinOutlineMode,
     setPinOutlineMode,
-    pinOutlineDraft: pinOutlineHistory.present,
+    pinOutlineDraft,
     setPinOutlineDraft,
+    applyPinOutlineDraft,
     deleteSelectedPin,
     clearPinOutlineDraft,
-    canUndoPinOutline: pinOutlineHistory.past.length > 0,
-    canRedoPinOutline: pinOutlineHistory.future.length > 0,
-    undoPinOutline,
-    redoPinOutline,
-    clearPinOutlineRedo,
-    pinOutlineMutationVersion: pinOutlineHistory.mutationVersion,
     pinOutlineLastGroupId,
     setPinOutlineLastGroupId,
     blackAreaFillMode,
     setBlackAreaFillMode,
-    blackAreaFillDraft: blackAreaFillHistory.present,
-    blackAreaFillActiveZoneDraft: blackAreaFillHistory.present[blackAreaFillHistory.present.activeZone],
-    blackAreaFillInactiveZoneDraft: blackAreaFillHistory.present[blackAreaFillHistory.present.activeZone === 'target' ? 'dump' : 'target'],
+    blackAreaFillDraft,
+    blackAreaFillActiveZoneDraft: blackAreaFillDraft[blackAreaFillDraft.activeZone],
+    blackAreaFillInactiveZoneDraft: blackAreaFillDraft[blackAreaFillDraft.activeZone === 'target' ? 'dump' : 'target'],
     setBlackAreaFillDraft,
+    applyBlackAreaFillDraft,
     setBlackAreaFillActiveZone,
     updateBlackAreaFillActiveZoneDraft,
     deleteSelectedBlackAreaFillPin,
     clearBlackAreaFillZone,
     clearBlackAreaFillDraft,
-    canUndoBlackAreaFill: blackAreaFillHistory.past.length > 0,
-    canRedoBlackAreaFill: blackAreaFillHistory.future.length > 0,
-    undoBlackAreaFill,
-    redoBlackAreaFill,
-    clearBlackAreaFillRedo,
-    blackAreaFillMutationVersion: blackAreaFillHistory.mutationVersion,
     blackAreaFillLastGroupId,
     setBlackAreaFillLastGroupId,
     blackAreaFillPreview,
@@ -454,7 +362,9 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
     rotateFacing,
     restartBodyAnimation
   }), [
-    blackAreaFillHistory,
+    applyBlackAreaFillDraft,
+    applyPinOutlineDraft,
+    blackAreaFillDraft,
     blackAreaFillLastGroupId,
     blackAreaFillMode,
     blackAreaFillPreview,
@@ -465,23 +375,19 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
     brushFillBrushSize,
     brushFillMask,
     clearBlackAreaFillDraft,
-    clearBlackAreaFillRedo,
     clearBlackAreaFillZone,
     clearBrushFillMask,
     clearPinOutlineDraft,
-    clearPinOutlineRedo,
     deleteSelectedBlackAreaFillPin,
     deleteSelectedPin,
     facingQuarterTurns,
     handleTopBarChange,
     headGlowAlwaysOn,
     insertSettingsOpen,
-    pinOutlineHistory,
+    pinOutlineDraft,
     pinOutlineLastGroupId,
     pinOutlineMode,
     playbackToolVisible,
-    redoBlackAreaFill,
-    redoPinOutline,
     restartBodyAnimation,
     rotateFacing,
     setBlackAreaFillActiveZone,
@@ -494,8 +400,6 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
     toggleHeadGlowAlwaysOn,
     togglePlaybackToolVisible,
     topBarMode,
-    undoBlackAreaFill,
-    undoPinOutline,
     updateBlackAreaFillActiveZoneDraft,
     weaponAnimationOpen
   ]);

@@ -41,12 +41,12 @@ const HEARTBEAT_INTERVAL_MS = 300;
 const SOLID_TRANSMITTANCE_THRESHOLD = (255 - SOLID_BLACK_ALPHA_THRESHOLD) / 255;
 
 const UNIFIED_CONFIG = {
-  baseStep: 0.5,
+  baseStep: 0.25,
   maxGridDim: 180,
   candidateSeeds: 9,
   refineTopK: 3,
   maxPoolSize: 12,
-  angleOffsets: [0, 0.5, -0.5, Math.PI] as readonly number[]
+  angleOffsets: [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI] as readonly number[]
 } as const;
 
 export interface BlackAreaFillWarning {
@@ -117,7 +117,7 @@ interface FillGrid {
   maskDump: Uint8Array;
   maskDumpSafe: Uint8Array;
   maskSafe: Uint8Array;
-  subSafeMask: Uint8Array;
+  subSafeTrans: Uint8Array;
   maskUncovered: Uint8Array;
   blackTransmittance: Float32Array;
   distToOutside: Float32Array;
@@ -242,6 +242,20 @@ function aabbsOverlap(a: WorldAabb, b: WorldAabb, margin = 0): boolean {
   );
 }
 
+const SAFE_SUB_TRANS_THRESHOLD = 10;
+
+function initSubSafeTrans(maskDumpSafe: Uint8Array, out: Uint8Array): void {
+  for (let i = 0; i < maskDumpSafe.length; i += 1) {
+    const v = maskDumpSafe[i] === 1 ? 0 : 255;
+    const base = i * 5;
+    out[base] = v;
+    out[base + 1] = v;
+    out[base + 2] = v;
+    out[base + 3] = v;
+    out[base + 4] = v;
+  }
+}
+
 function buildFillGrid(
   targetPoly: readonly Vec2[],
   dumpPoly: readonly Vec2[]
@@ -326,10 +340,8 @@ function buildFillGrid(
   if (targetPixels === 0 || safePixels === 0) return null;
 
   const maskDumpSafe = new Uint8Array(maskSafe);
-  const subSafeMask = new Uint8Array(total);
-  for (let i = 0; i < total; i += 1) {
-    if (maskSafe[i] === 1) subSafeMask[i] = 0x1f;
-  }
+  const subSafeTrans = new Uint8Array(total * 5);
+  initSubSafeTrans(maskDumpSafe, subSafeTrans);
 
   // 1-cell dilation of maskUnion so isPointInsideTarget rejects 98% of out-of-bounds
   // vertices in O(1) without calling pointInPolygon.
@@ -410,7 +422,7 @@ function buildFillGrid(
     maskDump,
     maskDumpSafe,
     maskSafe,
-    subSafeMask,
+    subSafeTrans,
     maskUncovered,
     blackTransmittance,
     distToOutside,
@@ -679,7 +691,7 @@ function paintCandidateBlackIntoMask(
   safeMask: Uint8Array,
   uncoveredMask?: Uint8Array,
   blackTransmittance?: Float32Array,
-  subSafeMask?: Uint8Array
+  subSafeTrans?: Uint8Array
 ): number {
   const cos = Math.cos(pose.rotationRad);
   const sin = Math.sin(pose.rotationRad);
@@ -712,6 +724,7 @@ function paintCandidateBlackIntoMask(
   const matOriginY = material.originY;
   const classes = material.classes;
   const blackAlpha = material.blackAlpha;
+  const bilinearSafeBlack = material.bilinearSafeBlack;
   const gridW = grid.width;
   const step = grid.step;
   const cornerOff = step * 0.35;
@@ -720,10 +733,25 @@ function paintCandidateBlackIntoMask(
   const dlyX = -b * invDet * cornerOff;
   const dlyY = a * invDet * cornerOff;
 
-  const isCellCornerBlack = (cx: number, cy: number): boolean => {
-    const cpx = Math.floor(cx - matOriginX);
-    const cpy = Math.floor(cy - matOriginY);
-    return cpx >= 0 && cpx < matW && cpy >= 0 && cpy < matH && classes[cpy * matW + cpx] === PIXEL_BLACK;
+  const sampleBilinearBlackAlpha = (cx: number, cy: number): number => {
+    const bx = cx - matOriginX - 0.5;
+    const by = cy - matOriginY - 0.5;
+    const tx0 = Math.floor(bx);
+    const ty0 = Math.floor(by);
+    if (tx0 < -1 || tx0 >= matW || ty0 < -1 || ty0 >= matH) return 0;
+    if (tx0 >= 0 && tx0 < matW && ty0 >= 0 && ty0 < matH && bilinearSafeBlack[ty0 * matW + tx0] === 1) {
+      return 255;
+    }
+    const fx = bx - tx0;
+    const fy = by - ty0;
+    const row0 = ty0 * matW;
+    const row1 = row0 + matW;
+    const a00 = tx0 >= 0 && ty0 >= 0 ? blackAlpha[row0 + tx0] : 0;
+    const a10 = tx0 + 1 < matW && ty0 >= 0 ? blackAlpha[row0 + tx0 + 1] : 0;
+    const a01 = tx0 >= 0 && ty0 + 1 < matH ? blackAlpha[row1 + tx0] : 0;
+    const a11 = tx0 + 1 < matW && ty0 + 1 < matH ? blackAlpha[row1 + tx0 + 1] : 0;
+    if ((a00 | a10 | a01 | a11) === 0) return 0;
+    return a00 * (1 - fx) * (1 - fy) + a10 * fx * (1 - fy) + a01 * (1 - fx) * fy + a11 * fx * fy;
   };
 
   let covered = 0;
@@ -738,39 +766,58 @@ function paintCandidateBlackIntoMask(
       const ly = (-b * dx + a * dy) * invDet;
       const px = Math.floor(lx - matOriginX);
       const py = Math.floor(ly - matOriginY);
-      if (px < 0 || px >= matW || py < 0 || py >= matH) continue;
-
-      const pIdx = py * matW + px;
       const cellIdx = row + gx;
-      const isSolidBlack = classes[pIdx] === PIXEL_BLACK;
-      let isCoveredNow = isSolidBlack;
+      const inBounds = px >= 0 && px < matW && py >= 0 && py < matH;
 
-      if (blackTransmittance) {
-        const ba = blackAlpha[pIdx];
-        if (ba > 0) {
-          const nextT = blackTransmittance[cellIdx] * (1 - ba / 255);
-          blackTransmittance[cellIdx] = nextT;
-          if (nextT <= SOLID_TRANSMITTANCE_THRESHOLD) {
-            isCoveredNow = true;
+      let isSolidBlack = false;
+      let isCoveredNow = false;
+      if (inBounds) {
+        const pIdx = py * matW + px;
+        isSolidBlack = classes[pIdx] === PIXEL_BLACK;
+        isCoveredNow = isSolidBlack;
+        if (blackTransmittance) {
+          const ba = blackAlpha[pIdx];
+          if (ba > 0) {
+            const nextT = blackTransmittance[cellIdx] * (1 - ba / 255);
+            blackTransmittance[cellIdx] = nextT;
+            if (nextT <= SOLID_TRANSMITTANCE_THRESHOLD) {
+              isCoveredNow = true;
+            }
           }
         }
       }
 
       if (safeMask[cellIdx] === 0) {
-        if (subSafeMask) {
-          if (isSolidBlack || blackAlpha[pIdx] > 0) {
-            let bits = isSolidBlack ? 0x10 : 0;
-            if (isCellCornerBlack(lx - dlxX - dlxY, ly - dlyX - dlyY)) bits |= 0x1;
-            if (isCellCornerBlack(lx + dlxX - dlxY, ly + dlyX - dlyY)) bits |= 0x2;
-            if (isCellCornerBlack(lx - dlxX + dlxY, ly - dlyX + dlyY)) bits |= 0x4;
-            if (isCellCornerBlack(lx + dlxX + dlxY, ly + dlyX + dlyY)) bits |= 0x8;
-            if (bits !== 0) {
-              const nextBits = subSafeMask[cellIdx] | bits;
-              subSafeMask[cellIdx] = nextBits;
-              if (nextBits === 0x1f) {
-                safeMask[cellIdx] = 1;
-              }
-            }
+        if (subSafeTrans) {
+          const base = cellIdx * 5;
+          let allSafe = true;
+          if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) {
+            const sba = sampleBilinearBlackAlpha(lx, ly);
+            if (sba > 0) subSafeTrans[base] = Math.ceil(subSafeTrans[base] * (1 - sba / 255));
+            if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+          }
+          if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) {
+            const sba = sampleBilinearBlackAlpha(lx - dlxX - dlxY, ly - dlyX - dlyY);
+            if (sba > 0) subSafeTrans[base + 1] = Math.ceil(subSafeTrans[base + 1] * (1 - sba / 255));
+            if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+          }
+          if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) {
+            const sba = sampleBilinearBlackAlpha(lx + dlxX - dlxY, ly + dlyX - dlyY);
+            if (sba > 0) subSafeTrans[base + 2] = Math.ceil(subSafeTrans[base + 2] * (1 - sba / 255));
+            if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+          }
+          if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) {
+            const sba = sampleBilinearBlackAlpha(lx - dlxX + dlxY, ly - dlyX + dlyY);
+            if (sba > 0) subSafeTrans[base + 3] = Math.ceil(subSafeTrans[base + 3] * (1 - sba / 255));
+            if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+          }
+          if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) {
+            const sba = sampleBilinearBlackAlpha(lx + dlxX + dlxY, ly + dlyX + dlyY);
+            if (sba > 0) subSafeTrans[base + 4] = Math.ceil(subSafeTrans[base + 4] * (1 - sba / 255));
+            if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+          }
+          if (allSafe) {
+            safeMask[cellIdx] = 1;
           }
         } else if (isSolidBlack) {
           safeMask[cellIdx] = 1;
@@ -818,8 +865,9 @@ function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPose, gri
   const matOriginY = material.originY;
   const classes = material.classes;
   const blackAlpha = material.blackAlpha;
+  const bilinearSafeBlack = material.bilinearSafeBlack;
   const maskSafe = grid.maskSafe;
-  const subSafeMask = grid.subSafeMask;
+  const subSafeTrans = grid.subSafeTrans;
   const maskUncovered = grid.maskUncovered;
   const blackTransmittance = grid.blackTransmittance;
   const gridW = grid.width;
@@ -830,10 +878,25 @@ function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPose, gri
   const dlyX = -b * invDet * cornerOff;
   const dlyY = a * invDet * cornerOff;
 
-  const isCellCornerBlack = (cx: number, cy: number): boolean => {
-    const cpx = Math.floor(cx - matOriginX);
-    const cpy = Math.floor(cy - matOriginY);
-    return cpx >= 0 && cpx < matW && cpy >= 0 && cpy < matH && classes[cpy * matW + cpx] === PIXEL_BLACK;
+  const sampleBilinearBlackAlpha = (cx: number, cy: number): number => {
+    const bx = cx - matOriginX - 0.5;
+    const by = cy - matOriginY - 0.5;
+    const tx0 = Math.floor(bx);
+    const ty0 = Math.floor(by);
+    if (tx0 < -1 || tx0 >= matW || ty0 < -1 || ty0 >= matH) return 0;
+    if (tx0 >= 0 && tx0 < matW && ty0 >= 0 && ty0 < matH && bilinearSafeBlack[ty0 * matW + tx0] === 1) {
+      return 255;
+    }
+    const fx = bx - tx0;
+    const fy = by - ty0;
+    const row0 = ty0 * matW;
+    const row1 = row0 + matW;
+    const a00 = tx0 >= 0 && ty0 >= 0 ? blackAlpha[row0 + tx0] : 0;
+    const a10 = tx0 + 1 < matW && ty0 >= 0 ? blackAlpha[row0 + tx0 + 1] : 0;
+    const a01 = tx0 >= 0 && ty0 + 1 < matH ? blackAlpha[row1 + tx0] : 0;
+    const a11 = tx0 + 1 < matW && ty0 + 1 < matH ? blackAlpha[row1 + tx0 + 1] : 0;
+    if ((a00 | a10 | a01 | a11) === 0) return 0;
+    return a00 * (1 - fx) * (1 - fy) + a10 * fx * (1 - fy) + a01 * (1 - fx) * fy + a11 * fx * fy;
   };
 
   let covered = 0;
@@ -849,32 +912,50 @@ function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPose, gri
       const ly = (-b * dx + a * dy) * invDet;
       const px = Math.floor(lx - matOriginX);
       const py = Math.floor(ly - matOriginY);
-      if (px < 0 || px >= matW || py < 0 || py >= matH) continue;
+      const cellIdx = row + gx;
 
+      if (maskSafe[cellIdx] === 0) {
+        const base = cellIdx * 5;
+        let allSafe = true;
+        if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) {
+          const sba = sampleBilinearBlackAlpha(lx, ly);
+          if (sba > 0) subSafeTrans[base] = Math.ceil(subSafeTrans[base] * (1 - sba / 255));
+          if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+        }
+        if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) {
+          const sba = sampleBilinearBlackAlpha(lx - dlxX - dlxY, ly - dlyX - dlyY);
+          if (sba > 0) subSafeTrans[base + 1] = Math.ceil(subSafeTrans[base + 1] * (1 - sba / 255));
+          if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+        }
+        if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) {
+          const sba = sampleBilinearBlackAlpha(lx + dlxX - dlxY, ly + dlyX - dlyY);
+          if (sba > 0) subSafeTrans[base + 2] = Math.ceil(subSafeTrans[base + 2] * (1 - sba / 255));
+          if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+        }
+        if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) {
+          const sba = sampleBilinearBlackAlpha(lx - dlxX + dlxY, ly - dlyX + dlyY);
+          if (sba > 0) subSafeTrans[base + 3] = Math.ceil(subSafeTrans[base + 3] * (1 - sba / 255));
+          if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+        }
+        if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) {
+          const sba = sampleBilinearBlackAlpha(lx + dlxX + dlxY, ly + dlyX + dlyY);
+          if (sba > 0) subSafeTrans[base + 4] = Math.ceil(subSafeTrans[base + 4] * (1 - sba / 255));
+          if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+        }
+        if (allSafe) {
+          maskSafe[cellIdx] = 1;
+          addedSafe += 1;
+        }
+      }
+
+      if (px < 0 || px >= matW || py < 0 || py >= matH) continue;
       const pIdx = py * matW + px;
       const ba = blackAlpha[pIdx];
       if (ba === 0) continue;
 
-      const cellIdx = row + gx;
       const nextT = blackTransmittance[cellIdx] * (1 - ba / 255);
       blackTransmittance[cellIdx] = nextT;
-
       const isSolidBlack = classes[pIdx] === PIXEL_BLACK;
-      if (maskSafe[cellIdx] === 0) {
-        let bits = isSolidBlack ? 0x10 : 0;
-        if (isCellCornerBlack(lx - dlxX - dlxY, ly - dlyX - dlyY)) bits |= 0x1;
-        if (isCellCornerBlack(lx + dlxX - dlxY, ly + dlyX - dlyY)) bits |= 0x2;
-        if (isCellCornerBlack(lx - dlxX + dlxY, ly - dlyX + dlyY)) bits |= 0x4;
-        if (isCellCornerBlack(lx + dlxX + dlxY, ly + dlyX + dlyY)) bits |= 0x8;
-        if (bits !== 0) {
-          const nextBits = subSafeMask[cellIdx] | bits;
-          subSafeMask[cellIdx] = nextBits;
-          if (nextBits === 0x1f) {
-            maskSafe[cellIdx] = 1;
-            addedSafe += 1;
-          }
-        }
-      }
       if ((isSolidBlack || nextT <= SOLID_TRANSMITTANCE_THRESHOLD) && maskUncovered[cellIdx] === 1) {
         maskUncovered[cellIdx] = 0;
         covered += 1;
@@ -895,12 +976,12 @@ function buildSafeMaskPrefix(
 ): void {
   const total = grid.width * grid.height;
   const trans = outTrans ?? new Float32Array(total);
-  const subSafe = outSubSafe ?? new Uint8Array(total);
+  const subSafe = outSubSafe ?? new Uint8Array(total * 5);
   outMask.set(grid.maskDumpSafe);
   for (let i = 0; i < total; i += 1) {
     trans[i] = grid.maskDump[i] === 1 ? 0 : 1;
-    subSafe[i] = grid.maskDumpSafe[i] === 1 ? 0x1f : 0;
   }
+  initSubSafeTrans(grid.maskDumpSafe, subSafe);
   for (let i = 0; i < upToIndex; i += 1) {
     paintCandidateBlackIntoMask(placed[i].material, placed[i].pose, grid, outMask, undefined, trans, subSafe);
   }
@@ -920,7 +1001,7 @@ function verifyStackLegalityFrom(
   const total = grid.width * grid.height;
   const safeMask = new Uint8Array(total);
   const trans = new Float32Array(total);
-  const subSafe = new Uint8Array(total);
+  const subSafe = new Uint8Array(total * 5);
   const start = Math.max(0, startIndex);
   buildSafeMaskPrefix(placed, start, grid, safeMask, trans, subSafe);
 
@@ -1727,6 +1808,321 @@ function refineMicroCandidateWithMasks(
   return { material, pose: bestPose, newBlack: bestScore };
 }
 
+interface SafeRidgeSeed {
+  x: number;
+  y: number;
+  rSafe: number;
+  nx: number;
+  ny: number;
+}
+
+function computeSafeInteriorInfo(grid: FillGrid): { seeds: SafeRidgeSeed[]; pcaAngle: number } {
+  const { width, height, maskSafe, maskUncovered, originX, originY, step } = grid;
+  const total = width * height;
+  const INF = 1e6;
+  const distToNonSafe = new Float32Array(total);
+  const diagStep = step * Math.SQRT2;
+
+  let sumX = 0;
+  let sumY = 0;
+  let safeCount = 0;
+  for (let gy = 0; gy < height; gy += 1) {
+    const row = gy * width;
+    for (let gx = 0; gx < width; gx += 1) {
+      const idx = row + gx;
+      if (maskSafe[idx] === 1 && gx > 0 && gx + 1 < width && gy > 0 && gy + 1 < height) {
+        distToNonSafe[idx] = INF;
+        sumX += gx;
+        sumY += gy;
+        safeCount += 1;
+      } else {
+        distToNonSafe[idx] = 0;
+      }
+    }
+  }
+  if (safeCount === 0) return { seeds: [], pcaAngle: 0 };
+
+  const meanX = sumX / safeCount;
+  const meanY = sumY / safeCount;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+
+  for (let gy = 1; gy < height - 1; gy += 1) {
+    const row = gy * width;
+    for (let gx = 1; gx < width - 1; gx += 1) {
+      const idx = row + gx;
+      let d = distToNonSafe[idx];
+      if (d === 0) continue;
+      const dx = gx - meanX;
+      const dy = gy - meanY;
+      sxx += dx * dx;
+      syy += dy * dy;
+      sxy += dx * dy;
+      d = Math.min(d, distToNonSafe[idx - 1] + step);
+      d = Math.min(d, distToNonSafe[idx - width] + step);
+      d = Math.min(d, distToNonSafe[idx - width - 1] + diagStep);
+      d = Math.min(d, distToNonSafe[idx - width + 1] + diagStep);
+      distToNonSafe[idx] = d;
+    }
+  }
+
+  let maxRSafe = 0;
+  let maxRIdx = -1;
+  for (let gy = height - 2; gy >= 1; gy -= 1) {
+    const row = gy * width;
+    for (let gx = width - 2; gx >= 1; gx -= 1) {
+      const idx = row + gx;
+      let d = distToNonSafe[idx];
+      if (d === 0) continue;
+      d = Math.min(d, distToNonSafe[idx + 1] + step);
+      d = Math.min(d, distToNonSafe[idx + width] + step);
+      d = Math.min(d, distToNonSafe[idx + width - 1] + diagStep);
+      d = Math.min(d, distToNonSafe[idx + width + 1] + diagStep);
+      distToNonSafe[idx] = d;
+      if (d > maxRSafe) {
+        maxRSafe = d;
+        maxRIdx = idx;
+      }
+    }
+  }
+
+  if (maxRIdx < 0 || maxRSafe <= 0) return { seeds: [], pcaAngle: 0 };
+
+  const pcaAngle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const minThreshold = Math.max(step * 0.5, maxRSafe * 0.45);
+  const ridgeIndices: number[] = [];
+  const uncoveredIndices: number[] = [];
+
+  for (let gy = 1; gy < height - 1; gy += 1) {
+    const row = gy * width;
+    for (let gx = 1; gx < width - 1; gx += 1) {
+      const idx = row + gx;
+      if (distToNonSafe[idx] >= minThreshold) {
+        ridgeIndices.push(idx);
+      } else if (maskUncovered[idx] === 1) {
+        uncoveredIndices.push(idx);
+      }
+    }
+  }
+  if (!ridgeIndices.length || !uncoveredIndices.length) return { seeds: [], pcaAngle };
+
+  // Farthest-point sample up to 4 well-spaced ridge seeds starting at the widest interior point.
+  const picked: number[] = [maxRIdx];
+  const minDistSq = new Float32Array(ridgeIndices.length);
+  minDistSq.fill(Infinity);
+  const maxSeeds = 4;
+
+  while (picked.length < maxSeeds && picked.length < ridgeIndices.length) {
+    const last = picked[picked.length - 1];
+    const lx = last % width;
+    const ly = (last / width) | 0;
+    let farPos = -1;
+    let farScore = -1;
+    for (let i = 0; i < ridgeIndices.length; i += 1) {
+      const idx = ridgeIndices[i];
+      const gx = idx % width;
+      const gy = (idx / width) | 0;
+      const dSq = (gx - lx) * (gx - lx) + (gy - ly) * (gy - ly);
+      if (dSq < minDistSq[i]) minDistSq[i] = dSq;
+      if (minDistSq[i] > farScore) {
+        farScore = minDistSq[i];
+        farPos = i;
+      }
+    }
+    if (farPos < 0 || farScore <= 0) break;
+    picked.push(ridgeIndices[farPos]);
+  }
+
+  const uncStride = Math.max(1, Math.floor(uncoveredIndices.length / 400));
+  const seeds: SafeRidgeSeed[] = [];
+  for (const idx of picked) {
+    const gx = idx % width;
+    const gy = (idx / width) | 0;
+    let bestUncDistSq = Infinity;
+    let bestUx = gx + 1;
+    let bestUy = gy;
+    for (let i = 0; i < uncoveredIndices.length; i += uncStride) {
+      const uIdx = uncoveredIndices[i];
+      const ux = uIdx % width;
+      const uy = (uIdx / width) | 0;
+      const dSq = (ux - gx) * (ux - gx) + (uy - gy) * (uy - gy);
+      if (dSq < bestUncDistSq) {
+        bestUncDistSq = dSq;
+        bestUx = ux;
+        bestUy = uy;
+      }
+    }
+    const vx = bestUx - gx;
+    const vy = bestUy - gy;
+    const vLen = Math.hypot(vx, vy) || 1;
+    seeds.push({
+      x: originX + (gx + 0.5) * step,
+      y: originY + (gy + 0.5) * step,
+      rSafe: Math.max(step, distToNonSafe[idx]),
+      nx: vx / vLen,
+      ny: vy / vLen
+    });
+  }
+
+  return { seeds, pcaAngle };
+}
+
+function makeSafeCenteredPose(
+  material: BlackFillMaterial,
+  cx: number,
+  cy: number,
+  baseAngle: number,
+  flipX: 1 | -1,
+  angleOffsetRad: number,
+  scaleXMag: number,
+  scaleYMag: number
+): PlacementPose {
+  const sx = flipX * scaleXMag;
+  const sy = scaleYMag;
+  const rotationRad = baseAngle + angleOffsetRad;
+  const cos = Math.cos(rotationRad);
+  const sin = Math.sin(rotationRad);
+  const rnbx = cos * (material.nonBlackCentroidX * sx) - sin * (material.nonBlackCentroidY * sy);
+  const rnby = sin * (material.nonBlackCentroidX * sx) + cos * (material.nonBlackCentroidY * sy);
+  return {
+    x: cx - rnbx,
+    y: cy - rnby,
+    scaleX: sx,
+    scaleY: sy,
+    rotationRad
+  };
+}
+
+/**
+ * Safe-Interior PCA Ridge Bootstrap:
+ * Centers each candidate's `nonBlackCentroid` along the widest interior ridge of `maskSafe`,
+ * aligned with `maskSafe`'s PCA principal axis and direction toward `maskUncovered`, with
+ * scales dynamically derived from the actual inscribed radius `rSafe` and continuously refined.
+ */
+function findSafeBootstrapPlacement(
+  grid: FillGrid,
+  materials: readonly BlackFillMaterial[],
+  positionRange: number
+): PlacedCandidate | null {
+  const { seeds, pcaAngle } = computeSafeInteriorInfo(grid);
+  if (!seeds.length) return null;
+
+  const compactScore = (m: BlackFillMaterial): number => {
+    const nbW = Math.max(1, m.nonBlackBox.maxX - m.nonBlackBox.minX);
+    const nbH = Math.max(1, m.nonBlackBox.maxY - m.nonBlackBox.minY);
+    const nbMin = Math.min(nbW, nbH);
+    const blackSpan = Math.max(
+      1,
+      Math.max(m.blackBox.maxX - m.blackBox.minX, m.blackBox.maxY - m.blackBox.minY)
+    );
+    return m.blackRatio * (blackSpan / nbMin);
+  };
+  const ranked = materials.slice().sort((a, b) => compactScore(b) - compactScore(a));
+  const poolLimit = Math.min(ranked.length, 5);
+  const angleOffsets = [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI] as const;
+  const aspects = [1.0, 2.4, 0.42, 4.0, 0.25] as const;
+
+  const searchWithMode = (transmittance?: Float32Array): PlacedCandidate | null => {
+    const topSeeds: PlacedCandidate[] = [];
+    const insertSeed = (cand: PlacedCandidate) => {
+      if (cand.newBlack <= 0) return;
+      if (topSeeds.length < 3) {
+        topSeeds.push(cand);
+        topSeeds.sort((a, b) => b.newBlack - a.newBlack);
+      } else if (cand.newBlack > topSeeds[topSeeds.length - 1].newBlack) {
+        topSeeds[topSeeds.length - 1] = cand;
+        topSeeds.sort((a, b) => b.newBlack - a.newBlack);
+      }
+    };
+
+    for (const seed of seeds) {
+      const dirAngle = Math.atan2(seed.ny, seed.nx);
+      const angleDiff = Math.abs((((pcaAngle - dirAngle) % Math.PI) + Math.PI) % Math.PI);
+      const baseAngles = Math.min(angleDiff, Math.PI - angleDiff) < 0.18
+        ? [pcaAngle]
+        : [pcaAngle, dirAngle];
+      const shifts = [0, seed.rSafe * 0.45] as const;
+
+      for (let m = 0; m < poolLimit; m += 1) {
+        const material = ranked[m];
+        const nbW = Math.max(2, material.nonBlackBox.maxX - material.nonBlackBox.minX);
+        const nbH = Math.max(2, material.nonBlackBox.maxY - material.nonBlackBox.minY);
+        const nbMinHalf = Math.min(nbW, nbH) * 0.5;
+        const nbMaxHalf = Math.max(nbW, nbH) * 0.5;
+        const rawScales = [
+          clamp((seed.rSafe / nbMinHalf) * 1.15, MIN_SOLVER_SCALE, MAX_SOLVER_SCALE),
+          clamp((seed.rSafe / nbMinHalf) * 0.72, MIN_SOLVER_SCALE, MAX_SOLVER_SCALE),
+          clamp((seed.rSafe / nbMaxHalf) * 0.85, MIN_SOLVER_SCALE, MAX_SOLVER_SCALE)
+        ];
+        const scaleFactors: number[] = [];
+        for (const s of rawScales) {
+          if (!scaleFactors.some((prev) => Math.abs(prev - s) / Math.max(prev, s) < 0.15)) {
+            scaleFactors.push(s);
+          }
+        }
+
+        for (const baseAngle of baseAngles) {
+          for (const flipX of [1, -1] as const) {
+            for (const angleOffset of angleOffsets) {
+              for (const sBase of scaleFactors) {
+                for (const aspect of aspects) {
+                  const sxMag = clamp(sBase * Math.sqrt(aspect), MIN_SOLVER_SCALE, MAX_SOLVER_SCALE);
+                  const syMag = clamp(sBase / Math.sqrt(aspect), MIN_SOLVER_SCALE, MAX_SOLVER_SCALE);
+                  const minToBeat = topSeeds.length >= 3 ? topSeeds[topSeeds.length - 1].newBlack : 0;
+
+                  for (const shift of shifts) {
+                    const pose = makeSafeCenteredPose(
+                      material,
+                      seed.x + seed.nx * shift,
+                      seed.y + seed.ny * shift,
+                      baseAngle,
+                      flipX,
+                      angleOffset,
+                      sxMag,
+                      syMag
+                    );
+                    const score = evaluatePlacementWithMasks(
+                      material,
+                      pose,
+                      grid,
+                      grid.maskSafe,
+                      grid.maskUncovered,
+                      positionRange,
+                      minToBeat,
+                      true,
+                      transmittance
+                    );
+                    if (score > 0) {
+                      insertSeed({ material, pose, newBlack: score });
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!topSeeds.length) return null;
+
+    let winner: PlacedCandidate | null = null;
+    for (const seed of topSeeds) {
+      const refined = transmittance
+        ? refineMicroCandidateWithMasks(seed, grid, grid.maskSafe, grid.maskUncovered, positionRange, transmittance)
+        : refineCandidateWithMasks(seed, grid, grid.maskSafe, grid.maskUncovered, positionRange);
+      if (!winner || refined.newBlack > winner.newBlack) {
+        winner = refined;
+      }
+    }
+    return winner && winner.newBlack > 0 ? winner : null;
+  };
+
+  return searchWithMode(undefined) ?? searchWithMode(grid.blackTransmittance);
+}
+
 /**
  * Stage 1B Edge-Tangent & Acute-Corner Precision Finishing Pass:
  * Uses `makeFlushWallPose` to align `opaqueHull` flush inside the blue wall while
@@ -2043,7 +2439,8 @@ function findExhaustiveCellPlacement(
   grid: FillGrid,
   materials: readonly BlackFillMaterial[],
   positionRange: number,
-  failedCells: Uint8Array
+  failedCells: Uint8Array,
+  prioritizeNearSafe = false
 ): PlacedCandidate | null {
   const { width, height, maskUncovered, maskSafe, distToOutside, originX, originY, step } = grid;
   const candidates: Array<{ gx: number; gy: number; wx: number; wy: number; nx: number; ny: number; distSafe: number; clearance: number }> = [];
@@ -2094,11 +2491,14 @@ function findExhaustiveCellPlacement(
 
   if (!candidates.length) return null;
 
-  // Finish already-started border cells first, then widest remaining pockets.
+  // Finish already-started border cells first; when still bootstrapping (< 85%), advance from near maskSafe.
   candidates.sort((a, b) => {
     const aStarted = grid.blackTransmittance[a.gy * width + a.gx] < 0.99 ? 0 : 1;
     const bStarted = grid.blackTransmittance[b.gy * width + b.gx] < 0.99 ? 0 : 1;
     if (aStarted !== bStarted) return aStarted - bStarted;
+    if (prioritizeNearSafe) {
+      return a.distSafe - b.distSafe || b.clearance - a.clearance;
+    }
     return b.clearance - a.clearance || a.distSafe - b.distSafe;
   });
 
@@ -2660,6 +3060,7 @@ export async function generateBlackAreaFillDecos(
   const failedExhaustive = new Uint8Array(grid.width * grid.height);
   let stage: 'main' | 'edge' | 'exhaustive' = 'main';
   let consecutiveNoSolidGain = 0;
+  let safePixelsAtStageLeave = grid.safePixels;
 
   const strategySearchOpts: WavefrontSearchOptions =
     strategy === 'block-tiling'
@@ -2792,6 +3193,22 @@ export async function generateBlackAreaFillDecos(
       if (!winner && !tailMode) {
         winner = findBestWavefrontPlacement(grid, materials, effectivePositionRange, true, undefined, runOpts);
       }
+
+      const safeRadius = Math.sqrt(grid.safePixels / Math.PI) * grid.step;
+      if (
+        strategy === 'wavefront-lns' &&
+        coveredRatioSoFar < 0.30 &&
+        (safeRadius < 7 || !winner || winner.newBlack < Math.max(8, Math.floor(grid.targetPixels * 0.015)))
+      ) {
+        const boot = findSafeBootstrapPlacement(grid, materials, effectivePositionRange);
+        if (boot && (!winner || boot.newBlack > winner.newBlack)) {
+          winner = boot;
+        }
+      }
+      if (!winner && coveredRatioSoFar < edgeSwitchRatio) {
+        winner = findSafeBootstrapPlacement(grid, materials, effectivePositionRange);
+      }
+
       if (
         !winner ||
         (coveredRatioSoFar >= edgeSwitchRatio &&
@@ -2799,6 +3216,7 @@ export async function generateBlackAreaFillDecos(
       ) {
         if (layer > 0) {
           stage = 'edge';
+          safePixelsAtStageLeave = grid.safePixels;
           if (!winner) {
             winner = findBestEdgeCornerPlacement(grid, cornerMaterials, effectivePositionRange);
           }
@@ -2816,7 +3234,13 @@ export async function generateBlackAreaFillDecos(
     }
 
     if (stage === 'exhaustive' && !winner) {
-      winner = findExhaustiveCellPlacement(grid, cornerMaterials, effectivePositionRange, failedExhaustive);
+      winner = findExhaustiveCellPlacement(
+        grid,
+        cornerMaterials,
+        effectivePositionRange,
+        failedExhaustive,
+        coveredRatioSoFar < 0.85
+      );
     }
 
     if (!winner) {
@@ -2831,6 +3255,16 @@ export async function generateBlackAreaFillDecos(
     placed.push(winner);
     const newlyCovered = applyWinnerToGrid(winner.material, winner.pose, grid);
     uncoveredRemaining = Math.max(0, uncoveredRemaining - newlyCovered);
+
+    const nextCoveredRatio = 1 - uncoveredRemaining / grid.targetPixels;
+    if (
+      stage !== 'main' &&
+      nextCoveredRatio < edgeSwitchRatio &&
+      grid.safePixels >= safePixelsAtStageLeave + Math.max(12, Math.floor(safePixelsAtStageLeave * 0.12))
+    ) {
+      stage = 'main';
+      consecutiveNoSolidGain = 0;
+    }
 
     if (newlyCovered > 0 && stage === 'exhaustive') {
       const aabb = computeCandidateWorldAabb(winner.material, winner.pose);
@@ -3249,12 +3683,12 @@ export async function generateBlackAreaFillDecos(
       const survivors: PlacedCandidate[] = [];
       const tempSafe = new Uint8Array(grid.width * grid.height);
       const tempTrans = new Float32Array(grid.width * grid.height);
-      const tempSubSafe = new Uint8Array(grid.width * grid.height);
+      const tempSubSafe = new Uint8Array(grid.width * grid.height * 5);
       tempSafe.set(grid.maskDumpSafe);
       for (let idx = 0; idx < grid.width * grid.height; idx += 1) {
         tempTrans[idx] = grid.maskDump[idx] === 1 ? 0 : 1;
-        tempSubSafe[idx] = grid.maskDumpSafe[idx] === 1 ? 0x1f : 0;
       }
+      initSubSafeTrans(grid.maskDumpSafe, tempSubSafe);
       let ruinedCount = 0;
 
       for (let i = 0; i < n; i += 1) {
@@ -3288,7 +3722,7 @@ export async function generateBlackAreaFillDecos(
         let safeCount = 0;
         let uncoveredCount = 0;
         const maskSafe = new Uint8Array(tempSafe);
-        const subSafeMask = new Uint8Array(tempSubSafe);
+        const subSafeTrans = new Uint8Array(tempSubSafe);
         const maskUncovered = new Uint8Array(total);
         const blackTransmittance = new Float32Array(tempTrans);
         for (let i = 0; i < total; i += 1) {
@@ -3302,7 +3736,7 @@ export async function generateBlackAreaFillDecos(
         const workGrid: FillGrid = {
           ...grid,
           maskSafe,
-          subSafeMask,
+          subSafeTrans,
           maskUncovered,
           blackTransmittance,
           safePixels: safeCount

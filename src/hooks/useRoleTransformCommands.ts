@@ -7,7 +7,7 @@ import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCo
 import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { useEditorGroupTransform } from './useEditorGroupTransform';
 
-type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: boolean) => void;
+type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => void;
 
 export function useRoleTransformCommands({
   role,
@@ -16,8 +16,8 @@ export function useRoleTransformCommands({
   stableSelectedIds,
   baseSelectedDecorations,
   selectedIdsRef,
-  updateRole,
-  updateTransformRole,
+  applySilentRoleUpdate,
+  applySilentTransformUpdate,
   commitRoleUpdate,
   withTransformHistory
 }: {
@@ -27,11 +27,16 @@ export function useRoleTransformCommands({
   stableSelectedIds: string[];
   baseSelectedDecorations: DecorationLayer[];
   selectedIdsRef: MutableRefObject<string[]>;
-  updateRole: UpdateRole;
-  updateTransformRole: UpdateRole;
+  applySilentRoleUpdate: SilentRoleUpdater;
+  applySilentTransformUpdate: SilentRoleUpdater;
   commitRoleUpdate(updater: (current: RoleDocument) => RoleDocument, afterSelectionIds?: string[]): void;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
 }) {
+  const updateTransformRoleSilent = useCallback(
+    (updater: (current: RoleDocument) => RoleDocument) => applySilentTransformUpdate(updater),
+    [applySilentTransformUpdate]
+  );
+
   const {
     editValues: editValuesRaw,
     selectionScaleMin,
@@ -50,7 +55,7 @@ export function useRoleTransformCommands({
     roleRef,
     selectedDecorationIds,
     selectedDecorations: baseSelectedDecorations,
-    updateRole: updateTransformRole
+    updateRole: updateTransformRoleSilent
   });
 
   const editValues = useMemo<TransformValues>(() => {
@@ -72,9 +77,9 @@ export function useRoleTransformCommands({
       };
 
       if (commit) commitRoleUpdate(runUpdate, selectionBefore);
-      else updateRole(runUpdate, false);
+      else applySilentRoleUpdate(runUpdate);
     },
-    [commitRoleUpdate, selectedIdsRef, stableSelectedIds, updateRole]
+    [applySilentRoleUpdate, commitRoleUpdate, selectedIdsRef, stableSelectedIds]
   );
 
   const updateSelectedTransform = useCallback(

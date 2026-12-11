@@ -1,37 +1,30 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { camps, createDefaultRole } from '../mock/options';
 import type { GenderCode, PartTab, RoleDocument } from '../types/role';
-import type { BaseRoleAppearanceUpdate } from '../lib/editor/editorRoleCommands';
-import type { GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import type { GlobalHistoryController } from './useGlobalHistory';
 import { useRoleClipboardCommands } from './useRoleClipboardCommands';
 import { useRoleDecorationCommands } from './useRoleDecorationCommands';
-import { useRoleHistoryController, type RoleBaseHistoryApi } from './useRoleHistoryController';
+import { useRoleHistoryController } from './useRoleHistoryController';
 import { useRoleGroupCommands } from './useRoleGroupCommands';
 import { useRoleLayerCommands } from './useRoleLayerCommands';
 import { useRoleMergeCommands } from './useRoleMergeCommands';
 import { useRoleSelection } from './useRoleSelection';
 
 export function useEditorCommands({
-  roleHistory,
+  globalHistory,
   role,
   roleRef,
+  setRoleDirect,
   insertDraftSettings,
-  setSelectedTab,
-  updateRole,
-  updateBaseRoleAppearance,
-  updateGroupRole,
-  updateTransformRole
+  setSelectedTab
 }: {
-  roleHistory: RoleBaseHistoryApi;
+  globalHistory: GlobalHistoryController;
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  setRoleDirect(nextRole: RoleDocument): void;
   insertDraftSettings: InsertDraftSettings;
   setSelectedTab: Dispatch<SetStateAction<PartTab>>;
-  updateRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
-  updateBaseRoleAppearance(update: BaseRoleAppearanceUpdate): void;
-  updateGroupRole(update: GroupRoleUpdate): void;
-  updateTransformRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
 }) {
   const selection = useRoleSelection({ role, roleRef });
   const {
@@ -54,9 +47,10 @@ export function useEditorCommands({
   } = selection;
 
   const roleHistoryController = useRoleHistoryController({
-    history: roleHistory,
+    globalHistory,
     role,
     roleRef,
+    setRoleDirect,
     stableSelectedIds,
     selectedIdsRef,
     setSelectedLayerIds,
@@ -71,14 +65,22 @@ export function useEditorCommands({
     canRedo,
     commitRole,
     commitRoleUpdate,
+    commitRoleUpdatePreservingSelection,
+    applySilentRoleUpdate,
+    applySilentTransformUpdate,
+    updateBaseRoleAppearance,
+    updateGroupRole,
     importRole,
-    recordLocalHistoryEntry,
+    recordRoleHistoryEntry,
     withTransformHistory,
+    applyUndoEntry,
+    applyRedoEntry,
     undo,
     redo,
     clearRedo,
     beginTransient,
-    commitTransient
+    commitTransient,
+    cancelTransient
   } = roleHistoryController;
 
   const decorationCommands = useRoleDecorationCommands({
@@ -91,13 +93,13 @@ export function useEditorCommands({
     selectedIdsRef,
     commitRole,
     commitRoleUpdate,
-    recordLocalHistoryEntry,
+    recordRoleHistoryEntry,
     restoreSelection,
-    updateRole,
+    applySilentRoleUpdate,
+    applySilentTransformUpdate,
     updateBaseRoleAppearance,
-    updateTransformRole,
     withTransformHistory,
-    resetRole: roleHistoryController.resetRole
+    setRoleDirect
   });
 
   const clipboardCommands = useRoleClipboardCommands({
@@ -106,9 +108,7 @@ export function useEditorCommands({
     selectedDecorationIds,
     stableSelectedDecorations,
     baseSelectedDecorations,
-    commitRole,
-    setSelectedLayerIds,
-    updateRole
+    commitRole
   });
 
   const groupCommands = useRoleGroupCommands({
@@ -116,7 +116,7 @@ export function useEditorCommands({
     roleRef,
     selectedLayerIds,
     commitRole,
-    updateRole,
+    commitRoleUpdatePreservingSelection,
     updateGroupRole
   });
 
@@ -125,7 +125,7 @@ export function useEditorCommands({
     selectedDecorationIds,
     selectedLayerIds,
     commitRole,
-    updateRole
+    commitRoleUpdatePreservingSelection
   });
 
   const mergeCommands = useRoleMergeCommands({
@@ -158,6 +158,9 @@ export function useEditorCommands({
     canRedo,
     beginTransient,
     commitTransient,
+    cancelTransient,
+    applyUndoEntry,
+    applyRedoEntry,
     undo,
     redo,
     clearRedo,

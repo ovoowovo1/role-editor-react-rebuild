@@ -1,40 +1,36 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import {
+  applyBaseRoleAppearanceUpdate,
   beginTransientSession,
-  commitTransientSession
+  commitTransientSession,
+  type BaseRoleAppearanceUpdate
 } from '../lib/editor/editorRoleCommands';
+import {
+  applyBaseGroupVisibilityUpdate,
+  applyGroupMetadataUpdate,
+  type GroupRoleUpdate
+} from '../lib/editor/editorGroupMutations';
+import { applyTransformUpdate } from '../lib/editor/editorTransformUpdates';
 import { cloneRole, syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import {
-  resolveLocalRedo,
-  resolveLocalUndo,
-  resolveRoleHistoryStack
+  resolveRoleHistoryRedo,
+  resolveRoleHistoryUndo
 } from '../lib/editor/editorHistoryCommands';
 import {
   createHistoryIdPool,
   makeRoleHistoryEntry
 } from '../lib/editor/editorRoleHistoryPatch';
-import { pushLocalHistoryEntry } from '../lib/editor/editorTransformUtils';
-import type { DecorationTransformTarget, HistoryIdPool, LocalHistoryEntry } from '../lib/editor/editorHistoryTypes';
+import type { DecorationTransformTarget, HistoryIdPool, RoleHistoryEntry } from '../lib/editor/editorHistoryTypes';
 import type { RoleDocument } from '../types/role';
+import type { GlobalHistoryController } from './useGlobalHistory';
 import { usePendingTransformHistory } from './usePendingTransformHistory';
 
-export interface RoleBaseHistoryApi {
-  canUndo: boolean;
-  canRedo: boolean;
-  reset(next: RoleDocument, keepHistory?: boolean): void;
-  undo(): void;
-  redo(): void;
-  clearRedo(): void;
-  beginTransient(): void;
-  commitTransient(): void;
-  cancelTransient(): void;
-}
-
 export interface UseRoleHistoryControllerOptions {
-  history: RoleBaseHistoryApi;
+  globalHistory: GlobalHistoryController;
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  setRoleDirect(nextRole: RoleDocument): void;
   stableSelectedIds: string[];
   selectedIdsRef: MutableRefObject<string[]>;
   setSelectedLayerIds: Dispatch<SetStateAction<string[]>>;
@@ -47,9 +43,10 @@ export interface UseRoleHistoryControllerOptions {
 type RoleUpdater = (current: RoleDocument) => RoleDocument;
 
 export function useRoleHistoryController({
-  history,
+  globalHistory,
   role,
   roleRef,
+  setRoleDirect,
   stableSelectedIds,
   selectedIdsRef,
   setSelectedLayerIds,
@@ -58,28 +55,30 @@ export function useRoleHistoryController({
   transientSelectionBeforeRef,
   restoreSelection
 }: UseRoleHistoryControllerOptions) {
-  const [localPast, setLocalPast] = useState<LocalHistoryEntry[]>([]);
-  const [localFuture, setLocalFuture] = useState<LocalHistoryEntry[]>([]);
-  const localHistoryIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
+  const historyIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
 
-  const recordLocalHistoryEntry = useCallback((entry: LocalHistoryEntry) => {
-    setLocalPast((items) => pushLocalHistoryEntry(items, entry));
-    setLocalFuture([]);
-  }, []);
+  const recordRoleHistoryEntry = useCallback(
+    (entry: RoleHistoryEntry) => {
+      globalHistory.push({ domain: 'role', entry });
+    },
+    [globalHistory]
+  );
 
   const {
     withTransformHistory,
-    queuePendingTransformHistory
+    queuePendingTransformHistory,
+    cancelPendingTransformHistory
   } = usePendingTransformHistory({
     role,
     roleRef,
     selectedIdsRef,
-    recordLocalHistoryEntry,
+    recordRoleHistoryEntry,
     restoreSelection
   });
 
   const restoreHistorySelection = useCallback(
-    (ids: string[]) => {
+    (ids: string[] | undefined) => {
+      if (ids === undefined) return;
       selectedIdsRef.current = [];
       setSelectedLayerIds([]);
       restoreSelection(ids);
@@ -94,17 +93,30 @@ export function useRoleHistoryController({
         nextRole,
         selectedIdsRef.current,
         afterSelectionIds,
-        localHistoryIdPoolRef.current
+        historyIdPoolRef.current
       );
       if (!entry) return;
-      recordLocalHistoryEntry(entry);
-      // Keep command consumers (including deferred selection restoration) on
-      // the committed role before React publishes the next render.
-      roleRef.current = nextRole;
-      history.reset(nextRole);
+      recordRoleHistoryEntry(entry);
+      setRoleDirect(nextRole);
       restoreHistorySelection(afterSelectionIds);
     },
-    [history, recordLocalHistoryEntry, restoreHistorySelection, roleRef, selectedIdsRef]
+    [recordRoleHistoryEntry, restoreHistorySelection, roleRef, selectedIdsRef, setRoleDirect]
+  );
+
+  const commitRolePreservingSelection = useCallback(
+    (nextRole: RoleDocument) => {
+      const entry = makeRoleHistoryEntry(
+        roleRef.current,
+        nextRole,
+        undefined,
+        undefined,
+        historyIdPoolRef.current
+      );
+      if (!entry) return;
+      recordRoleHistoryEntry(entry);
+      setRoleDirect(nextRole);
+    },
+    [recordRoleHistoryEntry, roleRef, setRoleDirect]
   );
 
   const commitRoleUpdate = useCallback(
@@ -116,46 +128,118 @@ export function useRoleHistoryController({
     [commitRole, roleRef, selectedIdsRef]
   );
 
-  const importRole = useCallback(
-    (nextRole: RoleDocument) => {
-      setLocalPast([]);
-      setLocalFuture([]);
-      setSelectedLayerIds([]);
-      history.reset(nextRole);
+  const commitRoleUpdatePreservingSelection = useCallback(
+    (updater: RoleUpdater) => {
+      const current = roleRef.current;
+      const nextRole = syncGroups(touch(updater(cloneRole(current))));
+      commitRolePreservingSelection(nextRole);
     },
-    [history, setSelectedLayerIds]
+    [commitRolePreservingSelection, roleRef]
+  );
+
+  const applySilentRoleUpdate = useCallback(
+    (updater: RoleUpdater) => {
+      const current = roleRef.current;
+      const nextRole = syncGroups(touch(updater(cloneRole(current))));
+      setRoleDirect(nextRole);
+    },
+    [roleRef, setRoleDirect]
+  );
+
+  const applySilentTransformUpdate = useCallback(
+    (updater: RoleUpdater) => {
+      const current = roleRef.current;
+      const nextRole = applyTransformUpdate(current, updater);
+      if (nextRole !== current) setRoleDirect(nextRole);
+    },
+    [roleRef, setRoleDirect]
+  );
+
+  const updateBaseRoleAppearance = useCallback(
+    (update: BaseRoleAppearanceUpdate) => {
+      const nextRole = applyBaseRoleAppearanceUpdate(roleRef.current, update);
+      commitRolePreservingSelection(nextRole);
+    },
+    [commitRolePreservingSelection, roleRef]
+  );
+
+  const updateGroupRole = useCallback(
+    (update: GroupRoleUpdate) => {
+      if (update.type === 'toggle-collapsed') {
+        if (!roleRef.current.groups?.some((group) => group.id === update.groupId)) return;
+        setRoleDirect(applyGroupMetadataUpdate(roleRef.current, update));
+        return;
+      }
+      const nextRole = update.type === 'set-visibility'
+        ? applyBaseGroupVisibilityUpdate(roleRef.current, update.groupId, update.visible)
+        : applyGroupMetadataUpdate(roleRef.current, update);
+      commitRolePreservingSelection(nextRole);
+    },
+    [commitRolePreservingSelection, roleRef, setRoleDirect]
+  );
+
+  const applyUndoEntry = useCallback(
+    (entry: RoleHistoryEntry): RoleHistoryEntry => {
+      cancelPendingTransformHistory();
+      const result = resolveRoleHistoryUndo(roleRef.current, entry);
+      setRoleDirect(result.nextRole);
+      restoreHistorySelection(result.restoreSelectionIds);
+      return result.inverseEntry;
+    },
+    [cancelPendingTransformHistory, restoreHistorySelection, roleRef, setRoleDirect]
+  );
+
+  const applyRedoEntry = useCallback(
+    (entry: RoleHistoryEntry): RoleHistoryEntry => {
+      cancelPendingTransformHistory();
+      const result = resolveRoleHistoryRedo(roleRef.current, entry);
+      setRoleDirect(result.nextRole);
+      restoreHistorySelection(result.restoreSelectionIds);
+      return result.inverseEntry;
+    },
+    [cancelPendingTransformHistory, restoreHistorySelection, roleRef, setRoleDirect]
   );
 
   const undo = useCallback(() => {
-    const stack = resolveRoleHistoryStack(localPast.length > 0, history.canUndo);
-    const result = resolveLocalUndo(roleRef.current, localPast, localFuture);
-    if (stack === 'local' && result) {
-      setLocalPast(result.localPast);
-      setLocalFuture(result.localFuture);
-      history.reset(result.nextRole);
-      restoreHistorySelection(result.restoreSelectionIds);
-      return;
-    }
-    history.undo();
-  }, [history, localFuture, localPast, restoreHistorySelection, roleRef]);
+    globalHistory.undo((entry) => {
+      if (entry.domain !== 'role') return null;
+      return { domain: 'role', entry: applyUndoEntry(entry.entry) };
+    });
+  }, [applyUndoEntry, globalHistory]);
 
   const redo = useCallback(() => {
-    const stack = resolveRoleHistoryStack(localFuture.length > 0, history.canRedo);
-    const result = resolveLocalRedo(roleRef.current, localPast, localFuture);
-    if (stack === 'local' && result) {
-      setLocalPast(result.localPast);
-      setLocalFuture(result.localFuture);
-      history.reset(result.nextRole);
-      restoreHistorySelection(result.restoreSelectionIds);
-      return;
-    }
-    history.redo();
-  }, [history, localFuture, localPast, restoreHistorySelection, roleRef]);
+    globalHistory.redo((entry) => {
+      if (entry.domain !== 'role') return null;
+      return { domain: 'role', entry: applyRedoEntry(entry.entry) };
+    });
+  }, [applyRedoEntry, globalHistory]);
 
   const clearRedo = useCallback(() => {
-    setLocalFuture([]);
-    history.clearRedo();
-  }, [history]);
+    globalHistory.clearRedo();
+  }, [globalHistory]);
+
+  const cancelTransient = useCallback(() => {
+    transientBeforeRef.current = null;
+    transientTransformBeforeRef.current = null;
+    transientSelectionBeforeRef.current = [];
+    cancelPendingTransformHistory();
+  }, [
+    cancelPendingTransformHistory,
+    transientBeforeRef,
+    transientSelectionBeforeRef,
+    transientTransformBeforeRef
+  ]);
+
+  const importRole = useCallback(
+    (nextRole: RoleDocument) => {
+      cancelTransient();
+      selectedIdsRef.current = [];
+      setSelectedLayerIds([]);
+      globalHistory.clear();
+      setRoleDirect(nextRole);
+    },
+    [cancelTransient, globalHistory, selectedIdsRef, setRoleDirect, setSelectedLayerIds]
+  );
 
   const beginTransient = useCallback(() => {
     const session = beginTransientSession(roleRef.current, stableSelectedIds, selectedIdsRef.current);
@@ -164,15 +248,12 @@ export function useRoleHistoryController({
     if (session.transformBefore) {
       transientBeforeRef.current = null;
       transientTransformBeforeRef.current = session.transformBefore;
-      history.cancelTransient();
       return;
     }
 
     transientTransformBeforeRef.current = null;
     transientBeforeRef.current = session.roleBefore;
-    history.beginTransient();
   }, [
-    history,
     roleRef,
     selectedIdsRef,
     stableSelectedIds,
@@ -195,7 +276,7 @@ export function useRoleHistoryController({
       selectionBefore,
       roleRef.current,
       selectedIdsRef.current,
-      localHistoryIdPoolRef.current
+      historyIdPoolRef.current
     );
 
     if (session.pendingTransform) {
@@ -203,15 +284,13 @@ export function useRoleHistoryController({
       return;
     }
 
-    if (session.commitBaseTransient) history.commitTransient();
     if (session.historyEntry) {
-      recordLocalHistoryEntry(session.historyEntry);
+      recordRoleHistoryEntry(session.historyEntry);
     }
     restoreSelection(session.restoreSelectionIds);
   }, [
-    history,
     queuePendingTransformHistory,
-    recordLocalHistoryEntry,
+    recordRoleHistoryEntry,
     restoreSelection,
     roleRef,
     selectedIdsRef,
@@ -221,18 +300,27 @@ export function useRoleHistoryController({
   ]);
 
   return {
-    canUndo: localPast.length > 0 || history.canUndo,
-    canRedo: localFuture.length > 0 || history.canRedo,
-    resetRole: history.reset,
+    canUndo: globalHistory.canUndo,
+    canRedo: globalHistory.canRedo,
+    setRoleDirect,
     commitRole,
-    importRole,
-    recordLocalHistoryEntry,
+    commitRolePreservingSelection,
     commitRoleUpdate,
+    commitRoleUpdatePreservingSelection,
+    applySilentRoleUpdate,
+    applySilentTransformUpdate,
+    updateBaseRoleAppearance,
+    updateGroupRole,
+    importRole,
+    recordRoleHistoryEntry,
     withTransformHistory,
+    applyUndoEntry,
+    applyRedoEntry,
     undo,
     redo,
     clearRedo,
     beginTransient,
-    commitTransient
+    commitTransient,
+    cancelTransient
   };
 }

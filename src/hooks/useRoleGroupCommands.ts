@@ -17,7 +17,7 @@ interface UseRoleGroupCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  updateRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
+  commitRoleUpdatePreservingSelection(updater: (current: RoleDocument) => RoleDocument): void;
   updateGroupRole(update: GroupRoleUpdate): void;
 }
 
@@ -26,7 +26,7 @@ export function useRoleGroupCommands({
   roleRef,
   selectedLayerIds,
   commitRole,
-  updateRole,
+  commitRoleUpdatePreservingSelection,
   updateGroupRole
 }: UseRoleGroupCommandsOptions) {
   const groupSelected = useCallback(() => {
@@ -65,12 +65,12 @@ export function useRoleGroupCommands({
         commitRole(ungroupIncludingHead(roleRef.current, groupId));
         return;
       }
-      updateRole((current) => {
+      commitRoleUpdatePreservingSelection((current) => {
         ungroupInRole(current, groupId);
         return current;
       });
     },
-    [commitRole, role.groups, roleRef, updateRole]
+    [commitRole, commitRoleUpdatePreservingSelection, role.groups, roleRef]
   );
 
   return {

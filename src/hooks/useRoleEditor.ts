@@ -8,36 +8,37 @@ import {
 import { useEditorCommands } from './useEditorCommands';
 import { useEditorDerivedState } from './useEditorDerivedState';
 import { useEditorState } from './useEditorState';
+import { useGlobalHistory, type GlobalHistoryController } from './useGlobalHistory';
 
 export type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings };
 
-export function useRoleEditor() {
+export interface UseRoleEditorOptions {
+  history?: GlobalHistoryController;
+}
+
+export function useRoleEditor(options: UseRoleEditorOptions = {}) {
+  const fallbackHistory = useGlobalHistory();
+  const globalHistory = options.history ?? fallbackHistory;
+
   const {
-    roleHistory,
     role,
     roleRef,
+    setRoleDirect,
     selectedTab,
     setSelectedTab,
     stageScale,
     setStageScale,
     insertDraftSettings,
-    setInsertDraftSettings,
-    updateRole,
-    updateBaseRoleAppearance,
-    updateGroupRole,
-    updateTransformRole
+    setInsertDraftSettings
   } = useEditorState();
 
   const commands = useEditorCommands({
-    roleHistory,
+    globalHistory,
     role,
     roleRef,
+    setRoleDirect,
     insertDraftSettings,
-    setSelectedTab,
-    updateRole,
-    updateBaseRoleAppearance,
-    updateGroupRole,
-    updateTransformRole
+    setSelectedTab
   });
 
   const derived = useEditorDerivedState({
@@ -72,7 +73,9 @@ export function useRoleEditor() {
     canRedo: commands.canRedo,
     beginTransient: commands.beginTransient,
     commitTransient: commands.commitTransient,
-    cancelTransient: roleHistory.cancelTransient,
+    cancelTransient: commands.cancelTransient,
+    applyUndoEntry: commands.applyUndoEntry,
+    applyRedoEntry: commands.applyRedoEntry,
     undo: commands.undo,
     redo: commands.redo,
     clearRedo: commands.clearRedo,
@@ -123,7 +126,6 @@ export function useRoleEditor() {
     derived,
     insertDraftSettings,
     role,
-    roleHistory.cancelTransient,
     selectedTab,
     setInsertDraftSettings,
     setSelectedTab,

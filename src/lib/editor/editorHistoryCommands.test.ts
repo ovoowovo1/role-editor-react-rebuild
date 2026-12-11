@@ -1,101 +1,89 @@
 import { describe, expect, it } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
-import type { LocalHistoryEntry } from './editorHistoryTypes';
-import { resolveLocalRedo, resolveLocalUndo, resolveRoleHistoryStack } from './editorHistoryCommands';
+import type { RoleHistoryEntry } from './editorHistoryTypes';
+import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
 
 describe('editor history commands', () => {
-  it('routes undo and redo to local history before base history', () => {
-    expect(resolveRoleHistoryStack(true, true)).toBe('local');
-    expect(resolveRoleHistoryStack(true, false)).toBe('local');
-    expect(resolveRoleHistoryStack(false, true)).toBe('base');
-    expect(resolveRoleHistoryStack(false, false)).toBeNull();
-  });
-
-  it('undoes translate entries and moves them to future history', () => {
+  it('undoes and redoes translate entries while preserving selection ids', () => {
     const current = makeRoleDocument({
       decorations: [makeDecorationLayer('a', { x: 10, y: 20 })]
     });
-    const past: LocalHistoryEntry[] = [
-      { kind: 'translate', ids: ['a'], dx: 3, dy: -4, selectionIds: ['a'] }
-    ];
+    const entry: RoleHistoryEntry = {
+      kind: 'translate',
+      ids: ['a'],
+      dx: 3,
+      dy: -4,
+      selectionIds: ['a']
+    };
 
-    const result = resolveLocalUndo(current, past, []);
+    const undoResult = resolveRoleHistoryUndo(current, entry);
+    expect(undoResult.nextRole.decorations[0]).toMatchObject({ x: 7, y: 24 });
+    expect(undoResult.inverseEntry).toEqual(entry);
+    expect(undoResult.restoreSelectionIds).toEqual(['a']);
 
-    expect(result?.localPast).toEqual([]);
-    expect(result?.localFuture).toHaveLength(1);
-    expect(result?.nextRole.decorations[0]).toMatchObject({ x: 7, y: 24 });
-    expect(result?.restoreSelectionIds).toEqual(['a']);
+    const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
+    expect(redoResult.nextRole.decorations[0]).toMatchObject({ x: 10, y: 20 });
+    expect(redoResult.inverseEntry).toEqual(entry);
+    expect(redoResult.restoreSelectionIds).toEqual(['a']);
   });
 
-  it('undoes transform entries and stores the current transform for redo', () => {
+  it('undoes and redoes transform entries while capturing current transform for inverse step', () => {
     const current = makeRoleDocument({
       decorations: [makeDecorationLayer('a', { x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 })]
     });
-    const past: LocalHistoryEntry[] = [
-      {
-        kind: 'transform',
-        target: [{ id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }],
-        selectionIds: ['a']
-      }
-    ];
+    const entry: RoleHistoryEntry = {
+      kind: 'transform',
+      target: [{ id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }],
+      selectionIds: ['a']
+    };
 
-    const result = resolveLocalUndo(current, past, []);
-
-    expect(result?.nextRole.decorations[0]).toMatchObject({ x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 });
-    expect(result?.localFuture[0]).toMatchObject({
+    const undoResult = resolveRoleHistoryUndo(current, entry);
+    expect(undoResult.nextRole.decorations[0]).toMatchObject({ x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 });
+    expect(undoResult.inverseEntry).toEqual({
       kind: 'transform',
       target: [{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }],
       selectionIds: ['a']
     });
+    expect(undoResult.restoreSelectionIds).toEqual(['a']);
+
+    const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
+    expect(redoResult.nextRole.decorations[0]).toMatchObject({ x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 });
+    expect(redoResult.inverseEntry).toEqual(entry);
+    expect(redoResult.restoreSelectionIds).toEqual(['a']);
   });
 
-  it('redoes transform entries and stores the current transform for undo', () => {
-    const current = makeRoleDocument({
-      decorations: [makeDecorationLayer('a', { x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 })]
-    });
-    const future: LocalHistoryEntry[] = [
-      {
-        kind: 'transform',
-        target: [{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }],
-        selectionIds: ['a']
-      }
-    ];
+  it('restores and clears recorded selection on selection-aware patch undo and redo', () => {
+    const before = makeRoleDocument({ name: 'before' });
+    const after = makeRoleDocument({ name: 'after' });
+    const entry = makeRoleHistoryEntry(before, after, ['before-id'], [])!;
 
-    const result = resolveLocalRedo(current, [], future);
-
-    expect(result?.nextRole.decorations[0]).toMatchObject({ x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 });
-    expect(result?.localPast[0]).toMatchObject({
-      kind: 'transform',
-      target: [{ id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }],
-      selectionIds: ['a']
-    });
-  });
-
-  it('restores snapshot selection on undo and redo', () => {
-    const current = makeRoleDocument({ name: 'current' });
-    const snapshot = makeRoleDocument({ name: 'snapshot' });
-    const past: LocalHistoryEntry[] = [makeRoleHistoryEntry(snapshot, current, ['before'], ['after'])!];
-
-    const undoResult = resolveLocalUndo(current, past, []);
-
-    expect(undoResult?.nextRole.name).toBe('snapshot');
-    expect(undoResult?.restoreSelectionIds).toEqual(['before']);
-    expect(undoResult?.localFuture[0]).toMatchObject({
+    const undoResult = resolveRoleHistoryUndo(after, entry);
+    expect(undoResult.nextRole.name).toBe('before');
+    expect(undoResult.restoreSelectionIds).toEqual(['before-id']);
+    expect(undoResult.inverseEntry).toMatchObject({
       kind: 'patch',
-      selectionIds: ['after'],
-      inverseSelectionIds: ['before']
+      selectionIds: [],
+      inverseSelectionIds: ['before-id']
     });
 
-    const redoResult = resolveLocalRedo(snapshot, [], undoResult?.localFuture ?? []);
-    expect(redoResult?.nextRole.name).toBe('current');
-    expect(redoResult?.restoreSelectionIds).toEqual(['after']);
+    const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
+    expect(redoResult.nextRole.name).toBe('after');
+    expect(redoResult.restoreSelectionIds).toEqual([]);
   });
 
-  it('returns null when there is no local history to handle', () => {
-    const current = makeRoleDocument();
+  it('leaves selection untouched (undefined) for non-selection patches such as camp or group metadata', () => {
+    const before = makeRoleDocument({ camp: 'royal' });
+    const after = makeRoleDocument({ camp: 'rebel' });
+    const entry = makeRoleHistoryEntry(before, after)!;
 
-    expect(resolveLocalUndo(current, [], [])).toBeNull();
-    expect(resolveLocalRedo(current, [], [])).toBeNull();
+    const undoResult = resolveRoleHistoryUndo(after, entry);
+    expect(undoResult.nextRole.camp).toBe('royal');
+    expect(undoResult.restoreSelectionIds).toBeUndefined();
+    expect(undoResult.inverseEntry.kind === 'patch' && undoResult.inverseEntry.selectionIds).toBeUndefined();
+
+    const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
+    expect(redoResult.nextRole.camp).toBe('rebel');
+    expect(redoResult.restoreSelectionIds).toBeUndefined();
   });
 });

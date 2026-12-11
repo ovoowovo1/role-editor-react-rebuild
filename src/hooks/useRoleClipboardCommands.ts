@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../types/role';
 import { copiedClipboardItems } from '../lib/editor/editorDecorationMutations';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { cloneRole, syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import {
   centeredMirroredCopiedDecorations,
   clipboardDecorationsFromSelection,
@@ -18,8 +19,6 @@ interface UseRoleClipboardCommandsOptions {
   stableSelectedDecorations: DecorationLayer[];
   baseSelectedDecorations: DecorationLayer[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  setSelectedLayerIds(ids: string[]): void;
-  updateRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
 }
 
 export function useRoleClipboardCommands({
@@ -28,9 +27,7 @@ export function useRoleClipboardCommands({
   selectedDecorationIds,
   stableSelectedDecorations,
   baseSelectedDecorations,
-  commitRole,
-  setSelectedLayerIds,
-  updateRole
+  commitRole
 }: UseRoleClipboardCommandsOptions) {
   const pasteCountRef = useRef(0);
   const [baseClipboard, setBaseClipboard] = useState<EditorClipboardItem[]>([]);
@@ -49,12 +46,10 @@ export function useRoleClipboardCommands({
       if (!baseClipboard.length) return;
       const pasteCountBefore = pasteCountRef.current;
       pasteCountRef.current = pasteCountBefore + 1;
-      updateRole((current) => {
-        const result = pasteBaseClipboardIntoRole(current, baseClipboard, selectedDecorationIds, pasteCountBefore);
-        if (!result) return current;
-        window.setTimeout(() => setSelectedLayerIds(result.pastedIds), 0);
-        return current;
-      });
+      const draft = cloneRole(roleRef.current);
+      const result = pasteBaseClipboardIntoRole(draft, baseClipboard, selectedDecorationIds, pasteCountBefore);
+      if (!result) return;
+      commitRole(syncGroups(touch(draft)), result.pastedIds);
       return;
     }
 
@@ -68,9 +63,7 @@ export function useRoleClipboardCommands({
     insertDraftSettings,
     localClipboard,
     roleRef,
-    selectedDecorationIds,
-    setSelectedLayerIds,
-    updateRole
+    selectedDecorationIds
   ]);
 
   const mirrorCopyHorizontalSelected = useCallback(() => {

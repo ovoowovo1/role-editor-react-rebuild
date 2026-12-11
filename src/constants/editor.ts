@@ -1,5 +1,4 @@
-export const EDITOR_BASE_HISTORY_LIMIT = 50;
-export const EDITOR_LOCAL_HISTORY_LIMIT = 200;
+export const EDITOR_HISTORY_LIMIT = 1000;
 
 export const EDITOR_STAGE_MIN_SCALE = 1;
 export const EDITOR_STAGE_MAX_SCALE = 30;

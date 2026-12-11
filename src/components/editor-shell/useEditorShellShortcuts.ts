@@ -7,10 +7,6 @@ import type { ReferenceImageLayer } from '../../types/referenceImage';
 type EditorApi = ReturnType<typeof useRoleEditor>;
 type ReferenceApi = {
   selectedImage: ReferenceImageLayer | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  undo(): void;
-  redo(): void;
   removeImage(id: string): void;
   selectImage(id: string | null): void;
   updateImage(id: string, patch: { x?: number; y?: number; scale?: number; opacity?: number }, commit?: boolean): void;

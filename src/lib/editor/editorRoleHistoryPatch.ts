@@ -11,8 +11,7 @@ import { cloneGroup } from './groupTree';
 import {
   type HistoryIdPool,
   type HistoryValueChange,
-  type LocalHistoryEntry,
-  type RoleHistoryBaseEntry,
+  type RoleHistoryEntry,
   type RoleHistoryPatch
 } from './editorHistoryTypes';
 
@@ -261,23 +260,21 @@ export function createRoleHistoryPatch(
 export function makeRoleHistoryEntry(
   before: RoleDocument,
   after: RoleDocument,
-  selectionIds: string[] = [],
-  inverseSelectionIds: string[] = selectionIds,
+  selectionIds?: string[],
+  inverseSelectionIds: string[] | undefined = selectionIds,
   idPool?: HistoryIdPool
-): LocalHistoryEntry | null {
+): RoleHistoryEntry | null {
   const patch = createRoleHistoryPatch(before, after, idPool);
   if (!patch) return null;
-  return { kind: 'patch', patch, selectionIds, inverseSelectionIds };
-}
-
-export function makeBaseRoleHistoryEntry(
-  before: RoleDocument,
-  after: RoleDocument,
-  idPool: HistoryIdPool
-): RoleHistoryBaseEntry | null {
-  const patch = createRoleHistoryPatch(before, after, idPool);
-  if (!patch) return null;
-  return { kind: 'patch', patch };
+  if (selectionIds === undefined && inverseSelectionIds === undefined) {
+    return { kind: 'patch', patch };
+  }
+  return {
+    kind: 'patch',
+    patch,
+    selectionIds,
+    inverseSelectionIds
+  };
 }
 
 type HistoryDirection = 'before' | 'after';

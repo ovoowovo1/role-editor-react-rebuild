@@ -66,7 +66,6 @@ export interface CommitTransientSessionResult {
   pendingTransform: { target: DecorationTransformTarget[]; selectionIds: string[] } | null;
   historyEntry: LocalHistoryEntry | null;
   restoreSelectionIds: string[];
-  commitBaseTransient: boolean;
 }
 
 export function commitTransientSession(
@@ -81,14 +80,13 @@ export function commitTransientSession(
     return {
       pendingTransform: { target: transformBefore, selectionIds: selectionBefore },
       historyEntry: null,
-      restoreSelectionIds: selectionBefore,
-      commitBaseTransient: false
+      restoreSelectionIds: selectionBefore
     };
   }
 
   return {
     pendingTransform: null,
-      historyEntry:
+    historyEntry:
       roleBefore
         ? makeRoleHistoryEntry(
             roleBefore,
@@ -98,8 +96,7 @@ export function commitTransientSession(
             idPool
           )
         : null,
-    restoreSelectionIds: selectionIdsForCommand(selectionBefore, fallbackSelectedIds),
-    commitBaseTransient: true
+    restoreSelectionIds: selectionIdsForCommand(selectionBefore, fallbackSelectedIds)
   };
 }
 

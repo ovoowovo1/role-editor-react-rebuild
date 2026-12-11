@@ -11,7 +11,7 @@ interface UseRoleLayerCommandsOptions {
   selectedDecorationIds: string[];
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  updateRole(updater: (current: RoleDocument) => RoleDocument, commit?: boolean): void;
+  commitRoleUpdatePreservingSelection(updater: (current: RoleDocument) => RoleDocument): void;
 }
 
 export function useRoleLayerCommands({
@@ -19,7 +19,7 @@ export function useRoleLayerCommands({
   selectedDecorationIds,
   selectedLayerIds,
   commitRole,
-  updateRole
+  commitRoleUpdatePreservingSelection
 }: UseRoleLayerCommandsOptions) {
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
@@ -52,12 +52,12 @@ export function useRoleLayerCommands({
   const moveSelectedToBoundary = useCallback(
     (boundary: 'top' | 'bottom') => {
       if (!selectedDecorationIds.length) return;
-      updateRole((current) => {
+      commitRoleUpdatePreservingSelection((current) => {
         moveSelectedToBoundaryInRole(current, selectedDecorationIds, boundary);
         return current;
       });
     },
-    [selectedDecorationIds, updateRole]
+    [commitRoleUpdatePreservingSelection, selectedDecorationIds]
   );
 
   return {

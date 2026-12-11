@@ -5,8 +5,7 @@ import {
   applyDecorationTransformTarget,
   applyTranslateDelta,
   captureDecorationTransforms,
-  pushLocalFutureEntry,
-  pushLocalHistoryEntry,
+  cloneHistoryEntry,
   removeSelectedDecos,
   sameTransformTarget,
   validSelectionIds
@@ -17,8 +16,12 @@ import {
   createRoleHistoryPatch,
   makeRoleHistoryEntry
 } from './editorRoleHistoryPatch';
-import { LOCAL_HISTORY_LIMIT, sameRole } from './editorHistoryTypes';
-import type { LocalHistoryEntry } from './editorHistoryTypes';
+import { HISTORY_LIMIT, sameRole } from './editorHistoryTypes';
+import {
+  createGlobalHistoryState,
+  popGlobalUndo,
+  pushGlobalHistoryEntry
+} from './globalHistoryCore';
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {
   return {
@@ -136,18 +139,22 @@ describe('editor transform history', () => {
     expect(validSelectionIds(current, [])).toEqual([]);
   });
 
-  it('bounds local history and future entries to the history limit', () => {
-    let past: LocalHistoryEntry[] = [];
-    let future: LocalHistoryEntry[] = [];
-    for (let index = 0; index < LOCAL_HISTORY_LIMIT + 5; index += 1) {
-      past = pushLocalHistoryEntry(past, makeRoleHistoryEntry(role({ name: `past-${index}` }), role())!);
-      future = pushLocalFutureEntry(future, makeRoleHistoryEntry(role({ name: `future-${index}` }), role())!);
+  it('bounds unified history and future entries to the history limit', () => {
+    let state = createGlobalHistoryState();
+    for (let index = 0; index < HISTORY_LIMIT + 5; index += 1) {
+      state = pushGlobalHistoryEntry(state, {
+        domain: 'role',
+        entry: makeRoleHistoryEntry(role({ name: `past-${index}` }), role())!
+      });
     }
 
-    expect(past).toHaveLength(LOCAL_HISTORY_LIMIT);
-    expect(future).toHaveLength(LOCAL_HISTORY_LIMIT);
-    expect(past[0].kind === 'patch' && past[0].patch.name?.before).toBe('past-5');
-    expect(future[0].kind === 'patch' && future[0].patch.name?.before).toBe(`future-${LOCAL_HISTORY_LIMIT + 4}`);
+    expect(state.past).toHaveLength(HISTORY_LIMIT);
+    const first = state.past[0];
+    expect(first.domain === 'role' && first.entry.kind === 'patch' && first.entry.patch.name?.before).toBe('past-5');
+
+    const undone = popGlobalUndo(state, (entry) => entry);
+    expect(undone.applied).toBe(true);
+    expect(undone.state.future).toHaveLength(1);
   });
 
   it('stores visibility changes as compact typed arrays without a full role snapshot', () => {
@@ -242,13 +249,13 @@ describe('editor transform history', () => {
     expect(createRoleHistoryPatch(before, after)).toBeNull();
   });
 
-  it('shares patch selection arrays when entries move between local stacks', () => {
+  it('shares patch selection arrays when entries are cloned for history', () => {
     const selectionIds = ['a', 'b'];
     const entry = makeRoleHistoryEntry(role(), role({ name: 'next' }), selectionIds, selectionIds)!;
-    const pushed = pushLocalHistoryEntry([], entry)[0];
+    const cloned = cloneHistoryEntry(entry);
 
-    expect(pushed.kind).toBe('patch');
-    if (pushed.kind === 'patch') expect(pushed.selectionIds).toBe(selectionIds);
+    expect(cloned.kind).toBe('patch');
+    if (cloned.kind === 'patch') expect(cloned.selectionIds).toBe(selectionIds);
   });
 
   it('keeps 10,000-layer visibility history compact across 200 entries', () => {

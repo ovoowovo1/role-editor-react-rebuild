@@ -503,6 +503,64 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
     }, 90_000);
   }
 
+  for (const strategy of ['edge-flush', 'wavefront-lns'] as const) {
+    it(`${strategy}: bootstraps out of a narrow wall-hugging orange triangle (third camp, threshold 16) to >= 92% with 0 WebGL bilinear spill/leak`, async () => {
+      const campOptions = filterPartOptionsByCamp('deco', 'third');
+      const draft: BlackAreaFillDraft = {
+        target: {
+          pins: [
+            { id: 't1', x: 0, y: -24 },
+            { id: 't2', x: 6.5, y: 0 },
+            { id: 't3', x: 0, y: 24 },
+            { id: 't4', x: -14, y: 18 },
+            { id: 't5', x: -20, y: 0 },
+            { id: 't6', x: -14, y: -18 }
+          ],
+          edgesByPinId: {},
+          selectedPinId: null,
+          selectedEdgePinId: null
+        },
+        dump: {
+          pins: [
+            { id: 'd1', x: 0, y: -20 },
+            { id: 'd2', x: 6, y: 0 },
+            { id: 'd3', x: 0, y: 20 }
+          ],
+          edgesByPinId: {},
+          selectedPinId: null,
+          selectedEdgePinId: null
+        },
+        activeZone: 'dump'
+      };
+
+      const result = await generateBlackAreaFillDecos(draft, campOptions, realAtlas, {
+        strategy,
+        blackThreshold: 16,
+        targetCoverage: 0.99,
+        positionRange: 80,
+        asyncYield: false,
+        maxOptimizeRounds: 1,
+        maxOptimizeMs: 1000
+      });
+
+      expect(result.cancelled).toBe(false);
+      expect(result.decorations.length).toBeGreaterThan(0);
+      expect(result.outsideSpillPixels).toBe(0);
+      expect(result.nonBlackLeakPixels).toBe(0);
+      expect(result.coveredRatio).toBeGreaterThanOrEqual(0.92);
+
+      const bilinearAudit = auditBilinearWebglComposite(
+        result.decorations,
+        campOptions,
+        realAtlas,
+        draft,
+        16
+      );
+      expect(bilinearAudit.outsideVisiblePixels).toBe(0);
+      expect(bilinearAudit.insideColorLeakPixels).toBe(0);
+    }, 90_000);
+  }
+
   it('rejects and warns when dump polygon extends outside target polygon', async () => {
     const campOptions = filterPartOptionsByCamp('deco', 'skydow');
     const draft: BlackAreaFillDraft = {

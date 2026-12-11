@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { LayerList, type LayerListHandle } from './layers/LayerListFixed';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
+import { useGlobalHistory } from '../hooks/useGlobalHistory';
 import { useRoleEditor } from '../hooks/useRoleEditor';
 import { useRoleFileActions } from '../hooks/useRoleFileActions';
 import { EditorSourcePanel } from './editor-shell/EditorSourcePanel';
@@ -23,45 +24,11 @@ const InsertSettingsDialog = lazy(() =>
 );
 
 export function EditorShell() {
-  const editor = useRoleEditor();
+  const history = useGlobalHistory();
+  const editor = useRoleEditor({ history });
   const [status, setStatus] = useState(t('status.ready'));
-  const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab);
-  const useBlackFillHistory = shell.blackAreaFillMode !== 'off';
-  const pinHistory = useMemo(
-    () => (useBlackFillHistory
-      ? {
-          canUndo: shell.canUndoBlackAreaFill,
-          canRedo: shell.canRedoBlackAreaFill,
-          mutationVersion: shell.blackAreaFillMutationVersion,
-          undo: shell.undoBlackAreaFill,
-          redo: shell.redoBlackAreaFill,
-          clearRedo: shell.clearBlackAreaFillRedo
-        }
-      : {
-          canUndo: shell.canUndoPinOutline,
-          canRedo: shell.canRedoPinOutline,
-          mutationVersion: shell.pinOutlineMutationVersion,
-          undo: shell.undoPinOutline,
-          redo: shell.redoPinOutline,
-          clearRedo: shell.clearPinOutlineRedo
-        }),
-    [
-      shell.blackAreaFillMutationVersion,
-      shell.canRedoBlackAreaFill,
-      shell.canRedoPinOutline,
-      shell.canUndoBlackAreaFill,
-      shell.canUndoPinOutline,
-      shell.clearBlackAreaFillRedo,
-      shell.clearPinOutlineRedo,
-      shell.pinOutlineMutationVersion,
-      shell.redoBlackAreaFill,
-      shell.redoPinOutline,
-      shell.undoBlackAreaFill,
-      shell.undoPinOutline,
-      useBlackFillHistory
-    ]
-  );
-  const session = useEditorSessionController({ editor, setStatus, pinHistory });
+  const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab, history);
+  const session = useEditorSessionController({ editor, shell, history, setStatus });
   const {
     reference,
     clearSelection,

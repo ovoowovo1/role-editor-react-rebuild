@@ -2,14 +2,13 @@ import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } 
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { getHeadLayerIndex } from './layerOrdering';
 import { createGroupTreeIndex, membersForGroup, type GroupTreeIndex } from './groupTree';
-import {
-  LOCAL_HISTORY_LIMIT,
-  type DecorationTransformTarget,
-  type LocalHistoryEntry
+import type {
+  DecorationTransformTarget,
+  RoleHistoryEntry
 } from './editorHistoryTypes';
 
-export type { DecorationTransformTarget, LocalHistoryEntry } from './editorHistoryTypes';
-export { LOCAL_HISTORY_LIMIT } from './editorHistoryTypes';
+export type { DecorationTransformTarget, RoleHistoryEntry, LocalHistoryEntry } from './editorHistoryTypes';
+export { HISTORY_LIMIT } from './editorHistoryTypes';
 export function roundPosition(value: number): number {
   return Math.round(value * 100) / 100;
 }
@@ -29,11 +28,17 @@ export function transformValuesFromSingleDeco(deco: DecorationLayer): TransformV
   };
 }
 
-export function cloneHistoryEntry(entry: LocalHistoryEntry): LocalHistoryEntry {
+export function cloneHistoryEntry(entry: RoleHistoryEntry): RoleHistoryEntry {
   if (entry.kind === 'patch') {
     // Patches own immutable scalar/typed-array data. Selection arrays are
     // treated as immutable by the selection hook and can be shared between
     // entries; the old full RoleDocument is intentionally not copied.
+    if (entry.selectionIds === undefined && entry.inverseSelectionIds === undefined) {
+      return {
+        kind: 'patch',
+        patch: entry.patch
+      };
+    }
     return {
       kind: 'patch',
       patch: entry.patch,
@@ -55,14 +60,6 @@ export function cloneHistoryEntry(entry: LocalHistoryEntry): LocalHistoryEntry {
     dy: entry.dy,
     selectionIds: entry.selectionIds
   };
-}
-
-export function pushLocalHistoryEntry(items: LocalHistoryEntry[], entry: LocalHistoryEntry): LocalHistoryEntry[] {
-  return [...items, cloneHistoryEntry(entry)].slice(-LOCAL_HISTORY_LIMIT);
-}
-
-export function pushLocalFutureEntry(items: LocalHistoryEntry[], entry: LocalHistoryEntry): LocalHistoryEntry[] {
-  return [cloneHistoryEntry(entry), ...items].slice(0, LOCAL_HISTORY_LIMIT);
 }
 
 export function applyTranslateDelta(role: RoleDocument, ids: string[], dx: number, dy: number): RoleDocument {

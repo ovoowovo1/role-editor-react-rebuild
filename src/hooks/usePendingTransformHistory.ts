@@ -6,24 +6,32 @@ import {
   captureDecorationTransforms,
   sameTransformTarget,
 } from '../lib/editor/editorTransformUtils';
-import type { DecorationTransformTarget, LocalHistoryEntry } from '../lib/editor/editorHistoryTypes';
+import type { DecorationTransformTarget, RoleHistoryEntry } from '../lib/editor/editorHistoryTypes';
 import type { RoleDocument } from '../types/role';
 
 export function usePendingTransformHistory({
   role,
   roleRef,
   selectedIdsRef,
-  recordLocalHistoryEntry,
+  recordRoleHistoryEntry,
   restoreSelection
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   selectedIdsRef: MutableRefObject<string[]>;
-  recordLocalHistoryEntry(entry: LocalHistoryEntry): void;
+  recordRoleHistoryEntry(entry: RoleHistoryEntry): void;
   restoreSelection(ids: string[]): void;
 }) {
   const pendingTransformHistoryRef = useRef<{ target: DecorationTransformTarget[]; selectionIds: string[] } | null>(null);
   const pendingTransformFinalizeRef = useRef<number | null>(null);
+
+  const cancelPendingTransformHistory = useCallback(() => {
+    pendingTransformHistoryRef.current = null;
+    if (pendingTransformFinalizeRef.current !== null) {
+      cancelAnimationFrame(pendingTransformFinalizeRef.current);
+      pendingTransformFinalizeRef.current = null;
+    }
+  }, []);
 
   const finalizePendingTransformHistory = useCallback(
     (targetRole: RoleDocument = roleRef.current) => {
@@ -34,14 +42,14 @@ export function usePendingTransformHistory({
       pendingTransformHistoryRef.current = null;
 
       if (!currentTarget.length || sameTransformTarget(pending.target, currentTarget)) return;
-      recordLocalHistoryEntry({
+      recordRoleHistoryEntry({
         kind: 'transform',
         target: pending.target,
         selectionIds: pending.selectionIds
       });
       restoreSelection(pending.selectionIds);
     },
-    [recordLocalHistoryEntry, restoreSelection, roleRef]
+    [recordRoleHistoryEntry, restoreSelection, roleRef]
   );
 
   const schedulePendingTransformFinalize = useCallback(() => {
@@ -95,6 +103,7 @@ export function usePendingTransformHistory({
 
   return {
     withTransformHistory,
-    queuePendingTransformHistory
+    queuePendingTransformHistory,
+    cancelPendingTransformHistory
   };
 }
