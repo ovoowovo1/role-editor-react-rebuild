@@ -271,12 +271,11 @@ export function beginDecorationDrag(
   beginDirectDrag(id, global, root, selectionIds, refs);
 }
 
-export function updateDecorationDrag(global: StagePointerPosition, refs: StageRuntimeRefs): boolean {
+export function updateDecorationDrag(local: StagePointerPosition, refs: StageRuntimeRefs): boolean {
   const drag = refs.dragRef.current;
   const scene = refs.sceneRef.current;
   if (!drag || !scene) return false;
 
-  const local = scene.disguiseRoot.toLocal(global);
   const next = dragAnchorPosition(
     local.x,
     local.y,
@@ -295,11 +294,13 @@ export function updateDecorationDrag(global: StagePointerPosition, refs: StageRu
   } else {
     drag.visual.container.position.set(next.x, next.y);
   }
-  alignPeerGlows(scene);
+  alignPeerGlows(scene, drag.selectionIds);
   const publish = refs.callbacksRef.current.onCollabDragPreview;
   if (publish && drag.visual.kind !== 'reference-image') {
     if (!drag.preview) {
-      const items = selectedDecorationsForDrag(refs.roleRef.current.decorations, drag.selectionIds)
+      const items = (isDecorationDisplaySyncCurrent(scene, refs.roleRef.current)
+        ? drag.selectionIds.flatMap(id => scene.decorationsById.get(id) ?? [])
+        : selectedDecorationsForDrag(refs.roleRef.current.decorations, drag.selectionIds))
         .map(({ id, x, y }) => ({ id, x, y }));
       drag.preview = { dragId: String(++dragSequence), items, dx: 0, dy: 0 };
     }
@@ -337,7 +338,7 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
   }
 
   if (scene) {
-    alignPeerGlows(scene);
+    alignPeerGlows(scene, drag.selectionIds);
     setDecorationInteractionEnabled(scene, !refs.brushFillRef.current.active);
     syncDisguiseChildOrder(scene, refs.roleRef.current, refs.layerOrderRef?.current);
     if (visual.kind !== 'reference-image') {

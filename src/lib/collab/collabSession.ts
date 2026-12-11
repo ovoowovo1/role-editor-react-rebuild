@@ -1,3 +1,4 @@
+import { MSG_LIVE, decodeMotion, encodeMotion, type Motion } from './livePresence';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
@@ -37,7 +38,7 @@ const textDecoder = new TextDecoder();
 
 type ControlMessage =
   | { type: 'auth'; token?: string; password?: string }
-  | { type: 'auth-ok'; hasPassword: boolean }
+  | { type: 'auth-ok'; live?: number; hasPassword: boolean }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };
@@ -209,6 +210,7 @@ async function fetchRemoteRoomInfo(roomId: string): Promise<RemoteRoomInfoResult
 }
 
 interface CollabTransport {
+  bufferedAmount?(): number;
   send(frame: Uint8Array): void;
   submitAuth(auth: { token?: string; password?: string }): void;
   destroy(): void;
@@ -217,6 +219,7 @@ interface CollabTransport {
 export interface CollabSessionCallbacks {
   onStatusChange(status: CollabConnectionStatus, errorMessage?: string | null, hasPassword?: boolean): void;
   onRemoteRoleChange(role: RoleDocument): void;
+  onMotion?(peers: RemotePeerPresence[], dragging: boolean): void;
   onPeersChange(peers: RemotePeerPresence[]): void;
 }
 
@@ -231,6 +234,7 @@ export interface CollabSessionConfig {
 }
 
 interface AwarenessUserState {
+  live?: number;
   name?: string;
   color?: string;
   selectedIds?: string[];
@@ -259,6 +263,12 @@ export class CollabSessionEngine {
   private cursor: CollabCursorPoint | null = null;
   private dragPreview: DragPreview | null = null;
   private pendingDrag?: DragPreview;
+  private supportsLive = false;
+  private live = false;
+  private sequence = 0;
+  private congested = false;
+  private motions = new Map<number, Motion>();
+  private peers: RemotePeerPresence[] = [];
   private dragOrder = 0;
   private remoteDrags = new Map<number, { preview: DragPreview; order: number }>();
   private pendingCursor: CollabCursorPoint | null | undefined = undefined;
@@ -280,6 +290,7 @@ export class CollabSessionEngine {
   constructor(config: CollabSessionConfig) {
     this.roomId = config.roomId;
     this.transportMode = config.transportMode;
+    this.supportsLive = this.live = config.transportMode === 'local';
     this.callbacks = config.callbacks;
     this.profile = { ...config.profile };
     this.authToken = config.authToken;
@@ -451,6 +462,9 @@ export class CollabSessionEngine {
         this.authed = false;
         this.synced = false;
         if (this.destroyed || closedByUser) return;
+        this.supportsLive = this.live = this.congested = false;
+        if (this.presenceTimer) clearTimeout(this.presenceTimer);
+        this.presenceTimer = null;
         this.setLocalDragPreview(null);
         this.pendingCursor = undefined;
         this.cursor = null;
@@ -474,6 +488,7 @@ export class CollabSessionEngine {
           ws.send(frame);
         }
       },
+      bufferedAmount: () => ws?.bufferedAmount ?? 0,
       submitAuth: (auth) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(encodeControlFrame({ type: 'auth', ...auth }));
@@ -539,6 +554,7 @@ export class CollabSessionEngine {
         this.callbacks.onStatusChange('auth-required', control.message, true);
       } else if (control.type === 'auth-ok') {
         this.authed = true;
+        this.supportsLive = this.live = control.live === 1;
         this.hasPassword = control.hasPassword;
         this.synced = true;
         this.callbacks.onStatusChange('connected', null, control.hasPassword);
@@ -562,6 +578,29 @@ export class CollabSessionEngine {
       return;
     }
 
+    if (frameType === MSG_LIVE && this.supportsLive) {
+      const motion = decodeMotion(payload, this.motions);
+      if (!motion) return;
+      const state = this.awareness.getStates().get(motion.client);
+      if (state?.live !== 1 || 'cursor' in state) return;
+      const index = this.peers.findIndex(peer => peer.clientId === motion.client);
+      if (index < 0) return;
+      this.motions.set(motion.client, motion);
+      const peer = this.peers[index];
+      const { cursor, dragPreview } = motion;
+      this.peers = this.peers.slice();
+      const prev = peer.dragPreview;
+      const unchanged = prev && dragPreview && prev.dragId === dragPreview.dragId
+        && prev.dx === dragPreview.dx && prev.dy === dragPreview.dy;
+      const dragOrder = unchanged ? peer.dragOrder : dragPreview ? ++this.dragOrder : undefined;
+      this.peers[index] = { ...peer, cursor, dragPreview, dragOrder };
+      if (!this.callbacks.onMotion || !!peer.cursor !== !!cursor || peer.dragPreview?.dragId !== dragPreview?.dragId) {
+        this.callbacks.onPeersChange(this.peers);
+      } else {
+        this.callbacks.onMotion(this.peers, !!dragPreview && !unchanged);
+      }
+      return;
+    }
     if (frameType === MSG_AWARENESS) {
       awarenessProtocol.applyAwarenessUpdate(this.awareness, payload, REMOTE_ORIGIN);
     }
@@ -595,12 +634,7 @@ export class CollabSessionEngine {
     origin: unknown
   ): void => {
     if (this.destroyed || !this.authed) return;
-    if (origin === REMOTE_ORIGIN) {
-      if (changes.added.length > 0) {
-        this.broadcastLocalAwareness();
-      }
-      return;
-    }
+    if (origin === REMOTE_ORIGIN) return;
     const changedClients = [...changes.added, ...changes.updated, ...changes.removed];
     if (!changedClients.length) return;
     const encoded = awarenessProtocol.encodeAwarenessUpdate(this.awareness, changedClients);
@@ -612,38 +646,61 @@ export class CollabSessionEngine {
   }): void => {
     if (this.destroyed) return;
     const states = this.awareness.getStates();
-    for (const id of removed) this.remoteDrags.delete(id);
+    if ([...added, ...updated, ...removed].every(id => id === this.doc.clientID)) return;
+    const live = this.supportsLive && [...states].every(([id, state]) => id === this.doc.clientID || state.live === 1);
+    if (live !== this.live && this.authed) {
+      this.live = live;
+      this.publishLocalAwareness();
+      if (live) this.sendMotion(true);
+    }
+    for (const id of removed) {
+      this.remoteDrags.delete(id);
+      this.motions.delete(id);
+    }
     for (const id of [...added, ...updated]) {
       if (id === this.doc.clientID) continue;
-      const next = states.get(id)?.dragPreview;
+      const state = states.get(id);
+      if (state?.live === 1 && !('cursor' in state)) continue;
+      this.motions.delete(id);
+      const next = state?.dragPreview;
       const prev = this.remoteDrags.get(id)?.preview;
       if (!validPreview(next)) this.remoteDrags.delete(id);
       else if (!prev || prev.dragId !== next.dragId || prev.dx !== next.dx || prev.dy !== next.dy) {
         this.remoteDrags.set(id, { preview: next, order: ++this.dragOrder });
       }
     }
-    if ([...added, ...updated, ...removed].every(id => id === this.doc.clientID)) return;
+    // Awareness retains clocks for removed clients. On reconnect it emits
+    // "updated" instead of "added", so compare against visible membership.
+    const returning = [...added, ...updated].some(id => id !== this.doc.clientID
+      && states.has(id) && !this.peers.some(peer => peer.clientId === id));
     const peers: RemotePeerPresence[] = [];
     this.awareness.getStates().forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
       const state = rawState as AwarenessUserState | null;
       if (!state || typeof state.name !== 'string') return;
+      const current = this.peers.find(peer => peer.clientId === clientId);
+      const motion = this.motions.get(clientId);
       peers.push({
         clientId,
         name: state.name,
-        dragPreview: this.remoteDrags.get(clientId)?.preview,
-        dragOrder: this.remoteDrags.get(clientId)?.order,
+        dragPreview: motion ? motion.dragPreview : this.remoteDrags.get(clientId)?.preview,
+        dragOrder: motion ? current?.dragOrder : this.remoteDrags.get(clientId)?.order,
         color: typeof state.color === 'string' ? state.color : '#38bdf8',
         selectedIds: Array.isArray(state.selectedIds)
           ? state.selectedIds.filter((id): id is string => typeof id === 'string')
           : [],
-        cursor: state.cursor && typeof state.cursor.x === 'number' && typeof state.cursor.y === 'number'
+        cursor: motion ? motion.cursor : state.cursor && typeof state.cursor.x === 'number' && typeof state.cursor.y === 'number'
           ? state.cursor
           : null
       });
     });
     peers.sort((a, b) => a.clientId - b.clientId);
+    this.peers = peers;
     this.callbacks.onPeersChange(peers);
+    if (returning && this.authed) {
+      this.broadcastLocalAwareness();
+      if (this.live && (this.cursor || this.dragPreview)) this.sendMotion(true);
+    }
   };
 
   private publishLocalAwareness(): void {
@@ -651,8 +708,8 @@ export class CollabSessionEngine {
       name: this.profile.name,
       color: this.profile.color,
       selectedIds: this.selectedIds,
-      cursor: this.cursor,
-      dragPreview: this.dragPreview
+      live: this.supportsLive ? 1 : undefined,
+      ...(this.live ? {} : { cursor: this.cursor, dragPreview: this.dragPreview })
     } satisfies AwarenessUserState);
   }
 
@@ -717,6 +774,7 @@ export class CollabSessionEngine {
   }
 
   setLocalCursor(point: CollabCursorPoint | null): void {
+    if (!this.authed || this.destroyed) return;
     this.pendingCursor = point;
     this.schedulePresence();
   }
@@ -732,20 +790,36 @@ export class CollabSessionEngine {
     this.pendingDrag = undefined;
     if (!this.dragPreview) return;
     this.dragPreview = null;
-    this.publishLocalAwareness();
+    if (this.authed) this.sendMotion(false);
+  }
+
+  private sendMotion(start: boolean): void {
+    if (!this.live) return this.publishLocalAwareness();
+    this.transport?.send(encodeMotion(this.doc.clientID, {
+      sequence: ++this.sequence, cursor: this.cursor, dragPreview: this.dragPreview
+    }, start));
   }
 
   private schedulePresence(): void {
     if (this.presenceTimer || this.destroyed) return;
     const cursor = this.pendingCursor;
     const drag = this.pendingDrag;
+    if (cursor === undefined && !drag) return;
+    const start = !!drag && drag.dragId !== this.dragPreview?.dragId;
+    const queued = this.transport?.bufferedAmount?.() ?? 0;
+    this.congested = this.congested ? queued >= 16384 : queued > 65536;
+    if (this.congested && !start) return this.armPresenceTimer();
     this.pendingCursor = undefined;
     this.pendingDrag = undefined;
     const moved = cursor !== undefined && (cursor?.x !== this.cursor?.x || cursor?.y !== this.cursor?.y);
     if (!drag && !moved) return;
     if (cursor !== undefined) this.cursor = cursor;
     if (drag) this.dragPreview = drag;
-    this.publishLocalAwareness();
+    this.sendMotion(start);
+    this.armPresenceTimer();
+  }
+
+  private armPresenceTimer(): void {
     this.presenceTimer = setTimeout(() => {
       this.presenceTimer = null;
       this.schedulePresence();

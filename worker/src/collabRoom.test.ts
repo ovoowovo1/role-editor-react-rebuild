@@ -25,6 +25,7 @@ import {
   generateSaltHex,
   hashRoomPassword,
   isValidRoomId,
+  MSG_LIVE,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_SYNC,
@@ -208,10 +209,14 @@ describe('CollabRoomDurableObject', () => {
     await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, new Uint8Array([0, 0]))));
     expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-required' });
 
+    await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_LIVE, new Uint8Array([1, 1, 0]))));
+    expect(decodeControlFrame(wsA.sent[1].subarray(1))).toEqual({ type: 'auth-required' });
+    expect(wsB.sent).toHaveLength(0);
+
     // Authenticate both sockets via control frame
     wsA.sent.length = 0;
     await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
-    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-ok', hasPassword: true });
+    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-ok', live: 1, hasPassword: true });
     expect(wsA.sent[1][0]).toBe(MSG_SYNC); // Sync Step 1
 
     await room.webSocketMessage(wsB as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: authedB.authToken })));
@@ -248,6 +253,21 @@ describe('CollabRoomDurableObject', () => {
     await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_AWARENESS, awarenessPayload)));
     expect(wsB.sent.length).toBe(1);
     expect(wsB.sent[0][0]).toBe(MSG_AWARENESS);
+
+    const before = mock.getUpdates().length;
+    const motion = (id: number) => {
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, id);
+      encoding.writeVarUint(enc, 1);
+      encoding.writeUint8(enc, 0);
+      return encodePrefixedFrame(MSG_LIVE, encoding.toUint8Array(enc));
+    };
+    wsB.sent.length = 0;
+    await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(motion(clientDocB.clientID)));
+    expect(wsB.sent).toHaveLength(0);
+    await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(motion(clientDocA.clientID)));
+    expect(wsB.sent).toEqual([motion(clientDocA.clientID)]);
+    expect(mock.getUpdates()).toHaveLength(before);
 
     wsB.sent.length = 0;
     mock.sockets.splice(mock.sockets.indexOf(wsA), 1);

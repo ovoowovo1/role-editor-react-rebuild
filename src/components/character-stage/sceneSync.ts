@@ -20,7 +20,7 @@ import {
   syncSelectionDragController
 } from './selectionControllerSync';
 import { syncReferenceImageDisplayRecords } from './referenceImageVisuals';
-import { buildDecorationHitIndex, type DecorationHitIndex } from './decorationHitIndex';
+import { flushTranslations, buildDecorationHitIndex, type DecorationHitIndex } from './decorationHitIndex';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { ReferenceImageOptions } from './types';
 
@@ -30,11 +30,6 @@ interface OrderCache {
   requestedOrder?: readonly string[];
   referenceImageCount: number;
 }
-interface DisplaySyncCache {
-  decorations: readonly DecorationLayer[];
-  pending: ReadonlySet<string>;
-}
-const displaySyncCache = new WeakMap<StageSceneState, DisplaySyncCache>();
 const referenceSyncCache = new WeakMap<StageSceneState, {
   images: readonly ReferenceImageLayer[];
   options: ReferenceImageOptions;
@@ -94,7 +89,7 @@ function decorationIdsMatchLookup(scene: StageSceneState, role: RoleDocument): b
 export function isDecorationDisplaySyncCurrent(scene: StageSceneState, role: RoleDocument): boolean {
   // Role updates replace the decorations array; the display pass records the
   // exact array it synchronized, so selection changes need no layer walk.
-  return displaySyncCache.get(scene)?.decorations === role.decorations;
+  return scene.displaySync?.decorations === role.decorations;
 }
 
 export function syncDisguiseChildOrder(
@@ -223,6 +218,7 @@ export function ensureDecorationHitIndex(
       effectiveOrder
     );
   }
+  flushTranslations(scene.decorationHitIndex);
   return scene.decorationHitIndex;
 }
 
@@ -255,7 +251,7 @@ export function syncDecorationDisplayRecords(
   activeDragIds?: ReadonlySet<string> | null
 ): void {
   const decorationsById = scene.decorationsById;
-  const previous = displaySyncCache.get(scene);
+  const previous = scene.displaySync;
   if (previous?.decorations === role.decorations && previous.pending.size === 0) return;
 
   let membershipChanged = decorationsById.size !== role.decorations.length;
@@ -325,7 +321,7 @@ export function syncDecorationDisplayRecords(
     const hovered = decorationsById.get(scene.hoverHighlightDecoId) ?? null;
     syncHoverHighlight(scene, hovered);
   }
-  displaySyncCache.set(scene, { decorations: role.decorations, pending });
+  scene.displaySync = { decorations: role.decorations, pending };
 }
 
 export function syncReferenceImages(

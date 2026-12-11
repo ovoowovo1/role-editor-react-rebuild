@@ -37,6 +37,11 @@ export interface RemotePeerPresence {
   dragOrder?: number;
 }
 
+export interface PeerMotionSource {
+  current: RemotePeerPresence[];
+  draw?: (dragging: boolean) => void;
+}
+
 export interface CollabRoomState {
   status: CollabConnectionStatus;
   roomId: string | null;

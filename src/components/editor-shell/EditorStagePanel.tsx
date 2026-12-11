@@ -20,12 +20,13 @@ interface EditorStagePanelProps {
   reference: ReferenceState;
   onClearSelection(): void;
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
+  motion?: import('../../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
   onCollabDragPreview?(preview: DragPreview | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
-export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
+export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
   const blackFillActive = shell.blackAreaFillMode !== 'off';
   const containment = useMemo(
     () => (blackFillActive
@@ -106,6 +107,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           headGlowAlwaysOn={shell.headGlowAlwaysOn}
           onBrushFillMaskChange={shell.setBrushFillMask}
           onPinOutlineDraftChange={activePinChange}
+          motion={motion}
           remotePeers={remotePeers}
           onCollabDragPreview={onCollabDragPreview}
           onCollabCursorMove={onCollabCursorMove}

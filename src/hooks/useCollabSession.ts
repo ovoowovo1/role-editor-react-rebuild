@@ -1,3 +1,4 @@
+import type { PeerMotionSource } from '../types/collab';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { t } from '../i18n';
 import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
@@ -127,6 +128,8 @@ export function useCollabSession({
     errorMessage: null,
     profile: loadStoredProfile()
   }));
+  const motion = useMemo<PeerMotionSource>(() => ({ current: [] }), []);
+  const [layerPeers, setLayerPeers] = useState<RemotePeerPresence[]>([]);
   const [remotePeers, setRemotePeers] = useState<RemotePeerPresence[]>([]);
   const [departure, setDeparture] = useState<string[]>([]);
   const previousPeers = useRef<RemotePeerPresence[]>([]);
@@ -183,8 +186,10 @@ export function useCollabSession({
       engineRef.current.destroy();
       engineRef.current = null;
     }
+    motion.current = [];
+    setLayerPeers([]);
     setRemotePeers([]);
-  }, []);
+  }, [motion]);
 
   const connectEngine = useCallback(
     async (options: {
@@ -241,7 +246,17 @@ export function useCollabSession({
           onRemoteRoleChange: (nextRole) => {
             setRoleDirect(nextRole);
           },
+          onMotion(peers, dragging) {
+            motion.current = peers;
+            motion.draw?.(dragging);
+          },
           onPeersChange: (peers) => {
+            motion.current = peers;
+            setLayerPeers(previous => previous.length === peers.length && peers.every((peer, i) => {
+              const old = previous[i];
+              return peer.clientId === old.clientId && peer.name === old.name && peer.color === old.color
+                && peer.selectedIds === old.selectedIds;
+            }) ? previous : peers);
             setRemotePeers(peers);
           }
         }
@@ -250,7 +265,7 @@ export function useCollabSession({
       engineRef.current = engine;
       engine.setLocalSelection(selectedIdsRef.current);
     },
-    [clearHistory, roleRef, setRoleDirect, setStatus, teardownEngine]
+    [clearHistory, motion, roleRef, setRoleDirect, setStatus, teardownEngine]
   );
 
   const createRoom = useCallback(
@@ -380,7 +395,7 @@ export function useCollabSession({
 
   const remotePeersByLayerId = useMemo(() => {
     const map = new Map<string, RemotePeerPresence[]>();
-    for (const peer of remotePeers) {
+    for (const peer of layerPeers) {
       for (const layerId of peer.selectedIds) {
         const list = map.get(layerId);
         if (list) list.push(peer);
@@ -388,9 +403,10 @@ export function useCollabSession({
       }
     }
     return map;
-  }, [remotePeers]);
+  }, [layerPeers]);
 
   return {
+    motion,
     state,
     remotePeers,
     remotePeersByLayerId,

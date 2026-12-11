@@ -11,6 +11,7 @@
   "scripts": {
     "generate:gaf": "node scripts/generateGafManifest.mjs",
     "build:wasm": "cargo build --manifest-path crates/auto-create-wasm/Cargo.toml --target wasm32-unknown-unknown --release",
+    "bench:collab": "node --import tsx scripts/benchCollab.mjs",
     "bench:auto-create": "node scripts/benchAutoCreate.mjs",
     "predev": "npm run generate:gaf",
     "prebuild": "npm run generate:gaf",

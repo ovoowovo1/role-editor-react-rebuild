@@ -14,6 +14,7 @@ import {
   generateSecureToken,
   hashRoomPassword,
   isValidRoomId,
+  MSG_LIVE,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_SYNC,
@@ -207,7 +208,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       if (hasPassword) {
         ws.send(encodeControlFrame({ type: 'auth-required' }));
       } else {
-        ws.send(encodeControlFrame({ type: 'auth-ok', hasPassword: false }));
+        ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: false }));
         sendSyncStep1(room, peer);
       }
 
@@ -235,7 +236,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
             return;
           }
           peer.authed = true;
-          ws.send(encodeControlFrame({ type: 'auth-ok', hasPassword: Boolean(room.passwordHash) }));
+          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: Boolean(room.passwordHash) }));
           sendSyncStep1(room, peer);
           return;
         }
@@ -245,6 +246,14 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
           return;
         }
 
+        if (frameType === MSG_LIVE) {
+          if (bytes.length > 1048576) return;
+          try {
+            const id = decoding.readVarUint(decoding.createDecoder(payload));
+            if (peer.clientClocks.has(id)) broadcastToOthers(room, peer, bytes);
+          } catch { /* Ignore malformed presence frames. */ }
+          return;
+        }
         if (frameType === MSG_SYNC) {
           const dec = decoding.createDecoder(payload);
           const replyEnc = encoding.createEncoder();

@@ -11,6 +11,7 @@ import {
   generateSaltHex,
   generateSecureToken,
   hashRoomPassword,
+  MSG_LIVE,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_SYNC,
@@ -317,7 +318,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (hasPassword) {
       server.send(encodeControlFrame({ type: 'auth-required' }));
     } else {
-      server.send(encodeControlFrame({ type: 'auth-ok', hasPassword: false }));
+      server.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: false }));
       this.sendSyncStep1(server);
     }
 
@@ -351,7 +352,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         return;
       }
       writeAttachment(ws, { ...attachment, authed: true });
-      ws.send(encodeControlFrame({ type: 'auth-ok', hasPassword }));
+      ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword }));
       this.sendSyncStep1(ws);
       return;
     }
@@ -361,6 +362,14 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       return;
     }
 
+    if (frameType === MSG_LIVE) {
+      if (bytes.length > 1048576) return;
+      try {
+        const id = decoding.readVarUint(decoding.createDecoder(payload));
+        if (Object.hasOwn(attachment.clientClocks, id)) this.broadcastToOthers(ws, bytes);
+      } catch { /* Ignore malformed presence frames. */ }
+      return;
+    }
     if (frameType === MSG_SYNC) {
       const doc = this.ensureDocLoaded();
       const decoder = decoding.createDecoder(payload);

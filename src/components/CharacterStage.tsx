@@ -56,6 +56,7 @@ interface CharacterStageProps {
   headGlowAlwaysOn?: boolean;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  motion?: import('../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
   onCollabDragPreview?(preview: DragPreview | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
@@ -90,6 +91,7 @@ export function CharacterStage({
   headGlowAlwaysOn = false,
   onBrushFillMaskChange,
   onPinOutlineDraftChange,
+  motion,
   remotePeers,
   onCollabDragPreview,
   onCollabCursorMove
@@ -190,6 +192,7 @@ export function CharacterStage({
     headGlowAlwaysOn,
     referenceImages,
     layerOrder,
+    motion,
     remotePeers,
     referenceImageOptions: stageRuntime.referenceImageOptions,
     scheduleDeferredStageSync,

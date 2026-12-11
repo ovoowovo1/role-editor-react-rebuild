@@ -198,6 +198,7 @@ export function EditorShell() {
             reference={reference}
             onClearSelection={clearSelection}
             onCommitReferenceImageDrag={commitReferenceImageDrag}
+            motion={collab.motion}
             remotePeers={collab.remotePeers}
             onCollabDragPreview={collab.state.status === 'connected' ? collab.updateDragPreview : undefined}
             onCollabCursorMove={collab.updateCursor}

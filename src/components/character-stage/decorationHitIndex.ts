@@ -59,6 +59,7 @@ export interface DecorationHitEntry {
 }
 
 export interface DecorationHitIndex {
+  pending?: Map<string, { x: number; y: number }>;
   cellSize: number;
   rows: Map<number, Map<number, DecorationHitEntry[]>>;
   wideEntries: DecorationHitEntry[];
@@ -269,8 +270,7 @@ export function createDecorationHitEntry(
   };
 }
 
-function insertEntry(index: DecorationHitIndex, entry: DecorationHitEntry): void {
-  index.entriesById.set(entry.id, entry);
+function cells(index: DecorationHitIndex, entry: DecorationHitEntry) {
   const minCellX = Math.floor(entry.minX / index.cellSize);
   const maxCellX = Math.floor(entry.maxX / index.cellSize);
   const minCellY = Math.floor(entry.minY / index.cellSize);
@@ -284,10 +284,62 @@ function insertEntry(index: DecorationHitIndex, entry: DecorationHitEntry): void
     !Number.isSafeInteger(minCellY) ||
     !Number.isSafeInteger(maxCellY)
   ) {
+    return null;
+  }
+  return { minCellX, maxCellX, minCellY, maxCellY };
+}
+
+// Delay grid maintenance until a hit test. Compact each affected bucket once,
+// including when thousands of dragged items share the same cell.
+export function flushTranslations(index: DecorationHitIndex): void {
+  const pending = index.pending;
+  if (!pending?.size) return;
+  const touched = new Map<DecorationHitEntry[], [number, number] | null>();
+  const moved = new Set<DecorationHitEntry>();
+  for (const [id, { x, y }] of pending) {
+    const entry = index.entriesById.get(id);
+    if (!entry || (entry.tx === x && entry.ty === y)) continue;
+    const old = cells(index, entry);
+    const dx = x - entry.tx, dy = y - entry.ty;
+    entry.minX += dx;
+    entry.maxX += dx;
+    entry.minY += dy;
+    entry.maxY += dy;
+    entry.tx = x;
+    entry.ty = y;
+    const next = cells(index, entry);
+    if (old?.minCellX === next?.minCellX && old?.maxCellX === next?.maxCellX
+      && old?.minCellY === next?.minCellY && old?.maxCellY === next?.maxCellY) continue;
+    moved.add(entry);
+    if (!old) touched.set(index.wideEntries, null);
+    else for (let row = old.minCellY; row <= old.maxCellY; row++) {
+      const buckets = index.rows.get(row)!;
+      for (let col = old.minCellX; col <= old.maxCellX; col++) touched.set(buckets.get(col)!, [row, col]);
+    }
+  }
+  for (const [bucket, cell] of touched) {
+    let size = 0;
+    for (const item of bucket) if (!moved.has(item)) bucket[size++] = item;
+    bucket.length = size;
+    if (!size && cell) {
+      const row = index.rows.get(cell[0])!;
+      row.delete(cell[1]);
+      if (!row.size) index.rows.delete(cell[0]);
+    }
+  }
+  for (const entry of moved) insertEntry(index, entry);
+  pending.clear();
+}
+
+function insertEntry(index: DecorationHitIndex, entry: DecorationHitEntry): void {
+  index.entriesById.set(entry.id, entry);
+  const range = cells(index, entry);
+  if (!range) {
     index.wideEntries.push(entry);
     return;
   }
 
+  const { minCellX, maxCellX, minCellY, maxCellY } = range;
   for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
     let row = index.rows.get(cellY);
     if (!row) {

@@ -1196,3 +1196,245 @@ for (const local of [true, false]) {
     await locked();
   });
 }
+
+// Test-only probes in Vite modules. Observe actual Pixi containers, WebSocket
+// frames and React calls without shipping debug hooks in the application.
+type Probe = Window & {
+  scene: import('../src/components/character-stage/types').StageSceneState;
+  engine: import('../src/lib/collab/collabSession').CollabSessionEngine;
+  listCalls: number;
+  saved?: unknown;
+};
+
+async function observeStage(p: Page, legacy = false) {
+  await p.route('**/character-stage/stageSceneLifecycle.ts*', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/sceneRef\.current\s*=\s*scene;/, '$& window.scene = scene;');
+    await route.fulfill({ response, body });
+  });
+  await p.route('**/layers/LayerListFixed.tsx*', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('const [selectItemsOpen,', 'window.listCalls=(window.listCalls||0)+1; const [selectItemsOpen,');
+    await route.fulfill({ response, body });
+  });
+  await p.route('**/collab/collabSession.ts*', async route => {
+    const response = await route.fetch();
+    let body = (await response.text()).replace('this.publishLocalAwareness();', 'window.engine = this; this.publishLocalAwareness();');
+    if (legacy) body = body.replace(/control\.live\s*===\s*1/g, 'false');
+    await route.fulfill({ response, body });
+  });
+}
+const xAt = (p: Page, id = 'e2e-deco-1') => p.evaluate(id =>
+  (window as Probe).scene?.decoDisplays.get(id)?.container.x, id);
+const preview = (p: Page, dx: number | null) => p.evaluate(dx => {
+  (window as Probe).engine.setLocalDragPreview(dx === null ? null :
+    { dragId: 'probe', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 1 });
+}, dx);
+async function pair(p: Page, info: import('@playwright/test').TestInfo, large = false, legacy = false) {
+  await observeStage(p);
+  const role = large ? makeLargeCollabRole(600) : makeEditorSmokeRole(1);
+  await importRoleFile(p, await writeRoleFixture(info, 'presence', role));
+  const url = await createWsRoom(p);
+  const b = await p.context().newPage();
+  await observeStage(b, legacy);
+  await b.goto(url);
+  const id = role.decorations[0].id;
+  await expect.poll(() => xAt(b, id)).toBe(role.decorations[0].x);
+  await expect.poll(() => p.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
+  await p.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
+  return { b, url };
+}
+
+test('19. 600-layer drag sends one origin list then compact moves', async ({ page }, info) => {
+  const sizes: number[] = [];
+  page.on('websocket', ws => ws.on('framesent', ({payload}) => {
+    if (Buffer.isBuffer(payload) && payload[0] === 3) sizes.push(payload.length);
+  }));
+  const { b } = await pair(page, info, true);
+  await page.keyboard.press('Control+a');
+  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
+  const move = (dx: number) => page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2);
+  await move(0);
+  await page.mouse.down();
+  await move(20);
+  const count = () => b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size);
+  await expect.poll(count).toBe(600);
+  const first = await xAt(b, 'stress-deco-600');
+  const offset = sizes.length;
+  await move(45);
+  await expect.poll(() => xAt(b, 'stress-deco-600')).toBeGreaterThan(first!);
+  expect(sizes.filter(n => n > 500)).toHaveLength(1);
+  expect(sizes.length).toBeGreaterThan(offset);
+  expect(Math.max(...sizes.slice(offset))).toBeLessThan(500);
+  await page.mouse.up();
+  await expect.poll(count).toBe(0);
+});
+
+test('20. steady cursor motion does not rerender the layer list', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const point = (x: number) => page.evaluate(x => (window as Probe).engine.setLocalCursor({ x, y: 0 }), x);
+  const received = () => b.evaluate(() => (window as Probe).engine['peers'][0]?.cursor?.x);
+  await point(10);
+  await expect.poll(received).toBe(10);
+  const calls = () => b.evaluate(() => (window as Probe).listCalls);
+  const before = await calls();
+  expect(before).toBeGreaterThan(0);
+  for (const x of [11,12,13]) {
+    await point(x);
+    await expect.poll(received).toBe(x);
+  }
+  expect(await calls()).toBe(before);
+});
+
+test('21. overlapping glow reuses its filter and tracks the moving silhouette', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  await preview(page, 12);
+  await expect.poll(() => xAt(b)).toBe(12);
+  const check = () => b.evaluate(() => {
+    const w = window as Probe;
+    const group = [...w.scene.peerGlowLayer!.groups.values()][0];
+    w.saved ??= group?.filter;
+    return [group?.root.zIndex, group?.filter === w.saved, group?.visuals.get('e2e-deco-1')?.visual.x];
+  });
+  await expect.poll(check).toEqual([-1, true, 12]);
+  await preview(page, -10);
+  await expect.poll(check).toEqual([-1, true, -10]);
+  await preview(page, null);
+  await expect.poll(check).toEqual([-1, true, 0]);
+});
+
+test('22. congested socket keeps the last move and delivers commit and end', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const queue = (bytes: number) => page.evaluate(bytes => {
+    Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { configurable: true, get: () => bytes });
+  }, bytes);
+  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
+  const move = (dx: number) => page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2);
+  await move(0);
+  await page.mouse.down();
+  await move(15);
+  await expect.poll(() => xAt(b)).toBeGreaterThan(0);
+  const first = await xAt(b);
+  await queue(90000);
+  await move(-15);
+  await move(-35);
+  await page.waitForTimeout(110);
+  expect(await xAt(b)).toBe(first);
+  await queue(0);
+  await expect.poll(() => xAt(b)).toBeLessThan(0);
+  await queue(90000);
+  await move(45);
+  await page.mouse.up();
+  await expect.poll(() => xAt(page)).toBeGreaterThan(first!);
+  await expect.poll(() => xAt(b)).toBe(await xAt(page));
+  expect(await b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size)).toBe(0);
+});
+
+test('23. late join gets a stationary drag and reconnect clears it', async ({ page, context }, info) => {
+  const { b, url } = await pair(page, info);
+  await preview(page, 19);
+  await expect.poll(() => xAt(b)).toBe(19);
+  const c = await context.newPage();
+  await observeStage(c);
+  await c.goto(url);
+  await expect.poll(() => xAt(c)).toBe(19);
+  await c.getByTestId('collab-leave-button').click();
+  await expect.poll(() => xAt(c)).toBe(0);
+  collabServer.dropAllSockets();
+  await expect.poll(() => xAt(b)).toBe(0);
+  await expect.poll(() => b.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
+  expect(await xAt(b)).toBe(0);
+});
+
+test('24. four peers honor latest motion and restore the remaining preview', async ({ page, context }, info) => {
+  const { b, url } = await pair(page, info);
+  const others = await Promise.all([context.newPage(), context.newPage()]);
+  await Promise.all(others.map(async p => { await observeStage(p); await p.goto(url); }));
+  const views = () => Promise.all(others.map(p => xAt(p)));
+  await expect.poll(views).toEqual([0,0]);
+  await preview(page, 11);
+  await expect.poll(views).toEqual([11,11]);
+  await preview(b, -7);
+  await expect.poll(views).toEqual([-7,-7]);
+  await preview(page, 22);
+  await expect.poll(views).toEqual([22,22]);
+  await page.close();
+  await expect.poll(views).toEqual([-7,-7]);
+  await preview(b, null);
+  await expect.poll(views).toEqual([0,0]);
+});
+
+test('25. legacy capability fallback and no live frames before password verification', async ({ page, context }, info) => {
+  const { b } = await pair(page, info, false, true);
+  await preview(page, 17);
+  await expect.poll(() => xAt(b)).toBe(17);
+  expect(await page.evaluate(() => (window as Probe).engine.awareness.getLocalState()?.dragPreview.dx)).toBe(17);
+  await preview(page, null);
+  await expect.poll(() => xAt(b)).toBe(0);
+  await page.getByTestId('collab-leave-button').click();
+  const url = await createWsRoom(page, { password: 'secret' });
+  const guest = await context.newPage();
+  const frames: number[] = [];
+  guest.on('websocket', ws => ws.on('framereceived', ({payload}) => {
+    if (Buffer.isBuffer(payload)) frames.push(payload[0]);
+  }));
+  await guest.goto(url);
+  await expect(guest.getByTestId('collab-password-form')).toBeVisible();
+  await preview(page, 27);
+  await page.waitForTimeout(120);
+  expect(frames.filter(type => type !== 2)).toEqual([]);
+  await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
+});
+
+test('26. undo supersedes a released preview before the 3000-layer idle pass', async ({ page, context }, info) => {
+  const role = makeEditorSmokeRole(1);
+  role.decorations = Array.from({ length: 3000 }, (_, i) => ({
+    ...role.decorations[0], id: 'large-' + i, x: i ? 40 : 0, y: i ? 40 : 0
+  }));
+  role.headLayerIndex = role.decorations.length;
+  await importRoleFile(page, await writeRoleFixture(info, 'fast-undo', role));
+  const url = await createWsRoom(page);
+  const b = await context.newPage();
+  await observeStage(b);
+  await b.goto(url);
+  const id = 'large-0';
+  await expect.poll(() => xAt(b,id)).toBe(0);
+  await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
+  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+25,y);
+  await expect.poll(() => xAt(b,id)).toBeGreaterThan(0);
+  // Hold the receiving idle pass so the test does not depend on CPU speed.
+  await b.evaluate(() => {
+    const w = window as Probe;
+    const original = window.requestIdleCallback;
+    const cancel = window.cancelIdleCallback;
+    const pending = new Map<number, IdleRequestCallback>();
+    let count = 0;
+    window.requestIdleCallback = fn => { pending.set(++count,fn); return count; };
+    window.cancelIdleCallback = key => { pending.delete(key); };
+    w.saved = {
+      count: () => count,
+      resume() {
+        window.requestIdleCallback = original;
+        window.cancelIdleCallback = cancel;
+        for (const fn of pending.values()) window.requestIdleCallback(fn);
+      }
+    };
+  });
+  await page.mouse.up();
+  const count = () => b.evaluate(() => ((window as Probe).saved as {count(): number}).count());
+  await expect.poll(count).toBeGreaterThan(0);
+  await expect.poll(() => b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size)).toBe(0);
+  const released = await count();
+  expect(await xAt(b,id)).toBeGreaterThan(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(count).toBeGreaterThan(released);
+  await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
+  await expect.poll(() => xAt(b,id)).toBe(0);
+});

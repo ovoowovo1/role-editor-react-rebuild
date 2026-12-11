@@ -51,6 +51,7 @@ interface StageDisplaySyncOptions {
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
+  motion?: import('../../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
   referenceImageOptions: ReferenceImageOptions;
   sceneVersion: number;
@@ -87,6 +88,7 @@ export function useStageDisplaySync({
   headGlowAlwaysOn,
   referenceImages,
   layerOrder,
+  motion,
   remotePeers = [],
   referenceImageOptions,
   sceneVersion,
@@ -121,8 +123,21 @@ export function useStageDisplaySync({
 
   const peersRef = useRef(remotePeers);
   useEffect(() => {
-    peersRef.current = remotePeers;
-  }, [remotePeers]);
+    peersRef.current = motion?.current ?? remotePeers;
+  }, [motion, remotePeers]);
+
+  useEffect(() => {
+    if (!motion) return;
+    motion.draw = dragging => {
+      const scene = sceneRef.current;
+      peersRef.current = motion.current;
+      if (!scene) return;
+      if (dragging) syncRemoteDrags(scene, roleRef.current, motion.current, dragRef.current);
+      drawCollabPresenceOverlay(scene, motion.current, stageScale, facingQuarterTurns);
+      requestStageRender(appRef.current);
+    };
+    return () => { delete motion.draw; };
+  }, [motion, appRef, sceneRef, roleRef, dragRef, stageScale, facingQuarterTurns]);
 
   useEffect(() => {
     const syncDisplays = (repairDependentPaths: boolean) => {
@@ -268,9 +283,9 @@ export function useStageDisplaySync({
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    syncRemoteDrags(scene, role, remotePeers, dragRef.current);
-    syncPeerGlows(scene, remotePeers, selectedIds);
-    drawCollabPresenceOverlay(scene, remotePeers, stageScale, facingQuarterTurns);
+    syncRemoteDrags(scene, role, peersRef.current, dragRef.current);
+    syncPeerGlows(scene, peersRef.current, selectedIds);
+    drawCollabPresenceOverlay(scene, peersRef.current, stageScale, facingQuarterTurns);
     // requestStageRender already coalesces renders into one animation frame per app.
     requestStageRender(appRef.current);
   }, [appRef, dragRef, facingQuarterTurns, remotePeers, role, sceneRef, sceneVersion, selectedIds, stageScale]);

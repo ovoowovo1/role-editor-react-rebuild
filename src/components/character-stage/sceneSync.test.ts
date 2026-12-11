@@ -1,3 +1,4 @@
+import { syncRemoteDrags } from './remoteDrag';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container } from 'pixi.js';
 import { HEAD_LAYER_ID } from '../../constants/layers';
@@ -57,6 +58,20 @@ describe('stage scene synchronization', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.createDisguiseEntryDisplay.mockImplementation(() => new Container());
+  });
+
+  it('repairs a preview released just before undo cancels the deferred commit', () => {
+    const scene = makeScene();
+    const layer = makeDecorationLayer('a', { x: 0, y: 0 });
+    const role = makeRoleDocument({ decorations: [layer] });
+    syncDecorationDisplayRecords(scene, role);
+    const committed = { ...role, decorations: [{ ...layer, x: 21 }] };
+    scene.remoteDragPositions = new Map([['a', { x: 21, y: 0 }]]);
+    syncRemoteDrags(scene, committed, [], null);
+    expect(scene.decoDisplays.get('a')?.container.x).toBe(21);
+    mocks.applyDecorationDisplayTransform.mockClear();
+    syncDecorationDisplayRecords(scene, role);
+    expect(mocks.applyDecorationDisplayTransform).toHaveBeenCalledWith(scene.decoDisplays.get('a')?.container, layer);
   });
 
   it('reports stale display references while a role update is pending', () => {

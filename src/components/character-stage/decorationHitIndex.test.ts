@@ -5,6 +5,7 @@ import type { DecorationLayer } from '../../types/role';
 import type { AlphaSampler } from './atlasAlphaMap';
 import type { DecoDisplayRecord } from './types';
 import {
+  flushTranslations,
   buildDecorationHitIndex,
   createHeadOccluder,
   hitTestDecorationAt,
@@ -377,4 +378,18 @@ describe('decorationHitIndex', () => {
       })
     ).toBeNull();
   });
+});
+
+it('moves only dirty hit shapes and drops stale point and marquee cells', () => {
+  const layers = ['a','b'].map(id => makeDeco({ id, rotation: 30, scaleX: -1 }));
+  const index = buildDecorationHitIndex(layers, new Map(layers.map(({id}) =>
+    [id, makeRecord(new Rectangle(-5,-5,10,10))])));
+  const before = index.entriesById.get('a');
+  index.pending = new Map([['a', {x: 100, y: -120}], ['b', {x: 100, y: -120}]]);
+  flushTranslations(index);
+  expect(index.entriesById.get('a')).toBe(before);
+  expect(hitTestDecorationAt(index,0,0)).toBeNull();
+  expect(hitTestDecorationAt(index,100,-120)).toBe('a');
+  expect(hitTestDecorationsInRect(index,80,-140,120,-100)).toEqual(['a','b']);
+  expect(index.rows.has(0)).toBe(false);
 });

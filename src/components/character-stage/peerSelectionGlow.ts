@@ -22,7 +22,7 @@ export function createPeerGlowLayer() {
   const root = new Container();
   root.eventMode = 'none';
   root.sortableChildren = true;
-  return { root, groups: new Map<string, GlowGroup>() };
+  return { root, byId: new Map<string, Container[]>(), groups: new Map<string, GlowGroup>() };
 }
 
 function removeGroup(layer: ReturnType<typeof createPeerGlowLayer>, key: string, group: GlowGroup) {
@@ -35,6 +35,7 @@ function removeGroup(layer: ReturnType<typeof createPeerGlowLayer>, key: string,
 export function clearPeerGlows(scene: StageSceneState) {
   const layer = scene.peerGlowLayer;
   if (!layer) return;
+  layer.byId.clear();
   for (const [key, group] of layer.groups) removeGroup(layer, key, group);
 }
 
@@ -46,6 +47,7 @@ export function syncPeerGlows(
   const layer = scene.peerGlowLayer;
   if (!layer) return;
   if (!peers.length) return clearPeerGlows(scene);
+  layer.byId.clear();
   const depth = new Map(selected.map(id => [id, 1]));
   // Share a filter pass across all decorations of a peer at the same overlap depth.
   const desired = new Map<string, { color: number; rank: number; items: Map<string, DecorationLayer> }>();
@@ -101,14 +103,25 @@ export function syncPeerGlows(
         group.visuals.set(id, cached);
       }
       applyDecorationDisplayTransform(cached.visual, deco);
+      const visuals = layer.byId.get(id);
+      if (visuals) visuals.push(cached.visual);
+      else layer.byId.set(id, [cached.visual]);
     }
   }
   alignPeerGlows(scene);
 }
 
 // Read the actual Pixi position so local and remote drags both move the outline.
-export function alignPeerGlows(scene: StageSceneState): void {
+export function alignPeerGlows(scene: StageSceneState, ids?: readonly string[]): void {
   if (!scene.peerGlowLayer) return;
+  if (ids) {
+    for (const id of ids) {
+      const display = scene.decoDisplays.get(id);
+      const visuals = scene.peerGlowLayer.byId.get(id);
+      if (display && visuals) for (const visual of visuals) visual.position.copyFrom(display.container.position);
+    }
+    return;
+  }
   for (const group of scene.peerGlowLayer.groups.values()) {
     for (const [id, { visual }] of group.visuals) {
       const display = scene.decoDisplays.get(id);

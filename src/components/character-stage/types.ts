@@ -182,6 +182,7 @@ export interface StageSceneState {
   headLayerSelectionActive: boolean;
   headLayerGlowActive: boolean;
   failedTextures: Set<string>;
+  displaySync?: { decorations: RoleDocument['decorations']; pending: Set<string> };
   remoteDragPositions?: Map<string, StagePointerPosition>;
   decoDisplays: Map<string, DecoDisplayRecord>;
   decorationsById: Map<string, DecorationLayer>;

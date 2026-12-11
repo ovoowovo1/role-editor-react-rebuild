@@ -81,6 +81,18 @@ export function createStagePointerHandlers(
   onRenderRequest?: () => void
 ) {
   let pointerDown: { x: number; y: number; emptyStageTarget: boolean } | null = null;
+  // The toolbar can reflow while dragging. Freeze the screen-to-role
+  // transform at pointer-down so a canvas resize adds no pointer motion.
+  let dragFromClient: ((client: StagePointerPosition) => StagePointerPosition) | null = null;
+  const movePosition = (event: FederatedPointerEvent): StagePointerPosition => {
+    const scene = refs.sceneRef.current;
+    const drag = refs.dragRef.current;
+    if (!drag || !scene) return pointerPosition(event);
+    if (dragFromClient && event.client && drag.visual.kind !== 'reference-image') {
+      return dragFromClient(event.client);
+    }
+    return scene.disguiseRoot.toLocal(event.global);
+  };
   let pendingMove: StagePointerPosition | null = null;
   let moveRafId = 0;
   let pendingHover: StagePointerPosition | null = null;
@@ -195,7 +207,7 @@ export function createStagePointerHandlers(
 
   const schedulePointerMove = (event: FederatedPointerEvent): boolean => {
     if (!hasActivePointerOperation()) return false;
-    pendingMove = pointerPosition(event);
+    pendingMove = movePosition(event);
     if (!moveRafId) {
       moveRafId = requestAnimationFrame(() => {
         moveRafId = 0;
@@ -217,6 +229,7 @@ export function createStagePointerHandlers(
 
   const handlePointerDown = (event: FederatedPointerEvent) => {
     clearHover();
+    dragFromClient = null;
     const scene = refs.sceneRef.current;
     const isPassThroughTarget =
       event.target === event.currentTarget ||
@@ -256,6 +269,12 @@ export function createStagePointerHandlers(
       return;
     }
 
+    if (event.client) {
+      const dx = event.global.x - event.client.x;
+      const dy = event.global.y - event.client.y;
+      const matrix = scene.disguiseRoot.worldTransform.clone();
+      dragFromClient = client => matrix.applyInverse({ x: client.x + dx, y: client.y + dy });
+    }
     pointerDown.emptyStageTarget = false;
     const currentSelected = refs.selectedIdsRef.current;
 
@@ -309,8 +328,9 @@ export function createStagePointerHandlers(
 
   const finishPointerOperation = (event: FederatedPointerEvent): boolean => {
     if (hasActivePointerOperation()) {
-      flushScheduledMove(pointerPosition(event));
+      flushScheduledMove(movePosition(event));
     }
+    dragFromClient = null;
     const activeMarquee = marquee;
     marquee = null;
     if (commitMarqueeSelection(activeMarquee, refs)) {

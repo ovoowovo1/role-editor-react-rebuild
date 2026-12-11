@@ -1,10 +1,11 @@
+export const MSG_LIVE = 3;
 export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
 export const MSG_CONTROL = 2;
 
 export type CollabControlMessage =
   | { type: 'auth'; token?: string; password?: string }
-  | { type: 'auth-ok'; hasPassword: boolean }
+  | { type: 'auth-ok'; live?: number; hasPassword: boolean }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };
