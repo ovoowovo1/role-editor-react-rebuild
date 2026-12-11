@@ -17,7 +17,10 @@ export function useRoleDragCommands({
   setRoleDirect(next: RoleDocument): void;
   stableSelectedIds: string[];
   selectedIdsRef: MutableRefObject<string[]>;
-  recordRoleHistoryEntry(entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }): void;
+  recordRoleHistoryEntry(
+    entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] },
+    explicitDiff?: { before: RoleDocument; after: RoleDocument }
+  ): void;
   restoreSelection(ids: string[]): void;
 }) {
   const commitDrag = useCallback(
@@ -33,11 +36,15 @@ export function useRoleDragCommands({
       const ids = selectionIds.filter((id) => id !== HEAD_LAYER_ID);
       if (!ids.length) return;
 
-      const nextRole = applyTranslateDelta(roleRef.current, ids, dx, dy);
-      if (nextRole === roleRef.current) return;
+      const beforeRole = roleRef.current;
+      const nextRole = applyTranslateDelta(beforeRole, ids, dx, dy);
+      if (nextRole === beforeRole) return;
 
-      recordRoleHistoryEntry({ kind: 'translate', ids, dx, dy, selectionIds });
       setRoleDirect(nextRole);
+      recordRoleHistoryEntry(
+        { kind: 'translate', ids, dx, dy, selectionIds },
+        { before: beforeRole, after: nextRole }
+      );
       restoreSelection(selectionIds);
     },
     [recordRoleHistoryEntry, restoreSelection, roleRef, selectedIdsRef, setRoleDirect, stableSelectedIds]

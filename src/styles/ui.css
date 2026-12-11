@@ -1148,8 +1148,31 @@ dialog.modal.modal--large {
   transform: scale(1.12);
 }
 
-.collab-dialog {
-  width: min(440px, 92vw);
+.collab-departure {
+  position: fixed;
+  z-index: 1000;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(440px, 90vw);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  padding: 10px 16px;
+  border: 1px solid var(--border-muted);
+  border-radius: 10px;
+  background: #062432;
+  color: #f1fdff;
+  box-shadow: 0 6px 24px #0006;
+  font-size: 14px;
+}
+
+.collab-dialog .collab-field input {
+  min-width: 0;
+}
+
+.collab-dialog .collab-color-swatches,
+.collab-dialog .collab-dialog-actions {
+  flex-wrap: wrap;
 }
 
 .collab-tabs {

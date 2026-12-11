@@ -1,4 +1,5 @@
-import { useEffect, type MutableRefObject } from 'react';
+import { syncPeerGlows } from './peerSelectionGlow';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
 import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
@@ -7,6 +8,7 @@ import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pin
 import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform } from './actorVisuals';
+import { syncRemoteDrags } from './remoteDrag';
 import { drawCollabPresenceOverlay } from './collabPresenceOverlay';
 import {
   setDecorationInteractionEnabled,
@@ -117,6 +119,11 @@ export function useStageDisplaySync({
     }
   }, [appRef, brushFillActive, pinOutlineMode, dragRef, sceneRef, sceneVersion]);
 
+  const peersRef = useRef(remotePeers);
+  useEffect(() => {
+    peersRef.current = remotePeers;
+  }, [remotePeers]);
+
   useEffect(() => {
     const syncDisplays = (repairDependentPaths: boolean) => {
       const currentScene = sceneRef.current;
@@ -147,6 +154,8 @@ export function useStageDisplaySync({
           layerOrder
         );
       }
+      syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag);
+      if (repairDependentPaths) syncPeerGlows(currentScene, peersRef.current, selectedIdsRef.current);
       ensureRenderWhenTexturesLoad(
         appRef.current,
         [
@@ -259,7 +268,10 @@ export function useStageDisplaySync({
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    drawCollabPresenceOverlay(scene, role, remotePeers, stageScale, facingQuarterTurns);
+    syncRemoteDrags(scene, role, remotePeers, dragRef.current);
+    syncPeerGlows(scene, remotePeers, selectedIds);
+    drawCollabPresenceOverlay(scene, remotePeers, stageScale, facingQuarterTurns);
+    // requestStageRender already coalesces renders into one animation frame per app.
     requestStageRender(appRef.current);
-  }, [appRef, facingQuarterTurns, remotePeers, role, sceneRef, sceneVersion, stageScale]);
+  }, [appRef, dragRef, facingQuarterTurns, remotePeers, role, sceneRef, sceneVersion, selectedIds, stageScale]);
 }

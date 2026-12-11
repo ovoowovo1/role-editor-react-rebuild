@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import type {
   CollabConnectionStatus,
   CollabCursorPoint,
+  DragPreview,
   CollabPeerProfile,
   CollabTransportMode,
   RemotePeerPresence
@@ -27,7 +28,7 @@ const MSG_CONTROL = 2;
 
 const REMOTE_ORIGIN = 'remote-sync';
 const IDB_ORIGIN = 'idb-cache';
-const CURSOR_THROTTLE_MS = 50;
+const PRESENCE_THROTTLE_MS = 33;
 const IDB_SAVE_DEBOUNCE_MS = 450;
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
 
@@ -121,7 +122,7 @@ export async function createCollabRoomOnServer(
         JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash })
       );
     } catch {
-      // Ignore storage quota issues.
+      throw new Error('Cannot store local room access settings');
     }
     await saveCollabRoomState(roomId, initialState);
     return { roomId, hasPassword: Boolean(passwordHash) };
@@ -145,28 +146,24 @@ export async function createCollabRoomOnServer(
   return data;
 }
 
-export async function verifyLocalRoomPassword(roomId: string, password: string): Promise<boolean> {
+function localAccess(roomId: string): { hasPassword: boolean; passwordHash: string | null } | null {
   try {
-    const raw = localStorage.getItem(`${LOCAL_ROOM_META_PREFIX}${roomId}`);
-    if (!raw) return true;
-    const parsed = JSON.parse(raw) as { hasPassword?: boolean; passwordHash?: string | null };
-    if (!parsed.hasPassword || !parsed.passwordHash) return true;
-    const candidate = await sha256Hex(`${roomId}:${password.trim()}`);
-    return candidate === parsed.passwordHash;
+    const raw = localStorage.getItem(LOCAL_ROOM_META_PREFIX + roomId);
+    if (!raw) return null;
+    const meta = JSON.parse(raw);
+    if (meta.hasPassword === false && meta.passwordHash === null) return meta;
+    if (meta.hasPassword === true && typeof meta.passwordHash === 'string' && meta.passwordHash) return meta;
   } catch {
-    return true;
+    // Missing or unreadable metadata must never grant access to a cached document.
   }
+  return null;
 }
 
-export function getLocalRoomHasPassword(roomId: string): boolean {
-  try {
-    const raw = localStorage.getItem(`${LOCAL_ROOM_META_PREFIX}${roomId}`);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { hasPassword?: boolean };
-    return Boolean(parsed.hasPassword);
-  } catch {
-    return false;
-  }
+export async function verifyLocalRoomPassword(roomId: string, password: string): Promise<boolean> {
+  const meta = localAccess(roomId);
+  if (!meta) return false;
+  if (!meta.hasPassword) return true;
+  return await sha256Hex(roomId + ':' + password.trim()) === meta.passwordHash;
 }
 
 export async function authenticateRemoteRoom(roomId: string, password: string): Promise<string | null> {
@@ -238,6 +235,14 @@ interface AwarenessUserState {
   color?: string;
   selectedIds?: string[];
   cursor?: CollabCursorPoint | null;
+  dragPreview?: DragPreview | null;
+}
+
+function validPreview(value: DragPreview | null | undefined): value is DragPreview {
+  return !!value && typeof value.dragId === 'string' && Number.isFinite(value.dx) && Number.isFinite(value.dy)
+    && Array.isArray(value.items) && value.items.length > 0
+    && value.items.every(item => item && typeof item.id === 'string'
+      && Number.isFinite(item.x) && Number.isFinite(item.y));
 }
 
 export class CollabSessionEngine {
@@ -252,12 +257,22 @@ export class CollabSessionEngine {
   private profile: CollabPeerProfile;
   private selectedIds: string[] = [];
   private cursor: CollabCursorPoint | null = null;
+  private dragPreview: DragPreview | null = null;
+  private pendingDrag?: DragPreview;
+  private dragOrder = 0;
+  private remoteDrags = new Map<number, { preview: DragPreview; order: number }>();
   private pendingCursor: CollabCursorPoint | null | undefined = undefined;
-  private cursorTimer: ReturnType<typeof setTimeout> | null = null;
+  private presenceTimer: ReturnType<typeof setTimeout> | null = null;
   private idbSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private synced = false;
   private authed = false;
+  private cacheRestored = false;
+  private accessGranted = false;
+
+  canEdit(): boolean {
+    return this.accessGranted && !this.destroyed;
+  }
   private hasPassword = false;
   private authToken?: string;
   private password?: string;
@@ -287,7 +302,7 @@ export class CollabSessionEngine {
   }
 
   private async bootstrap(fallbackRole?: RoleDocument): Promise<void> {
-    let skipCachePreviewForPassword = false;
+
     if (this.transportMode === 'websocket' && !this.authToken) {
       const info = await fetchRemoteRoomInfo(this.roomId);
       if (this.destroyed) return;
@@ -297,34 +312,20 @@ export class CollabSessionEngine {
       }
       if (info.status === 'ok') {
         this.hasPassword = info.hasPassword;
-        if (info.hasPassword && !this.password) {
-          skipCachePreviewForPassword = true;
-        }
       }
     }
 
-    if (!skipCachePreviewForPassword) {
-      const cached = await loadCollabRoomState(this.roomId);
-      if (this.destroyed) return;
-      if (cached && cached.length > 0) {
-        Y.applyUpdate(this.doc, cached, IDB_ORIGIN);
-        if (isYDocInitialized(this.doc)) {
-          this.callbacks.onRemoteRoleChange(yDocToRoleDocument(this.doc));
-        }
-      } else if (fallbackRole && !isYDocInitialized(this.doc) && this.transportMode === 'local') {
-        replaceYDocFromRole(this.doc, fallbackRole, 'init');
-      }
-    }
-
-    if (this.transportMode === 'local') {
-      await this.startLocalTransport();
-    } else {
+    if (this.transportMode === 'websocket') {
       this.startWebSocketTransport();
+      return;
     }
-  }
 
-  private async startLocalTransport(): Promise<void> {
-    this.hasPassword = getLocalRoomHasPassword(this.roomId);
+    const meta = localAccess(this.roomId);
+    if (!meta) {
+      this.callbacks.onStatusChange('error', 'Local room not found', false);
+      return;
+    }
+    this.hasPassword = meta.hasPassword;
     if (this.hasPassword) {
       const ok = this.password ? await verifyLocalRoomPassword(this.roomId, this.password) : false;
       if (this.destroyed) return;
@@ -339,8 +340,23 @@ export class CollabSessionEngine {
       }
     }
 
-    this.authed = true;
+    await this.unlockLocal(fallbackRole);
+  }
+
+  private async unlockLocal(fallbackRole?: RoleDocument): Promise<void> {
+    const cached = await loadCollabRoomState(this.roomId);
+    if (this.destroyed) return;
+    this.grantAccess(cached);
+    if (!isYDocInitialized(this.doc) && fallbackRole) replaceYDocFromRole(this.doc, fallbackRole, 'init');
     this.connectBroadcastChannel();
+  }
+
+  private grantAccess(cached: Uint8Array | null): void {
+    this.authed = true;
+    this.accessGranted = true;
+    this.cacheRestored = true;
+    if (cached?.length) Y.applyUpdate(this.doc, cached, IDB_ORIGIN);
+    if (isYDocInitialized(this.doc)) this.callbacks.onRemoteRoleChange(yDocToRoleDocument(this.doc));
   }
 
   private connectBroadcastChannel(): void {
@@ -408,6 +424,9 @@ export class CollabSessionEngine {
         }
       };
 
+      const socket = ws;
+      // Keep sync packets behind the authenticated cache restore, in wire order.
+      let incoming = Promise.resolve();
       ws.onmessage = (event: MessageEvent) => {
         if (this.destroyed) return;
         const bytes = event.data instanceof ArrayBuffer
@@ -415,7 +434,16 @@ export class CollabSessionEngine {
           : typeof event.data === 'string'
             ? textEncoder.encode(event.data)
             : null;
-        if (bytes) this.handleIncomingFrame(bytes);
+        if (!bytes) return;
+        incoming = incoming.then(async () => {
+          if (this.destroyed || socket !== ws) return;
+          if (bytes[0] === MSG_CONTROL && decodeControlFrame(bytes.subarray(1))?.type === 'auth-ok') {
+            const cached = this.cacheRestored ? null : await loadCollabRoomState(this.roomId);
+            if (this.destroyed || socket !== ws) return;
+            this.grantAccess(cached);
+          }
+          this.handleIncomingFrame(bytes);
+        }).catch(() => socket.close());
       };
 
       ws.onclose = () => {
@@ -423,6 +451,12 @@ export class CollabSessionEngine {
         this.authed = false;
         this.synced = false;
         if (this.destroyed || closedByUser) return;
+        this.setLocalDragPreview(null);
+        this.pendingCursor = undefined;
+        this.cursor = null;
+        this.publishLocalAwareness();
+        const peers = [...this.awareness.getStates().keys()].filter(id => id !== this.doc.clientID);
+        awarenessProtocol.removeAwarenessStates(this.awareness, peers, REMOTE_ORIGIN);
         reconnectAttempt += 1;
         const delay = Math.min(15_000, 1000 * 2 ** Math.min(4, reconnectAttempt - 1));
         this.callbacks.onStatusChange('reconnecting', null, this.hasPassword);
@@ -465,8 +499,7 @@ export class CollabSessionEngine {
         this.callbacks.onStatusChange('auth-required', 'Invalid room password', true);
         return false;
       }
-      this.authed = true;
-      this.connectBroadcastChannel();
+      await this.unlockLocal();
       return true;
     }
 
@@ -490,11 +523,15 @@ export class CollabSessionEngine {
     if (frameType === MSG_CONTROL) {
       const control = decodeControlFrame(payload);
       if (!control) return;
+      if (this.transportMode !== 'websocket') return;
       if (control.type === 'auth-required') {
+        if (this.authToken || this.password) return;
+        this.accessGranted = false;
         this.authed = false;
         this.hasPassword = true;
         this.callbacks.onStatusChange('auth-required', null, true);
       } else if (control.type === 'auth-error') {
+        this.accessGranted = false;
         this.authed = false;
         this.hasPassword = true;
         this.authToken = undefined;
@@ -506,7 +543,7 @@ export class CollabSessionEngine {
         this.synced = true;
         this.callbacks.onStatusChange('connected', null, control.hasPassword);
         this.sendSyncStep1();
-        this.broadcastLocalAwareness();
+        this.publishLocalAwareness();
       } else if (control.type === 'error') {
         this.callbacks.onStatusChange('error', control.message, this.hasPassword);
       }
@@ -570,8 +607,22 @@ export class CollabSessionEngine {
     this.transport?.send(encodePrefixedFrame(MSG_AWARENESS, encoded));
   };
 
-  private handleAwarenessChange = (): void => {
+  private handleAwarenessChange = ({ added, updated, removed }: {
+    added: number[]; updated: number[]; removed: number[];
+  }): void => {
     if (this.destroyed) return;
+    const states = this.awareness.getStates();
+    for (const id of removed) this.remoteDrags.delete(id);
+    for (const id of [...added, ...updated]) {
+      if (id === this.doc.clientID) continue;
+      const next = states.get(id)?.dragPreview;
+      const prev = this.remoteDrags.get(id)?.preview;
+      if (!validPreview(next)) this.remoteDrags.delete(id);
+      else if (!prev || prev.dragId !== next.dragId || prev.dx !== next.dx || prev.dy !== next.dy) {
+        this.remoteDrags.set(id, { preview: next, order: ++this.dragOrder });
+      }
+    }
+    if ([...added, ...updated, ...removed].every(id => id === this.doc.clientID)) return;
     const peers: RemotePeerPresence[] = [];
     this.awareness.getStates().forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
@@ -580,6 +631,8 @@ export class CollabSessionEngine {
       peers.push({
         clientId,
         name: state.name,
+        dragPreview: this.remoteDrags.get(clientId)?.preview,
+        dragOrder: this.remoteDrags.get(clientId)?.order,
         color: typeof state.color === 'string' ? state.color : '#38bdf8',
         selectedIds: Array.isArray(state.selectedIds)
           ? state.selectedIds.filter((id): id is string => typeof id === 'string')
@@ -598,7 +651,8 @@ export class CollabSessionEngine {
       name: this.profile.name,
       color: this.profile.color,
       selectedIds: this.selectedIds,
-      cursor: this.cursor
+      cursor: this.cursor,
+      dragPreview: this.dragPreview
     } satisfies AwarenessUserState);
   }
 
@@ -664,39 +718,51 @@ export class CollabSessionEngine {
 
   setLocalCursor(point: CollabCursorPoint | null): void {
     this.pendingCursor = point;
-    if (this.cursorTimer) return;
-    this.flushCursor();
-    this.cursorTimer = setTimeout(() => {
-      this.cursorTimer = null;
-      if (this.pendingCursor !== undefined) {
-        this.flushCursor();
-      }
-    }, CURSOR_THROTTLE_MS);
+    this.schedulePresence();
   }
 
-  private flushCursor(): void {
-    if (this.pendingCursor === undefined) return;
-    const next = this.pendingCursor;
-    this.pendingCursor = undefined;
-    if (
-      (next === null && this.cursor === null) ||
-      (next && this.cursor && next.x === this.cursor.x && next.y === this.cursor.y)
-    ) {
+  setLocalDragPreview(preview: DragPreview | null): void {
+    if (this.destroyed) return;
+    if (preview) {
+      if (!this.authed) return;
+      this.pendingDrag = preview;
+      this.schedulePresence();
       return;
     }
-    this.cursor = next;
+    this.pendingDrag = undefined;
+    if (!this.dragPreview) return;
+    this.dragPreview = null;
     this.publishLocalAwareness();
+  }
+
+  private schedulePresence(): void {
+    if (this.presenceTimer || this.destroyed) return;
+    const cursor = this.pendingCursor;
+    const drag = this.pendingDrag;
+    this.pendingCursor = undefined;
+    this.pendingDrag = undefined;
+    const moved = cursor !== undefined && (cursor?.x !== this.cursor?.x || cursor?.y !== this.cursor?.y);
+    if (!drag && !moved) return;
+    if (cursor !== undefined) this.cursor = cursor;
+    if (drag) this.dragPreview = drag;
+    this.publishLocalAwareness();
+    this.presenceTimer = setTimeout(() => {
+      this.presenceTimer = null;
+      this.schedulePresence();
+    }, PRESENCE_THROTTLE_MS);
   }
 
   destroy(): void {
     if (this.destroyed) return;
-    this.destroyed = true;
-    if (this.cursorTimer) clearTimeout(this.cursorTimer);
+    if (this.presenceTimer) clearTimeout(this.presenceTimer);
     if (this.idbSaveTimer) clearTimeout(this.idbSaveTimer);
     if (this.authed) {
       awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], 'leave');
     }
-    void saveCollabRoomState(this.roomId, Y.encodeStateAsUpdate(this.doc));
+    this.destroyed = true;
+    if (this.cacheRestored && isYDocInitialized(this.doc)) {
+      void saveCollabRoomState(this.roomId, Y.encodeStateAsUpdate(this.doc));
+    }
     this.transport?.destroy();
     this.transport = null;
     this.doc.off('update', this.handleDocUpdate);

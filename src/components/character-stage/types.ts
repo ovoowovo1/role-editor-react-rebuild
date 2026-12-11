@@ -1,3 +1,4 @@
+import type { createPeerGlowLayer } from './peerSelectionGlow';
 import type { MutableRefObject } from 'react';
 import type { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
@@ -9,7 +10,7 @@ import type {
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
-import type { CollabCursorPoint } from '../../types/collab';
+import type { DragPreview, CollabCursorPoint } from '../../types/collab';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { DecorationHitIndex } from './decorationHitIndex';
@@ -56,6 +57,7 @@ export type DragVisual =
     };
 
 export interface DragState {
+  preview?: DragPreview;
   selectionIds: string[];
   offsetX: number;
   offsetY: number;
@@ -110,6 +112,7 @@ export interface StageCallbacks {
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  onCollabDragPreview?(preview: DragPreview | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
@@ -166,6 +169,7 @@ export interface StageSceneState {
   pinOutlineGraphic?: Graphics;
   pinOutlineLabelsContainer?: Container;
   pinOutlineLabelPool?: Text[];
+  peerGlowLayer?: ReturnType<typeof createPeerGlowLayer>;
   collabPresenceOverlay?: Container;
   collabPresenceGraphic?: Graphics;
   collabPresenceLabelsContainer?: Container;
@@ -178,6 +182,7 @@ export interface StageSceneState {
   headLayerSelectionActive: boolean;
   headLayerGlowActive: boolean;
   failedTextures: Set<string>;
+  remoteDragPositions?: Map<string, StagePointerPosition>;
   decoDisplays: Map<string, DecoDisplayRecord>;
   decorationsById: Map<string, DecorationLayer>;
   referenceImageDisplays: Map<string, ReferenceImageDisplayRecord>;

@@ -2,7 +2,7 @@ import { Suspense, lazy, memo, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
 import { descendantLayerIdsForGroup } from '../../lib/editor/groupTree';
-import type { CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
+import type { DragPreview, CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { EditControls } from '../EditControls';
 import type { useEditorShellUiState } from './useEditorShellUiState';
@@ -21,10 +21,11 @@ interface EditorStagePanelProps {
   onClearSelection(): void;
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
   remotePeers?: readonly RemotePeerPresence[];
+  onCollabDragPreview?(preview: DragPreview | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
-export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, remotePeers, onCollabCursorMove }: EditorStagePanelProps) {
+export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
   const blackFillActive = shell.blackAreaFillMode !== 'off';
   const containment = useMemo(
     () => (blackFillActive
@@ -106,6 +107,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           onBrushFillMaskChange={shell.setBrushFillMask}
           onPinOutlineDraftChange={activePinChange}
           remotePeers={remotePeers}
+          onCollabDragPreview={onCollabDragPreview}
           onCollabCursorMove={onCollabCursorMove}
         />
       </Suspense>

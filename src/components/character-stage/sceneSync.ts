@@ -171,6 +171,7 @@ export function syncDisguiseChildOrder(
   // render above the role children while the original deco containers keep
   // their role-defined z-order.
   const fullOrder = orderedChildren.concat(
+    scene.peerGlowLayer ? [scene.peerGlowLayer.root] : [],
     scene.hoverHighlightOverlay ? [scene.hoverHighlightOverlay] : [],
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
@@ -211,8 +212,13 @@ export function ensureDecorationHitIndex(
 ): DecorationHitIndex {
   if (!scene.decorationHitIndex) {
     const effectiveOrder = scene.layerOrder.length ? scene.layerOrder : layerIdsForRole(role).reverse();
+    const previews = scene.remoteDragPositions;
+    const decorations = previews?.size ? role.decorations.map(layer => {
+      const point = previews.get(layer.id);
+      return point ? { ...layer, ...point } : layer;
+    }) : role.decorations;
     scene.decorationHitIndex = buildDecorationHitIndex(
-      role.decorations,
+      decorations,
       scene.decoDisplays,
       effectiveOrder
     );

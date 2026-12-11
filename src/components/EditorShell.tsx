@@ -199,6 +199,7 @@ export function EditorShell() {
             onClearSelection={clearSelection}
             onCommitReferenceImageDrag={commitReferenceImageDrag}
             remotePeers={collab.remotePeers}
+            onCollabDragPreview={collab.state.status === 'connected' ? collab.updateDragPreview : undefined}
             onCollabCursorMove={collab.updateCursor}
           />
 
@@ -257,6 +258,7 @@ export function EditorShell() {
           {isCollabDialogVisible ? (
             <CollabRoomDialog
               open={isCollabDialogVisible}
+              departureNotice={collab.departureNotice}
               state={collab.state}
               onClose={closeCollabDialog}
               onCreateRoom={collab.createRoom}
@@ -268,6 +270,12 @@ export function EditorShell() {
             />
           ) : null}
         </Suspense>
+
+        {collab.departureNotice && !isCollabDialogVisible ? (
+          <div className="collab-departure" role="status" data-testid="collab-departure">
+            {collab.departureNotice}
+          </div>
+        ) : null}
 
         <footer className="editor-footer">
           <span>

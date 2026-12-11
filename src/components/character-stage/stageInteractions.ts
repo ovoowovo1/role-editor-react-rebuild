@@ -141,7 +141,8 @@ export function createStagePointerHandlers(
       : null;
     const nextHoverId = hoverDeco?.id ?? null;
     if (nextHoverId !== (scene.hoverHighlightDecoId ?? null)) {
-      syncHoverHighlight(scene, hoverDeco);
+      const point = hoverDeco && scene.remoteDragPositions?.get(hoverDeco.id);
+      syncHoverHighlight(scene, hoverDeco && point ? { ...hoverDeco, ...point } : hoverDeco);
       onRenderRequest?.();
     }
   };
@@ -354,12 +355,22 @@ export function createStagePointerHandlers(
     finishPointerOperation(event);
   };
 
+  const handleCancel = (event: FederatedPointerEvent) => {
+    const drag = refs.dragRef.current;
+    if (!drag || drag.visual.kind === 'reference-image') return handleUpOutside(event);
+    pointerDown = null;
+    cancelScheduledMove();
+    commitDecorationDrag(refs, true);
+    onRenderRequest?.();
+  };
+
   const handlePointerLeave = () => {
     clearHover();
     refs.callbacksRef.current.onCollabCursorMove?.(null);
   };
 
   const dispose = () => {
+    refs.callbacksRef.current.onCollabDragPreview?.(null);
     pointerDown = null;
     marquee = null;
     drawMarqueeSelectionBox(refs, null);
@@ -374,6 +385,7 @@ export function createStagePointerHandlers(
     handleMove,
     handleUp,
     handleUpOutside,
+    handleCancel,
     handlePointerLeave,
     dispose
   };

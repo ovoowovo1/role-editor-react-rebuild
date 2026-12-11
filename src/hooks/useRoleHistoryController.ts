@@ -24,7 +24,9 @@ import {
 } from '../lib/editor/editorRoleHistoryPatch';
 import {
   applyDecorationTransformTarget,
-  applyTranslateDelta
+  applyTranslateDelta,
+  captureDecorationTransforms,
+  sameTransformTarget
 } from '../lib/editor/editorTransformUtils';
 import type { DecorationTransformTarget, HistoryIdPool, RoleHistoryEntry } from '../lib/editor/editorHistoryTypes';
 import type { RoleCollabBridge } from '../types/collab';
@@ -68,15 +70,16 @@ export function useRoleHistoryController({
   const historyIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
 
   const recordRoleHistoryEntry = useCallback(
-    (entry: RoleHistoryEntry) => {
+    (entry: RoleHistoryEntry, explicitDiff?: { before: RoleDocument; after: RoleDocument }) => {
       if (collabBridge?.isActive()) {
-        const after = roleRef.current;
+        const after = explicitDiff?.after ?? roleRef.current;
         const before =
-          entry.kind === 'translate'
+          explicitDiff?.before ??
+          (entry.kind === 'translate'
             ? applyTranslateDelta(after, entry.ids, -entry.dx, -entry.dy)
             : entry.kind === 'transform'
               ? applyDecorationTransformTarget(after, entry.target)
-              : applyRoleHistoryPatch(after, entry.patch, 'before');
+              : applyRoleHistoryPatch(after, entry.patch, 'before'));
         if (collabBridge.commitDiff(before, after)) {
           globalHistory.push({ domain: 'role-crdt' });
         }
@@ -288,6 +291,7 @@ export function useRoleHistoryController({
   );
 
   const beginTransient = useCallback(() => {
+    if (transientBeforeRef.current || transientTransformBeforeRef.current) return;
     const session = beginTransientSession(roleRef.current, stableSelectedIds, selectedIdsRef.current);
     transientSelectionBeforeRef.current = session.selectionIds;
 
@@ -326,6 +330,16 @@ export function useRoleHistoryController({
     );
 
     if (session.pendingTransform) {
+      const currentTarget = captureDecorationTransforms(roleRef.current, session.pendingTransform.selectionIds);
+      if (currentTarget.length && !sameTransformTarget(session.pendingTransform.target, currentTarget)) {
+        recordRoleHistoryEntry({
+          kind: 'transform',
+          target: session.pendingTransform.target,
+          selectionIds: session.pendingTransform.selectionIds
+        });
+        restoreSelection(session.pendingTransform.selectionIds);
+        return;
+      }
       queuePendingTransformHistory(session.pendingTransform);
       return;
     }

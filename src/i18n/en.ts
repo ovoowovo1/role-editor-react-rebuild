@@ -461,6 +461,7 @@ export const en: Record<string, string> = {
   'gaf.source': 'from {texture}',
 
   // Multiplayer Collaboration (CRDT)
+  'collab.close': 'Close',
   'collab.openRoom': 'Collab Room',
   'collab.dialogTitle': 'Real-Time Collaboration Room',
   'collab.connected': 'Connected',
@@ -470,6 +471,8 @@ export const en: Record<string, string> = {
   'collab.error': 'Connection Error',
   'collab.onlinePeers': 'Online collaborators',
   'collab.editProfileTitle': '{name} (click to edit nickname & color)',
+  'collab.colorLabel': 'Your color',
+  'collab.peerLeft': '{name} left the room',
   'collab.nicknameLabel': 'Display name',
   'collab.nicknamePlaceholder': 'Enter your nickname',
   'collab.copyLink': 'Copy Link',
@@ -482,9 +485,9 @@ export const en: Record<string, string> = {
   'collab.passwordPlaceholder': 'Enter room password',
   'collab.passwordPromptHint': 'Room {roomId} is password-protected. Enter the password to join.',
   'collab.unlockJoin': 'Unlock & Join',
-  'collab.localModeLabel': 'Local multi-tab mode (BroadcastChannel, no backend required)',
+  'collab.localModeLabel': 'Only share between tabs in this browser',
   'collab.createSubmit': 'Create & Start Collaborating',
-  'collab.roomIdOrUrlLabel': 'Room ID or Share URL',
+  'collab.roomIdOrUrlLabel': 'Room ID or share link (required)',
   'collab.roomIdOrUrlPlaceholder': 'Paste ?room=... link or room ID',
   'collab.joinSubmit': 'Join Room',
   'collab.shareRoomHint': 'Share this link with teammates to edit together in real time (Ctrl+Z only undoes your own edits).',

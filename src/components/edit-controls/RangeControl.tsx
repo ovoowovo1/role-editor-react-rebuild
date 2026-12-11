@@ -29,6 +29,7 @@ export function RangeControl({
         step={step}
         value={value}
         disabled={disabled}
+        onFocus={onBegin}
         onPointerDown={onBegin}
         onPointerUp={onCommit}
         onBlur={onCommit}

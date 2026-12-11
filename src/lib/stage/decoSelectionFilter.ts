@@ -2,6 +2,8 @@ import { GlowFilter } from '@pixi/filter-glow';
 
 interface DecoSelectionGlowFilterOptions {
   knockout?: boolean;
+  color?: number;
+  distance?: number;
 }
 
 /**
@@ -11,10 +13,10 @@ interface DecoSelectionGlowFilterOptions {
  */
 export function createDecoSelectionGlowFilter(options: DecoSelectionGlowFilterOptions = {}): GlowFilter {
   return new GlowFilter({
-    distance: 4,
+    distance: options.distance ?? 4,
     outerStrength: 4,
     innerStrength: 0,
-    color: 0x99ff99,
+    color: options.color ?? 0x99ff99,
     quality: 1,
     knockout: options.knockout ?? false,
     alpha: 1

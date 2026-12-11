@@ -25,6 +25,7 @@ interface ModalProps {
   showCloseButton?: boolean;
   size?: ModalSize;
   titleId?: string;
+  testId?: string;
 }
 
 function isOutsideDialog(clientX: number, clientY: number, dialog: HTMLDialogElement): boolean {
@@ -46,7 +47,8 @@ export function Modal({
   initialFocusRef,
   showCloseButton = true,
   size = 'medium',
-  titleId
+  titleId,
+  testId
 }: ModalProps) {
   const generatedTitleId = useId();
   const generatedSubtitleId = useId();
@@ -108,6 +110,7 @@ export function Modal({
   return (
     <dialog
       ref={dialogRef}
+      data-testid={testId}
       className={`modal modal--${size} ${className}`.trim()}
       aria-labelledby={resolvedTitleId}
       aria-describedby={subtitle ? generatedSubtitleId : undefined}
@@ -131,7 +134,7 @@ export function Modal({
         <div className="modal-header-actions">
           {headerActions}
           {showCloseButton ? (
-            <button ref={closeButtonRef} type="button" className="button button--secondary" onClick={onClose}>
+            <button ref={closeButtonRef} type="button" className="button button--secondary modal-close" onClick={onClose}>
               {closeLabel}
             </button>
           ) : null}

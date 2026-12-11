@@ -1,16 +1,8 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import type { RemotePeerPresence } from '../../types/collab';
-import type { RoleDocument } from '../../types/role';
+import { peerColor } from './peerSelectionGlow';
 import type { StageSceneState } from './types';
-
-function parseHexColor(color: string, fallback = 0x38bdf8): number {
-  const cleaned = color.trim().replace(/^#/, '');
-  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    return Number.parseInt(cleaned, 16);
-  }
-  return fallback;
-}
 
 function createPeerLabelStyle(): TextStyle {
   return new TextStyle({
@@ -25,7 +17,6 @@ function createPeerLabelStyle(): TextStyle {
 
 export function drawCollabPresenceOverlay(
   scene: StageSceneState,
-  role: RoleDocument,
   remotePeers: readonly RemotePeerPresence[],
   stageScale: number,
   facingQuarterTurns: number
@@ -50,43 +41,10 @@ export function drawCollabPresenceOverlay(
   const invScale = 1 / Math.max(0.5, stageScale || 1);
   const counterRotation = -quarterTurnRotationRadians(facingQuarterTurns);
   const strokeWidth = Math.max(1, 1.5 * invScale);
-  const decoById = new Map(role.decorations.map((deco) => [deco.id, deco] as const));
 
   let labelIdx = 0;
   for (const peer of remotePeers) {
-    const colorNum = parseHexColor(peer.color);
-
-    // 1. Draw selection bounding box around peer's selected decorations
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-
-    for (const id of peer.selectedIds) {
-      const deco = decoById.get(id);
-      if (!deco || deco.visible === false) continue;
-      const half = 14 * Math.max(0.5, Math.abs(deco.scaleX), Math.abs(deco.scaleY));
-      minX = Math.min(minX, deco.x - half);
-      minY = Math.min(minY, deco.y - half);
-      maxX = Math.max(maxX, deco.x + half);
-      maxY = Math.max(maxY, deco.y + half);
-    }
-
-    if (Number.isFinite(minX) && Number.isFinite(minY)) {
-      const pad = 4 * invScale;
-      graphic.lineStyle({ width: strokeWidth, color: colorNum, alpha: 0.9 });
-      graphic.beginFill(colorNum, 0.08);
-      graphic.drawRoundedRect(
-        minX - pad,
-        minY - pad,
-        Math.max(8, maxX - minX + pad * 2),
-        Math.max(8, maxY - minY + pad * 2),
-        3 * invScale
-      );
-      graphic.endFill();
-    }
-
-    // 2. Draw peer's live cursor arrow + name label
+    const colorNum = peerColor(peer.color);
     if (peer.cursor && Number.isFinite(peer.cursor.x) && Number.isFinite(peer.cursor.y)) {
       const { x, y } = peer.cursor;
       const arrowSize = 10 * invScale;

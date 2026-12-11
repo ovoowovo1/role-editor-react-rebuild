@@ -461,6 +461,7 @@ export const zhTW: Record<string, string> = {
   'gaf.source': '來自 {texture}',
 
   // Multiplayer Collaboration (CRDT)
+  'collab.close': '關閉',
   'collab.openRoom': '協作房間',
   'collab.dialogTitle': '多人即時協作房間',
   'collab.connected': '已連線',
@@ -470,6 +471,8 @@ export const zhTW: Record<string, string> = {
   'collab.error': '連線錯誤',
   'collab.onlinePeers': '在線協作者',
   'collab.editProfileTitle': '{name}（點擊修改暱稱與顏色）',
+  'collab.colorLabel': '代表顏色',
+  'collab.peerLeft': '{name} 已離開房間',
   'collab.nicknameLabel': '顯示暱稱',
   'collab.nicknamePlaceholder': '輸入你的暱稱',
   'collab.copyLink': '複製連結',
@@ -482,9 +485,9 @@ export const zhTW: Record<string, string> = {
   'collab.passwordPlaceholder': '輸入房間密碼',
   'collab.passwordPromptHint': '房間 {roomId} 已設定密碼保護，請輸入密碼以加入協作。',
   'collab.unlockJoin': '驗證並加入',
-  'collab.localModeLabel': '本機多視窗模式（BroadcastChannel，免後端即時同步）',
+  'collab.localModeLabel': '僅限這台裝置的同一瀏覽器分頁',
   'collab.createSubmit': '建立並開始協作',
-  'collab.roomIdOrUrlLabel': '房間 ID 或分享連結',
+  'collab.roomIdOrUrlLabel': '房間 ID 或分享連結（必填）',
   'collab.roomIdOrUrlPlaceholder': '貼上 ?room=... 連結或房間 ID',
   'collab.joinSubmit': '加入房間',
   'collab.shareRoomHint': '將以下連結分享給隊友，開啟即可即時共同編輯（Ctrl+Z 只會復原自己的操作）。',

@@ -30,7 +30,10 @@ interface UseRoleDecorationCommandsOptions {
   selectedIdsRef: MutableRefObject<string[]>;
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
   commitRoleUpdate(updater: (current: RoleDocument) => RoleDocument, afterSelectionIds?: string[]): void;
-  recordRoleHistoryEntry(entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }): void;
+  recordRoleHistoryEntry(
+    entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] },
+    explicitDiff?: { before: RoleDocument; after: RoleDocument }
+  ): void;
   restoreSelection(ids: string[]): void;
   applySilentRoleUpdate(updater: (current: RoleDocument) => RoleDocument): void;
   applySilentTransformUpdate(updater: (current: RoleDocument) => RoleDocument): void;

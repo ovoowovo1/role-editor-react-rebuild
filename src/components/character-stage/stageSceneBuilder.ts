@@ -1,3 +1,4 @@
+import { createPeerGlowLayer } from './peerSelectionGlow';
 import type { MutableRefObject } from 'react';
 import { Container, Graphics } from 'pixi.js';
 import type { Rectangle } from 'pixi.js';
@@ -99,11 +100,13 @@ export function buildStageScene({
     collabPresenceLabelsContainer
   } = createCollabPresenceOverlayContainers();
 
+  const peerGlowLayer = createPeerGlowLayer();
   const marqueeSelectionGraphic = new Graphics();
   marqueeSelectionGraphic.visible = false;
   marqueeSelectionGraphic.eventMode = 'none';
 
   disguiseRoot.addChild(
+    peerGlowLayer.root,
     hoverHighlightOverlay,
     selectionDragController,
     brushFillOverlay,
@@ -151,6 +154,7 @@ export function buildStageScene({
     collabPresenceOverlay,
     collabPresenceGraphic,
     collabPresenceLabelsContainer,
+    peerGlowLayer,
     collabPresenceLabelPool: [],
     marqueeSelectionGraphic,
     selectionDragVisualKey: '',

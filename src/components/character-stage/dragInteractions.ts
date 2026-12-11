@@ -1,4 +1,6 @@
+import { alignPeerGlows } from './peerSelectionGlow';
 import { Container } from 'pixi.js';
+import { positionPreview } from './remoteDrag';
 import type { DecorationLayer } from '../../types/role';
 import {
   dragAnchorPosition,
@@ -15,6 +17,8 @@ import {
   syncSelectionControllerForIds
 } from './sceneSync';
 import type { DraggedDisplayItem, StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
+
+let dragSequence = 0;
 
 function selectedDecorationsForDrag(
   decorations: DecorationLayer[],
@@ -213,6 +217,14 @@ export function beginDecorationDrag(
   const selectionIds = selectedDecorations.map((deco) => deco.id);
   if (!selectionIds.includes(id)) return;
 
+  // A local drag always starts at the committed position, even during a peer preview.
+  for (const layer of selectedDecorations) {
+    if (scene.remoteDragPositions?.delete(layer.id)) {
+      positionPreview(scene, layer.id, layer.x, layer.y);
+      scene.decorationHitIndex = null;
+    }
+  }
+
   scene.selectionDragController.eventMode = 'none';
   scene.selectionDragController.cursor = 'default';
   setDecorationInteractionEnabled(scene, false);
@@ -283,6 +295,16 @@ export function updateDecorationDrag(global: StagePointerPosition, refs: StageRu
   } else {
     drag.visual.container.position.set(next.x, next.y);
   }
+  alignPeerGlows(scene);
+  const publish = refs.callbacksRef.current.onCollabDragPreview;
+  if (publish && drag.visual.kind !== 'reference-image') {
+    if (!drag.preview) {
+      const items = selectedDecorationsForDrag(refs.roleRef.current.decorations, drag.selectionIds)
+        .map(({ id, x, y }) => ({ id, x, y }));
+      drag.preview = { dragId: String(++dragSequence), items, dx: 0, dy: 0 };
+    }
+    publish({ ...drag.preview, dx: next.x - drag.visual.startX, dy: next.y - drag.visual.startY });
+  }
   scene.selectionDragController.position.set(
     drag.controllerStartX + next.x - drag.visual.startX,
     drag.controllerStartY + next.y - drag.visual.startY
@@ -290,7 +312,7 @@ export function updateDecorationDrag(global: StagePointerPosition, refs: StageRu
   return true;
 }
 
-export function commitDecorationDrag(refs: StageRuntimeRefs): boolean {
+export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false): boolean {
   const drag = refs.dragRef.current;
   if (!drag) return false;
 
@@ -306,7 +328,16 @@ export function commitDecorationDrag(refs: StageRuntimeRefs): boolean {
     visual.container.destroy({ children: true });
   }
 
+  if (scene && cancelled) {
+    scene.selectionDragController.position.set(drag.controllerStartX, drag.controllerStartY);
+    for (const layer of selectedDecorationsForDrag(refs.roleRef.current.decorations, drag.selectionIds)) {
+      positionPreview(scene, layer.id, layer.x, layer.y);
+    }
+    scene.decorationHitIndex = null;
+  }
+
   if (scene) {
+    alignPeerGlows(scene);
     setDecorationInteractionEnabled(scene, !refs.brushFillRef.current.active);
     syncDisguiseChildOrder(scene, refs.roleRef.current, refs.layerOrderRef?.current);
     if (visual.kind !== 'reference-image') {
@@ -322,7 +353,11 @@ export function commitDecorationDrag(refs: StageRuntimeRefs): boolean {
   if (visual.kind === 'reference-image') {
     refs.callbacksRef.current.onCommitReferenceImageDrag?.(visual.id, dx, dy);
   } else {
-    refs.callbacksRef.current.onCommitDrag(drag.selectionIds, dx, dy);
+    try {
+      if (!cancelled) refs.callbacksRef.current.onCommitDrag(drag.selectionIds, dx, dy);
+    } finally {
+      refs.callbacksRef.current.onCollabDragPreview?.(null);
+    }
   }
   return true;
 }

@@ -1,3 +1,4 @@
+import { clearPeerGlows } from './peerSelectionGlow';
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Application } from 'pixi.js';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
@@ -150,7 +151,7 @@ export function useStageSceneLifecycle({
       stage.on('pointermove', pointerHandlers.handleMove);
       stage.on('pointerup', pointerHandlers.handleUp);
       stage.on('pointerupoutside', pointerHandlers.handleUpOutside);
-      stage.on('pointercancel', pointerHandlers.handleUpOutside);
+      stage.on('pointercancel', pointerHandlers.handleCancel);
 
       const canvasView = app.view as HTMLCanvasElement | undefined;
       if (stageRuntimeRefs.canvasViewRef) {
@@ -169,6 +170,7 @@ export function useStageSceneLifecycle({
         canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
         cleanupTextureListeners();
         pointerHandlers.dispose();
+        clearPeerGlows(scene);
         hideHoverHighlight(scene);
         dragRef.current = null;
         stageRuntimeRefs.brushDrawRef.current = null;
@@ -185,7 +187,7 @@ export function useStageSceneLifecycle({
         stage.off('pointermove', pointerHandlers.handleMove);
         stage.off('pointerup', pointerHandlers.handleUp);
         stage.off('pointerupoutside', pointerHandlers.handleUpOutside);
-        stage.off('pointercancel', pointerHandlers.handleUpOutside);
+        stage.off('pointercancel', pointerHandlers.handleCancel);
         for (const child of stage.removeChildren()) {
           if (!child.destroyed) child.destroy({ children: true });
         }

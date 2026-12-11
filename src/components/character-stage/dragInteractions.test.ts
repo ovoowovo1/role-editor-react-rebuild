@@ -169,6 +169,21 @@ describe('decoration drag commit', () => {
     expect(refs.dragRef.current?.selectionIds).toEqual(['a']);
   });
 
+  it('publishes multi-selection offsets and clears the preview on cancel without a commit', () => {
+    const { refs, scene } = makeMultiDragRefs();
+    const publish = vi.fn();
+    refs.callbacksRef.current.onCollabDragPreview = publish;
+    beginDecorationDrag('a', { x: 10, y: 20 }, scene.disguiseRoot, refs);
+    updateDecorationDrag({ x: 15, y: 30 }, refs);
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({
+      dx: 5, dy: 10, items: [{ id: 'a', x: 10, y: 20 }, { id: 'c', x: -10, y: -20 }]
+    }));
+    commitDecorationDrag(refs, true);
+    expect(publish).toHaveBeenLastCalledWith(null);
+    expect(refs.callbacksRef.current.onCommitDrag).not.toHaveBeenCalled();
+    expect(scene.decoDisplays.get('a')?.container.position).toMatchObject({ x: 10, y: 20 });
+  });
+
   it('keeps the selection mask at the drop position until role displays catch up', () => {
     const scene = {
       selectionDragController: new Container(),

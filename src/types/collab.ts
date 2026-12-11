@@ -20,12 +20,21 @@ export interface CollabCursorPoint {
   y: number;
 }
 
+export interface DragPreview {
+  dragId: string;
+  items: readonly { id: string; x: number; y: number }[];
+  dx: number;
+  dy: number;
+}
+
 export interface RemotePeerPresence {
   clientId: number;
   name: string;
   color: string;
   selectedIds: string[];
   cursor: CollabCursorPoint | null;
+  dragPreview?: DragPreview | null;
+  dragOrder?: number;
 }
 
 export interface CollabRoomState {

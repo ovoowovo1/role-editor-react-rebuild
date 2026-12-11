@@ -4,6 +4,7 @@ import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
 import type {
   CollabCursorPoint,
+  DragPreview,
   CollabPeerProfile,
   CollabRoomState,
   CollabTransportMode,
@@ -127,9 +128,30 @@ export function useCollabSession({
     profile: loadStoredProfile()
   }));
   const [remotePeers, setRemotePeers] = useState<RemotePeerPresence[]>([]);
+  const [departure, setDeparture] = useState<string[]>([]);
+  const previousPeers = useRef<RemotePeerPresence[]>([]);
+  useEffect(() => {
+    if (state.status !== 'connected') {
+      previousPeers.current = [];
+      setDeparture(current => current.length ? [] : current);
+      return;
+    }
+    const online = new Set(remotePeers.map(peer => peer.clientId));
+    const left = previousPeers.current.filter(peer => !online.has(peer.clientId));
+    previousPeers.current = remotePeers;
+    if (left.length) setDeparture(names => [...names, ...left.map(peer => peer.name)]);
+  }, [remotePeers, state.status]);
+
+  useEffect(() => {
+    if (!departure.length) return;
+    const timer = window.setTimeout(() => setDeparture([]), 4500);
+    return () => window.clearTimeout(timer);
+  }, [departure]);
+
   const engineRef = useRef<CollabSessionEngine | null>(null);
   const profileRef = useRef<CollabPeerProfile>(state.profile);
   const selectedIdsRef = useRef<readonly string[]>(selectedIds);
+  const previousRole = useRef<RoleDocument | null>(null);
   const autoJoinAttemptedRef = useRef(false);
 
   profileRef.current = state.profile;
@@ -138,7 +160,7 @@ export function useCollabSession({
   // Bind the imperative bridge for useRoleHistoryController & useEditorSessionController
   useEffect(() => {
     bridgeRef.current = {
-      isActive: () => Boolean(engineRef.current),
+      isActive: () => engineRef.current?.canEdit() ?? false,
       commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
       replaceDocument: (role) => {
         engineRef.current?.replaceFromRole(role);
@@ -174,6 +196,7 @@ export function useCollabSession({
       fallbackRole?: RoleDocument;
     }) => {
       teardownEngine();
+      previousRole.current = roleRef.current;
       clearHistory();
       setState((prev) => ({
         ...prev,
@@ -201,6 +224,10 @@ export function useCollabSession({
               errorMessage: errorMessage ?? null,
               ...(hasPassword !== undefined ? { hasPassword } : {})
             }));
+            if (status === 'auth-required' && previousRole.current) {
+              setRoleDirect(previousRole.current);
+              clearHistory();
+            }
             if (status === 'connected') {
               setStatus(t('collab.statusConnected', { roomId: options.roomId }));
             } else if (status === 'reconnecting') {
@@ -223,7 +250,7 @@ export function useCollabSession({
       engineRef.current = engine;
       engine.setLocalSelection(selectedIdsRef.current);
     },
-    [clearHistory, setRoleDirect, setStatus, teardownEngine]
+    [clearHistory, roleRef, setRoleDirect, setStatus, teardownEngine]
   );
 
   const createRoom = useCallback(
@@ -277,6 +304,8 @@ export function useCollabSession({
 
   const leaveRoom = useCallback(() => {
     teardownEngine();
+    if (state.hasPassword && previousRole.current) setRoleDirect(previousRole.current);
+    previousRole.current = null;
     clearHistory();
     syncRoomQueryUrl(null, 'websocket');
     setState((prev) => ({
@@ -287,7 +316,7 @@ export function useCollabSession({
       errorMessage: null
     }));
     setStatus(t('collab.statusLeft'));
-  }, [clearHistory, setStatus, teardownEngine]);
+  }, [clearHistory, setRoleDirect, setStatus, state.hasPassword, teardownEngine]);
 
   const updateProfile = useCallback((next: Partial<CollabPeerProfile>) => {
     setState((prev) => {
@@ -299,6 +328,10 @@ export function useCollabSession({
       engineRef.current?.setLocalProfile(merged);
       return { ...prev, profile: merged };
     });
+  }, []);
+
+  const updateDragPreview = useCallback((preview: DragPreview | null) => {
+    engineRef.current?.setLocalDragPreview(preview);
   }, []);
 
   const updateCursor = useCallback((point: CollabCursorPoint | null) => {
@@ -361,12 +394,14 @@ export function useCollabSession({
     state,
     remotePeers,
     remotePeersByLayerId,
+    departureNotice: departure.length ? t('collab.peerLeft', { name: departure.join(', ') }) : '',
     createRoom,
     joinRoom,
     submitPassword,
     leaveRoom,
     updateProfile,
     updateCursor,
+    updateDragPreview,
     copyShareLink
   };
 }
