@@ -1,7 +1,7 @@
 import type { ImportResult, RoleDocument } from '../../types/role';
 import { applyLegacyPayloadMetadata } from './legacyImportMetadata';
 import { asRecord, readProperty } from './rawInput';
-import { normalizeRoleDocument } from './roleSchemaV1';
+import { normalizeRoleDocumentWithMeta } from './roleSchemaV1';
 import { convertLegacyRole } from './roleLegacyNormalizer';
 import { isMissingDecoAssetId } from './roleSerializationLegacy';
 import { decodeRolePayload } from './rolePayloadDecoder';
@@ -24,8 +24,11 @@ export function normalizeImportedRole(raw: unknown): ImportResult {
       : envelope;
 
   let role: RoleDocument;
+  let collapsedGroupIds: string[] | undefined;
   if (readProperty(candidate, 'schemaVersion') === 1 && asRecord(readProperty(candidate, 'parts')) && Array.isArray(readProperty(candidate, 'decorations'))) {
-    role = normalizeRoleDocument(candidate, envelope);
+    const normalized = normalizeRoleDocumentWithMeta(candidate, envelope);
+    role = normalized.role;
+    collapsedGroupIds = normalized.collapsedGroupIds.length ? normalized.collapsedGroupIds : undefined;
   } else {
     warnings.push('Imported a legacy or foreign role file. Original ActorPart frames/scales and deco sx/sy/r were preserved when present.');
     role = convertLegacyRole(data ?? envelope, envelope);
@@ -38,7 +41,10 @@ export function normalizeImportedRole(raw: unknown): ImportResult {
     warnings.push(`Missing deco symbols preserved as placeholders: ${preview}${suffix}.`);
   }
 
-  return applyLegacyPayloadMetadata({ role, warnings }, envelope);
+  return applyLegacyPayloadMetadata(
+    { role, warnings, ...(collapsedGroupIds ? { collapsedGroupIds } : {}) },
+    envelope
+  );
 }
 
 export function parseRoleBytes(bytes: Uint8Array): ImportResult {

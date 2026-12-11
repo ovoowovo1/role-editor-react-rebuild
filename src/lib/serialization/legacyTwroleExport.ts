@@ -1,7 +1,8 @@
 import { gzip } from 'pako';
 import { DEFAULT_LEGACY_DR } from '../../constants/legacy';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
-import { getHeadLayerIndex } from '../editor/layerOrdering';
+import { layerIdsForRole } from '../editor/layerOrdering';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
@@ -111,20 +112,33 @@ function exportHead(layer: HeadLayerTransform): LegacyCompactDecoEntry | null {
 
 function exportLegacyDecos(role: RoleDocument): LegacyCompactDecoEntry[] {
   const entries: LegacyCompactDecoEntry[] = [];
-  const headIndex = getHeadLayerIndex(role);
   const head = exportHead(role.headLayer);
-  // Walk the stack in legacy order directly (without making and reversing
-  // intermediate virtual layer objects).
-  for (let index = role.decorations.length; index >= 0; index -= 1) {
-    if (index === headIndex && head) entries.push(head);
-    if (index === 0) break;
-    const entry = exportDeco(role.decorations[index - 1]);
+  const decosById = new Map<string, DecorationLayer[]>();
+  for (let index = 0; index < role.decorations.length; index += 1) {
+    const deco = role.decorations[index];
+    const bucket = decosById.get(deco.id);
+    if (bucket) bucket.push(deco);
+    else decosById.set(deco.id, [deco]);
+  }
+  const topFirstOrder = layerIdsForRole(role);
+  for (let index = topFirstOrder.length - 1; index >= 0; index -= 1) {
+    const id = topFirstOrder[index];
+    if (id === HEAD_LAYER_ID) {
+      if (head) entries.push(head);
+      continue;
+    }
+    const deco = decosById.get(id)?.pop();
+    if (!deco) continue;
+    const entry = exportDeco(deco);
     if (entry) entries.push(entry);
   }
   return entries;
 }
 
-export function buildLegacyCompactPayload(role: RoleDocument): LegacyTwrolePayload {
+export function buildLegacyCompactPayload(
+  role: RoleDocument,
+  collapsedGroupIds?: ReadonlySet<string>
+): LegacyTwrolePayload {
   return {
     data: {
       dr: getLegacyDr(role),
@@ -138,7 +152,7 @@ export function buildLegacyCompactPayload(role: RoleDocument): LegacyTwrolePaylo
     },
     hash: '',
     thumb: null,
-    decoGroups: exportLegacyDecoGroups(role)
+    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds)
   };
 }
 
@@ -189,8 +203,11 @@ export async function renderLegacyExportThumb(role: RoleDocument): Promise<Legac
   return captureRoleThumbnail(role, thumbFromRenderedRole);
 }
 
-export async function buildLegacyCompactPayloadWithThumb(role: RoleDocument): Promise<LegacyTwrolePayload> {
-  const payload = buildLegacyCompactPayload(role);
+export async function buildLegacyCompactPayloadWithThumb(
+  role: RoleDocument,
+  collapsedGroupIds?: ReadonlySet<string>
+): Promise<LegacyTwrolePayload> {
+  const payload = buildLegacyCompactPayload(role, collapsedGroupIds);
   const thumb = await renderLegacyExportThumb(role);
   return {
     ...payload,
@@ -199,12 +216,21 @@ export async function buildLegacyCompactPayloadWithThumb(role: RoleDocument): Pr
   };
 }
 
-export async function createRoleJsonBlobWithThumb(role: RoleDocument): Promise<Blob> {
-  return new Blob([JSON.stringify(await buildLegacyCompactPayloadWithThumb(role), null, 2)], { type: 'application/json' });
+export async function createRoleJsonBlobWithThumb(
+  role: RoleDocument,
+  collapsedGroupIds?: ReadonlySet<string>
+): Promise<Blob> {
+  return new Blob(
+    [JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds), null, 2)],
+    { type: 'application/json' }
+  );
 }
 
-export async function createTwroleBlobWithThumb(role: RoleDocument): Promise<Blob> {
-  const json = JSON.stringify(await buildLegacyCompactPayloadWithThumb(role));
+export async function createTwroleBlobWithThumb(
+  role: RoleDocument,
+  collapsedGroupIds?: ReadonlySet<string>
+): Promise<Blob> {
+  const json = JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds));
   const compressed = gzip(json, { level: 1 });
   const header = new Uint8Array(TWROLE_HEADER);
   return new Blob([header, compressed], { type: 'application/octet-stream' });

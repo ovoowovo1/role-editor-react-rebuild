@@ -13,6 +13,7 @@ import {
 import { t } from '../../i18n';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
+import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
@@ -40,13 +41,15 @@ import {
 interface LayerListProps {
   decorations: DecorationLayer[];
   headLayer: HeadLayerTransform;
-  headLayerIndex: number;
+  roleLayerOrder: readonly string[];
   headOptionId: string;
   groups: DecorationGroup[];
+  collapsedGroupIds?: ReadonlySet<string>;
   selectedIds: string[];
   referenceImages?: ReferenceImageLayer[];
   selectedReferenceImageId?: string | null;
   layerOrder?: readonly string[];
+  remotePeersByLayerId?: ReadonlyMap<string, readonly RemotePeerPresence[]>;
   canGroupSelected: boolean;
   onSelect(id: string, additive: boolean): void;
   onSelectMany?(ids: string[]): void;
@@ -67,6 +70,7 @@ interface LayerListProps {
 
 const EMPTY_REFERENCE_IMAGES: ReferenceImageLayer[] = [];
 const EMPTY_LAYER_ORDER: readonly string[] = [];
+const EMPTY_COLLAPSED_GROUP_IDS: ReadonlySet<string> = new Set();
 const LAYER_SPACER: VirtualLayerRow = {
   key: 'layer-spacer',
   rowId: 'layer-spacer',
@@ -81,13 +85,15 @@ export interface LayerListHandle {
 export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(function LayerList({
   decorations,
   headLayer,
-  headLayerIndex,
+  roleLayerOrder,
   headOptionId,
   groups,
+  collapsedGroupIds = EMPTY_COLLAPSED_GROUP_IDS,
   selectedIds,
   referenceImages = EMPTY_REFERENCE_IMAGES,
   selectedReferenceImageId = null,
   layerOrder = EMPTY_LAYER_ORDER,
+  remotePeersByLayerId,
   canGroupSelected,
   onSelect,
   onSelectMany,
@@ -115,8 +121,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   const decorationRows = useStableLayerListInput(decorations, sameDecorationRow);
   const imageRows = useStableLayerListInput(referenceImages, sameReferenceImageRow);
   const rowModels = useMemo(
-    () => buildLayerRowModels({ decorations: decorationRows, groups, headLayerIndex }),
-    [decorationRows, groups, headLayerIndex]
+    () => buildLayerRowModels({ decorations: decorationRows, groups, roleLayerOrder, collapsedGroupIds }),
+    [collapsedGroupIds, decorationRows, groups, roleLayerOrder]
   );
 
   const selectableLayerNumbers = useMemo(
@@ -173,6 +179,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     rowIndexById,
     draggableTargets,
     groups,
+    collapsedGroupIds,
     onReorder
   });
   const visibleStructureItems = useMemo(
@@ -249,7 +256,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     scrollToSelected() {
       const targets = orderedSelectionTargetsForScroll({
         decorations,
-        headLayerIndex,
+        roleLayerOrder,
         selectedIds,
         selectedReferenceImageId
       });
@@ -265,7 +272,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
 
       const collapsedIds = target.targetId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX)
         ? []
-        : collapsedAncestorGroupIdsForLayer(groups, target.targetId);
+        : collapsedAncestorGroupIdsForLayer(groups, target.targetId, collapsedGroupIds);
 
       if (collapsedIds.length > 0) {
         pendingScrollRowIdRef.current = target.rowId;
@@ -278,7 +285,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
       pendingScrollRowIdRef.current = null;
       scrollRowToCenter(target.rowId);
     }
-  }), [decorations, groups, headLayerIndex, onToggleGroupCollapsed, scrollRowToCenter, selectedIds, selectedReferenceImageId]);
+  }), [collapsedGroupIds, decorations, groups, onToggleGroupCollapsed, roleLayerOrder, scrollRowToCenter, selectedIds, selectedReferenceImageId]);
 
   useLayoutEffect(() => {
     const scrollEl = scrollRef.current;
@@ -366,6 +373,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   headOptionId={headOptionId}
                   isDragging={dragState?.activeRowId === row.rowId}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  remotePeers={remotePeersByLayerId?.get(HEAD_LAYER_ID)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}
                 />
@@ -374,6 +382,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   row={row}
                   isDragging={dragState?.activeRowId === row.rowId}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  remotePeers={remotePeersByLayerId?.get(row.deco.id)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}
                   onDelete={onDelete}

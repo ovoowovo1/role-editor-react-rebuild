@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container } from 'pixi.js';
 import { LIVE_MULTI_DRAG_ITEM_LIMIT } from '../../constants/stage';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
   beginDecorationDrag,
@@ -29,7 +30,7 @@ vi.mock('./stageOverlayVisuals', () => ({ createLargeMultiDragPreview: mocks.cre
 
 function makeRefs(scene: StageSceneState, visual: Container): StageRuntimeRefs {
   return {
-    roleRef: { current: { decorations: [], headLayerIndex: 0 } } as never,
+    roleRef: { current: { decorations: [], layerOrder: [HEAD_LAYER_ID] } } as never,
     selectedIdsRef: { current: ['deco-a'] },
     selectedReferenceImageIdRef: { current: null },
     callbacksRef: {
@@ -91,7 +92,7 @@ function makeMultiDragRefs(): { refs: StageRuntimeRefs; scene: StageSceneState; 
       makeDecorationLayer('b'),
       makeDecorationLayer('c', { x: -10, y: -20 })
     ],
-    headLayerIndex: 3
+    layerOrder: ['a', 'b', 'c', HEAD_LAYER_ID]
   });
   const refs: StageRuntimeRefs = {
     roleRef: { current: role },

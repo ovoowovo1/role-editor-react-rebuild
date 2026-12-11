@@ -1,7 +1,7 @@
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../../types/role';
-import { getHeadLayerIndex } from './layerOrdering';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { createId, normalizeDegrees } from '../math';
-import { shiftHeadLayerForDeletedIndexes, shiftHeadLayerForInsert } from './editorRoleUtils';
 import { membersForGroup, withGroupMembers } from './groupTree';
 
 export function insertAfterSelection(role: RoleDocument, selectedIds: string[]): number {
@@ -11,6 +11,16 @@ export function insertAfterSelection(role: RoleDocument, selectedIds: string[]):
   // an imported document contains duplicate decoration IDs.
   for (let index = role.decorations.length - 1; index >= 0; index -= 1) {
     if (selected.has(role.decorations[index].id)) return index + 1;
+  }
+  return 0;
+}
+
+function insertAfterSelectionInOrder(layerOrder: readonly string[], selectedIds: string[]): number {
+  if (!selectedIds.length) return 0;
+  const selected = new Set(selectedIds);
+  for (let index = layerOrder.length - 1; index >= 0; index -= 1) {
+    const id = layerOrder[index];
+    if (id !== HEAD_LAYER_ID && selected.has(id)) return index + 1;
   }
   return 0;
 }
@@ -48,18 +58,17 @@ export function roleWithToggledDecorationVisibility(role: RoleDocument, id: stri
 }
 
 export function deleteDecorationFromRole(current: RoleDocument, id: string): void {
-  const oldHeadIndex = getHeadLayerIndex(current);
-  const deletedIndex = current.decorations.findIndex((item) => item.id === id);
+  const previousOrder = normalizeLayerOrder(current.layerOrder, current.decorations);
   current.decorations = current.decorations.filter((item) => item.id !== id);
+  current.layerOrder = id === HEAD_LAYER_ID
+    ? previousOrder
+    : previousOrder.filter((layerId) => layerId !== id);
   current.groups = (current.groups ?? []).map((group) =>
     withGroupMembers(group, membersForGroup(group).filter((member) => member.type === 'group' || member.id !== id), current.groups ?? [])
   );
-  shiftHeadLayerForDeletedIndexes(current, oldHeadIndex, [deletedIndex]);
 }
 
 export function roleWithDeletedDecoration(role: RoleDocument, id: string): RoleDocument {
-  // The deletion path replaces its arrays and updates only a scalar on the
-  // draft, so surviving layers and other role data can keep their identities.
   const next = { ...role };
   deleteDecorationFromRole(next, id);
   return next;
@@ -67,15 +76,12 @@ export function roleWithDeletedDecoration(role: RoleDocument, id: string): RoleD
 
 export function deleteSelectedFromRole(current: RoleDocument, selectedIds: string[]): void {
   const selected = new Set(selectedIds);
-  const oldHeadIndex = getHeadLayerIndex(current);
-  const deletedIndexes = current.decorations
-    .map((item, index) => (selected.has(item.id) ? index : -1))
-    .filter((index) => index >= 0);
+  const previousOrder = normalizeLayerOrder(current.layerOrder, current.decorations);
   current.decorations = current.decorations.filter((item) => !selected.has(item.id));
+  current.layerOrder = previousOrder.filter((layerId) => layerId === HEAD_LAYER_ID || !selected.has(layerId));
   current.groups = (current.groups ?? []).map((group) =>
     withGroupMembers(group, membersForGroup(group).filter((member) => member.type === 'group' || !selected.has(member.id)), current.groups ?? [])
   );
-  shiftHeadLayerForDeletedIndexes(current, oldHeadIndex, deletedIndexes);
 }
 
 export function copiedClipboardItems(selectedDecorations: DecorationLayer[]): EditorClipboardItem[] {
@@ -88,32 +94,49 @@ export function pasteClipboardIntoRole(
   selectedIds: string[],
   offset: number
 ): string[] {
-  const insertIndex = insertAfterSelection(current, selectedIds);
+  const previousOrder = normalizeLayerOrder(current.layerOrder, current.decorations);
+  const insertOrderIndex = insertAfterSelectionInOrder(previousOrder, selectedIds);
   const pasted = clipboard.map((item) => ({ ...item, id: createId('deco'), x: item.x + offset, y: item.y + offset }));
-  shiftHeadLayerForInsert(current, insertIndex, pasted.length);
-  current.decorations = [...current.decorations.slice(0, insertIndex), ...pasted, ...current.decorations.slice(insertIndex)];
-  return pasted.map((item) => item.id);
+  const pastedIds = pasted.map((item) => item.id);
+  const nextOrder = [
+    ...previousOrder.slice(0, insertOrderIndex),
+    ...pastedIds,
+    ...previousOrder.slice(insertOrderIndex)
+  ];
+  current.layerOrder = nextOrder;
+  current.decorations = syncDecorationsWithLayerOrder([...current.decorations, ...pasted], nextOrder);
+  return pastedIds;
 }
 
 export function mirrorCopySelectedInRole(current: RoleDocument, selectedIds: string[], axis: 'horizontal' | 'vertical'): string[] {
   const selectedSet = new Set(selectedIds);
   const selected = current.decorations.filter((item) => selectedSet.has(item.id));
   if (!selected.length) return [];
-  const insertIndex = insertAfterSelection(current, selectedIds);
+  const previousOrder = normalizeLayerOrder(current.layerOrder, current.decorations);
+  const insertOrderIndex = insertAfterSelectionInOrder(previousOrder, selectedIds);
   const mirrored = selected.map((item) => ({
     ...item,
     id: createId('deco'),
     rotation: normalizeDegrees(-item.rotation),
     ...(axis === 'horizontal' ? { x: -item.x, scaleX: -item.scaleX } : { y: -item.y, scaleY: -item.scaleY })
   }));
-  shiftHeadLayerForInsert(current, insertIndex, mirrored.length);
-  current.decorations = [...current.decorations.slice(0, insertIndex), ...mirrored, ...current.decorations.slice(insertIndex)];
-  return mirrored.map((item) => item.id);
+  const mirroredIds = mirrored.map((item) => item.id);
+  const nextOrder = [
+    ...previousOrder.slice(0, insertOrderIndex),
+    ...mirroredIds,
+    ...previousOrder.slice(insertOrderIndex)
+  ];
+  current.layerOrder = nextOrder;
+  current.decorations = syncDecorationsWithLayerOrder([...current.decorations, ...mirrored], nextOrder);
+  return mirroredIds;
 }
 
 export function moveSelectedToBoundaryInRole(current: RoleDocument, selectedIds: string[], boundary: 'top' | 'bottom'): void {
-  const selectedSet = new Set(selectedIds);
-  const moving = current.decorations.filter((item) => selectedSet.has(item.id));
-  const remaining = current.decorations.filter((item) => !selectedSet.has(item.id));
-  current.decorations = boundary === 'top' ? [...moving, ...remaining] : [...remaining, ...moving];
+  const selectedSet = new Set(selectedIds.filter((id) => id !== HEAD_LAYER_ID));
+  const previousOrder = normalizeLayerOrder(current.layerOrder, current.decorations);
+  const moving = previousOrder.filter((id) => selectedSet.has(id));
+  const remaining = previousOrder.filter((id) => !selectedSet.has(id));
+  const nextOrder = boundary === 'top' ? [...moving, ...remaining] : [...remaining, ...moving];
+  current.layerOrder = nextOrder;
+  current.decorations = syncDecorationsWithLayerOrder(current.decorations, nextOrder);
 }

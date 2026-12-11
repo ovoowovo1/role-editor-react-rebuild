@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROUP_ROW_PREFIX, ITEM_ROW_PREFIX } from '../../constants/layers';
+import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { reorderBaseEditorLayersImmutable } from './editorLayerDrag';
 
@@ -19,14 +19,12 @@ function layer(id: string): DecorationLayer {
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>, patch: Partial<DecorationGroup> = {}): DecorationGroup {
+function group(id: string, members: DecorationGroup['members'], patch: Partial<DecorationGroup> = {}): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
     visible: true,
-    collapsed: false,
     ...patch
   };
 }
@@ -40,7 +38,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 4,
+    layerOrder: ['a', 'b', 'c', 'd', HEAD_LAYER_ID],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b'), layer('c'), layer('d')],
     groups: [],
@@ -50,8 +48,8 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
 }
 
 describe('editor layer drag', () => {
-  it('moves a selected ungrouped block before a target item', () => {
-    const next = reorderBaseEditorLayersImmutable(
+  it('moves a selected ungrouped block before or after a target item', () => {
+    const unchanged = reorderBaseEditorLayersImmutable(
       role(),
       `${ITEM_ROW_PREFIX}b`,
       `${ITEM_ROW_PREFIX}d`,
@@ -59,7 +57,7 @@ describe('editor layer drag', () => {
       { placement: 'before' }
     );
 
-    expect(next?.decorations.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(unchanged).toBeNull();
 
     const after = reorderBaseEditorLayersImmutable(
       role(),
@@ -70,6 +68,22 @@ describe('editor layer drag', () => {
     );
 
     expect(after?.decorations.map((item) => item.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(after?.layerOrder).toEqual(['a', 'd', 'b', 'c', HEAD_LAYER_ID]);
+  });
+
+  it('keeps HEAD anchored when dragging non-HEAD layers past HEAD', () => {
+    const current = role({
+      layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c', 'd']
+    });
+    const next = reorderBaseEditorLayersImmutable(
+      current,
+      `${ITEM_ROW_PREFIX}a`,
+      `${ITEM_ROW_PREFIX}b`,
+      ['a'],
+      { placement: 'after' }
+    );
+    expect(next?.layerOrder).toEqual([HEAD_LAYER_ID, 'b', 'a', 'c', 'd']);
+    expect(next?.decorations.map((item) => item.id)).toEqual(['b', 'a', 'c', 'd']);
   });
 
   it('joins an ungrouped item into a target group', () => {
@@ -95,7 +109,6 @@ describe('editor layer drag', () => {
       { type: 'layer', id: 'b' },
       { type: 'layer', id: 'c' }
     ]);
-    expect(next?.groups[0].itemIds).toEqual(['a', 'b', 'c']);
   });
 
   it('moves a group header without flattening its members', () => {
@@ -121,9 +134,9 @@ describe('editor layer drag', () => {
     );
 
     expect(next?.decorations.map((item) => item.id)).toEqual(['c', 'd', 'a', 'b']);
-    expect(next?.groups.map((item) => item.itemIds)).toEqual([
-      ['a', 'b'],
-      ['c', 'd']
+    expect(next?.groups.map((item) => item.members)).toEqual([
+      [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }],
+      [{ type: 'layer', id: 'c' }, { type: 'layer', id: 'd' }]
     ]);
   });
 

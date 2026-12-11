@@ -33,10 +33,8 @@ function group(id: string, members: NonNullable<DecorationGroup['members']>, pat
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
     visible: true,
-    collapsed: false,
     ...patch
   };
 }
@@ -61,7 +59,7 @@ describe('layer list row models', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [],
-      headLayerIndex: 1
+      roleLayerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
 
     expect(rows.map((row) => row.rowId)).toEqual(['item:a', HEAD_ROW_ID, 'item:b']);
@@ -82,7 +80,7 @@ describe('layer list row models', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [child, parent],
-      headLayerIndex: 1
+      roleLayerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
 
     expect(rows.map((row) => `${row.type}:${row.group?.id ?? row.rowId}:${row.depth}`)).toEqual([
@@ -105,9 +103,10 @@ describe('layer list row models', () => {
         group('g1', [
           { type: 'layer', id: 'a' },
           { type: 'layer', id: 'b' }
-      ], { collapsed: true })
+        ])
       ],
-      headLayerIndex: 2
+      roleLayerOrder: ['a', 'b', HEAD_LAYER_ID],
+      collapsedGroupIds: new Set(['g1'])
     });
 
     expect(rows.map((row) => row.type)).toEqual(['group', 'head']);
@@ -122,7 +121,7 @@ describe('layer list row models', () => {
           { type: 'layer', id: 'b' }
         ])
       ],
-      headLayerIndex: 2
+      roleLayerOrder: ['a', 'b', HEAD_LAYER_ID]
     });
 
     const groupRow = rows.find((row) => row.type === 'group')!;
@@ -159,7 +158,7 @@ describe('layer list row models', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [],
-      headLayerIndex: 1
+      roleLayerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
     const virtualRows: VirtualLayerRow[] = [
       ...rows,
@@ -201,8 +200,9 @@ describe('layer list row models', () => {
   it('keeps adjacent reference images in order around a collapsed group and at stack edges', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b'), layer('c')],
-      groups: [group('g', [{ type: 'layer', id: 'b' }], { collapsed: true })],
-      headLayerIndex: 3
+      groups: [group('g', [{ type: 'layer', id: 'b' }])],
+      roleLayerOrder: ['a', 'b', 'c', HEAD_LAYER_ID],
+      collapsedGroupIds: new Set(['g'])
     });
     const images = ['top', 'one', 'two', 'bottom'].map(referenceImage);
     const merged = mergeReferenceImageRows(rows, images, [
@@ -223,7 +223,7 @@ describe('layer list row models', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [],
-      headLayerIndex: 1
+      roleLayerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
     const merged = mergeReferenceImageRows(rows, [referenceImage('ref')], [
       'b', HEAD_LAYER_ID, 'reference-image:ref', 'a'
@@ -237,7 +237,7 @@ describe('layer list row models', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [group('g', [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }])],
-      headLayerIndex: 2
+      roleLayerOrder: ['a', 'b', HEAD_LAYER_ID]
     });
     const merged = mergeReferenceImageRows(rows, [referenceImage('ref')], [
       'b', 'reference-image:ref', 'a', HEAD_LAYER_ID
@@ -249,13 +249,14 @@ describe('layer list row models', () => {
 
   it('orders multi-selected targets across 5,500 decorations and finds collapsed ancestor groups', () => {
     const decorations = Array.from({ length: 5500 }, (_, i) => layer(`d-${i + 1}`));
-    const g1 = { ...group('g1', [{ type: 'layer', id: 'd-2' }, { type: 'layer', id: 'd-3' }]), collapsed: false };
-    const g2Inner = { ...group('g2-inner', [{ type: 'layer', id: 'd-5400' }]), collapsed: true };
-    const g2Outer = { ...group('g2-outer', [{ type: 'group', id: 'g2-inner' }]), collapsed: true };
+    const g1 = group('g1', [{ type: 'layer', id: 'd-2' }, { type: 'layer', id: 'd-3' }]);
+    const g2Inner = group('g2-inner', [{ type: 'layer', id: 'd-5400' }]);
+    const g2Outer = group('g2-outer', [{ type: 'group', id: 'g2-inner' }]);
+    const collapsedGroupIds = new Set(['g2-inner', 'g2-outer']);
 
     const targets = orderedSelectionTargetsForScroll({
       decorations,
-      headLayerIndex: 1,
+      roleLayerOrder: [decorations[0].id, HEAD_LAYER_ID, ...decorations.slice(1).map((item) => item.id)],
       selectedIds: ['d-5400', HEAD_LAYER_ID, 'd-2'],
       selectedReferenceImageId: null
     });
@@ -266,7 +267,7 @@ describe('layer list row models', () => {
       { targetId: 'd-5400', rowId: 'item:d-5400' }
     ]);
 
-    expect(collapsedAncestorGroupIdsForLayer([g1, g2Inner, g2Outer], 'd-2')).toEqual([]);
-    expect(collapsedAncestorGroupIdsForLayer([g1, g2Inner, g2Outer], 'd-5400')).toEqual(['g2-inner', 'g2-outer']);
+    expect(collapsedAncestorGroupIdsForLayer([g1, g2Inner, g2Outer], 'd-2', collapsedGroupIds)).toEqual([]);
+    expect(collapsedAncestorGroupIdsForLayer([g1, g2Inner, g2Outer], 'd-5400', collapsedGroupIds)).toEqual(['g2-inner', 'g2-outer']);
   });
 });

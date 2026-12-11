@@ -9,10 +9,10 @@ function frozenRole() {
   const role = makeRoleDocument({
     positionRange: 60,
     decorations: [makeDecorationLayer('a'), makeDecorationLayer('b', { x: 10 }), makeDecorationLayer('c')],
-    groups: [makeDecorationGroup('g', { itemIds: ['a', 'b'] })]
+    groups: [makeDecorationGroup('g', { members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] })]
   });
   role.decorations.forEach(Object.freeze);
-  role.groups!.forEach(group => { Object.freeze(group.itemIds); Object.freeze(group); });
+  role.groups!.forEach(group => { Object.freeze(group.members); Object.freeze(group); });
   Object.freeze(role.decorations); Object.freeze(role.groups); Object.freeze(role);
   return role;
 }

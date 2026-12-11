@@ -26,14 +26,12 @@ function layer(id: string): DecorationLayer {
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>): DecorationGroup {
+function group(id: string, members: DecorationGroup['members']): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
@@ -46,7 +44,7 @@ function role(groups: DecorationGroup[]): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 1,
+    layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c'],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b'), layer('c')],
     groups,
@@ -132,7 +130,6 @@ describe('group tree utils', () => {
     const normalized = normalizeGroupsForRole(role(groups));
 
     expect(normalized.map((item) => item.id)).toEqual(['valid']);
-    expect(normalized[0].itemIds).toEqual(['a', 'b']);
     expect(normalized[0].members).toEqual([
       { type: 'layer', id: 'a' },
       { type: 'layer', id: 'b' }
@@ -140,7 +137,7 @@ describe('group tree utils', () => {
   });
 
   it('preserves mixed child/HEAD layer order and repeated child references without aliasing input', () => {
-    const child = { ...group('child', []), members: undefined, itemIds: ['b', 'a'] };
+    const child = group('child', [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]);
     const parent = group('parent', [
       { type: 'layer', id: 'c' },
       { type: 'group', id: 'child' },
@@ -150,43 +147,26 @@ describe('group tree utils', () => {
     ]);
     const [nextParent, nextChild] = normalizeGroupsForRole(role([parent, child]));
 
-    expect(nextParent.itemIds).toEqual(['c', 'b', 'a', HEAD_LAYER_ID, 'b', 'a']);
-    expect(nextParent.members).toEqual(parent.members!.slice(0, 4));
-    expect(nextChild.itemIds).toEqual(['b', 'a']);
+    expect(nextParent.members).toEqual(parent.members.slice(0, 4));
     expect(nextChild.members).toEqual([{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]);
     expect(nextParent.members).not.toBe(parent.members);
-    expect(nextParent.members![0]).not.toBe(parent.members![0]);
-    expect(nextParent.members![1]).not.toBe(nextParent.members![3]);
-    expect(nextChild.itemIds).not.toBe(child.itemIds);
-    nextParent.members![0].id = 'changed';
-    expect(parent.members![0].id).toBe('c');
+    expect(nextParent.members[0]).not.toBe(parent.members[0]);
+    expect(nextParent.members[1]).not.toBe(nextParent.members[3]);
+    nextParent.members[0].id = 'changed';
+    expect(parent.members[0].id).toBe('c');
   });
 
   it('keeps a descendant overlap when the parent direct layer was accepted first', () => {
     const child = group('child', [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
     const parent = group('parent', [{ type: 'layer', id: 'a' }, { type: 'group', id: 'child' }]);
     const [parentFirst] = normalizeGroupsForRole(role([parent, child]));
-    expect(parentFirst.itemIds).toEqual(['a', 'a', 'b']);
     expect(parentFirst.members).toEqual(parent.members);
 
     const [, childFirstParent] = normalizeGroupsForRole(role([child, parent]));
-    expect(childFirstParent.itemIds).toEqual(['a', 'b']);
     expect(childFirstParent.members).toEqual([{ type: 'group', id: 'child' }]);
   });
 
-  it('retains the sparse decoration ID-set semantics for malformed legacy data', () => {
-    const decorations = new Array<DecorationLayer>(3);
-    decorations[0] = layer('a');
-    decorations[2] = layer('b');
-    const legacy = { ...group('legacy', []), members: undefined, itemIds: ['a', undefined as unknown as string, 'b'] };
-    const result = normalizeGroupsForRole({ ...role([legacy]), decorations });
-
-    // The old map+Set passed a hole through as undefined, so an unsanitized
-    // legacy itemIds entry can match it. Do not silently change that fallback.
-    expect(result[0].itemIds).toEqual(legacy.itemIds);
-  });
-
-  it('removes bulk membership by both type and ID and updates nested legacy order', () => {
+  it('removes bulk membership by both type and ID without mutating input groups', () => {
     const groups = [
       group('child', [{ type: 'layer', id: 'a' }, { type: 'layer', id: HEAD_LAYER_ID }]),
       group('parent', [{ type: 'group', id: 'child' }, { type: 'layer', id: 'child' }, { type: 'layer', id: 'b' }]),
@@ -198,9 +178,10 @@ describe('group tree utils', () => {
       { type: 'layer', id: 'child' },
       { type: 'group', id: 'missing' }
     ], new Set(['kept']));
-    expect(next.map((value) => value.itemIds)).toEqual([[HEAD_LAYER_ID], [HEAD_LAYER_ID, 'b'], ['a', 'b']]);
+    expect(next[0].members).toEqual([{ type: 'layer', id: HEAD_LAYER_ID }]);
     expect(next[1].members).toEqual([{ type: 'group', id: 'child' }, { type: 'layer', id: 'b' }]);
-    expect(groups[0].itemIds).toEqual(['a', HEAD_LAYER_ID]);
+    expect(next[2].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
+    expect(groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: HEAD_LAYER_ID }]);
   });
 
   it('returns top-level members in role layer order', () => {

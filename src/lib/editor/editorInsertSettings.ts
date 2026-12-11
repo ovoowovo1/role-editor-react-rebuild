@@ -1,6 +1,6 @@
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { HEAD_ATOM, HEAD_LAYER_ID } from '../../constants/layers';
-import { atomsForRole, deriveRoleFromAtoms, getHeadLayerIndex } from './layerOrdering';
+import { atomsForRole, deriveRoleFromAtoms, normalizeLayerOrder } from './layerOrdering';
 import { clamp } from '../math';
 
 export type InsertDraftPlacement = 'top' | 'bottom' | 'after_index';
@@ -90,19 +90,30 @@ export function insertDecorations(role: RoleDocument, decorations: DecorationLay
     }
   }
 
-  const head = getHeadLayerIndex(role);
-  const virtualIndex = insertIndexForVirtualLength(previous.length + 1, settings);
-  const beforeHead = virtualIndex <= head;
+  const currentOrder = normalizeLayerOrder(role.layerOrder, previous);
+  const headPos = currentOrder.indexOf(HEAD_LAYER_ID);
+  if (headPos < 0 || currentOrder.length !== previous.length + 1) {
+    return insertViaAtoms(role, decorations, settings);
+  }
+  const virtualIndex = insertIndexForVirtualLength(currentOrder.length, settings);
+  const beforeHead = virtualIndex <= headPos;
   const insertIndex = beforeHead ? virtualIndex : virtualIndex - 1;
   const next = new Array<DecorationLayer>(previous.length + decorations.length);
   for (let index = 0; index < insertIndex; index++) next[index] = previous[index];
   for (let index = 0; index < decorations.length; index++) next[insertIndex + index] = decorations[index];
   for (let index = insertIndex; index < previous.length; index++) next[index + decorations.length] = previous[index];
 
+  const nextLayerOrder = new Array<string>(currentOrder.length + decorations.length);
+  for (let index = 0; index < virtualIndex; index++) nextLayerOrder[index] = currentOrder[index];
+  for (let index = 0; index < decorations.length; index++) nextLayerOrder[virtualIndex + index] = decorations[index].id;
+  for (let index = virtualIndex; index < currentOrder.length; index++) {
+    nextLayerOrder[index + decorations.length] = currentOrder[index];
+  }
+
   return {
     ...role,
     decorations: next,
-    headLayerIndex: head + (beforeHead ? decorations.length : 0),
+    layerOrder: nextLayerOrder,
     updatedAt: new Date().toISOString()
   };
 }

@@ -18,19 +18,27 @@ import {
   resolveRoleHistoryUndo
 } from '../lib/editor/editorHistoryCommands';
 import {
+  applyRoleHistoryPatch,
   createHistoryIdPool,
   makeRoleHistoryEntry
 } from '../lib/editor/editorRoleHistoryPatch';
+import {
+  applyDecorationTransformTarget,
+  applyTranslateDelta
+} from '../lib/editor/editorTransformUtils';
 import type { DecorationTransformTarget, HistoryIdPool, RoleHistoryEntry } from '../lib/editor/editorHistoryTypes';
+import type { RoleCollabBridge } from '../types/collab';
 import type { RoleDocument } from '../types/role';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import { usePendingTransformHistory } from './usePendingTransformHistory';
 
 export interface UseRoleHistoryControllerOptions {
   globalHistory: GlobalHistoryController;
+  collabBridge?: RoleCollabBridge;
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   setRoleDirect(nextRole: RoleDocument): void;
+  replaceCollapsedGroupIds(ids?: readonly string[]): void;
   stableSelectedIds: string[];
   selectedIdsRef: MutableRefObject<string[]>;
   setSelectedLayerIds: Dispatch<SetStateAction<string[]>>;
@@ -44,9 +52,11 @@ type RoleUpdater = (current: RoleDocument) => RoleDocument;
 
 export function useRoleHistoryController({
   globalHistory,
+  collabBridge,
   role,
   roleRef,
   setRoleDirect,
+  replaceCollapsedGroupIds,
   stableSelectedIds,
   selectedIdsRef,
   setSelectedLayerIds,
@@ -59,9 +69,22 @@ export function useRoleHistoryController({
 
   const recordRoleHistoryEntry = useCallback(
     (entry: RoleHistoryEntry) => {
+      if (collabBridge?.isActive()) {
+        const after = roleRef.current;
+        const before =
+          entry.kind === 'translate'
+            ? applyTranslateDelta(after, entry.ids, -entry.dx, -entry.dy)
+            : entry.kind === 'transform'
+              ? applyDecorationTransformTarget(after, entry.target)
+              : applyRoleHistoryPatch(after, entry.patch, 'before');
+        if (collabBridge.commitDiff(before, after)) {
+          globalHistory.push({ domain: 'role-crdt' });
+        }
+        return;
+      }
       globalHistory.push({ domain: 'role', entry });
     },
-    [globalHistory]
+    [collabBridge, globalHistory, roleRef]
   );
 
   const {
@@ -88,6 +111,13 @@ export function useRoleHistoryController({
 
   const commitRole = useCallback(
     (nextRole: RoleDocument, afterSelectionIds = selectedIdsRef.current) => {
+      if (collabBridge?.isActive()) {
+        if (!collabBridge.commitDiff(roleRef.current, nextRole)) return;
+        globalHistory.push({ domain: 'role-crdt' });
+        setRoleDirect(nextRole);
+        restoreHistorySelection(afterSelectionIds);
+        return;
+      }
       const entry = makeRoleHistoryEntry(
         roleRef.current,
         nextRole,
@@ -100,11 +130,17 @@ export function useRoleHistoryController({
       setRoleDirect(nextRole);
       restoreHistorySelection(afterSelectionIds);
     },
-    [recordRoleHistoryEntry, restoreHistorySelection, roleRef, selectedIdsRef, setRoleDirect]
+    [collabBridge, globalHistory, recordRoleHistoryEntry, restoreHistorySelection, roleRef, selectedIdsRef, setRoleDirect]
   );
 
   const commitRolePreservingSelection = useCallback(
     (nextRole: RoleDocument) => {
+      if (collabBridge?.isActive()) {
+        if (!collabBridge.commitDiff(roleRef.current, nextRole)) return;
+        globalHistory.push({ domain: 'role-crdt' });
+        setRoleDirect(nextRole);
+        return;
+      }
       const entry = makeRoleHistoryEntry(
         roleRef.current,
         nextRole,
@@ -116,7 +152,7 @@ export function useRoleHistoryController({
       recordRoleHistoryEntry(entry);
       setRoleDirect(nextRole);
     },
-    [recordRoleHistoryEntry, roleRef, setRoleDirect]
+    [collabBridge, globalHistory, recordRoleHistoryEntry, roleRef, setRoleDirect]
   );
 
   const commitRoleUpdate = useCallback(
@@ -165,17 +201,12 @@ export function useRoleHistoryController({
 
   const updateGroupRole = useCallback(
     (update: GroupRoleUpdate) => {
-      if (update.type === 'toggle-collapsed') {
-        if (!roleRef.current.groups?.some((group) => group.id === update.groupId)) return;
-        setRoleDirect(applyGroupMetadataUpdate(roleRef.current, update));
-        return;
-      }
       const nextRole = update.type === 'set-visibility'
         ? applyBaseGroupVisibilityUpdate(roleRef.current, update.groupId, update.visible)
         : applyGroupMetadataUpdate(roleRef.current, update);
       commitRolePreservingSelection(nextRole);
     },
-    [commitRolePreservingSelection, roleRef, setRoleDirect]
+    [commitRolePreservingSelection, roleRef]
   );
 
   const applyUndoEntry = useCallback(
@@ -202,17 +233,25 @@ export function useRoleHistoryController({
 
   const undo = useCallback(() => {
     globalHistory.undo((entry) => {
+      if (entry.domain === 'role-crdt') {
+        cancelPendingTransformHistory();
+        return collabBridge?.undo() ? entry : null;
+      }
       if (entry.domain !== 'role') return null;
       return { domain: 'role', entry: applyUndoEntry(entry.entry) };
     });
-  }, [applyUndoEntry, globalHistory]);
+  }, [applyUndoEntry, cancelPendingTransformHistory, collabBridge, globalHistory]);
 
   const redo = useCallback(() => {
     globalHistory.redo((entry) => {
+      if (entry.domain === 'role-crdt') {
+        cancelPendingTransformHistory();
+        return collabBridge?.redo() ? entry : null;
+      }
       if (entry.domain !== 'role') return null;
       return { domain: 'role', entry: applyRedoEntry(entry.entry) };
     });
-  }, [applyRedoEntry, globalHistory]);
+  }, [applyRedoEntry, cancelPendingTransformHistory, collabBridge, globalHistory]);
 
   const clearRedo = useCallback(() => {
     globalHistory.clearRedo();
@@ -231,14 +270,21 @@ export function useRoleHistoryController({
   ]);
 
   const importRole = useCallback(
-    (nextRole: RoleDocument) => {
+    (nextRole: RoleDocument, collapsedGroupIds?: readonly string[]) => {
       cancelTransient();
       selectedIdsRef.current = [];
       setSelectedLayerIds([]);
+      replaceCollapsedGroupIds(collapsedGroupIds);
+      if (collabBridge?.isActive()) {
+        collabBridge.replaceDocument(nextRole);
+        globalHistory.push({ domain: 'role-crdt' });
+        setRoleDirect(nextRole);
+        return;
+      }
       globalHistory.clear();
       setRoleDirect(nextRole);
     },
-    [cancelTransient, globalHistory, selectedIdsRef, setRoleDirect, setSelectedLayerIds]
+    [cancelTransient, collabBridge, globalHistory, replaceCollapsedGroupIds, selectedIdsRef, setRoleDirect, setSelectedLayerIds]
   );
 
   const beginTransient = useCallback(() => {

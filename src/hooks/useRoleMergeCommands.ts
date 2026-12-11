@@ -10,23 +10,33 @@ import {
 
 interface UseRoleMergeCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
+  collapsedGroupIdsRef: MutableRefObject<ReadonlySet<string>>;
   insertDraftSettings: InsertDraftSettings;
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
+  addCollapsedGroupIds(ids?: readonly string[]): void;
 }
 
 export function useRoleMergeCommands({
   roleRef,
+  collapsedGroupIdsRef,
   insertDraftSettings,
-  commitRole
+  commitRole,
+  addCollapsedGroupIds
 }: UseRoleMergeCommandsOptions) {
   const mergeImportedRole = useCallback(
-    (incoming: RoleDocument) => {
+    (incoming: RoleDocument, incomingCollapsedGroupIds?: readonly string[]) => {
       const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.mergeBatch);
-      const result = mergeImportedDecorationsIntoRole(roleRef.current, incoming, settings);
+      const result = mergeImportedDecorationsIntoRole(
+        roleRef.current,
+        incoming,
+        settings,
+        incomingCollapsedGroupIds ? new Set(incomingCollapsedGroupIds) : undefined
+      );
       if (!result) return;
+      addCollapsedGroupIds(result.collapsedGroupIds);
       commitRole(result.role, result.copiedIds);
     },
-    [commitRole, insertDraftSettings, roleRef]
+    [addCollapsedGroupIds, commitRole, insertDraftSettings, roleRef]
   );
 
   const insertDecorationBatch = useCallback(
@@ -51,10 +61,13 @@ export function useRoleMergeCommands({
         settings
       );
       if (!result) return { count: 0, groupId: null };
+      if (replaceGroupId && result.groupId && collapsedGroupIdsRef.current.has(replaceGroupId)) {
+        addCollapsedGroupIds([result.groupId]);
+      }
       commitRole(result.role, result.copiedIds);
       return { count: result.copiedIds.length, groupId: result.groupId };
     },
-    [commitRole, insertDraftSettings, roleRef]
+    [addCollapsedGroupIds, collapsedGroupIdsRef, commitRole, insertDraftSettings, roleRef]
   );
 
   return {

@@ -14,7 +14,6 @@ import {
   makeGroupMap,
   renameGroupInRole,
   setGroupVisibleInRole,
-  toggleGroupCollapsedInRole,
   ungroupInRole,
   ungroupedSelectedIds,
   type GroupMetadataUpdate
@@ -22,11 +21,9 @@ import {
 
 function groupedRole() {
   const child = makeDecorationGroup('child', {
-    itemIds: ['a', 'b'],
     members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
   });
   const parent = makeDecorationGroup('parent', {
-    itemIds: ['a', 'b'],
     members: [{ type: 'group', id: 'child' }]
   });
   return makeRoleDocument({
@@ -58,7 +55,6 @@ describe('editor group mutations', () => {
       groups: current.groups.map((group) => group.id === 'child'
         ? {
             ...group,
-            itemIds: ['a', 'b', 'c'],
             members: [
               { type: 'layer' as const, id: 'a' },
               { type: 'layer' as const, id: 'b' },
@@ -87,7 +83,11 @@ describe('editor group mutations', () => {
     createGroupFromSelection(role, ['b', 'a']);
 
     expect(role.groups).toHaveLength(1);
-    expect(role.groups[0]).toMatchObject({ name: 'Group 1', itemIds: ['a', 'b'], visible: true, collapsed: false });
+    expect(role.groups[0]).toMatchObject({
+      name: 'Group 1',
+      members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }],
+      visible: true
+    });
   });
 
   it('does not create a group when fewer than two valid ungrouped layers are selected', () => {
@@ -98,30 +98,28 @@ describe('editor group mutations', () => {
     expect(role.groups).toHaveLength(2);
   });
 
-  it('toggles collapse and renames only with non-empty trimmed names', () => {
+  it('renames only with non-empty trimmed names', () => {
     const role = groupedRole();
 
-    toggleGroupCollapsedInRole(role, 'child');
     renameGroupInRole(role, 'child', '  Details  ');
     renameGroupInRole(role, 'parent', '   ');
 
-    expect(role.groups.find((group) => group.id === 'child')).toMatchObject({ collapsed: true, name: 'Details' });
+    expect(role.groups.find((group) => group.id === 'child')).toMatchObject({ name: 'Details' });
     expect(role.groups.find((group) => group.id === 'parent')?.name).toBe('parent');
   });
 
-  it('shares decorations in sequential group metadata edits, preserving normalized output and the base history codec', () => {
+  it('shares decorations in sequential group metadata edits, preserving normalized output and history codec', () => {
     const before = syncGroups(groupedRole());
-    const collapse: GroupMetadataUpdate = { type: 'toggle-collapsed', groupId: 'parent' };
-    const rename: GroupMetadataUpdate = { type: 'rename', groupId: 'child', name: '  Details  ' };
-    const collapsed = applyGroupMetadataUpdate(before, collapse);
-    const renamed = applyGroupMetadataUpdate(collapsed, rename);
-    expect(renamed.groups[0].collapsed).toBe(true);
-    expect(renamed.groups[1].name).toBe('Details');
+    const renameChild: GroupMetadataUpdate = { type: 'rename', groupId: 'child', name: '  Details  ' };
+    const renameParent: GroupMetadataUpdate = { type: 'rename', groupId: 'parent', name: 'Outer' };
+    const renamedChild = applyGroupMetadataUpdate(before, renameChild);
+    const renamedBoth = applyGroupMetadataUpdate(renamedChild, renameParent);
+    expect(renamedBoth.groups[0].name).toBe('Outer');
+    expect(renamedBoth.groups[1].name).toBe('Details');
 
-    for (const [current, next, operation] of [[before, collapsed, collapse], [collapsed, renamed, rename]] as const) {
+    for (const [current, next, operation] of [[before, renamedChild, renameChild], [renamedChild, renamedBoth, renameParent]] as const) {
       const oldDraft = cloneRole(current);
-      if (operation.type === 'toggle-collapsed') toggleGroupCollapsedInRole(oldDraft, operation.groupId);
-      else renameGroupInRole(oldDraft, operation.groupId, operation.name);
+      renameGroupInRole(oldDraft, operation.groupId, operation.name);
       const old = { ...syncGroups(touch(oldDraft)), updatedAt: next.updatedAt };
       expect(next).toEqual(old);
       expect(next.decorations).toBe(current.decorations);
@@ -150,28 +148,29 @@ describe('editor group mutations', () => {
     }
   });
 
-  it('preserves the history no-op boundary and legacy group normalization', () => {
+  it('preserves the history no-op boundary and group member sanitization', () => {
     const before = syncGroups(groupedRole());
     for (const update of [
       { type: 'rename', groupId: 'child', name: '  ' },
       { type: 'rename', groupId: 'child', name: 'child' },
-      { type: 'toggle-collapsed', groupId: 'missing' }
+      { type: 'rename', groupId: 'missing', name: 'Ignored' }
     ] as const) {
       const after = applyGroupMetadataUpdate(before, update);
       expect(sameRole(before, after)).toBe(true);
       expect(makeRoleHistoryEntry(before, after, undefined, undefined, createHistoryIdPool())).toBeNull();
     }
 
-    const legacy = makeRoleDocument({
+    const dirty = makeRoleDocument({
       decorations: ['', 'a', 'b'].map((id) => makeDecorationLayer(id)),
-      groups: [makeDecorationGroup('legacy', { members: undefined, itemIds: ['', 'a', 'b'] })]
+      groups: [makeDecorationGroup('dirty', {
+        members: [{ type: 'layer', id: '' }, { type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
+      })]
     });
-    const oldDraft = cloneRole(legacy);
-    renameGroupInRole(oldDraft, 'legacy', 'Legacy');
-    const afterLegacy = applyGroupMetadataUpdate(legacy, { type: 'rename', groupId: 'legacy', name: 'Legacy' });
-    expect(afterLegacy).toEqual({ ...syncGroups(touch(oldDraft)), updatedAt: afterLegacy.updatedAt });
-    expect(afterLegacy.groups[0].itemIds).toEqual(['a', 'b']);
-    expect(afterLegacy.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
+    const oldDraft = cloneRole(dirty);
+    renameGroupInRole(oldDraft, 'dirty', 'Cleaned');
+    const afterDirty = applyGroupMetadataUpdate(dirty, { type: 'rename', groupId: 'dirty', name: 'Cleaned' });
+    expect(afterDirty).toEqual({ ...syncGroups(touch(oldDraft)), updatedAt: afterDirty.updatedAt });
+    expect(afterDirty.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
   });
 
   it('updates visibility recursively for nested groups and their layers', () => {

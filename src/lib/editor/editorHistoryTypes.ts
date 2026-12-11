@@ -64,7 +64,7 @@ export interface RoleHistoryPatch {
   parts?: HistoryValueChange<RoleParts>;
   partFrames?: HistoryValueChange<RolePartFrames>;
   partScales?: HistoryValueChange<RolePartScales>;
-  headLayerIndex?: HistoryValueChange<number>;
+  layerOrder?: HistoryValueChange<Uint32Array>;
   updatedAt?: HistoryValueChange<string>;
   headLayer: Partial<{
     [K in keyof HeadLayerTransform]: HistoryValueChange<HeadLayerTransform[K]>;
@@ -105,13 +105,10 @@ export type LocalHistoryEntry = RoleHistoryEntry;
 
 export type GlobalHistoryEntry =
   | { domain: 'role'; entry: RoleHistoryEntry }
+  | { domain: 'role-crdt' }
   | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot }
   | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
   | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft };
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
 
 function sameRecord<T, K extends keyof T>(a: T, b: T, keys: readonly K[]): boolean {
   return keys.every((key) => a[key] === b[key]);
@@ -133,8 +130,8 @@ function sameDecoration(a: DecorationLayer, b: DecorationLayer): boolean {
 }
 
 function sameGroup(a: DecorationGroup, b: DecorationGroup): boolean {
-  return a.id === b.id && a.name === b.name && a.visible === b.visible && a.collapsed === b.collapsed
-    && sameStringArray(a.itemIds, b.itemIds) && sameMembers(a.members, b.members);
+  return a.id === b.id && a.name === b.name && a.visible === b.visible
+    && sameMembers(a.members, b.members);
 }
 
 function sameHead(a: RoleDocument['headLayer'], b: RoleDocument['headLayer']): boolean {
@@ -153,11 +150,20 @@ function sameScales(a: RoleDocument['partScales'], b: RoleDocument['partScales']
   return sameRecord(a, b, ['head', 'hand', 'foot', 'cape']);
 }
 
+function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
 /** Compares persisted role fields while intentionally ignoring updatedAt. */
 export function sameRole(a: RoleDocument, b: RoleDocument): boolean {
   if (a === b) return true;
   if (a.schemaVersion !== b.schemaVersion || a.name !== b.name || a.camp !== b.camp || a.gender !== b.gender) return false;
-  if (a.positionRange !== b.positionRange || a.headLayerIndex !== b.headLayerIndex) return false;
+  if (a.positionRange !== b.positionRange || !sameStringArray(a.layerOrder, b.layerOrder)) return false;
   if (!sameParts(a.parts, b.parts) || !sameFrames(a.partFrames, b.partFrames) || !sameScales(a.partScales, b.partScales)) return false;
   if (!sameHead(a.headLayer, b.headLayer)) return false;
   if (a.decorations.length !== b.decorations.length || !a.decorations.every((item, index) => sameDecoration(item, b.decorations[index]))) return false;

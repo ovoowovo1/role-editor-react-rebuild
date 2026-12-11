@@ -182,13 +182,6 @@ export function positionRange(role: RoleDocument): number {
   return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_POSITION_RANGE) : DEFAULT_POSITION_RANGE;
 }
 
-export function clampedHeadLayerIndex(role: RoleDocument): number {
-  const raw = role.headLayerIndex;
-  const n = typeof raw === 'number' ? raw : Number(raw);
-  const index = Number.isFinite(n) ? Math.round(n) : role.decorations.length;
-  return Math.max(0, Math.min(role.decorations.length, index));
-}
-
 export function sameChildOrder<T>(a: readonly T[], b: readonly T[]): boolean {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {

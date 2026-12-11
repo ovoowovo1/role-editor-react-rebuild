@@ -7,6 +7,7 @@ import type {
   PinOutlineDraftChangeOptions,
   PinOutlineInteractionMode
 } from '../../types/pinOutline';
+import type { CollabCursorPoint } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { beginReferenceImageDrag } from './dragInteractions';
@@ -51,6 +52,7 @@ interface StageRuntimeControllerOptions {
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
 export function useStageRuntimeController({
@@ -79,7 +81,8 @@ export function useStageRuntimeController({
   onSelectMultipleDecorations,
   onClearSelection,
   onBrushFillMaskChange,
-  onPinOutlineDraftChange
+  onPinOutlineDraftChange,
+  onCollabCursorMove
 }: StageRuntimeControllerOptions) {
   const appRef = useRef<Application | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -102,7 +105,8 @@ export function useStageRuntimeController({
     onSelectMultipleDecorations,
     onClearSelection,
     onBrushFillMaskChange,
-    onPinOutlineDraftChange
+    onPinOutlineDraftChange,
+    onCollabCursorMove
   });
   const brushFillRef = useRef<BrushFillState>({
     active: brushFillActive,
@@ -144,7 +148,8 @@ export function useStageRuntimeController({
       onSelectMultipleDecorations,
       onClearSelection,
       onBrushFillMaskChange,
-      onPinOutlineDraftChange
+      onPinOutlineDraftChange,
+      onCollabCursorMove
     };
     brushFillRef.current = {
       active: brushFillActive,

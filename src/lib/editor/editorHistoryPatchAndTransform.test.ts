@@ -40,18 +40,18 @@ function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLaye
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>): DecorationGroup {
+function group(id: string, members: DecorationGroup['members']): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
 function role(patch: Partial<RoleDocument> = {}): RoleDocument {
+  const decorations = patch.decorations ?? [layer('a'), layer('b'), layer('c')];
+  const defaultOrder = [...decorations.slice(0, 2).map((item) => item.id), HEAD_LAYER_ID, ...decorations.slice(2).map((item) => item.id)];
   return {
     schemaVersion: 1,
     name: 'role',
@@ -60,9 +60,9 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 2,
+    layerOrder: patch.layerOrder ?? defaultOrder,
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
-    decorations: [layer('a'), layer('b'), layer('c')],
+    decorations,
     groups: [],
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...patch
@@ -83,7 +83,7 @@ describe('editor transform history', () => {
     expect(sameRole(before, { ...before, partScales: { ...before.partScales, cape: 2 } })).toBe(false);
     expect(sameRole(before, { ...before, headLayer: { ...before.headLayer, opacity: 0.5 } })).toBe(false);
     expect(sameRole(before, { ...before, decorations: [layer('a'), layer('c')] })).toBe(false);
-    expect(sameRole(before, { ...before, groups: [{ id: 'g', name: 'g', itemIds: ['a'], visible: true, collapsed: false }] })).toBe(false);
+    expect(sameRole(before, { ...before, groups: [{ id: 'g', name: 'g', members: [{ type: 'layer', id: 'a' }], visible: true }] })).toBe(false);
   });
 
   it('applies translation only to real selected decoration ids', () => {
@@ -122,7 +122,7 @@ describe('editor transform history', () => {
     const next = removeSelectedDecos(current, ['a']);
 
     expect(next?.decorations.map((item) => item.id)).toEqual(['b', 'c']);
-    expect(next?.headLayerIndex).toBe(1);
+    expect(next?.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'c']);
     expect(next?.groups).toEqual([]);
     expect(removeSelectedDecos(current, [HEAD_LAYER_ID])).toBeNull();
   });
@@ -177,14 +177,14 @@ describe('editor transform history', () => {
   it('round-trips visibility, head, scalar, structural, and group changes through a patch', () => {
     const before = role({
       name: 'before',
-      headLayerIndex: 1,
+      layerOrder: ['a', HEAD_LAYER_ID, 'b'],
       headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
       decorations: [layer('a'), layer('b')],
       groups: [group('parent', [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }])]
     });
     const after = role({
       name: 'after',
-      headLayerIndex: 0,
+      layerOrder: [HEAD_LAYER_ID, 'b', 'c'],
       headLayer: { x: 3, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: false, opacity: 1 },
       decorations: [layer('b', { x: 8 }), layer('c', { visible: false })],
       groups: [group('parent', [{ type: 'layer', id: 'b' }]), group('child', [{ type: 'layer', id: 'c' }])]

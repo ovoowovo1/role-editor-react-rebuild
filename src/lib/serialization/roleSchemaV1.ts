@@ -2,7 +2,8 @@ import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } f
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import type { BodyPartTab, DecorationLayer, GenderCode, HeadLayerTransform, PartOption, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
 import { createId, safeNumber } from '../math';
-import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
+import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../editor/layerOrdering';
+import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees, rememberLegacyDecorationRotation } from './roleSerializationLegacy';
 import { asArray, asRecord, asString, readProperty } from './rawInput';
@@ -107,7 +108,10 @@ export function normalizeGender(value: unknown, fallback: GenderCode = 'male'): 
   return fallback;
 }
 
-export function normalizeRoleDocument(rawRole: unknown, envelope?: unknown): RoleDocument {
+export function normalizeRoleDocumentWithMeta(
+  rawRole: unknown,
+  envelope?: unknown
+): { role: RoleDocument; collapsedGroupIds: string[] } {
   const roleRecord = asRecord(rawRole) ?? {};
   const envelopeRecord = asRecord(envelope);
   const rawCamp = readProperty(roleRecord, 'camp');
@@ -124,11 +128,26 @@ export function normalizeRoleDocument(rawRole: unknown, envelope?: unknown): Rol
     partScales[tab] = sanitizePartScale(partScales[tab], resolved.scale);
   });
 
-  const decorations = Array.isArray(readProperty(roleRecord, 'decorations'))
+  const rawDecorations = Array.isArray(readProperty(roleRecord, 'decorations'))
     ? asArray(readProperty(roleRecord, 'decorations')).map((item, index) => normalizeDecoration(item, index))
     : [];
   const headLayer = readHeadLayer(readProperty(roleRecord, 'headLayer'), partScales.head);
-  const headLayerIndex = normalizeHeadLayerIndex(readProperty(roleRecord, 'headLayerIndex'), decorations.length, decorations.length);
+  const rawLayerOrder = readProperty(roleRecord, 'layerOrder');
+  let layerOrder: string[];
+  let decorations: DecorationLayer[];
+  if (Array.isArray(rawLayerOrder)) {
+    const stringOrder = rawLayerOrder.filter((item): item is string => typeof item === 'string');
+    layerOrder = normalizeLayerOrder(stringOrder, rawDecorations);
+    decorations = syncDecorationsWithLayerOrder(rawDecorations, layerOrder);
+  } else {
+    const headLayerIndex = normalizeHeadLayerIndex(
+      readProperty(roleRecord, 'headLayerIndex'),
+      rawDecorations.length,
+      rawDecorations.length
+    );
+    layerOrder = buildLayerOrder(rawDecorations, headLayerIndex);
+    decorations = rawDecorations;
+  }
   const prRaw = readProperty(roleRecord, 'positionRange');
   const prNum = typeof prRaw === 'number' ? prRaw : typeof prRaw === 'string' ? Number(prRaw) : NaN;
   const positionRange = Number.isFinite(prNum) && prNum > 0
@@ -145,7 +164,7 @@ export function normalizeRoleDocument(rawRole: unknown, envelope?: unknown): Rol
     parts,
     partFrames,
     partScales,
-    headLayerIndex,
+    layerOrder,
     headLayer,
     positionRange,
     decorations,
@@ -153,8 +172,20 @@ export function normalizeRoleDocument(rawRole: unknown, envelope?: unknown): Rol
     updatedAt: new Date().toISOString()
   };
 
+  const { groups, collapsedGroupIds } = normalizeLegacyDecoGroupsWithCollapsed(
+    readProperty(roleRecord, 'groups') ?? readProperty(envelopeRecord, 'decoGroups'),
+    roleWithoutGroups
+  );
+
   return {
-    ...roleWithoutGroups,
-    groups: normalizeLegacyDecoGroups(readProperty(roleRecord, 'groups') ?? readProperty(envelopeRecord, 'decoGroups'), roleWithoutGroups)
+    role: {
+      ...roleWithoutGroups,
+      groups
+    },
+    collapsedGroupIds
   };
+}
+
+export function normalizeRoleDocument(rawRole: unknown, envelope?: unknown): RoleDocument {
+  return normalizeRoleDocumentWithMeta(rawRole, envelope).role;
 }

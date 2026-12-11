@@ -1,4 +1,16 @@
 import { expect, it, vi } from 'vitest';
+
+vi.mock('cloudflare:workers', () => ({
+  DurableObject: class DurableObject<E = unknown> {
+    ctx: unknown;
+    env: E;
+    constructor(ctx: unknown, env: E) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  }
+}));
+
 import handler from './index';
 
 it('returns an empty list for unknown camps without opening Hyperdrive', async () => {

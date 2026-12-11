@@ -46,8 +46,7 @@ export function colorBlockToRole(preset: ColorBlockPreset, baseRole: RoleDocumen
         id: createId('group'),
         name: preset.label,
         visible: true,
-        collapsed: false,
-        itemIds: decorations.map((item) => item.id)
+        members: decorations.map((item) => ({ type: 'layer', id: item.id }))
       }
     ]
     : [];

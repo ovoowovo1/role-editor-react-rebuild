@@ -282,10 +282,11 @@ export function canJoinTargetGroup(
   activeRowId: string,
   target: DraggableTarget,
   groups: DecorationGroup[],
-  queries?: LayerDragGroupQueries
+  queries?: LayerDragGroupQueries,
+  collapsedGroupIds?: ReadonlySet<string>
 ): boolean {
   if (isReferenceImageRowId(activeRowId)) return false;
-  if (!target.row.group || target.row.group.collapsed) return false;
+  if (!target.row.group || target.row.collapsed || collapsedGroupIds?.has(target.row.group.id)) return false;
   if (target.row.type !== 'group' && !target.row.grouped) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
@@ -305,10 +306,11 @@ export function canJoinGroupId(
   groupId: string,
   groups: DecorationGroup[],
   allowExistingLayer = false,
-  queries?: LayerDragGroupQueries
+  queries?: LayerDragGroupQueries,
+  collapsedGroupIds?: ReadonlySet<string>
 ): boolean {
   const targetGroup = queries ? queries.group(groupId) : groups.find((group) => group.id === groupId);
-  if (!targetGroup || targetGroup.collapsed) return false;
+  if (!targetGroup || collapsedGroupIds?.has(targetGroup.id)) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
     return targetGroup.id !== activeGroupId && !(queries
@@ -334,7 +336,8 @@ export function dropStateForTarget(
   canJoinGroup: boolean,
   activeRowId: string | undefined,
   groups: DecorationGroup[],
-  queries?: LayerDragGroupQueries
+  queries?: LayerDragGroupQueries,
+  collapsedGroupIds?: ReadonlySet<string>
 ): Pick<LayerDragState, 'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'> {
   if (target.row.type === 'reference-image') {
     const yInRow = virtualY - target.top;
@@ -362,7 +365,7 @@ export function dropStateForTarget(
       const parent = placement && (queries
         ? queries.parentGroup(target.row.group.id)
         : directParentGroup(groups, { type: 'group', id: target.row.group.id }));
-      if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries)) {
+      if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries, collapsedGroupIds)) {
         return {
           overRowId: target.rowId,
           intent: 'join-group',

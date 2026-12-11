@@ -1,5 +1,5 @@
 import type { GenderCode, ImportResult } from '../../types/role';
-import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
+import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 
 interface LegacyCampGender {
   camp: string;
@@ -45,11 +45,13 @@ export function applyLegacyPayloadMetadata(result: ImportResult, payload: unknow
     readPath(payload, ['decoGroups']) ??
     readPath(payload, ['data', 'decoGroups']) ??
     readPath(payload, ['data', 'cr', 'decoGroups']);
-  const groups = normalizeLegacyDecoGroups(rawGroups, result.role);
+  const { groups, collapsedGroupIds } = normalizeLegacyDecoGroupsWithCollapsed(rawGroups, result.role);
   const campGender = getLegacyCampGender(payload);
+  const nextCollapsedGroupIds = groups.length ? collapsedGroupIds : result.collapsedGroupIds;
 
   return {
     ...result,
+    ...(nextCollapsedGroupIds?.length ? { collapsedGroupIds: nextCollapsedGroupIds } : {}),
     role: {
       ...result.role,
       ...(campGender ? { camp: campGender.camp, gender: campGender.gender } : {}),

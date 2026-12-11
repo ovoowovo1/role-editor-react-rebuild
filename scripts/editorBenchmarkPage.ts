@@ -1,3 +1,4 @@
+import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { createDefaultRole, partOptions } from '../src/mock/options';
 import { cloneRole, syncGroups, touch } from '../src/lib/editor/editorRoleUtils';
 import { applyTransformUpdate } from '../src/lib/editor/editorTransformUpdates';
@@ -45,8 +46,8 @@ function fixture(count: number): RoleDocument {
     x: (i % 20) * 2 - 20, y: (Math.floor(i / 20) % 20) * 2 - 20,
     scaleX: .2, scaleY: .2, rotation: 0, visible: true, opacity: 1
   }));
-  role.groups = [{ id: 'bench-group', name: 'Benchmark group', itemIds: role.decorations.slice(0, 20).map(d => d.id), visible: true, collapsed: false }];
-  role.headLayerIndex = count;
+  role.groups = [{ id: 'bench-group', name: 'Benchmark group', members: role.decorations.slice(0, 20).map(d => ({ type: 'layer' as const, id: d.id })), visible: true }];
+  role.layerOrder = [...role.decorations.map(d => d.id), HEAD_LAYER_ID];
   return role;
 }
 

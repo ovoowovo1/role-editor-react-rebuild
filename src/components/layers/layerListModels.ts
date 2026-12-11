@@ -2,6 +2,7 @@ import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '.
 import type { DecorationGroup, DecorationLayer } from '../../types/role';
 import { referenceImageLayerToken, type ReferenceImageLayer } from '../../types/referenceImage';
 import { createGroupTreeIndex, directParentGroup } from '../../lib/editor/groupTree';
+import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
 
 interface VirtualLayerModel {
   id: string;
@@ -20,6 +21,7 @@ export interface LayerRowModel {
   grouped?: boolean;
   depth: number;
   selected: boolean;
+  collapsed?: boolean;
   itemCount?: number;
   descendantIds?: readonly string[];
   referenceImage?: Pick<ReferenceImageLayer, 'id' | 'src' | 'name' | 'visible'>;
@@ -37,37 +39,39 @@ function itemRowId(itemId: string): string {
   return `${ITEM_ROW_PREFIX}${itemId}`;
 }
 
-function clampHeadLayerIndex(headLayerIndex: number | undefined, decorationCount: number): number {
-  const n = typeof headLayerIndex === 'number' ? headLayerIndex : decorationCount;
-  if (!Number.isFinite(n)) return decorationCount;
-  return Math.max(0, Math.min(decorationCount, Math.round(n)));
-}
+const EMPTY_COLLAPSED_GROUP_IDS: ReadonlySet<string> = new Set();
 
 export function buildLayerRowModels({
   decorations,
   groups,
-  headLayerIndex
+  roleLayerOrder,
+  collapsedGroupIds = EMPTY_COLLAPSED_GROUP_IDS
 }: {
   decorations: readonly DecorationLayer[];
   groups: DecorationGroup[];
-  headLayerIndex: number;
+  roleLayerOrder?: readonly string[];
+  collapsedGroupIds?: ReadonlySet<string>;
 }): LayerRowModel[] {
-  const normalizedHeadIndex = clampHeadLayerIndex(headLayerIndex, decorations.length);
+  const normalizedOrder = normalizeLayerOrder(roleLayerOrder, decorations);
+  const decosById = new Map<string, DecorationLayer[]>();
+  for (let index = 0; index < decorations.length; index += 1) {
+    const deco = decorations[index];
+    const bucket = decosById.get(deco.id);
+    if (bucket) bucket.push(deco);
+    else decosById.set(deco.id, [deco]);
+  }
 
   const virtualLayers: VirtualLayerModel[] = [];
-
-  // Track HEAD_LAYER_ID insertion during the first pass to avoid the .some() scan.
-  let headLayerAdded = false;
-  decorations.forEach((deco, decorationIndex) => {
-    if (decorationIndex === normalizedHeadIndex) {
+  for (let index = 0; index < normalizedOrder.length; index += 1) {
+    const id = normalizedOrder[index];
+    if (id === HEAD_LAYER_ID) {
       virtualLayers.push({ id: HEAD_LAYER_ID, rowId: HEAD_ROW_ID, type: 'head' });
-      headLayerAdded = true;
+      continue;
     }
-    virtualLayers.push({ id: deco.id, rowId: itemRowId(deco.id), type: 'item', deco });
-  });
-
-  if (!headLayerAdded) {
-    virtualLayers.push({ id: HEAD_LAYER_ID, rowId: HEAD_ROW_ID, type: 'head' });
+    const deco = decosById.get(id)?.shift();
+    if (deco) {
+      virtualLayers.push({ id: deco.id, rowId: itemRowId(deco.id), type: 'item', deco });
+    }
   }
 
   const groupTree = createGroupTreeIndex(groups);
@@ -133,6 +137,7 @@ export function buildLayerRowModels({
     if (renderedGroupIds.has(group.id)) return;
     renderedGroupIds.add(group.id);
     const descendants = groupTree.descendantLayerIds(group.id);
+    const isCollapsed = collapsedGroupIds.has(group.id);
     models.push({
       key: group.id,
       rowId: groupRowId(group.id),
@@ -141,11 +146,12 @@ export function buildLayerRowModels({
       grouped: depth > 0,
       depth,
       selected: false,
+      collapsed: isCollapsed,
       itemCount: descendants.length,
       descendantIds: descendants
     });
 
-    if (group.collapsed) return;
+    if (isCollapsed) return;
     const orderedMembers = groupTree.members(group)
       .map((member, index) => ({ member, index }))
       .sort((left, right) => {
@@ -324,12 +330,12 @@ export interface ScrollTargetEntry {
  */
 export function orderedSelectionTargetsForScroll({
   decorations,
-  headLayerIndex,
+  roleLayerOrder,
   selectedIds,
   selectedReferenceImageId
 }: {
   decorations: readonly Pick<DecorationLayer, 'id'>[];
-  headLayerIndex: number;
+  roleLayerOrder?: readonly string[];
   selectedIds: readonly string[];
   selectedReferenceImageId?: string | null;
 }): ScrollTargetEntry[] {
@@ -340,25 +346,17 @@ export function orderedSelectionTargetsForScroll({
   if (!selectedIds.length) return [];
 
   const selectedSet = new Set(selectedIds);
-  const normalizedHeadIndex = Math.max(0, Math.min(decorations.length, headLayerIndex));
+  const normalizedOrder = normalizeLayerOrder(roleLayerOrder, decorations);
   const targets: ScrollTargetEntry[] = [];
-  let headAdded = false;
 
-  for (let i = 0; i < decorations.length; i += 1) {
-    if (i === normalizedHeadIndex) {
-      headAdded = true;
-      if (selectedSet.has(HEAD_LAYER_ID)) {
-        targets.push({ targetId: HEAD_LAYER_ID, rowId: HEAD_ROW_ID });
-      }
-    }
-    const id = decorations[i].id;
-    if (selectedSet.has(id)) {
+  for (let i = 0; i < normalizedOrder.length; i += 1) {
+    const id = normalizedOrder[i];
+    if (!selectedSet.has(id)) continue;
+    if (id === HEAD_LAYER_ID) {
+      targets.push({ targetId: HEAD_LAYER_ID, rowId: HEAD_ROW_ID });
+    } else {
       targets.push({ targetId: id, rowId: itemRowId(id) });
     }
-  }
-
-  if (!headAdded && selectedSet.has(HEAD_LAYER_ID)) {
-    targets.push({ targetId: HEAD_LAYER_ID, rowId: HEAD_ROW_ID });
   }
 
   return targets;
@@ -370,14 +368,15 @@ export function orderedSelectionTargetsForScroll({
  */
 export function collapsedAncestorGroupIdsForLayer(
   groups: DecorationGroup[],
-  layerId: string
+  layerId: string,
+  collapsedGroupIds: ReadonlySet<string> = EMPTY_COLLAPSED_GROUP_IDS
 ): string[] {
   const collapsedIds: string[] = [];
   const seen = new Set<string>();
   let parent = directParentGroup(groups, { type: 'layer', id: layerId });
   while (parent && !seen.has(parent.id)) {
     seen.add(parent.id);
-    if (parent.collapsed) collapsedIds.push(parent.id);
+    if (collapsedGroupIds.has(parent.id)) collapsedIds.push(parent.id);
     parent = directParentGroup(groups, { type: 'group', id: parent.id });
   }
   return collapsedIds;

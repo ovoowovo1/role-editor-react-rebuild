@@ -22,10 +22,8 @@ function group(id: string, members: NonNullable<DecorationGroup['members']>, pat
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
     visible: true,
-    collapsed: false,
     ...patch
   };
 }
@@ -187,7 +185,8 @@ describe('layer list virtualization helpers', () => {
       { type: 'layer', id: 'child-member' }
     ]);
     const grandchild = group('grandchild', [{ type: 'layer', id: 'leaf' }]);
-    const closed = group('closed', [{ type: 'layer', id: 'hidden' }], { collapsed: true });
+    const closed = group('closed', [{ type: 'layer', id: 'hidden' }]);
+    const collapsedGroupIds = new Set(['closed']);
     const groups = [root, child, grandchild, closed];
     const queries = createLayerDragGroupQueries(groups);
     const layout = buildVirtualItems([
@@ -195,18 +194,18 @@ describe('layer list virtualization helpers', () => {
       { ...groupRow(child), grouped: true, depth: 1 },
       { ...groupRow(grandchild), grouped: true, depth: 2 },
       itemRow('leaf', grandchild),
-      groupRow(closed),
+      { ...groupRow(closed), collapsed: true },
       itemRow('outside')
     ], 0, 999, 0);
 
     for (const active of ['group:root', 'group:child', 'group:grandchild', 'item:outside', 'item:leaf', 'reference-image:ref']) {
       for (const target of layout.draggableTargets) {
-        const expectedJoin = canJoinTargetGroup(active, target, groups);
-        expect(canJoinTargetGroup(active, target, groups, queries)).toBe(expectedJoin);
+        const expectedJoin = canJoinTargetGroup(active, target, groups, undefined, collapsedGroupIds);
+        expect(canJoinTargetGroup(active, target, groups, queries, collapsedGroupIds)).toBe(expectedJoin);
         for (const y of [target.top + 1, target.center, target.bottom - 1]) {
           for (const mode of ['pointer', 'keyboard'] as const) {
-            expect(dropStateForTarget(target, y, mode, expectedJoin, active, groups, queries))
-              .toEqual(dropStateForTarget(target, y, mode, expectedJoin, active, groups));
+            expect(dropStateForTarget(target, y, mode, expectedJoin, active, groups, queries, collapsedGroupIds))
+              .toEqual(dropStateForTarget(target, y, mode, expectedJoin, active, groups, undefined, collapsedGroupIds));
           }
         }
       }

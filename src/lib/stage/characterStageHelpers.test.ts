@@ -9,7 +9,6 @@ import {
   actorSceneKey,
   appendBrushPoint,
   brushFillPoints,
-  clampedHeadLayerIndex,
   committedBrushFillMask,
   decorationDisplayKey,
   decorationTransformKey,
@@ -110,18 +109,10 @@ describe('character stage helpers', () => {
     expect(dragAnchorPosition(6, 8, 0, 0, 5)).toEqual({ x: 3, y: 4 });
   });
 
-  it('clamps head layer index and compares child order by identity', () => {
+  it('compares child order by identity', () => {
     const a = {};
     const b = {};
 
-    expect(clampedHeadLayerIndex(makeRoleDocument({
-      headLayerIndex: 99,
-      decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')]
-    }))).toBe(2);
-    expect(clampedHeadLayerIndex(makeRoleDocument({
-      headLayerIndex: '1.7' as unknown as number,
-      decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')]
-    }))).toBe(2);
     expect(sameChildOrder([a, b], [a, b])).toBe(true);
     expect(sameChildOrder([a, b], [b, a])).toBe(false);
   });

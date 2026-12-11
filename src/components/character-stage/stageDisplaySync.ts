@@ -4,8 +4,10 @@ import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
+import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform } from './actorVisuals';
+import { drawCollabPresenceOverlay } from './collabPresenceOverlay';
 import {
   setDecorationInteractionEnabled,
   isDecorationDisplaySyncCurrent,
@@ -47,6 +49,7 @@ interface StageDisplaySyncOptions {
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
+  remotePeers?: readonly RemotePeerPresence[];
   referenceImageOptions: ReferenceImageOptions;
   sceneVersion: number;
   appRef: MutableRefObject<Application | null>;
@@ -82,6 +85,7 @@ export function useStageDisplaySync({
   headGlowAlwaysOn,
   referenceImages,
   layerOrder,
+  remotePeers = [],
   referenceImageOptions,
   sceneVersion,
   appRef,
@@ -250,5 +254,12 @@ export function useStageDisplaySync({
     if (!scene) return;
     syncDisguiseChildOrder(scene, role, layerOrder);
     requestStageRender(appRef.current);
-  }, [appRef, dragRef, layerOrder, referenceImages, role.decorations, role.headLayerIndex, sceneRef, sceneVersion]);
+  }, [appRef, dragRef, layerOrder, referenceImages, role.decorations, role.layerOrder, sceneRef, sceneVersion]);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    drawCollabPresenceOverlay(scene, role, remotePeers, stageScale, facingQuarterTurns);
+    requestStageRender(appRef.current);
+  }, [appRef, facingQuarterTurns, remotePeers, role, sceneRef, sceneVersion, stageScale]);
 }

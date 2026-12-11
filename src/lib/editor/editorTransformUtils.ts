@@ -1,6 +1,6 @@
 import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { getHeadLayerIndex } from './layerOrdering';
+import { normalizeLayerOrder } from './layerOrdering';
 import { createGroupTreeIndex, membersForGroup, type GroupTreeIndex } from './groupTree';
 import type {
   DecorationTransformTarget,
@@ -146,14 +146,11 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
   selected.delete(HEAD_LAYER_ID);
   if (!selected.size) return null;
 
-  const oldHeadIndex = getHeadLayerIndex(role);
-  let removedAboveHead = 0;
-  const decorations = role.decorations.filter((deco, index) => {
-    const remove = selected.has(deco.id);
-    if (remove && index < oldHeadIndex) removedAboveHead++;
-    return !remove;
-  });
+  const decorations = role.decorations.filter((deco) => !selected.has(deco.id));
   if (decorations.length === role.decorations.length) return null;
+  const layerOrder = normalizeLayerOrder(role.layerOrder, role.decorations).filter(
+    (id) => id === HEAD_LAYER_ID || !selected.has(id)
+  );
 
   const previousGroups = role.groups ?? [];
   const groups: DecorationGroup[] = [];
@@ -176,15 +173,15 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
         }
         members.push(member);
       }
-      if (itemIds.length >= 2) groups.push({ ...group, members, itemIds });
+      if (itemIds.length >= 2) groups.push({ ...group, members });
     }
   }
 
   return {
     ...role,
     decorations,
+    layerOrder,
     groups,
-    headLayerIndex: Math.max(0, Math.min(decorations.length, oldHeadIndex - removedAboveHead)),
     updatedAt: new Date().toISOString()
   };
 }

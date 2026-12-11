@@ -50,7 +50,7 @@ const root = makeGroup('root', [
   { type: 'layer', id: HEAD_LAYER_ID }, ...parents.map(({ id }) => ({ type: 'group' as const, id }))
 ]);
 const role = syncGroups({
-  ...createDefaultRole(), decorations, headLayerIndex: Math.floor(layers / 2),
+  ...createDefaultRole(), decorations, layerOrder: [...decorations.slice(0, Math.floor(layers / 2)).map((d) => d.id), HEAD_LAYER_ID, ...decorations.slice(Math.floor(layers / 2)).map((d) => d.id)],
   groups: [root, ...parents, ...leaves], updatedAt: '2026-01-01T00:00:00.000Z'
 });
 strictEqual(role.groups.length, 125);

@@ -89,15 +89,17 @@ describe('nested group visibility', () => {
     expect(base.headLayer).toBe(role.headLayer);
   });
 
-  it('preserves legacy itemIds-only normalization and valid no-ops', () => {
+  it('preserves group sanitization and valid no-ops', () => {
     const role = makeRoleDocument({
       decorations: ['', 'a', 'b'].map((id) => makeDecorationLayer(id)),
-      groups: [makeDecorationGroup('legacy', { members: undefined, itemIds: ['', 'a', 'b'] })]
+      groups: [makeDecorationGroup('legacy', {
+        members: [{ type: 'layer', id: '' }, { type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
+      })]
     });
     const base = applyBaseGroupVisibilityUpdate(role, 'legacy', false);
     expect(base).toEqual({ ...oldBaseVisibility(role, 'legacy', false), updatedAt: base.updatedAt });
     expect(base.decorations[0]).toBe(role.decorations[0]);
-    expect(base.groups[0].itemIds).toEqual(['a', 'b']);
+    expect(base.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
 
     const ordinary = nested(false);
     const unchanged = applyBaseGroupVisibilityUpdate(ordinary, 'root', true);

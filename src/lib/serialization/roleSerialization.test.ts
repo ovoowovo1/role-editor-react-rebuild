@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gzip } from 'pako';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import {
@@ -49,7 +50,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 1, hand: 1, foot: 1, cape: 1 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 1,
+    layerOrder: ['a', HEAD_LAYER_ID, 'b'],
     headLayer: { x: 3, y: 4, scaleX: 1.2, scaleY: 1.2, rotation: 45, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b')],
     groups: [],
@@ -117,19 +118,21 @@ describe('role serialization', () => {
     expect(isMissingDecoAssetId('normal')).toBe(false);
   });
 
-  it('normalizes schema v1 roles and warns about missing deco symbols', () => {
+  it('normalizes legacy schema v1 roles with headLayerIndex and warns about missing deco symbols', () => {
+    const legacyBase = role({
+      positionRange: '20000' as unknown as number,
+      decorations: [
+        { id: 'm1', code: 'missing_deco', x: '5', y: '6', sx: '-2', sy: '0.5', r: Math.PI / 2 }
+      ] as unknown as DecorationLayer[]
+    });
+    const { layerOrder: _omit, ...legacyWithoutLayerOrder } = legacyBase;
     const result = normalizeImportedRole({
-      ...role({
-        positionRange: '20000' as unknown as number,
-        headLayerIndex: '99' as unknown as number,
-        decorations: [
-          { code: 'missing_deco', x: '5', y: '6', sx: '-2', sy: '0.5', r: Math.PI / 2 }
-        ] as unknown as DecorationLayer[]
-      })
+      ...legacyWithoutLayerOrder,
+      headLayerIndex: '99'
     });
 
     expect(result.role.positionRange).toBe(10000);
-    expect(result.role.headLayerIndex).toBe(1);
+    expect(result.role.layerOrder).toEqual(['m1', HEAD_LAYER_ID]);
     expect(result.role.decorations[0]).toMatchObject({
       code: 'missing_deco',
       x: 5,
@@ -140,6 +143,19 @@ describe('role serialization', () => {
     });
     expect(isMissingDecoAssetId(result.role.decorations[0].assetId)).toBe(true);
     expect(result.warnings.some((warning) => warning.includes('Missing deco symbols'))).toBe(true);
+  });
+
+  it('prefers explicit layerOrder over legacy headLayerIndex and syncs decorations order on v1 import', () => {
+    const result = normalizeImportedRole({
+      ...role({
+        decorations: [layer('a'), layer('b')],
+        layerOrder: ['b', HEAD_LAYER_ID, 'a']
+      }),
+      headLayerIndex: 0
+    });
+
+    expect(result.role.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'a']);
+    expect(result.role.decorations.map((item) => item.id)).toEqual(['b', 'a']);
   });
 
   it('parses JSON role bytes', () => {

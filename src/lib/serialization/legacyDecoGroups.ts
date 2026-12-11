@@ -1,7 +1,6 @@
-import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../../types/role';
 import { createGroupTreeIndex, membersForGroup, normalizeGroupsForRole } from '../editor/groupTree';
-import { getHeadLayerIndex } from '../editor/layerOrdering';
+import { layerIdsForRole } from '../editor/layerOrdering';
 
 export interface LegacyDecoGroup {
   id: string;
@@ -28,9 +27,7 @@ export type LegacyDecoGroupMember =
   | { type: 'layer'; id: string; itemIndex?: number };
 
 function bottomToTopLayerIds(role: RoleDocument): string[] {
-  const topFirst = role.decorations.map((item) => item.id);
-  topFirst.splice(getHeadLayerIndex(role), 0, HEAD_LAYER_ID);
-  return topFirst.reverse();
+  return layerIdsForRole(role).reverse();
 }
 
 interface LegacyLayerLookup {
@@ -123,7 +120,10 @@ function legacyMembersForExport(
   return members;
 }
 
-export function exportLegacyDecoGroups(role: RoleDocument): LegacyDecoGroup[] {
+export function exportLegacyDecoGroups(
+  role: RoleDocument,
+  collapsedGroupIds?: ReadonlySet<string>
+): LegacyDecoGroup[] {
   const groups = role.groups ?? [];
   if (!groups.length) return [];
   const indexByLayerId = new Map<string, number>();
@@ -141,7 +141,7 @@ export function exportLegacyDecoGroups(role: RoleDocument): LegacyDecoGroup[] {
         id: group.id,
         name: group.name,
         visible: group.visible !== false,
-        collapsed: group.collapsed === true,
+        collapsed: Boolean(collapsedGroupIds?.has(group.id)),
         ...(group.members ? { members: legacyMembersForExport(group, indexByLayerId) } : {}),
         itemIndexes
       };
@@ -149,11 +149,15 @@ export function exportLegacyDecoGroups(role: RoleDocument): LegacyDecoGroup[] {
     .filter((group): group is LegacyDecoGroup => group !== null);
 }
 
-export function normalizeLegacyDecoGroups(rawGroups: unknown, role: RoleDocument): DecorationGroup[] {
-  if (!Array.isArray(rawGroups) || rawGroups.length === 0) return [];
+export function normalizeLegacyDecoGroupsWithCollapsed(
+  rawGroups: unknown,
+  role: RoleDocument
+): { groups: DecorationGroup[]; collapsedGroupIds: string[] } {
+  if (!Array.isArray(rawGroups) || rawGroups.length === 0) return { groups: [], collapsedGroupIds: [] };
   const byLegacyIndex = bottomToTopLayerIds(role);
   const lookup = { byLegacyIndex, validIds: new Set(byLegacyIndex) };
   const claimedIds = new Set<string>();
+  const rawCollapsedIds = new Set<string>();
 
   const groups = rawGroups
     .map((raw, index): DecorationGroup | null => {
@@ -167,16 +171,23 @@ export function normalizeLegacyDecoGroups(rawGroups: unknown, role: RoleDocument
         return true;
       });
       if (!cleanMembers.length) return null;
-      const directItemIds = cleanMembers.flatMap((member) => member.type === 'layer' ? [member.id] : []);
+      const id = typeof group.id === 'string' && group.id ? group.id : `group_${Date.now()}_${index}`;
+      if (group.collapsed === true) rawCollapsedIds.add(id);
       return {
-        id: typeof group.id === 'string' && group.id ? group.id : `group_${Date.now()}_${index}`,
+        id,
         name: typeof group.name === 'string' && group.name.trim() ? group.name : `Group ${index + 1}`,
         visible: group.visible !== false,
-        collapsed: group.collapsed === true,
-        itemIds: directItemIds,
         members: cleanMembers
       };
     })
     .filter((group): group is DecorationGroup => group !== null);
-  return normalizeGroupsForRole({ ...role, groups });
+  const normalizedGroups = normalizeGroupsForRole({ ...role, groups });
+  const collapsedGroupIds = normalizedGroups
+    .filter((group) => rawCollapsedIds.has(group.id))
+    .map((group) => group.id);
+  return { groups: normalizedGroups, collapsedGroupIds };
+}
+
+export function normalizeLegacyDecoGroups(rawGroups: unknown, role: RoleDocument): DecorationGroup[] {
+  return normalizeLegacyDecoGroupsWithCollapsed(rawGroups, role).groups;
 }

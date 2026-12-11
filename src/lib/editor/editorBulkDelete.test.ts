@@ -5,37 +5,37 @@ import type { RoleDocument } from '../../types/role';
 import { referenceImageLayerToken } from '../../types/referenceImage';
 import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { removeSelectedDecos } from './editorTransformUtils';
-import { membersForGroup, withGroupMembers } from './groupTree';
-import { getHeadLayerIndex, layerIdsForRole } from './layerOrdering';
+import { descendantLayerIdsForGroup, membersForGroup, withGroupMembers } from './groupTree';
+import { layerIdsForRole, normalizeLayerOrder } from './layerOrdering';
 import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
 
 /** Pre-optimization implementation for exact structural and duplicate-ID comparison. */
 function removeSelectedBefore(role: RoleDocument, selectedIds: string[]): RoleDocument | null {
   const selected = new Set(selectedIds.filter((id) => id !== HEAD_LAYER_ID));
   if (!selected.size) return null;
-  const oldHeadIndex = getHeadLayerIndex(role);
-  const deletedIndexes: number[] = [];
-  const decorations = role.decorations.filter((deco, index) => {
-    const remove = selected.has(deco.id);
-    if (remove) deletedIndexes.push(index);
-    return !remove;
-  });
+  const decorations = role.decorations.filter((deco) => !selected.has(deco.id));
   if (decorations.length === role.decorations.length) return null;
-  const removedAboveHead = deletedIndexes.filter((index) => index < oldHeadIndex).length;
+  const layerOrder = normalizeLayerOrder(role.layerOrder, role.decorations).filter(
+    (id) => id === HEAD_LAYER_ID || !selected.has(id)
+  );
   const validIds = new Set(decorations.map((deco) => deco.id));
   validIds.add(HEAD_LAYER_ID);
   const groups = (role.groups ?? [])
     .map((group) => withGroupMembers(
       group,
-      membersForGroup(group).filter((member) => member.type === 'group' || (validIds.has(member.id) && !selected.has(member.id))),
-      role.groups ?? []
+      membersForGroup(group).filter((member) => member.type === 'group' || (validIds.has(member.id) && !selected.has(member.id)))
     ))
-    .filter((group) => group.itemIds.length >= 2);
+    .filter((group) => {
+      const descendants = group.members.flatMap((member) =>
+        member.type === 'group' ? descendantLayerIdsForGroup(role.groups ?? [], member.id) : [member.id]
+      );
+      return descendants.length >= 2;
+    });
   return {
     ...role,
     decorations,
+    layerOrder,
     groups,
-    headLayerIndex: Math.max(0, Math.min(decorations.length, oldHeadIndex - removedAboveHead)),
     updatedAt: new Date().toISOString()
   };
 }
@@ -44,7 +44,7 @@ describe('keyboard bulk decoration deletion', () => {
   it('keeps the old nested expansion, counts every duplicate above head, and preserves head', () => {
     const role = makeRoleDocument({
       decorations: ['dup', 'a', 'dup', 'b', 'dup', 'c'].map((id) => makeDecorationLayer(id)),
-      headLayerIndex: 4,
+      layerOrder: ['dup', 'a', 'dup', 'b', HEAD_LAYER_ID, 'dup', 'c'],
       groups: [
         makeDecorationGroup('parent', { members: [
           { type: 'group', id: 'child' }, { type: 'layer', id: 'a' }, { type: 'layer', id: 'missing' }
@@ -60,9 +60,12 @@ describe('keyboard bulk decoration deletion', () => {
     expect(after).not.toBeNull();
     expect(after).toEqual({ ...before, updatedAt: after?.updatedAt });
     expect(after?.decorations.map((layer) => layer.id)).toEqual(['a', 'b', 'c']);
-    expect(after?.headLayerIndex).toBe(2);
+    expect(after?.layerOrder).toEqual(['a', 'b', HEAD_LAYER_ID, 'c']);
     expect(after?.headLayer).toBe(role.headLayer);
-    expect(after?.groups.map((group) => group.itemIds)).toEqual([['dup', 'b', 'c', 'a'], ['b', 'c']]);
+    expect(after?.groups.map((group) => group.members)).toEqual([
+      [{ type: 'group', id: 'child' }, { type: 'layer', id: 'a' }],
+      [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'c' }]
+    ]);
     expect(removeSelectedDecos(role, [HEAD_LAYER_ID, 'missing'])).toBeNull();
   });
 
@@ -85,7 +88,7 @@ describe('keyboard bulk decoration deletion', () => {
   it('keeps selection history and image order through bulk delete, undo and redo', () => {
     const before = makeRoleDocument({
       decorations: ['a', 'b', 'c', 'd', 'e'].map((id) => makeDecorationLayer(id)),
-      headLayerIndex: 3
+      layerOrder: ['a', 'b', 'c', HEAD_LAYER_ID, 'd', 'e']
     });
     const selection = ['b', 'd', HEAD_LAYER_ID];
     const after = removeSelectedDecos(before, selection);

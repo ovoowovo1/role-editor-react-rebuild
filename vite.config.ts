@@ -88,6 +88,11 @@ export default defineConfig({
           if (id.indexOf('node_modules/react/') >= 0 || id.indexOf('node_modules/react-dom/') >= 0) return 'react-vendor';
           if (id.indexOf('node_modules/pixi.js/') >= 0) return 'pixi-vendor';
           if (id.indexOf('node_modules/pako/') >= 0) return 'codec-vendor';
+          if (
+            /[\\/]node_modules[\\/](yjs|lib0|y-protocols)[\\/]/.test(id)
+          ) {
+            return 'collab-vendor';
+          }
         }
       }
     }
@@ -99,6 +104,11 @@ export default defineConfig({
       '/api/color-block-presets': {
         target: colorBlockApiProxyTarget,
         changeOrigin: true
+      },
+      '/api/collab': {
+        target: colorBlockApiProxyTarget,
+        changeOrigin: true,
+        ws: true
       }
     }
   }

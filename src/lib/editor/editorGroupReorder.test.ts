@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROUP_ROW_PREFIX, HEAD_ROW_ID } from '../../constants/layers';
+import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { reorderGroupWithoutUngrouping } from './editorGroupReorder';
 
@@ -23,14 +23,13 @@ function group(id: string, members: NonNullable<DecorationGroup['members']>): De
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
 function role(patch: Partial<RoleDocument> = {}): RoleDocument {
+  const decorations = patch.decorations ?? [layer('a'), layer('b'), layer('c'), layer('d')];
   return {
     schemaVersion: 1,
     name: 'role',
@@ -39,9 +38,9 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 4,
+    layerOrder: patch.layerOrder ?? [...decorations.map((item) => item.id), HEAD_LAYER_ID],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
-    decorations: [layer('a'), layer('b'), layer('c'), layer('d')],
+    decorations,
     groups: [
       group('g1', [
         { type: 'layer', id: 'a' },
@@ -67,32 +66,32 @@ describe('editor group reorder', () => {
     );
 
     expect(next?.decorations.map((item) => item.id)).toEqual(['c', 'd', 'a', 'b']);
-    expect(next?.groups.map((item) => item.itemIds)).toEqual([
-      ['a', 'b'],
-      ['c', 'd']
+    expect(next?.groups.map((item) => item.members)).toEqual([
+      [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }],
+      [{ type: 'layer', id: 'c' }, { type: 'layer', id: 'd' }]
     ]);
   });
 
-  it('can move a group across the head row and updates the head index', () => {
+  it('can move a group across the head row and updates layerOrder', () => {
     const next = reorderGroupWithoutUngrouping(
-      role({ headLayerIndex: 2 }),
+      role({ layerOrder: ['a', 'b', HEAD_LAYER_ID, 'c', 'd'] }),
       `${GROUP_ROW_PREFIX}g2`,
       HEAD_ROW_ID,
       { placement: 'before' }
     );
 
     expect(next?.decorations.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd']);
-    expect(next?.headLayerIndex).toBe(4);
+    expect(next?.layerOrder).toEqual(['a', 'b', 'c', 'd', HEAD_LAYER_ID]);
 
     const after = reorderGroupWithoutUngrouping(
-      role({ headLayerIndex: 2 }),
+      role({ layerOrder: ['a', 'b', HEAD_LAYER_ID, 'c', 'd'] }),
       `${GROUP_ROW_PREFIX}g1`,
       HEAD_ROW_ID,
       { placement: 'after' }
     );
 
     expect(after?.decorations.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd']);
-    expect(after?.headLayerIndex).toBe(0);
+    expect(after?.layerOrder).toEqual([HEAD_LAYER_ID, 'a', 'b', 'c', 'd']);
   });
 
   it('keeps default direction and the outer boundary for interleaved group members', () => {

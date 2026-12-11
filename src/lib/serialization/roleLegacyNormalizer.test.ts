@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { partOptions } from '../../mock/options';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
+import { buildLayerOrder } from '../editor/layerOrdering';
 import { asArray, asRecord, readProperty } from './rawInput';
 import { convertLegacyRole, normalizeLegacyDecorations } from './roleLegacyNormalizer';
 import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex, rotationRadiansForExport } from './roleSerializationLegacy';
@@ -45,7 +46,7 @@ function previousNormalize(rawList: unknown, fallbackHeadScale = 1): ReturnType<
   const headLayerIndex = headOriginalIndex >= 0
     ? normalizeHeadLayerIndex(nonHeadAbove, decorations.length, decorations.length)
     : decorations.length;
-  return { decorations, originalIndexToId, headLayerIndex, headLayer };
+  return { decorations, originalIndexToId, layerOrder: buildLayerOrder(decorations, headLayerIndex), headLayer };
 }
 
 const sprite = partOptions.deco[0];
@@ -66,7 +67,7 @@ describe('single-pass legacy role decoration normalization', () => {
     const old = previousNormalize(rows, 2);
     const result = normalizeLegacyDecorations(rows, 2);
     expect(result).toEqual(old);
-    expect(result.headLayerIndex).toBe(2);
+    expect(result.layerOrder).toEqual(['top', 'missing', HEAD_LAYER_ID, 'middle', 'bottom']);
     expect(result.headLayer).toMatchObject({ x: 12, opacity: 0.72, visible: false });
     expect(result.decorations.map((deco) => deco.id)).toEqual(['top', 'missing', 'middle', 'bottom']);
     expect(result.decorations[1].assetId).toBe('deco:missing:foreign-deco');
@@ -131,7 +132,7 @@ describe('single-pass legacy role decoration normalization', () => {
       ]
     });
 
-    expect(result.headLayerIndex).toBe(1);
+    expect(result.layerOrder).toEqual(['top', HEAD_LAYER_ID, 'middle', 'bottom']);
     expect(result.headLayer.x).toBe(50);
     expect(result.groups.map(({ id, members }) => ({ id, members }))).toEqual([
       { id: 'child', members: [{ type: 'layer', id: 'bottom' }, { type: 'layer', id: 'middle' }] },

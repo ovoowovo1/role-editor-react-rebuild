@@ -3,17 +3,15 @@ import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../..
 import { orderedLayerIds } from './layerOrdering';
 
 function groupMembers(group: DecorationGroup): DecorationGroupMember[] {
-  if (Array.isArray(group.members)) {
-    return group.members
-      .map((member) => {
-        if (!member || typeof member !== 'object') return null;
-        const type = member.type === 'group' ? 'group' : member.type === 'layer' ? 'layer' : null;
-        const id = typeof member.id === 'string' ? member.id : '';
-        return type && id ? { type, id } : null;
-      })
-      .filter((member): member is DecorationGroupMember => member !== null);
-  }
-  return group.itemIds.map((id) => ({ type: 'layer', id }));
+  if (!Array.isArray(group.members)) return [];
+  return group.members
+    .map((member) => {
+      if (!member || typeof member !== 'object') return null;
+      const type = member.type === 'group' ? 'group' : member.type === 'layer' ? 'layer' : null;
+      const id = typeof member.id === 'string' ? member.id : '';
+      return type && id ? { type, id } : null;
+    })
+    .filter((member): member is DecorationGroupMember => member !== null);
 }
 
 export function membersForGroup(group: DecorationGroup): DecorationGroupMember[] {
@@ -223,12 +221,14 @@ export function topLevelGroupIds(groups: DecorationGroup[]): Set<string> {
   return new Set(groups.filter((group) => !nested.has(group.id)).map((group) => group.id));
 }
 
-export function withGroupMembers(group: DecorationGroup, members: DecorationGroupMember[], groups: DecorationGroup[]): DecorationGroup {
-  const layerIds = members.flatMap((member) => layerIdsForMember(groups, member));
+export function withGroupMembers(
+  group: DecorationGroup,
+  members: DecorationGroupMember[],
+  _groups?: DecorationGroup[]
+): DecorationGroup {
   return {
     ...group,
-    members: members.map((member) => ({ ...member })),
-    itemIds: layerIds
+    members: members.map((member) => ({ ...member }))
   };
 }
 
@@ -244,30 +244,13 @@ export function removeMembersFromAllGroups(
     else if (member.type === 'group') movingGroups.add(member.id);
   }
 
-  const directGroups = groups.map((group) => {
+  return groups.map((group) => {
     const members = groupMembers(group);
     if (keepGroupIds.has(group.id)) return { ...group, members };
     return {
       ...group,
       members: members.filter((member) => !(member.type === 'layer' ? movingLayers : movingGroups).has(member.id))
     };
-  });
-
-  // Descendant layer lists come from the same post-removal tree. Reuse an
-  // index rather than rebuilding the ID lookup for every nested member.
-  let tree: GroupTreeIndex | undefined;
-  return directGroups.map((group) => {
-    const members = groupMembers(group);
-    const itemIds: string[] = [];
-    for (const member of members) {
-      if (member.type === 'layer') {
-        itemIds.push(member.id);
-      } else {
-        tree ??= createGroupTreeIndex(directGroups);
-        for (const id of tree.descendantLayerIds(member.id)) itemIds.push(id);
-      }
-    }
-    return { ...group, members, itemIds };
   });
 }
 
@@ -280,10 +263,10 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
   const claimedLayers = new Set<string>();
   const claimedGroups = new Set<string>();
   const normalizing = new Set<string>();
-  const normalized = new Map<string, DecorationGroup>();
+  const normalized = new Map<string, { group: DecorationGroup; descendantLayerIds: string[] }>();
   const invalidGroups = new Set<string>();
 
-  const normalizeGroup = (group: DecorationGroup): DecorationGroup | null => {
+  const normalizeGroup = (group: DecorationGroup): { group: DecorationGroup; descendantLayerIds: string[] } | null => {
     const cached = normalized.get(group.id);
     if (cached) return cached;
     if (normalizing.has(group.id)) {
@@ -294,12 +277,12 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
 
     const members: DecorationGroupMember[] = [];
     const localLayerIds = new Set<string>();
-    const itemIds: string[] = [];
+    const descendantLayerIds: string[] = [];
     for (const member of groupMembers(group)) {
       if (member.type === 'layer') {
         if (!validLayerIds.has(member.id) || claimedLayers.has(member.id) || localLayerIds.has(member.id)) continue;
         members.push(member);
-        itemIds.push(member.id);
+        descendantLayerIds.push(member.id);
         localLayerIds.add(member.id);
         continue;
       }
@@ -310,13 +293,11 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
       const normalizedChild = normalizeGroup(child);
       if (!normalizedChild || invalidGroups.has(member.id)) continue;
       members.push(member);
-      // Child metadata is already normalized and final; append it where the
-      // child appears to retain repeated child references and exact layer order.
-      for (const id of normalizedChild.itemIds) itemIds.push(id);
+      for (const id of normalizedChild.descendantLayerIds) descendantLayerIds.push(id);
     }
 
     normalizing.delete(group.id);
-    if (itemIds.length < 2) {
+    if (descendantLayerIds.length < 2) {
       invalidGroups.add(group.id);
       return null;
     }
@@ -325,25 +306,23 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
       if (member.type === 'group') claimedGroups.add(member.id);
       else claimedLayers.add(member.id);
     });
-    const next = {
+    const next: DecorationGroup = {
       ...group,
-      // groupMembers made fresh sanitized objects, none alias the source.
-      members,
-      itemIds
+      members
     };
-    normalized.set(group.id, next);
-    return next;
+    const entry = { group: next, descendantLayerIds };
+    normalized.set(group.id, entry);
+    return entry;
   };
 
   return rawGroups
-    .map((group) => normalizeGroup(group))
+    .map((group) => normalizeGroup(group)?.group ?? null)
     .filter((group): group is DecorationGroup => group !== null && !invalidGroups.has(group.id));
 }
 
 export function cloneGroup(group: DecorationGroup): DecorationGroup {
   return {
     ...group,
-    itemIds: [...group.itemIds],
     members: groupMembers(group)
   };
 }

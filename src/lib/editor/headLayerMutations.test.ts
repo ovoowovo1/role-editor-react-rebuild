@@ -28,18 +28,18 @@ function layer(id: string): DecorationLayer {
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>): DecorationGroup {
+function group(id: string, members: DecorationGroup['members']): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
 function role(patch: Partial<RoleDocument> = {}): RoleDocument {
+  const decorations = patch.decorations ?? [layer('a'), layer('b'), layer('c')];
+  const defaultOrder = [decorations[0]?.id, HEAD_LAYER_ID, ...decorations.slice(1).map((item) => item.id)].filter((id): id is string => Boolean(id));
   return {
     schemaVersion: 1,
     name: 'role',
@@ -48,9 +48,9 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 1,
+    layerOrder: patch.layerOrder ?? defaultOrder,
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
-    decorations: [layer('a'), layer('b'), layer('c')],
+    decorations,
     groups: [],
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...patch
@@ -62,14 +62,13 @@ describe('head layer mutations', () => {
     const next = reorderIncludingHead(role(), HEAD_ROW_ID, `${ITEM_ROW_PREFIX}c`, [], { placement: 'after' });
 
     expect(next?.decorations.map((item) => item.id)).toEqual(['a', 'b', 'c']);
-    expect(next?.headLayerIndex).toBe(3);
+    expect(next?.layerOrder).toEqual(['a', 'b', 'c', HEAD_LAYER_ID]);
   });
 
   it('creates a group from selected non-head layers', () => {
     const next = createGroupFromLayerSelection(role(), ['b', 'a']);
 
     expect(next?.groups).toHaveLength(1);
-    expect(next?.groups[0].itemIds).toEqual(['a', 'b']);
     expect(next?.groups[0].members).toEqual([
       { type: 'layer', id: 'a' },
       { type: 'layer', id: 'b' }
@@ -129,7 +128,10 @@ describe('head layer mutations', () => {
     const child = next?.groups.find((item) => item.id === 'child');
     const nested = next?.groups.find((item) => item.id !== 'parent' && item.id !== 'child');
 
-    expect(nested?.itemIds).toEqual(['b', 'c']);
+    expect(nested?.members).toEqual([
+      { type: 'layer', id: 'b' },
+      { type: 'layer', id: 'c' }
+    ]);
     expect(child?.members).toEqual([
       { type: 'layer', id: 'a' },
       { type: 'group', id: nested?.id },

@@ -18,7 +18,7 @@ import {
 const DECORATION_FIELD_KEYS = [
   'code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'
 ] as const satisfies readonly (keyof Omit<DecorationLayer, 'id' | 'visible'>)[];
-const GROUP_FIELD_KEYS = ['name', 'itemIds', 'members', 'visible', 'collapsed'] as const;
+const GROUP_FIELD_KEYS = ['name', 'members', 'visible'] as const;
 
 export function createHistoryIdPool(): HistoryIdPool {
   return { ids: [], indexById: new Map() };
@@ -41,12 +41,16 @@ function cloneGroupValue(group: DecorationGroup): DecorationGroup {
   return cloneGroup(group);
 }
 
-function arraysEqual<T>(a: readonly T[], b: readonly T[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((value, index) => value === b[index]);
-}
-
 const EMPTY_GROUPS: readonly DecorationGroup[] = [];
+
+function sameStringOrder(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
 
 function sameIdOrder<T extends { id: string }>(before: readonly T[], after: readonly T[]): boolean {
   if (before.length !== after.length) return false;
@@ -95,14 +99,12 @@ function membersEqual(a: DecorationGroup['members'], b: DecorationGroup['members
 }
 
 function groupFieldEqual(group: DecorationGroup, other: DecorationGroup, key: (typeof GROUP_FIELD_KEYS)[number]): boolean {
-  if (key === 'itemIds') return arraysEqual(group.itemIds, other.itemIds);
   if (key === 'members') return membersEqual(group.members, other.members);
   return group[key] === other[key];
 }
 
 function copyGroupField(group: DecorationGroup, key: (typeof GROUP_FIELD_KEYS)[number]): unknown {
-  if (key === 'itemIds') return [...group.itemIds];
-  if (key === 'members') return group.members?.map((member) => ({ ...member }));
+  if (key === 'members') return group.members.map((member) => ({ ...member }));
   return group[key];
 }
 
@@ -154,7 +156,7 @@ function hasSubstantivePatchChanges(patch: RoleHistoryPatch): boolean {
       patch.parts ||
       patch.partFrames ||
       patch.partScales ||
-      patch.headLayerIndex ||
+      patch.layerOrder ||
       hasHeadLayerChanges(patch.headLayer) ||
       patch.decorations.fields.length ||
       patch.decorations.presence.length ||
@@ -190,8 +192,11 @@ export function createRoleHistoryPatch(
   if (!rolePartScalesEqual(before.partScales, after.partScales)) {
     patch.partScales = { before: { ...before.partScales }, after: { ...after.partScales } };
   }
-  if (before.headLayerIndex !== after.headLayerIndex) {
-    patch.headLayerIndex = { before: before.headLayerIndex, after: after.headLayerIndex };
+  if (!sameStringOrder(before.layerOrder, after.layerOrder)) {
+    patch.layerOrder = {
+      before: Uint32Array.from(before.layerOrder ?? [], (id) => internHistoryId(idPool, id)),
+      after: Uint32Array.from(after.layerOrder ?? [], (id) => internHistoryId(idPool, id))
+    };
   }
 
   const headLayerKeys: (keyof HeadLayerTransform)[] = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'];
@@ -294,15 +299,13 @@ function applyGroupFields(
   group: DecorationGroup,
   fields: Partial<Omit<DecorationGroup, 'id'>>
 ): DecorationGroup {
-  const next = { ...group } as DecorationGroup & { members?: DecorationGroup['members'] };
+  const next = { ...group };
   for (const key of GROUP_FIELD_KEYS) {
     if (!(key in fields)) continue;
     const value = fields[key];
-    if (key === 'itemIds') next.itemIds = [...(value as string[])];
-    else if (key === 'members') {
-      if (value === undefined) delete next.members;
-      else next.members = (value as NonNullable<DecorationGroup['members']>).map((member) => ({ ...member }));
-    } else if (key === 'name' || key === 'visible' || key === 'collapsed') {
+    if (key === 'members') {
+      next.members = (value as DecorationGroup['members']).map((member) => ({ ...member }));
+    } else if (key === 'name' || key === 'visible') {
       next[key] = value as never;
     }
   }
@@ -372,7 +375,9 @@ export function applyRoleHistoryPatch(
   if (patch.parts) next.parts = { ...historyValue(patch.parts, direction) };
   if (patch.partFrames) next.partFrames = { ...historyValue(patch.partFrames, direction) };
   if (patch.partScales) next.partScales = { ...historyValue(patch.partScales, direction) };
-  if (patch.headLayerIndex) next.headLayerIndex = historyValue(patch.headLayerIndex, direction);
+  if (patch.layerOrder) {
+    next.layerOrder = Array.from(historyValue(patch.layerOrder, direction), (index) => patch.idPool.ids[index]);
+  }
 
   if (hasHeadLayerChanges(patch.headLayer)) {
     const headLayer = { ...role.headLayer };

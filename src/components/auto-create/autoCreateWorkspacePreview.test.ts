@@ -30,7 +30,7 @@ describe('AutoCreate workspace preview', () => {
     const generated = makeDecorationLayer('generated', { x: 18, y: -6 });
     const role = makeRoleDocument({
       decorations: [existing],
-      groups: [makeDecorationGroup('existing-group', { itemIds: [existing.id] })]
+      groups: [makeDecorationGroup('existing-group', { members: [{ type: 'layer', id: existing.id }] })]
     });
 
     await expect(renderAutoCreateWorkspacePreview({

@@ -93,7 +93,7 @@ function syncGroupsForMovedAtoms(
   const movingIds = movingAtoms.map(atomToLayerId);
   const targetGroup = groupForTarget(role, over, options);
   const targetGroupId = targetGroup?.id ?? null;
-  const canJoinTargetGroup = Boolean(targetGroup && !targetGroup.collapsed);
+  const canJoinTargetGroup = Boolean(targetGroup && !options.collapsedGroupIds?.has(targetGroup.id));
   const anchorId = canJoinTargetGroup && !options.anchorGroupId && over.kind === 'item' ? over.id : canJoinTargetGroup && !options.anchorGroupId && over.kind === 'head' ? HEAD_LAYER_ID : undefined;
   const anchorGroupId = canJoinTargetGroup ? options.anchorGroupId : undefined;
   const movingMembers = active.kind === 'group'
@@ -121,9 +121,9 @@ function syncGroupsForMovedAtoms(
   role.groups = removeMembersFromAllGroups(role.groups ?? [], movingMembers);
 
   if (!canJoinTargetGroup && active.kind === 'item' && over.kind === 'head' && movingAtoms.length === 1) {
-    role.groups = (role.groups ?? [])
-      .map((group) => withGroupMembers(group, membersForGroup(group).filter((member) => !(member.type === 'layer' && member.id === active.id)), role.groups ?? []))
-      .filter((group) => group.itemIds.length >= 2);
+    const nextGroups = (role.groups ?? [])
+      .map((group) => withGroupMembers(group, membersForGroup(group).filter((member) => !(member.type === 'layer' && member.id === active.id))));
+    role.groups = nextGroups.filter((group) => descendantLayerIdsForGroup(nextGroups, group.id).length >= 2);
   }
 }
 
@@ -138,7 +138,7 @@ export function reorderIncludingHead(
   const over = parseLayerDragTarget(overRowId);
   if (options.intent === 'join-group' && active.kind === 'group') {
     const targetGroup = groupForTarget(role, over, options);
-    if (!targetGroup || targetGroup.collapsed || targetGroup.id === active.id || isGroupDescendant(role.groups ?? [], active.id, targetGroup.id)) {
+    if (!targetGroup || options.collapsedGroupIds?.has(targetGroup.id) || targetGroup.id === active.id || isGroupDescendant(role.groups ?? [], active.id, targetGroup.id)) {
       return role;
     }
   }
@@ -278,10 +278,8 @@ export function createGroupFromLayerSelection(role: RoleDocument, selectedIds: s
   const childGroup: DecorationGroup = {
     id: nextGroupId(),
     name: nextGroupName(role),
-    itemIds: target.itemIds,
     members: target.itemIds.map((id) => ({ type: 'layer', id })),
-    visible: true,
-    collapsed: false
+    visible: true
   };
 
   if (target.parentGroupId) {

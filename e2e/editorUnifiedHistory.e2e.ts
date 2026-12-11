@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 import {
+  downloadJsonExport,
   expectNoPageErrors,
   importRoleFile,
   makeEditorSmokeRole,
+  readLegacyPayload,
   visibleLayerIds,
   watchPageErrors,
   writeRoleFixture
@@ -152,4 +154,82 @@ test('unified global history interleaves role, reference image, and pin outline 
   await expect(page.getByTestId('redo-button')).toBeDisabled();
 
   expectNoPageErrors(monitor);
+});
+
+test('group collapse stays local UI state (non-undoable) yet round-trips through JSON export and import', async ({
+  page,
+  context
+}, testInfo) => {
+  const monitor = watchPageErrors(page);
+  const fixture = await writeRoleFixture(testInfo, 'collapsed-roundtrip-source', makeEditorSmokeRole(2));
+
+  await importRoleFile(page, fixture, 2);
+  await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page.getByTestId('group-selected-button').click();
+
+  const groupRow = page.locator('[data-testid^="group-row-"]').first();
+  await expect(groupRow).toBeVisible();
+  const groupId = (await groupRow.getAttribute('data-group-id'))!;
+  expect(groupId).toBeTruthy();
+
+  // Collapse the group locally: children hide, and Undo still reverts grouping (not collapse).
+  await page.getByTestId(`group-toggle-${groupId}`).click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['head']);
+
+  // Export JSON and verify collapsed=true is serialized at the file boundary.
+  const exportPath = await downloadJsonExport(page, testInfo, 'collapsed-roundtrip-export.json');
+  const payload = await readLegacyPayload(exportPath);
+  expect(payload.decoGroups?.[0]?.collapsed).toBe(true);
+
+  // Import into a clean page and verify the group starts collapsed in local UI state.
+  const roundTripPage = await context.newPage();
+  const roundTripMonitor = watchPageErrors(roundTripPage);
+  await importRoleFile(roundTripPage, exportPath);
+  await expect(roundTripPage.locator('[data-testid^="group-row-"]')).toHaveCount(1);
+  await expect.poll(() => visibleLayerIds(roundTripPage)).toEqual(['head']);
+
+  expectNoPageErrors(monitor);
+  expectNoPageErrors(roundTripMonitor);
+});
+
+test('legacy headLayerIndex imports into layerOrder, preserves HEAD across delete/insert/undo, and round-trips through export', async ({
+  page,
+  context
+}, testInfo) => {
+  const monitor = watchPageErrors(page);
+  const legacyRole = {
+    ...makeEditorSmokeRole(2),
+    headLayerIndex: 1
+  };
+  const fixture = await writeRoleFixture(testInfo, 'legacy-head-index-source', legacyRole);
+
+  await importRoleFile(page, fixture, 2);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2']);
+
+  // Delete the decoration above HEAD: HEAD stays right above e2e-deco-2.
+  await page.getByTestId('layer-row-e2e-deco-1').locator('button[title="Delete"], button.layer-delete, button').last().click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['head', 'e2e-deco-2']);
+
+  // Undo restores e2e-deco-1 above HEAD.
+  await page.getByTestId('undo-button').click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2']);
+
+  // Insert a new decoration at top: HEAD remains between e2e-deco-1 and e2e-deco-2.
+  await page.locator('.choice-block').first().click();
+  await expect.poll(() => visibleLayerIds(page)).toHaveLength(4);
+  const orderAfterInsert = await visibleLayerIds(page);
+  expect(orderAfterInsert.slice(1)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2']);
+
+  // Export and re-import into a clean page: HEAD position is preserved identically.
+  const exportPath = await downloadJsonExport(page, testInfo, 'layer-order-roundtrip.json');
+  const roundTripPage = await context.newPage();
+  const roundTripMonitor = watchPageErrors(roundTripPage);
+  await importRoleFile(roundTripPage, exportPath, 3);
+  const roundTripOrder = await visibleLayerIds(roundTripPage);
+  expect(roundTripOrder).toHaveLength(4);
+  expect(roundTripOrder[2]).toBe('head');
+
+  expectNoPageErrors(monitor);
+  expectNoPageErrors(roundTripMonitor);
 });

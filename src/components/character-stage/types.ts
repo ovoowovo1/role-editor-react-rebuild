@@ -9,6 +9,7 @@ import type {
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
+import type { CollabCursorPoint } from '../../types/collab';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { DecorationHitIndex } from './decorationHitIndex';
@@ -109,6 +110,7 @@ export interface StageCallbacks {
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
 export interface BrushFillState {
@@ -164,6 +166,10 @@ export interface StageSceneState {
   pinOutlineGraphic?: Graphics;
   pinOutlineLabelsContainer?: Container;
   pinOutlineLabelPool?: Text[];
+  collabPresenceOverlay?: Container;
+  collabPresenceGraphic?: Graphics;
+  collabPresenceLabelsContainer?: Container;
+  collabPresenceLabelPool?: Text[];
   marqueeSelectionGraphic?: Graphics;
   selectionDragVisualKey: string;
   selectionDragVisualsById: Map<string, Container>;

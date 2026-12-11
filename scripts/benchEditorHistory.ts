@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
+import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { createDefaultRole, partOptions } from '../src/mock/options';
 import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
 import { applyTranslateDelta, captureDecorationTransforms } from '../src/lib/editor/editorTransformUtils';
@@ -70,11 +71,10 @@ function fixture(count: number): RoleDocument {
     groups: [{
       id: 'bench-group',
       name: 'Benchmark group',
-      itemIds: decorations.slice(0, Math.min(20, count)).map((item) => item.id),
-      visible: true,
-      collapsed: false
+      members: decorations.slice(0, Math.min(20, count)).map((item) => ({ type: 'layer', id: item.id })),
+      visible: true
     }],
-    headLayerIndex: count
+    layerOrder: [...decorations.map((item) => item.id), HEAD_LAYER_ID]
   };
 }
 

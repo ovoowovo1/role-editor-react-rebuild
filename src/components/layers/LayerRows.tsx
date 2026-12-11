@@ -10,6 +10,7 @@ import {
 import { t } from '../../i18n';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { optionById } from '../../mock/options';
+import type { RemotePeerPresence } from '../../types/collab';
 import type { HeadLayerTransform } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
 import type { LayerRowModel } from './layerListModels';
@@ -23,6 +24,7 @@ export function LayerItemRow({
   row,
   isDragging = false,
   dragHandleProps,
+  remotePeers,
   onSelect,
   onToggleVisibility,
   onDelete
@@ -30,17 +32,19 @@ export function LayerItemRow({
   row: LayerRowModel;
   isDragging?: boolean;
   dragHandleProps?: DragHandleProps;
+  remotePeers?: readonly RemotePeerPresence[];
   onSelect(id: string, additive: boolean): void;
   onToggleVisibility(id: string): void;
   onDelete(id: string): void;
 }) {
   const deco = row.deco!;
   const option = optionById[deco.assetId];
+  const peerAccent = remotePeers?.[0]?.color;
 
   return (
     <div
       className={`layer-row ${row.grouped ? 'group-child' : ''} ${row.selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${!deco.visible ? 'muted' : ''}`}
-      style={{ '--layer-depth': row.depth } as CSSProperties}
+      style={{ '--layer-depth': row.depth, ...(peerAccent ? { boxShadow: `inset 3px 0 0 ${peerAccent}` } : {}) } as CSSProperties}
       onClick={(event: ReactMouseEvent<HTMLDivElement>) => onSelect(deco.id, event.ctrlKey || event.metaKey)}
       data-layer-id={deco.id}
       data-testid={`layer-row-${deco.id}`}
@@ -52,6 +56,20 @@ export function LayerItemRow({
       <div className="layer-thumb">
         <AssetPreview option={option} size={50} />
       </div>
+      {remotePeers?.length ? (
+        <div className="layer-peer-badges" data-testid={`layer-peer-badge-${deco.id}`}>
+          {remotePeers.slice(0, 3).map((peer) => (
+            <span
+              key={peer.clientId}
+              className="layer-peer-dot"
+              style={{ backgroundColor: peer.color }}
+              title={peer.name}
+            >
+              {peer.name.slice(0, 1).toUpperCase()}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <button
         className="layer-icon-button"
         type="button"
@@ -135,6 +153,7 @@ export function HeadRow({
   headOptionId,
   isDragging = false,
   dragHandleProps,
+  remotePeers,
   onSelect,
   onToggleVisibility
 }: {
@@ -143,15 +162,17 @@ export function HeadRow({
   headOptionId: string;
   isDragging?: boolean;
   dragHandleProps?: DragHandleProps;
+  remotePeers?: readonly RemotePeerPresence[];
   onSelect(id: string, additive: boolean): void;
   onToggleVisibility(id: string): void;
 }) {
   const option = optionById[headOptionId];
+  const peerAccent = remotePeers?.[0]?.color;
 
   return (
     <div
       className={`layer-row head-layer ${row.grouped ? 'group-child' : ''} ${row.selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${headLayer.visible === false ? 'muted' : ''}`}
-      style={{ '--layer-depth': row.depth } as CSSProperties}
+      style={{ '--layer-depth': row.depth, ...(peerAccent ? { boxShadow: `inset 3px 0 0 ${peerAccent}` } : {}) } as CSSProperties}
       data-layer-id="head"
       data-testid="layer-row-head"
       title={t('layer.headTitle')}
@@ -164,6 +185,20 @@ export function HeadRow({
       <div className="layer-thumb">
         <AssetPreview option={option} size={50} />
       </div>
+      {remotePeers?.length ? (
+        <div className="layer-peer-badges" data-testid="layer-peer-badge-head">
+          {remotePeers.slice(0, 3).map((peer) => (
+            <span
+              key={peer.clientId}
+              className="layer-peer-dot"
+              style={{ backgroundColor: peer.color }}
+              title={peer.name}
+            >
+              {peer.name.slice(0, 1).toUpperCase()}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <button
         className="layer-icon-button"
         type="button"
@@ -262,13 +297,13 @@ export function GroupHeaderRow({
         className="group-toggle"
         type="button"
         data-testid={`group-toggle-${group.id}`}
-        title={group.collapsed ? t('layer.groupExpand') : t('layer.groupCollapse')}
+        title={row.collapsed ? t('layer.groupExpand') : t('layer.groupCollapse')}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation();
           onToggleGroupCollapsed(group.id);
         }}
       >
-        {group.collapsed ? '▸' : '▾'}
+        {row.collapsed ? '▸' : '▾'}
       </button>
       <div className="group-meta">
         {editing ? (

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { clampDecoRatio, clampDecoScaleForLayer, getFirstSelected, orderedSelectedDecorations, positionRangeFromRole, syncGroups } from './editorRoleUtils';
 
@@ -28,7 +29,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 10,
+    layerOrder: ['a', 'b'],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b')],
     groups: [],
@@ -58,18 +59,16 @@ describe('editor role utils', () => {
         {
           id: 'g1',
           name: 'Group 1',
-          itemIds: ['a', 'missing'],
           members: [
             { type: 'layer', id: 'a' },
             { type: 'layer', id: 'missing' }
           ],
-          visible: true,
-          collapsed: false
+          visible: true
         }
       ]
     }));
 
-    expect(synced.headLayerIndex).toBe(2);
+    expect(synced.layerOrder).toEqual(['a', 'b', HEAD_LAYER_ID]);
     expect(synced.groups).toEqual([]);
   });
 });

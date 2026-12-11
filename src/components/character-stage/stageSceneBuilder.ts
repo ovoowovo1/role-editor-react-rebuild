@@ -11,6 +11,7 @@ import {
   createHeadLayerClip,
   prepareDisguiseRoot
 } from './actorVisuals';
+import { createCollabPresenceOverlayContainers } from './collabPresenceOverlay';
 import type { StageSceneState } from './types';
 
 export function buildStageScene({
@@ -92,6 +93,12 @@ export function buildStageScene({
   pinOutlineLabelsContainer.eventMode = 'none';
   pinOutlineOverlay.addChild(pinOutlineGraphic, pinOutlineLabelsContainer);
 
+  const {
+    collabPresenceOverlay,
+    collabPresenceGraphic,
+    collabPresenceLabelsContainer
+  } = createCollabPresenceOverlayContainers();
+
   const marqueeSelectionGraphic = new Graphics();
   marqueeSelectionGraphic.visible = false;
   marqueeSelectionGraphic.eventMode = 'none';
@@ -102,7 +109,8 @@ export function buildStageScene({
     brushFillOverlay,
     pinOutlineOverlay,
     marqueeSelectionGraphic,
-    headLayerSelectionOverlay
+    headLayerSelectionOverlay,
+    collabPresenceOverlay
   );
 
   const updatePosition = () => {
@@ -140,6 +148,10 @@ export function buildStageScene({
     pinOutlineGraphic,
     pinOutlineLabelsContainer,
     pinOutlineLabelPool: [],
+    collabPresenceOverlay,
+    collabPresenceGraphic,
+    collabPresenceLabelsContainer,
+    collabPresenceLabelPool: [],
     marqueeSelectionGraphic,
     selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container } from 'pixi.js';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import type { StageSceneState } from './types';
 
@@ -160,7 +161,11 @@ describe('stage scene synchronization', () => {
     syncDisguiseChildOrder(scene, replaced);
     expect(oldDisplay.destroyed).toBe(true);
     expect(scene.disguiseRoot.children).toContain(scene.decoDisplays.get('a')!.container);
-    const reordered = { ...replaced, decorations: [...replaced.decorations].reverse() };
+    const reordered = {
+      ...replaced,
+      decorations: [...replaced.decorations].reverse(),
+      layerOrder: [HEAD_LAYER_ID, 'b', 'a']
+    };
     syncDecorationDisplayRecords(scene, reordered);
     syncDisguiseChildOrder(scene, reordered);
     expect(scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('a')!.container)).toBeLessThan(scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('b')!.container));
@@ -249,7 +254,7 @@ describe('stage scene synchronization', () => {
     const scene = makeScene();
     const role = makeRoleDocument({
       decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')],
-      headLayerIndex: 1
+      layerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
     syncDecorationDisplayRecords(scene, role);
     const a = scene.decoDisplays.get('a')!.container;
@@ -290,7 +295,7 @@ describe('stage scene synchronization', () => {
     const c = makeDecorationLayer('c');
     const role = makeRoleDocument({
       decorations: [a, b, c],
-      headLayerIndex: 1
+      layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c']
     });
     syncDecorationDisplayRecords(scene, role);
 
@@ -319,9 +324,10 @@ describe('stage scene synchronization', () => {
 
   it('visits each decoration once for complete explicit or canonical order', () => {
     const scene = makeScene();
+    const decorations = Array.from({ length: 500 }, (_, index) => makeDecorationLayer(`deco-${index}`));
     const role = makeRoleDocument({
-      decorations: Array.from({ length: 500 }, (_, index) => makeDecorationLayer(`deco-${index}`)),
-      headLayerIndex: 500
+      decorations,
+      layerOrder: [...decorations.map((item) => item.id), HEAD_LAYER_ID]
     });
     syncDecorationDisplayRecords(scene, role);
     const lookup = vi.spyOn(scene.decoDisplays, 'get');
@@ -343,7 +349,7 @@ describe('stage scene synchronization', () => {
     const scene = makeScene();
     const role = makeRoleDocument({
       decorations: ['a', 'b', 'c'].map((id) => makeDecorationLayer(id)),
-      headLayerIndex: 1
+      layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c']
     });
     syncDecorationDisplayRecords(scene, role);
     const image = new Container();
@@ -421,7 +427,7 @@ describe('stage scene synchronization', () => {
     const scene = makeScene();
     const currentRole = makeRoleDocument({
       decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')],
-      headLayerIndex: 1
+      layerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
     syncDecorationDisplayRecords(scene, currentRole);
     syncDisguiseChildOrder(scene, currentRole);
@@ -430,7 +436,7 @@ describe('stage scene synchronization', () => {
 
     const nextRole = makeRoleDocument({
       decorations: [makeDecorationLayer('c'), makeDecorationLayer('d')],
-      headLayerIndex: 1
+      layerOrder: ['c', HEAD_LAYER_ID, 'd']
     });
     syncDisguiseChildOrder(scene, nextRole);
 
@@ -455,7 +461,7 @@ describe('stage scene synchronization', () => {
     scene.referenceImageDisplays = new Map();
     const a = makeDecorationLayer('a');
     const b = makeDecorationLayer('b');
-    const role = makeRoleDocument({ decorations: [a, b], headLayerIndex: 1 });
+    const role = makeRoleDocument({ decorations: [a, b], layerOrder: ['a', HEAD_LAYER_ID, 'b'] });
     syncDecorationDisplayRecords(scene, role);
     const image = new Container();
     scene.referenceImageDisplays.set('ref', {

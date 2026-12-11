@@ -4,8 +4,11 @@ import { LayerList, type LayerListHandle } from './layers/LayerListFixed';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
+import { useCollabSession } from '../hooks/useCollabSession';
 import { useRoleEditor } from '../hooks/useRoleEditor';
 import { useRoleFileActions } from '../hooks/useRoleFileActions';
+import type { RoleCollabBridge } from '../types/collab';
+import { CollabToolbar } from './collab/CollabToolbar';
 import { EditorSourcePanel } from './editor-shell/EditorSourcePanel';
 import { EditorStagePanel } from './editor-shell/EditorStagePanel';
 import { useEditorShellShortcuts } from './editor-shell/useEditorShellShortcuts';
@@ -22,13 +25,35 @@ const WeaponAnimationModal = lazy(() =>
 const InsertSettingsDialog = lazy(() =>
   import('./InsertSettingsDialog').then(({ InsertSettingsDialog }) => ({ default: InsertSettingsDialog }))
 );
+const CollabRoomDialog = lazy(() =>
+  import('./collab/CollabRoomDialog').then(({ CollabRoomDialog }) => ({ default: CollabRoomDialog }))
+);
 
 export function EditorShell() {
   const history = useGlobalHistory();
-  const editor = useRoleEditor({ history });
+  const collabBridgeRef = useRef<RoleCollabBridge | null>(null);
+  const collabBridge = useMemo<RoleCollabBridge>(() => ({
+    isActive: () => collabBridgeRef.current?.isActive() ?? false,
+    commitDiff: (before, after) => collabBridgeRef.current?.commitDiff(before, after) ?? false,
+    replaceDocument: (role) => {
+      collabBridgeRef.current?.replaceDocument(role);
+    },
+    undo: () => collabBridgeRef.current?.undo() ?? false,
+    redo: () => collabBridgeRef.current?.redo() ?? false
+  }), []);
+  const editor = useRoleEditor({ history, collabBridge });
   const [status, setStatus] = useState(t('status.ready'));
+  const [collabDialogOpen, setCollabDialogOpen] = useState(false);
+  const collab = useCollabSession({
+    roleRef: editor.roleRef,
+    setRoleDirect: editor.setRoleDirect,
+    selectedIds: editor.selectedDecorationIds,
+    clearHistory: history.clear,
+    setStatus,
+    bridgeRef: collabBridgeRef
+  });
   const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab, history);
-  const session = useEditorSessionController({ editor, shell, history, setStatus });
+  const session = useEditorSessionController({ editor, shell, history, collabBridge, setStatus });
   const {
     reference,
     clearSelection,
@@ -52,6 +77,7 @@ export function EditorShell() {
     handleExportJson
   } = useRoleFileActions({
     role: editor.role,
+    collapsedGroupIds: editor.collapsedGroupIds,
     importRole: session.importRole,
     mergeImportedRole: editor.mergeImportedRole,
     setStatus
@@ -121,6 +147,10 @@ export function EditorShell() {
     [editor.ungroup]
   );
 
+  const openCollabDialog = useCallback(() => setCollabDialogOpen(true), []);
+  const closeCollabDialog = useCallback(() => setCollabDialogOpen(false), []);
+  const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
+
   return (
     <div className="role-editor-page">
       <div className="editor-window">
@@ -140,6 +170,16 @@ export function EditorShell() {
           onGenderChange={editor.changeGender}
           onOpenShortcuts={openShortcuts}
           onOpenInsertSettings={openInsertSettings}
+          collabSlot={(
+            <CollabToolbar
+              state={collab.state}
+              remotePeers={collab.remotePeers}
+              onOpenDialog={openCollabDialog}
+              onCopyLink={collab.copyShareLink}
+              onLeaveRoom={collab.leaveRoom}
+              onUpdateProfile={collab.updateProfile}
+            />
+          )}
         />
         <TabBar value={shell.topBarMode} onChange={shell.handleTopBarChange} />
 
@@ -152,19 +192,29 @@ export function EditorShell() {
             onAddReferenceImage={addReferenceImage}
           />
 
-          <EditorStagePanel editor={editor} shell={shell} reference={reference} onClearSelection={clearSelection} onCommitReferenceImageDrag={commitReferenceImageDrag} />
+          <EditorStagePanel
+            editor={editor}
+            shell={shell}
+            reference={reference}
+            onClearSelection={clearSelection}
+            onCommitReferenceImageDrag={commitReferenceImageDrag}
+            remotePeers={collab.remotePeers}
+            onCollabCursorMove={collab.updateCursor}
+          />
 
           <LayerList
             ref={layerListRef}
             decorations={editor.role.decorations}
             headLayer={editor.role.headLayer}
-            headLayerIndex={editor.role.headLayerIndex}
+            roleLayerOrder={editor.role.layerOrder}
             headOptionId={editor.role.parts.head}
             groups={editor.groups}
+            collapsedGroupIds={editor.collapsedGroupIds}
             selectedIds={editor.selectedDecorationIds}
             referenceImages={reference.images}
             selectedReferenceImageId={reference.selectedId}
             layerOrder={reference.layerOrder}
+            remotePeersByLayerId={collab.remotePeersByLayerId}
             canGroupSelected={editor.canGroupSelected}
             onSelect={selectRole}
             onSelectMany={selectManyRole}
@@ -202,6 +252,19 @@ export function EditorShell() {
               settings={editor.insertDraftSettings}
               onChange={editor.setInsertDraftSettings}
               onClose={closeInsertSettings}
+            />
+          ) : null}
+          {isCollabDialogVisible ? (
+            <CollabRoomDialog
+              open={isCollabDialogVisible}
+              state={collab.state}
+              onClose={closeCollabDialog}
+              onCreateRoom={collab.createRoom}
+              onJoinRoom={collab.joinRoom}
+              onSubmitPassword={collab.submitPassword}
+              onUpdateProfile={collab.updateProfile}
+              onCopyLink={collab.copyShareLink}
+              onLeaveRoom={collab.leaveRoom}
             />
           ) : null}
         </Suspense>

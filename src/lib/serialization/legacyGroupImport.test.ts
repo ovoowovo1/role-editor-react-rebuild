@@ -10,7 +10,7 @@ function importResult(): ImportResult {
     role: makeRoleDocument({
       camp: 'skydow',
       gender: 'male',
-      headLayerIndex: 1,
+      layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c'],
       decorations: [
         makeDecorationLayer('a'),
         makeDecorationLayer('b'),
@@ -32,7 +32,7 @@ describe('legacy group import metadata', () => {
   it('applies legacy camp, gender, and root deco groups to parsed roles', () => {
     const result = applyLegacyPayloadMetadata(importResult(), {
       dr: 9,
-      decoGroups: [{ id: 'g1', name: 'Root Group', itemIndexes: [0, 2] }]
+      decoGroups: [{ id: 'g1', name: 'Root Group', collapsed: true, itemIndexes: [0, 2] }]
     });
 
     expect(result.role).toMatchObject({ camp: 'third', gender: 'female' });
@@ -40,8 +40,9 @@ describe('legacy group import metadata', () => {
     expect(result.role.groups?.[0]).toMatchObject({
       id: 'g1',
       name: 'Root Group',
-      itemIds: ['c', HEAD_LAYER_ID]
+      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
     });
+    expect(result.collapsedGroupIds).toEqual(['g1']);
   });
 
   it('applies legacy groups from nested data payload locations', () => {
@@ -54,11 +55,11 @@ describe('legacy group import metadata', () => {
 
     expect(fromData.role.groups?.[0]).toMatchObject({
       id: 'data-group',
-      itemIds: ['b', 'a']
+      members: [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]
     });
     expect(fromConfig.role.groups?.[0]).toMatchObject({
       id: 'config-group',
-      itemIds: ['b', 'a']
+      members: [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]
     });
   });
 
@@ -72,6 +73,9 @@ describe('legacy group import metadata', () => {
 
     expect(result.role).toMatchObject({ camp: 'third', gender: 'female' });
     expect(result.role.groups).toHaveLength(1);
-    expect(result.role.groups[0]).toMatchObject({ id: 'g', itemIds: ['c', HEAD_LAYER_ID] });
+    expect(result.role.groups[0]).toMatchObject({
+      id: 'g',
+      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
+    });
   });
 });

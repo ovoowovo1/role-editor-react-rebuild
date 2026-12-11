@@ -22,6 +22,7 @@ import type { RoleDocument } from '../../types/role';
 function createUnifiedSessionHarness(initialRole: RoleDocument) {
   const idPool = createHistoryIdPool();
   let role = initialRole;
+  let collapsedGroupIds = new Set<string>();
   let selection: string[] = [];
   let refImage: ReferenceImageHistorySnapshot = { images: [], selectedId: null, layerOrder: [] };
   let pinDraft: PinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT;
@@ -35,7 +36,7 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
 
   return {
     get state() {
-      return { role, selection, refImage, pinDraft, blackFillDraft, history };
+      return { role, collapsedGroupIds, selection, refImage, pinDraft, blackFillDraft, history };
     },
     setSelection(ids: string[]) {
       selection = [...ids];
@@ -56,7 +57,10 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
     },
     toggleGroupCollapsed(groupId: string) {
       if (!role.groups?.some((group) => group.id === groupId)) return;
-      role = applyGroupMetadataUpdate(role, { type: 'toggle-collapsed', groupId });
+      const next = new Set(collapsedGroupIds);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      collapsedGroupIds = next;
     },
     dragLayer(id: string, dx: number, dy: number) {
       const next = applyTranslateDelta(role, [id], dx, dy);
@@ -108,7 +112,11 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
           pinDraft = entry.before;
           return entry;
         }
-        blackFillDraft = entry.before;
+        if (entry.domain === 'role-crdt') return entry;
+        if (entry.domain === 'black-area-fill') {
+          blackFillDraft = entry.before;
+          return entry;
+        }
         return entry;
       });
       history = result.state;
@@ -130,7 +138,11 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
           pinDraft = entry.after;
           return entry;
         }
-        blackFillDraft = entry.after;
+        if (entry.domain === 'role-crdt') return entry;
+        if (entry.domain === 'black-area-fill') {
+          blackFillDraft = entry.after;
+          return entry;
+        }
         return entry;
       });
       history = result.state;
@@ -147,7 +159,7 @@ describe('unified single-layer editor session history integration', () => {
     const initial = makeRoleDocument({
       camp: 'royal',
       decorations: [makeDecorationLayer('a', { x: 0, y: 0 }), makeDecorationLayer('b', { x: 10, y: 0 })],
-      groups: [makeDecorationGroup('g1', { name: 'Initial', itemIds: ['a', 'b'], collapsed: false })]
+      groups: [makeDecorationGroup('g1', { name: 'Initial', members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] })]
     });
     const session = createUnifiedSessionHarness(initial);
 
@@ -159,7 +171,8 @@ describe('unified single-layer editor session history integration', () => {
     session.dragLayer('a', 5, -3);
 
     expect(session.state.role.camp).toBe('rebel');
-    expect(session.state.role.groups[0]).toMatchObject({ name: 'Renamed', collapsed: true });
+    expect(session.state.role.groups[0]).toMatchObject({ name: 'Renamed' });
+    expect(session.state.collapsedGroupIds.has('g1')).toBe(true);
     expect(session.state.role.decorations[0]).toMatchObject({ x: 5, y: -3 });
 
     // Undo in strict reverse chronological order
@@ -172,7 +185,7 @@ describe('unified single-layer editor session history integration', () => {
     session.setSelection(['b']);
     expect(session.undo()).toBe(true); // undo rename directly (skips silent collapse)
     expect(session.state.role.groups[0].name).toBe('Initial');
-    expect(session.state.role.groups[0].collapsed).toBe(true);
+    expect(session.state.collapsedGroupIds.has('g1')).toBe(true);
     expect(session.state.selection).toEqual(['b']);
 
     expect(session.undo()).toBe(true); // undo camp

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { camps, genders } from '../mock/options';
 import type { GenderCode } from '../types/role';
@@ -20,6 +20,7 @@ interface TopMenuProps {
   onGenderChange(gender: GenderCode): void;
   onOpenShortcuts(): void;
   onOpenInsertSettings(): void;
+  collabSlot?: ReactNode;
 }
 
 const ROLE_FILE_ACCEPT = '.twrole,.json,application/json';
@@ -39,7 +40,8 @@ export const TopMenu = memo(function TopMenu({
   onCampChange,
   onGenderChange,
   onOpenShortcuts,
-  onOpenInsertSettings
+  onOpenInsertSettings,
+  collabSlot
 }: TopMenuProps) {
   return (
     <header className="menu-bar">
@@ -93,6 +95,7 @@ export const TopMenu = memo(function TopMenu({
       </div>
 
       <div className="menu-context-area">
+        {collabSlot}
         <div className="status-pill" role="status" aria-live="polite" title={status}>
           <span className="status-indicator" aria-hidden="true" />
           <span>{status}</span>

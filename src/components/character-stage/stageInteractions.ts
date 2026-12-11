@@ -281,6 +281,14 @@ export function createStagePointerHandlers(
   };
 
   const handleMove = (event: FederatedPointerEvent) => {
+    const onCollabCursorMove = refs.callbacksRef.current.onCollabCursorMove;
+    if (onCollabCursorMove && refs.sceneRef.current) {
+      const local = refs.sceneRef.current.disguiseRoot.toLocal(event.global);
+      if (Number.isFinite(local.x) && Number.isFinite(local.y)) {
+        onCollabCursorMove({ x: Math.round(local.x * 10) / 10, y: Math.round(local.y * 10) / 10 });
+      }
+    }
+
     if (pointerDown && pointerMovedFromDown(event)) {
       pointerDown.emptyStageTarget = false;
     }
@@ -348,6 +356,7 @@ export function createStagePointerHandlers(
 
   const handlePointerLeave = () => {
     clearHover();
+    refs.callbacksRef.current.onCollabCursorMove?.(null);
   };
 
   const dispose = () => {

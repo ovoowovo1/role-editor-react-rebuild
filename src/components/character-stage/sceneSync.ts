@@ -4,7 +4,6 @@ import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import {
-  clampedHeadLayerIndex,
   decorationDisplayKey,
   decorationTransformKey,
   sameChildOrder
@@ -27,7 +26,7 @@ import type { ReferenceImageOptions } from './types';
 
 interface OrderCache {
   decorations: readonly DecorationLayer[];
-  headIndex: number;
+  roleLayerOrder: readonly string[];
   requestedOrder?: readonly string[];
   referenceImageCount: number;
 }
@@ -103,12 +102,15 @@ export function syncDisguiseChildOrder(
   role: RoleDocument,
   layerOrder?: readonly string[]
 ): void {
-  const headIndex = clampedHeadLayerIndex(role);
+  const roleLayerOrder = role.layerOrder;
   const cached = orderCache.get(scene);
   const requestedLayerOrder = layerOrder?.length ? layerOrder : undefined;
   const referenceImageCount = scene.referenceImageDisplays?.size ?? 0;
-  if (cached && cached.headIndex === headIndex &&
+  if (cached &&
     cached.referenceImageCount === referenceImageCount &&
+    (cached.roleLayerOrder === roleLayerOrder ||
+      (cached.roleLayerOrder.length === roleLayerOrder.length &&
+        cached.roleLayerOrder.every((id, index) => id === roleLayerOrder[index]))) &&
     (cached.requestedOrder === requestedLayerOrder ||
       (cached.requestedOrder && requestedLayerOrder &&
         cached.requestedOrder.length === requestedLayerOrder.length &&
@@ -117,6 +119,7 @@ export function syncDisguiseChildOrder(
       (cached.decorations.length === role.decorations.length &&
         cached.decorations.every((deco, index) => deco.id === role.decorations[index].id)))) {
     cached.decorations = role.decorations;
+    cached.roleLayerOrder = roleLayerOrder;
     cached.requestedOrder = requestedLayerOrder;
     return;
   }
@@ -172,11 +175,12 @@ export function syncDisguiseChildOrder(
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
     scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
-    scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : []
+    scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : [],
+    scene.collabPresenceOverlay ? [scene.collabPresenceOverlay] : []
   );
   scene.layerOrder = [...requestedOrder];
   orderCache.set(scene, {
-    decorations: role.decorations, headIndex, requestedOrder: requestedLayerOrder, referenceImageCount
+    decorations: role.decorations, roleLayerOrder, requestedOrder: requestedLayerOrder, referenceImageCount
   });
   if (sameChildOrder(scene.lastDisguiseChildOrder, fullOrder)) return;
   if (!tryMoveSingleChild(scene.disguiseRoot, fullOrder)) {
@@ -206,12 +210,11 @@ export function ensureDecorationHitIndex(
   role: RoleDocument
 ): DecorationHitIndex {
   if (!scene.decorationHitIndex) {
+    const effectiveOrder = scene.layerOrder.length ? scene.layerOrder : layerIdsForRole(role).reverse();
     scene.decorationHitIndex = buildDecorationHitIndex(
       role.decorations,
       scene.decoDisplays,
-      scene.layerOrder,
-      undefined,
-      clampedHeadLayerIndex(role)
+      effectiveOrder
     );
   }
   return scene.decorationHitIndex;

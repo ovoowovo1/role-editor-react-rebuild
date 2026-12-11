@@ -8,6 +8,7 @@ import { reorderIncludingHead } from '../lib/editor/headLayerMutations';
 
 interface UseRoleLayerCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
+  collapsedGroupIdsRef: MutableRefObject<ReadonlySet<string>>;
   selectedDecorationIds: string[];
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
@@ -16,6 +17,7 @@ interface UseRoleLayerCommandsOptions {
 
 export function useRoleLayerCommands({
   roleRef,
+  collapsedGroupIdsRef,
   selectedDecorationIds,
   selectedLayerIds,
   commitRole,
@@ -24,14 +26,18 @@ export function useRoleLayerCommands({
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
       if (activeRowId === overRowId) return;
+      const resolvedOptions: LayerReorderOptions = {
+        ...options,
+        collapsedGroupIds: options.collapsedGroupIds ?? collapsedGroupIdsRef.current
+      };
 
-      const nextRole = reorderGroupWithoutUngrouping(roleRef.current, activeRowId, overRowId, options);
+      const nextRole = reorderGroupWithoutUngrouping(roleRef.current, activeRowId, overRowId, resolvedOptions);
       if (nextRole) {
         commitRole(nextRole);
         return;
       }
 
-      const headNextRole = reorderIncludingHead(roleRef.current, activeRowId, overRowId, selectedLayerIds, options);
+      const headNextRole = reorderIncludingHead(roleRef.current, activeRowId, overRowId, selectedLayerIds, resolvedOptions);
       if (headNextRole) {
         commitRole(headNextRole);
         return;
@@ -42,11 +48,11 @@ export function useRoleLayerCommands({
         activeRowId,
         overRowId,
         selectedDecorationIds,
-        options
+        resolvedOptions
       );
       if (baseNextRole) commitRole(baseNextRole);
     },
-    [commitRole, roleRef, selectedDecorationIds, selectedLayerIds]
+    [collapsedGroupIdsRef, commitRole, roleRef, selectedDecorationIds, selectedLayerIds]
   );
 
   const moveSelectedToBoundary = useCallback(

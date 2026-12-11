@@ -8,6 +8,7 @@ import {
   type PinOutlineInteractionMode
 } from '../types/pinOutline';
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
+import type { CollabCursorPoint, RemotePeerPresence } from '../types/collab';
 import type { RoleDocument } from '../types/role';
 import type { ReferenceImageLayer } from '../types/referenceImage';
 import type {
@@ -55,6 +56,8 @@ interface CharacterStageProps {
   headGlowAlwaysOn?: boolean;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+  remotePeers?: readonly RemotePeerPresence[];
+  onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
 export function CharacterStage({
@@ -85,7 +88,9 @@ export function CharacterStage({
   pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn = false,
   onBrushFillMaskChange,
-  onPinOutlineDraftChange
+  onPinOutlineDraftChange,
+  remotePeers,
+  onCollabCursorMove
 }: CharacterStageProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -119,7 +124,8 @@ export function CharacterStage({
     onSelectMultipleDecorations,
     onClearSelection,
     onBrushFillMaskChange,
-    onPinOutlineDraftChange
+    onPinOutlineDraftChange,
+    onCollabCursorMove
   });
   const { surfaceSize, viewportSize } = useStageSurfaceMetrics(
     viewportRef,
@@ -181,6 +187,7 @@ export function CharacterStage({
     headGlowAlwaysOn,
     referenceImages,
     layerOrder,
+    remotePeers,
     referenceImageOptions: stageRuntime.referenceImageOptions,
     scheduleDeferredStageSync,
     cancelDeferredStageSync

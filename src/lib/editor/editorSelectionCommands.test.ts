@@ -20,14 +20,12 @@ function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLaye
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>): DecorationGroup {
+function group(id: string, members: DecorationGroup['members']): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
@@ -40,7 +38,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 1,
+    layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c'],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b'), layer('c')],
     groups: [],

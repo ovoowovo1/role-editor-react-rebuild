@@ -3,6 +3,7 @@ import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
+import type { RoleCollabBridge } from '../../types/collab';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 
@@ -17,6 +18,7 @@ interface UseEditorSessionControllerOptions {
   editor: EditorApi;
   shell: ShellDraftHistoryTarget;
   history: GlobalHistoryController;
+  collabBridge?: RoleCollabBridge;
   setStatus(message: string): void;
 }
 
@@ -24,6 +26,7 @@ export function useEditorSessionController({
   editor,
   shell,
   history,
+  collabBridge,
   setStatus
 }: UseEditorSessionControllerOptions) {
   const reference = useReferenceImageLayers({
@@ -64,6 +67,9 @@ export function useEditorSessionController({
 
   const undo = useCallback(() => {
     history.undo((entry) => {
+      if (entry.domain === 'role-crdt') {
+        return collabBridge?.undo() ? entry : null;
+      }
       if (entry.domain === 'role') {
         return { domain: 'role', entry: editor.applyUndoEntry(entry.entry) };
       }
@@ -79,6 +85,7 @@ export function useEditorSessionController({
       return entry;
     });
   }, [
+    collabBridge,
     editor.applyUndoEntry,
     history,
     reference.applySnapshot,
@@ -88,6 +95,9 @@ export function useEditorSessionController({
 
   const redo = useCallback(() => {
     history.redo((entry) => {
+      if (entry.domain === 'role-crdt') {
+        return collabBridge?.redo() ? entry : null;
+      }
       if (entry.domain === 'role') {
         return { domain: 'role', entry: editor.applyRedoEntry(entry.entry) };
       }
@@ -103,6 +113,7 @@ export function useEditorSessionController({
       return entry;
     });
   }, [
+    collabBridge,
     editor.applyRedoEntry,
     history,
     reference.applySnapshot,
@@ -110,10 +121,16 @@ export function useEditorSessionController({
     shell.applyPinOutlineDraft
   ]);
 
-  const importRole = useCallback((nextRole: Parameters<EditorApi['importRole']>[0]) => {
-    reference.clear();
-    editor.importRole(nextRole);
-  }, [editor.importRole, reference.clear]);
+  const importRole = useCallback(
+    (
+      nextRole: Parameters<EditorApi['importRole']>[0],
+      collapsedGroupIds?: Parameters<EditorApi['importRole']>[1]
+    ) => {
+      reference.clear();
+      editor.importRole(nextRole, collapsedGroupIds);
+    },
+    [editor.importRole, reference.clear]
+  );
 
   const addReferenceImage = useCallback(async (file: File) => {
     try {

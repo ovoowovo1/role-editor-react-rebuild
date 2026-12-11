@@ -39,13 +39,11 @@ function role(): RoleDocument {
     {
       id: 'g1',
       name: 'Group 1',
-      itemIds: ['a', 'c'],
       members: [
         { type: 'layer', id: 'a' },
         { type: 'layer', id: 'c' }
       ],
-      visible: true,
-      collapsed: false
+      visible: true
     }
   ];
   return {
@@ -56,7 +54,7 @@ function role(): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 2,
+    layerOrder: ['a', 'b', HEAD_LAYER_ID, 'c'],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b'), layer('c')],
     groups,
@@ -86,7 +84,7 @@ describe('editor decoration mutations', () => {
     expect(next.decorations[2]).toBe(current.decorations[2]);
     expect(next.groups).toBe(current.groups);
     expect(next.headLayer).toBe(current.headLayer);
-    expect(next.headLayerIndex).toBe(current.headLayerIndex);
+    expect(next.layerOrder).toBe(current.layerOrder);
     expect(next.parts).toBe(current.parts);
     expect(next.updatedAt).toBe(current.updatedAt);
     expect(current.decorations[0].visible).toBe(true);
@@ -136,20 +134,20 @@ describe('editor decoration mutations', () => {
     const duplicate = {
       ...current,
       decorations: [current.decorations[0], layer('a', { x: 99 }), ...current.decorations.slice(1)],
-      headLayerIndex: 3
+      layerOrder: ['a', 'a', 'b', HEAD_LAYER_ID, 'c']
     };
     const baseline = cloneRole(duplicate);
     deleteDecorationFromRole(baseline, 'a');
     const next = roleWithDeletedDecoration(duplicate, 'a');
 
     expect(next).toEqual(baseline);
-    expect(next.headLayerIndex).toBe(2); // Historical single-delete uses only the first duplicate index.
+    expect(next.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'c']);
     expect(next.decorations).toEqual([current.decorations[1], current.decorations[2]]);
     expect(next.decorations[0]).toBe(current.decorations[1]);
     expect(next.headLayer).toBe(duplicate.headLayer);
     expect(next.partFrames).toBe(duplicate.partFrames);
     expect(next.groups[0].members).toEqual([{ type: 'layer', id: 'c' }]);
-    expect(duplicate.groups[0].itemIds).toEqual(['a', 'c']);
+    expect(duplicate.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'c' }]);
   });
 
   it('keeps image stack order and selection through delete, undo and redo', () => {
@@ -178,15 +176,14 @@ describe('editor decoration mutations', () => {
     expect(reconcileReferenceImageLayerOrder(stackUndo, renderOrder(redone), imageIds)).toEqual(stackAfter);
   });
 
-  it('deletes selected decorations and shifts the head layer index', () => {
+  it('deletes selected decorations and preserves head position in layerOrder', () => {
     const current = role();
 
     deleteSelectedFromRole(current, ['a', 'c']);
 
     expect(current.decorations.map((item) => item.id)).toEqual(['b']);
-    expect(current.headLayerIndex).toBe(1);
+    expect(current.layerOrder).toEqual(['b', HEAD_LAYER_ID]);
     expect(current.groups[0].members).toEqual([]);
-    expect(current.groups[0].itemIds).toEqual([]);
   });
 
   it('finds the last matching paste slot regardless of selection order or duplicate layer IDs', () => {
@@ -210,7 +207,7 @@ describe('editor decoration mutations', () => {
     expect(current.decorations.map((item) => item.code)).toEqual(['a', 'x', 'y', 'b', 'c']);
     expect(current.decorations[1]).toMatchObject({ x: 6, y: 7 });
     expect(current.decorations[2]).toMatchObject({ x: 8, y: 9 });
-    expect(current.headLayerIndex).toBe(4);
+    expect(current.layerOrder).toEqual(['a', pastedIds[0], pastedIds[1], 'b', HEAD_LAYER_ID, 'c']);
   });
 
   it('creates mirrored copies with normalized rotation', () => {
@@ -221,6 +218,6 @@ describe('editor decoration mutations', () => {
     expect(copiedIds).toHaveLength(1);
     expect(current.decorations.map((item) => item.id)).toHaveLength(4);
     expect(current.decorations[1]).toMatchObject({ code: 'a', x: -1, scaleX: -1, rotation: -30 });
-    expect(current.headLayerIndex).toBe(3);
+    expect(current.layerOrder).toEqual(['a', copiedIds[0], 'b', HEAD_LAYER_ID, 'c']);
   });
 });

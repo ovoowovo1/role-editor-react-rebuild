@@ -1,3 +1,4 @@
+import { HEAD_LAYER_ID } from '../constants/layers';
 import { makeMockAsset } from './assets';
 import {
   actorAtlasFrames,
@@ -273,7 +274,7 @@ export function createDefaultRole(camp = camps[0].code, gender: GenderCode = 'ma
     parts: defaultParts(),
     partFrames: defaultPartFrames(),
     partScales: defaultPartScales(),
-    headLayerIndex: 0,
+    layerOrder: [HEAD_LAYER_ID],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [],
     groups: [],

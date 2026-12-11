@@ -1,9 +1,10 @@
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, EditorClipboardItem, PartOption, RoleDocument } from '../../types/role';
 import { createId } from '../math';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
-import { getHeadLayerIndex } from './layerOrdering';
-import { shiftHeadLayerForDeletedIndexes, shiftHeadLayerForInsert, syncGroups } from './editorRoleUtils';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
+import { syncGroups } from './editorRoleUtils';
 import { descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds, withGroupMembers } from './groupTree';
 import { nextGroupId } from './headLayerMutations';
 
@@ -34,16 +35,18 @@ export function copyDecoration(
   return { ...item, id: createId('deco'), ...patch };
 }
 
-export function remapImportedGroups(
+function remapImportedGroupsWithCollapsed(
   incoming: RoleDocument,
   idMap: Map<string, string>,
-  fallbackName: (group: DecorationGroup) => string
-): DecorationGroup[] {
-  const groups = incoming.groups ?? [];
-  if (!groups.length) return [];
-  const groupIdMap = new Map(groups.map((group) => [group.id, nextGroupId()]));
-  const incomingGroupsById = groupById(groups);
-  return groups
+  fallbackName: (group: DecorationGroup) => string,
+  incomingCollapsedGroupIds?: ReadonlySet<string>
+): { groups: DecorationGroup[]; collapsedGroupIds: string[] } {
+  const incomingGroups = incoming.groups ?? [];
+  if (!incomingGroups.length) return { groups: [], collapsedGroupIds: [] };
+  const groupIdMap = new Map(incomingGroups.map((group) => [group.id, nextGroupId()]));
+  const incomingGroupsById = groupById(incomingGroups);
+  const collapsedGroupIds: string[] = [];
+  const groups = incomingGroups
     .map((group): DecorationGroup | null => {
       const members = membersForGroup(group)
         .map((member) => {
@@ -59,16 +62,25 @@ export function remapImportedGroups(
         .map((id) => idMap.get(id))
         .filter((id): id is string => Boolean(id));
       if (itemIds.length < 2) return null;
+      const mappedId = groupIdMap.get(group.id) ?? nextGroupId();
+      if (incomingCollapsedGroupIds?.has(group.id)) collapsedGroupIds.push(mappedId);
       return {
-        id: groupIdMap.get(group.id) ?? nextGroupId(),
+        id: mappedId,
         name: group.name || fallbackName(group),
         visible: group.visible !== false,
-        collapsed: group.collapsed === true,
-        itemIds,
         members
       };
     })
     .filter((group): group is DecorationGroup => group !== null);
+  return { groups, collapsedGroupIds };
+}
+
+export function remapImportedGroups(
+  incoming: RoleDocument,
+  idMap: Map<string, string>,
+  fallbackName: (group: DecorationGroup) => string
+): DecorationGroup[] {
+  return remapImportedGroupsWithCollapsed(incoming, idMap, fallbackName).groups;
 }
 
 function wrapImportedGroups(
@@ -108,18 +120,17 @@ function wrapImportedGroups(
   return {
     id: nextGroupId(),
     name: incoming.name.trim() || nextGroupName(baseRole),
-    itemIds: copied.map((item) => item.id),
     members,
-    visible: true,
-    collapsed: true
+    visible: true
   };
 }
 
 export function mergeImportedDecorationsIntoRole(
   role: RoleDocument,
   incoming: RoleDocument,
-  settings: InsertDraftSettings
-): { role: RoleDocument; copiedIds: string[] } | null {
+  settings: InsertDraftSettings,
+  incomingCollapsedGroupIds?: ReadonlySet<string>
+): { role: RoleDocument; copiedIds: string[]; collapsedGroupIds: string[] } | null {
   const idMap = new Map<string, string>();
   const copied = incoming.decorations.map((item) => {
     const next = copyDecoration(item);
@@ -129,11 +140,15 @@ export function mergeImportedDecorationsIntoRole(
   if (!copied.length) return null;
 
   const baseRole = insertDecorations(role, copied, settings);
-  const importedGroups = remapImportedGroups(incoming, idMap, (group) => group.name);
+  const remapped = remapImportedGroupsWithCollapsed(incoming, idMap, (group) => group.name, incomingCollapsedGroupIds);
+  const importedGroups = remapped.groups;
   const wrapperGroup = wrapImportedGroups(baseRole, incoming, copied, importedGroups, idMap);
   const groups = wrapperGroup
     ? [...(baseRole.groups ?? []), wrapperGroup, ...importedGroups]
     : [...(baseRole.groups ?? []), ...importedGroups];
+  const collapsedGroupIds = wrapperGroup
+    ? [wrapperGroup.id, ...remapped.collapsedGroupIds]
+    : remapped.collapsedGroupIds;
 
   return {
     role: syncGroups({
@@ -141,7 +156,8 @@ export function mergeImportedDecorationsIntoRole(
       groups,
       updatedAt: new Date().toISOString()
     }),
-    copiedIds: copied.map((item) => item.id)
+    copiedIds: copied.map((item) => item.id),
+    collapsedGroupIds
   };
 }
 
@@ -181,10 +197,8 @@ export function insertDecorationBatchIntoRole(
     groups.push({
       id: groupId,
       name: groupName.trim() || nextGroupName(baseRole),
-      itemIds: copiedIds,
       members: copiedIds.map((id) => ({ type: 'layer', id })),
-      visible: true,
-      collapsed: false
+      visible: true
     });
   }
 
@@ -218,35 +232,33 @@ export function replaceDecorationGroupBatchIntoRole(
 
   const groupsById = groupById(existingGroups);
   const removeLayerIds = new Set(descendantLayerIdsFromIndex(groupsById, targetGroup.id));
-  const deletedIndexes: number[] = [];
-  for (let index = 0; index < role.decorations.length; index += 1) {
-    if (removeLayerIds.has(role.decorations[index].id)) {
-      deletedIndexes.push(index);
+  const currentOrder = normalizeLayerOrder(role.layerOrder, role.decorations);
+  let anchorOrderIndex = -1;
+  const remainingOrder: string[] = [];
+  for (let index = 0; index < currentOrder.length; index += 1) {
+    const id = currentOrder[index];
+    if (id !== HEAD_LAYER_ID && removeLayerIds.has(id)) {
+      if (anchorOrderIndex < 0) anchorOrderIndex = remainingOrder.length;
+      continue;
     }
+    remainingOrder.push(id);
   }
-  const insertIndex = deletedIndexes.length > 0 ? deletedIndexes[0] : 0;
-
-  const oldHeadIndex = getHeadLayerIndex(role);
-  const remainingDecorations = role.decorations.filter((item) => !removeLayerIds.has(item.id));
-  const afterDelete: RoleDocument = {
-    ...role,
-    decorations: remainingDecorations
-  };
-  shiftHeadLayerForDeletedIndexes(afterDelete, oldHeadIndex, deletedIndexes);
+  const insertOrderIndex = anchorOrderIndex >= 0 ? anchorOrderIndex : 0;
 
   const copied = decorations.map((item) => copyDecoration(item));
   const copiedIds = copied.map((item) => item.id);
-  const boundedInsertIndex = Math.max(0, Math.min(afterDelete.decorations.length, insertIndex));
-  const nextDecorations = [
-    ...afterDelete.decorations.slice(0, boundedInsertIndex),
-    ...copied,
-    ...afterDelete.decorations.slice(boundedInsertIndex)
+  const nextLayerOrder = [
+    ...remainingOrder.slice(0, insertOrderIndex),
+    ...copiedIds,
+    ...remainingOrder.slice(insertOrderIndex)
   ];
+  const remainingDecorations = role.decorations.filter((item) => !removeLayerIds.has(item.id));
+  const nextDecorations = syncDecorationsWithLayerOrder([...remainingDecorations, ...copied], nextLayerOrder);
   const nextRole: RoleDocument = {
-    ...afterDelete,
-    decorations: nextDecorations
+    ...role,
+    decorations: nextDecorations,
+    layerOrder: nextLayerOrder
   };
-  shiftHeadLayerForInsert(nextRole, boundedInsertIndex, copied.length);
 
   const survivingGroups: DecorationGroup[] = existingGroups
     .filter((group) => group.id !== targetGroup.id)
@@ -266,10 +278,8 @@ export function replaceDecorationGroupBatchIntoRole(
     survivingGroups.push({
       id: groupId,
       name: groupName.trim() || targetGroup.name || nextGroupName(nextRole),
-      itemIds: copiedIds,
       members: copiedIds.map((id) => ({ type: 'layer', id })),
-      visible: targetGroup.visible !== false,
-      collapsed: targetGroup.collapsed === true
+      visible: targetGroup.visible !== false
     });
   }
 

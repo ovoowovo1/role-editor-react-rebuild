@@ -1,6 +1,8 @@
 import { Suspense, lazy, memo, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
+import { descendantLayerIdsForGroup } from '../../lib/editor/groupTree';
+import type { CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { EditControls } from '../EditControls';
 import type { useEditorShellUiState } from './useEditorShellUiState';
@@ -18,9 +20,11 @@ interface EditorStagePanelProps {
   reference: ReferenceState;
   onClearSelection(): void;
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
+  remotePeers?: readonly RemotePeerPresence[];
+  onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
-export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag }: EditorStagePanelProps) {
+export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, remotePeers, onCollabCursorMove }: EditorStagePanelProps) {
   const blackFillActive = shell.blackAreaFillMode !== 'off';
   const containment = useMemo(
     () => (blackFillActive
@@ -58,9 +62,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
     const preview = shell.blackAreaFillPreview;
     if (!preview || preview.decorations.length === 0) return editor.role;
     const hiddenIds = preview.hideGroupId
-      ? new Set(
-          (editor.role.groups ?? []).find((group) => group.id === preview.hideGroupId)?.itemIds ?? []
-        )
+      ? new Set(descendantLayerIdsForGroup(editor.role.groups ?? [], preview.hideGroupId))
       : null;
     const baseDecorations = hiddenIds && hiddenIds.size > 0
       ? editor.role.decorations.filter((deco) => !hiddenIds.has(deco.id))
@@ -103,6 +105,8 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           headGlowAlwaysOn={shell.headGlowAlwaysOn}
           onBrushFillMaskChange={shell.setBrushFillMask}
           onPinOutlineDraftChange={activePinChange}
+          remotePeers={remotePeers}
+          onCollabCursorMove={onCollabCursorMove}
         />
       </Suspense>
       <EditControls

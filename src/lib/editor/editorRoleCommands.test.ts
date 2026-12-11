@@ -259,11 +259,21 @@ describe('editor role commands', () => {
 
 
   describe('base role appearance commands', () => {
-    it('shares decorations while preserving legacy itemIds-only group normalization', () => {
+    it('shares decorations while preserving group normalization', () => {
       const decoration = makeDecorationLayer('a', { x: 25, rotation: 65, visible: false });
       const role = makeRoleDocument({
         decorations: [decoration],
-        groups: [{ id: 'g', name: 'Legacy', itemIds: ['a', HEAD_LAYER_ID, 'a', 'missing'], visible: true, collapsed: true }]
+        groups: [{
+          id: 'g',
+          name: 'Legacy',
+          members: [
+            { type: 'layer', id: 'a' },
+            { type: 'layer', id: HEAD_LAYER_ID },
+            { type: 'layer', id: 'a' },
+            { type: 'layer', id: 'missing' }
+          ],
+          visible: true
+        }]
       });
       const old = syncGroups(touch({ ...cloneRole(role), camp: 'third' }));
       const actual = applyBaseRoleAppearanceUpdate(role, { type: 'camp', camp: 'third' });
@@ -271,7 +281,7 @@ describe('editor role commands', () => {
       expect(actual.decorations).toBe(role.decorations);
       expect(actual.decorations[0]).toBe(decoration);
       expect(actual.groups).toEqual(old.groups);
-      expect(actual.groups[0].itemIds).toEqual(['a', HEAD_LAYER_ID]);
+      expect(actual.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: HEAD_LAYER_ID }]);
       expect(selectionIdsToRestoreForRole(actual, [HEAD_LAYER_ID, 'a'])).toEqual([HEAD_LAYER_ID, 'a']);
     });
 

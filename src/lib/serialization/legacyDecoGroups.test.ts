@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { createGroupTreeIndex } from '../editor/groupTree';
-import { exportLegacyDecoGroups, normalizeLegacyDecoGroups } from './legacyDecoGroups';
+import { exportLegacyDecoGroups, normalizeLegacyDecoGroups, normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 
 vi.mock('../editor/groupTree', async () => {
   const actual = await vi.importActual<typeof import('../editor/groupTree')>('../editor/groupTree');
@@ -25,14 +25,12 @@ function layer(id: string): DecorationLayer {
   };
 }
 
-function group(id: string, members: NonNullable<DecorationGroup['members']>): DecorationGroup {
+function group(id: string, members: DecorationGroup['members']): DecorationGroup {
   return {
     id,
     name: id,
-    itemIds: members.filter((member) => member.type === 'layer').map((member) => member.id),
     members,
-    visible: true,
-    collapsed: false
+    visible: true
   };
 }
 
@@ -45,7 +43,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 0, hand: 0, foot: 0, cape: 0 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: 1,
+    layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c'],
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('b'), layer('c')],
     groups: [],
@@ -71,8 +69,10 @@ describe('legacy deco groups', () => {
     expect(normalized[0]).toMatchObject({
       id: 'g1',
       name: 'Legacy',
-      itemIds: ['c', HEAD_LAYER_ID]
+      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
     });
+    expect('itemIds' in normalized[0]).toBe(false);
+    expect('collapsed' in normalized[0]).toBe(false);
   });
 
   it('normalizes member itemIndex fallbacks including the head layer', () => {
@@ -108,7 +108,7 @@ describe('legacy deco groups', () => {
       { id: 'g2', items: ['3', '1', '1', '0', '99'] }
     ], role());
 
-    expect(normalized.map(group => group.itemIds)).toEqual([['a', HEAD_LAYER_ID], ['b', 'c']]);
+    expect(normalized.map((item) => item.members.map((member) => member.id))).toEqual([['a', HEAD_LAYER_ID], ['b', 'c']]);
   });
 
   it('handles ID-list variants and keeps empty explicit members ahead of flat fallbacks', () => {
@@ -118,7 +118,31 @@ describe('legacy deco groups', () => {
       { id: 'by-items', items: ['b', HEAD_LAYER_ID, 'c'] }
     ], role());
 
-    expect(normalized.map(group => group.itemIds)).toEqual([['c', 'a'], ['b', HEAD_LAYER_ID]]);
+    expect(normalized.map((item) => item.members.map((member) => member.id))).toEqual([['c', 'a'], ['b', HEAD_LAYER_ID]]);
+  });
+
+  it('round-trips collapsedGroupIds through legacy import and export without storing collapsed on DecorationGroup', () => {
+    const imported = normalizeLegacyDecoGroupsWithCollapsed(
+      [
+        { id: 'g-collapsed', name: 'Closed', collapsed: true, itemIndexes: [0, 2] },
+        { id: 'g-open', name: 'Open', collapsed: false, itemIndexes: [1, 3] },
+        { id: 'g-invalid', name: 'TooSmall', collapsed: true, itemIndexes: [0] }
+      ],
+      role()
+    );
+
+    expect(imported.groups.map((item) => item.id)).toEqual(['g-collapsed', 'g-open']);
+    expect(imported.collapsedGroupIds).toEqual(['g-collapsed']);
+    expect('collapsed' in imported.groups[0]).toBe(false);
+
+    const exported = exportLegacyDecoGroups(
+      role({ groups: imported.groups }),
+      new Set(imported.collapsedGroupIds)
+    );
+    expect(exported.map((item) => [item.id, item.collapsed])).toEqual([
+      ['g-collapsed', true],
+      ['g-open', false]
+    ]);
   });
 
   it('exports legacy groups with sorted bottom-to-top item indexes', () => {

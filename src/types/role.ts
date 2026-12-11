@@ -94,12 +94,9 @@ export type DecorationGroupMember =
 export interface DecorationGroup {
   id: string;
   name: string;
-  /** Legacy flat layer ids. For nested groups this is kept as the flattened descendant layer list. */
-  itemIds: string[];
-  /** Direct group contents. Older files may omit this and use itemIds only. */
-  members?: DecorationGroupMember[];
+  /** Direct group contents (layers and nested child groups). */
+  members: DecorationGroupMember[];
   visible: boolean;
-  collapsed: boolean;
 }
 
 export interface HeadLayerTransform {
@@ -124,8 +121,8 @@ export interface RoleDocument {
   partFrames: RolePartFrames;
   /** Original ActorPart scale `s`. For feet this is applied on the foot container. */
   partScales: RolePartScales;
-  /** Top-first virtual layer index of the original RoleDeco HEAD_CODE layer. */
-  headLayerIndex: number;
+  /** Top-first ordered layer IDs including HEAD_LAYER_ID and all decoration IDs. */
+  layerOrder: string[];
   /** Transform of the original `c:"head"` RoleDeco layer inside the head disguise root. */
   headLayer: HeadLayerTransform;
   decorations: DecorationLayer[];
@@ -146,4 +143,5 @@ export interface TransformValues {
 export interface ImportResult {
   role: RoleDocument;
   warnings: string[];
+  collapsedGroupIds?: string[];
 }

@@ -31,6 +31,7 @@ interface UseLayerListDragOptions {
   rowIndexById: Map<string, number>;
   draggableTargets: DraggableTarget[];
   groups: DecorationGroup[];
+  collapsedGroupIds: ReadonlySet<string>;
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }
 
@@ -42,6 +43,7 @@ export function useLayerListDrag({
   rowIndexById,
   draggableTargets,
   groups,
+  collapsedGroupIds,
   onReorder
 }: UseLayerListDragOptions) {
   const [dragState, setDragState] = useState<LayerDragState | null>(null);
@@ -80,6 +82,7 @@ export function useLayerListDrag({
     setDragState,
     draggableTargets,
     groups,
+    collapsedGroupIds,
     onReorder
   });
 

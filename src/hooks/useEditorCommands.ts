@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { camps, createDefaultRole } from '../mock/options';
+import type { RoleCollabBridge } from '../types/collab';
 import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import type { GlobalHistoryController } from './useGlobalHistory';
@@ -13,16 +14,26 @@ import { useRoleSelection } from './useRoleSelection';
 
 export function useEditorCommands({
   globalHistory,
+  collabBridge,
   role,
   roleRef,
   setRoleDirect,
+  collapsedGroupIdsRef,
+  toggleGroupCollapsed,
+  replaceCollapsedGroupIds,
+  addCollapsedGroupIds,
   insertDraftSettings,
   setSelectedTab
 }: {
   globalHistory: GlobalHistoryController;
+  collabBridge?: RoleCollabBridge;
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   setRoleDirect(nextRole: RoleDocument): void;
+  collapsedGroupIdsRef: MutableRefObject<ReadonlySet<string>>;
+  toggleGroupCollapsed(groupId: string): void;
+  replaceCollapsedGroupIds(ids?: readonly string[]): void;
+  addCollapsedGroupIds(ids?: readonly string[]): void;
   insertDraftSettings: InsertDraftSettings;
   setSelectedTab: Dispatch<SetStateAction<PartTab>>;
 }) {
@@ -48,9 +59,11 @@ export function useEditorCommands({
 
   const roleHistoryController = useRoleHistoryController({
     globalHistory,
+    collabBridge,
     role,
     roleRef,
     setRoleDirect,
+    replaceCollapsedGroupIds,
     stableSelectedIds,
     selectedIdsRef,
     setSelectedLayerIds,
@@ -117,11 +130,13 @@ export function useEditorCommands({
     selectedLayerIds,
     commitRole,
     commitRoleUpdatePreservingSelection,
-    updateGroupRole
+    updateGroupRole,
+    toggleGroupCollapsed
   });
 
   const layerCommands = useRoleLayerCommands({
     roleRef,
+    collapsedGroupIdsRef,
     selectedDecorationIds,
     selectedLayerIds,
     commitRole,
@@ -130,8 +145,10 @@ export function useEditorCommands({
 
   const mergeCommands = useRoleMergeCommands({
     roleRef,
+    collapsedGroupIdsRef,
     insertDraftSettings,
-    commitRole
+    commitRole,
+    addCollapsedGroupIds
   });
 
   const changeCamp = useCallback(

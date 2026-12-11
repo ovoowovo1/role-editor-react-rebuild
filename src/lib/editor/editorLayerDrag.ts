@@ -1,8 +1,8 @@
 import { GROUP_ROW_PREFIX, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../types/role';
-import { moveBlock } from '../math';
 import { groupForItem } from './editorGroupMutations';
 import { syncGroups, touch } from './editorRoleUtils';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import {
   descendantLayerIdsForGroup,
   isGroupDescendant,
@@ -19,6 +19,7 @@ export interface LayerReorderOptions {
   placement?: LayerDropPlacement;
   parentGroupId?: string;
   anchorGroupId?: string;
+  collapsedGroupIds?: ReadonlySet<string>;
 }
 
 type LayerDragTarget =
@@ -40,39 +41,60 @@ function groupLayerIds(role: RoleDocument, group: DecorationGroup): string[] {
   return orderedIds(role, descendantLayerIdsForGroup(role.groups ?? [], group.id));
 }
 
-function indexesForIds(role: RoleDocument, ids: string[]): number[] {
-  const wanted = new Set(ids);
-  return role.decorations
-    .map((item, index) => (wanted.has(item.id) ? index : -1))
-    .filter((index) => index >= 0);
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
 }
 
 function moveLayerBlock(current: RoleDocument, movingIds: string[], overIds: string[], placement?: LayerDropPlacement): void {
+  const order = normalizeLayerOrder(current.layerOrder, current.decorations);
   const movingSet = new Set(movingIds);
-  const moving = current.decorations.filter((item) => movingSet.has(item.id));
+  const moving = order.filter((id) => movingSet.has(id));
   if (!moving.length) return;
 
-  const targetIndexes = indexesForIds(current, overIds).filter((index) => !movingSet.has(current.decorations[index]?.id));
-  if (!targetIndexes.length) return;
+  const overSet = new Set(overIds.filter((id) => !movingSet.has(id)));
+  let sourceStart = -1;
+  let targetStart = -1;
+  let firstRemainingTarget = -1;
+  let lastRemainingTarget = -1;
+  const remaining: string[] = [];
 
-  const sourceIndexes = indexesForIds(current, movingIds);
-  const sourceStart = Math.min(...sourceIndexes);
-  const targetStart = Math.min(...targetIndexes);
-  const remaining = current.decorations.filter((item) => !movingSet.has(item.id));
-  const remainingTargetIds = new Set(overIds.filter((id) => !movingSet.has(id)));
-  const remainingTargetIndexes = remaining
-    .map((item, index) => (remainingTargetIds.has(item.id) ? index : -1))
-    .filter((index) => index >= 0);
-  if (!remainingTargetIndexes.length) return;
+  for (let index = 0; index < order.length; index += 1) {
+    const id = order[index];
+    if (movingSet.has(id)) {
+      if (sourceStart < 0) sourceStart = index;
+      continue;
+    }
+    if (overSet.has(id)) {
+      if (targetStart < 0) {
+        targetStart = index;
+        firstRemainingTarget = remaining.length;
+      }
+      lastRemainingTarget = remaining.length;
+    }
+    remaining.push(id);
+  }
+  if (sourceStart < 0 || targetStart < 0 || firstRemainingTarget < 0) return;
 
   const targetIndex = placement === 'before'
-    ? Math.min(...remainingTargetIndexes)
+    ? firstRemainingTarget
     : placement === 'after'
-      ? Math.max(...remainingTargetIndexes) + 1
+      ? lastRemainingTarget + 1
       : sourceStart < targetStart
-        ? Math.max(...remainingTargetIndexes) + 1
-        : Math.min(...remainingTargetIndexes);
-  current.decorations = moveBlock(current.decorations, moving, targetIndex);
+        ? lastRemainingTarget + 1
+        : firstRemainingTarget;
+  const nextOrder = [
+    ...remaining.slice(0, targetIndex),
+    ...moving,
+    ...remaining.slice(targetIndex)
+  ];
+  if (sameOrder(order, nextOrder)) return;
+  current.layerOrder = nextOrder;
+  current.decorations = syncDecorationsWithLayerOrder(current.decorations, nextOrder);
 }
 
 function hasMoveTarget(movingIds: string[], overIds: string[]): boolean {
@@ -162,7 +184,7 @@ export function reorderBaseEditorLayers(
   const overGroupFromItem = over.kind === 'item' ? groupForItem(groups, over.id) : undefined;
   const parentGapGroup = options.parentGroupId ? groups.find((group) => group.id === options.parentGroupId) : undefined;
   const requestedJoinGroup = parentGapGroup ?? overGroupFromHeader ?? overGroupFromItem;
-  let joinTargetGroup = options.intent === 'join-group' && requestedJoinGroup && !requestedJoinGroup.collapsed
+  let joinTargetGroup = options.intent === 'join-group' && requestedJoinGroup && !options.collapsedGroupIds?.has(requestedJoinGroup.id)
     ? requestedJoinGroup
     : undefined;
   const joinAnchorId = joinTargetGroup && !options.anchorGroupId && over.kind === 'item' && overGroupFromItem?.id === joinTargetGroup.id
@@ -259,21 +281,16 @@ function sameGroups(a: DecorationGroup[] | undefined, b: DecorationGroup[] | und
   for (let index = 0; index < left.length; index += 1) {
     const leftGroup = left[index];
     const rightGroup = right[index];
+    const leftMembers = membersForGroup(leftGroup);
+    const rightMembers = membersForGroup(rightGroup);
     if (
       leftGroup.id !== rightGroup.id ||
       leftGroup.name !== rightGroup.name ||
-      leftGroup.collapsed !== rightGroup.collapsed ||
       leftGroup.visible !== rightGroup.visible ||
-      leftGroup.itemIds.length !== rightGroup.itemIds.length ||
-      membersForGroup(leftGroup).length !== membersForGroup(rightGroup).length
+      leftMembers.length !== rightMembers.length
     ) {
       return false;
     }
-    for (let itemIndex = 0; itemIndex < leftGroup.itemIds.length; itemIndex += 1) {
-      if (leftGroup.itemIds[itemIndex] !== rightGroup.itemIds[itemIndex]) return false;
-    }
-    const leftMembers = membersForGroup(leftGroup);
-    const rightMembers = membersForGroup(rightGroup);
     for (let memberIndex = 0; memberIndex < leftMembers.length; memberIndex += 1) {
       if (leftMembers[memberIndex].type !== rightMembers[memberIndex].type || leftMembers[memberIndex].id !== rightMembers[memberIndex].id) {
         return false;
@@ -295,16 +312,16 @@ export function reorderBaseEditorLayersImmutable(
   const draft: RoleDocument = {
     ...role,
     decorations: role.decorations,
+    layerOrder: role.layerOrder,
     groups: (role.groups ?? []).map((group) => ({
       ...group,
-      itemIds: [...group.itemIds],
       members: membersForGroup(group)
     }))
   };
 
   reorderBaseEditorLayers(draft, activeRowId, overRowId, selectedDecorationIds, options);
 
-  if (draft.decorations === role.decorations && sameGroups(draft.groups, role.groups)) {
+  if (draft.layerOrder === role.layerOrder && draft.decorations === role.decorations && sameGroups(draft.groups, role.groups)) {
     return null;
   }
 

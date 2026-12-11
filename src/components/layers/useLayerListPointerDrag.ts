@@ -27,6 +27,7 @@ export function useLayerListPointerDrag({
   setDragState,
   draggableTargets,
   groups,
+  collapsedGroupIds,
   onReorder
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -34,6 +35,7 @@ export function useLayerListPointerDrag({
   setDragState(next: LayerDragState | null): void;
   draggableTargets: DraggableTarget[];
   groups: DecorationGroup[];
+  collapsedGroupIds: ReadonlySet<string>;
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }) {
   const groupQueries = useMemo(() => createLayerDragGroupQueries(groups), [groups]);
@@ -57,10 +59,11 @@ export function useLayerListPointerDrag({
         target,
         virtualY,
         'pointer',
-        canJoinTargetGroup(currentDrag.activeRowId, target, groups, groupQueries),
+        canJoinTargetGroup(currentDrag.activeRowId, target, groups, groupQueries, collapsedGroupIds),
         currentDrag.activeRowId,
         groups,
-        groupQueries
+        groupQueries,
+        collapsedGroupIds
       );
       if (dragDropStateMatches(currentDrag, dropState)) return;
 
@@ -76,7 +79,7 @@ export function useLayerListPointerDrag({
       dragStateRef.current = next;
       setDragState(next);
     },
-    [dragStateRef, draggableTargets, groupQueries, groups, scrollRef, setDragState]
+    [collapsedGroupIds, dragStateRef, draggableTargets, groupQueries, groups, scrollRef, setDragState]
   );
 
   const stopPointerMoveFrame = useCallback(() => {

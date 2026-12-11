@@ -16,6 +16,8 @@ import {
 export function useEditorState() {
   const [role, setRoleState] = useState<RoleDocument>(() => createDefaultRole());
   const roleRef = useRef(role);
+  const [collapsedGroupIds, setCollapsedGroupIdsState] = useState<ReadonlySet<string>>(() => new Set());
+  const collapsedGroupIdsRef = useRef<ReadonlySet<string>>(collapsedGroupIds);
   const [selectedTab, setSelectedTab] = useState<PartTab>('deco');
   const [stageScale, setStageScaleState] = useState(EDITOR_STAGE_MIN_SCALE);
   const [insertDraftSettings, setInsertDraftSettingsState] = useState<InsertDraftSettings>(DEFAULT_INSERT_SETTINGS);
@@ -24,9 +26,42 @@ export function useEditorState() {
     roleRef.current = role;
   }, [role]);
 
+  useEffect(() => {
+    collapsedGroupIdsRef.current = collapsedGroupIds;
+  }, [collapsedGroupIds]);
+
   const setRoleDirect = useCallback((nextRole: RoleDocument) => {
     roleRef.current = nextRole;
     setRoleState(nextRole);
+  }, []);
+
+  const toggleGroupCollapsed = useCallback((groupId: string) => {
+    const next = new Set(collapsedGroupIdsRef.current);
+    if (next.has(groupId)) next.delete(groupId);
+    else next.add(groupId);
+    collapsedGroupIdsRef.current = next;
+    setCollapsedGroupIdsState(next);
+  }, []);
+
+  const replaceCollapsedGroupIds = useCallback((ids?: readonly string[]) => {
+    const next = new Set(ids ?? []);
+    collapsedGroupIdsRef.current = next;
+    setCollapsedGroupIdsState(next);
+  }, []);
+
+  const addCollapsedGroupIds = useCallback((ids?: readonly string[]) => {
+    if (!ids?.length) return;
+    const next = new Set(collapsedGroupIdsRef.current);
+    let changed = false;
+    for (const id of ids) {
+      if (!next.has(id)) {
+        next.add(id);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    collapsedGroupIdsRef.current = next;
+    setCollapsedGroupIdsState(next);
   }, []);
 
   const setStageScale = useCallback((value: number) => {
@@ -42,6 +77,11 @@ export function useEditorState() {
     role,
     roleRef,
     setRoleDirect,
+    collapsedGroupIds,
+    collapsedGroupIdsRef,
+    toggleGroupCollapsed,
+    replaceCollapsedGroupIds,
+    addCollapsedGroupIds,
     selectedTab,
     setSelectedTab,
     stageScale,

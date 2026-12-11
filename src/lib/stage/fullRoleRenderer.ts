@@ -6,8 +6,9 @@ import { createActorGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
 import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import { normalizeImportedRole } from '../serialization/roleSerializationImport';
 import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../runtime/atlasTextureAvailability';
+import { HEAD_LAYER_ID } from '../../constants/layers';
+import { layerIdsForRole } from '../editor/layerOrdering';
 import {
-  clampedHeadLayerIndex,
   displayTransformPatchForHeadLayer,
   type DisplayTransformPatch
 } from './characterStageHelpers';
@@ -252,13 +253,25 @@ export function addRoleDisplay(
 
   const topFirstChildren: Container[] = [];
   const hideDecorations = options.debug.hideDecorations || options.debug.onlyHead;
+  const decosById = new Map<string, typeof role.decorations>();
   if (!hideDecorations) {
     for (const deco of role.decorations) {
-      const visual = createDecorationVisual(deco, failedTextures);
-      if (visual) topFirstChildren.push(visual);
+      const bucket = decosById.get(deco.id);
+      if (bucket) bucket.push(deco);
+      else decosById.set(deco.id, [deco]);
     }
   }
-  topFirstChildren.splice(clampedHeadLayerIndex(role), 0, headLayerClip);
+  for (const id of layerIdsForRole(role)) {
+    if (id === HEAD_LAYER_ID) {
+      topFirstChildren.push(headLayerClip);
+      continue;
+    }
+    if (hideDecorations) continue;
+    const deco = decosById.get(id)?.shift();
+    if (!deco) continue;
+    const visual = createDecorationVisual(deco, failedTextures);
+    if (visual) topFirstChildren.push(visual);
+  }
   disguiseRoot.addChild(...topFirstChildren.reverse());
 }
 

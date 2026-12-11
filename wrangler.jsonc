@@ -6,6 +6,28 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	},
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "COLLAB_ROOMS",
+				"class_name": "CollabRoomDurableObject"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"CollabRoomDurableObject"
+			]
+		}
+	],
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",

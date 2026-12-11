@@ -49,13 +49,11 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     {
       id: 'g1',
       name: 'Group 1',
-      itemIds: ['a', HEAD_LAYER_ID],
       members: [
         { type: 'layer', id: 'a' },
         { type: 'layer', id: HEAD_LAYER_ID }
       ],
-      visible: true,
-      collapsed: false
+      visible: true
     }
   ];
   return {
@@ -66,7 +64,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
     parts: { head: 'head', hand: 'hand', foot: 'foot', cape: 'cape' },
     partFrames: { head: 2, hand: 3, foot: 4, cape: 5 },
     partScales: { head: 1.5, hand: 1.1, foot: 1.2, cape: 1.3 },
-    headLayerIndex: 1,
+    layerOrder: ['a', HEAD_LAYER_ID, 'hidden', 'b'],
     headLayer: { x: 3, y: 4, scaleX: 1.5, scaleY: 1.5, rotation: 45, visible: true, opacity: 1 },
     decorations: [layer('a'), layer('hidden', { visible: false }), layer('b')],
     groups,
@@ -132,12 +130,12 @@ describe('legacy twrole export', () => {
 });
 
 it.each([
-  [0, ['b', 'a', 'head']],
-  [3, ['head', 'b', 'a']],
-  [-5, ['b', 'a', 'head']],
-  [NaN, ['head', 'b', 'a']]
-])('keeps legacy visible layer order at head index %s', (headLayerIndex, expected) => {
-  const doc = role({ headLayerIndex, groups: [] });
+  [[HEAD_LAYER_ID, 'a', 'hidden', 'b'], ['b', 'a', 'head']],
+  [['a', 'hidden', 'b', HEAD_LAYER_ID], ['head', 'b', 'a']],
+  [['a', 'hidden', HEAD_LAYER_ID, 'b'], ['b', 'head', 'a']],
+  [['a', 'hidden', 'b'], ['head', 'b', 'a']]
+])('keeps legacy visible layer order for layerOrder %j', (layerOrder, expected) => {
+  const doc = role({ layerOrder, groups: [] });
   expect(buildLegacyCompactPayload(doc).data.cr.deco.map((item) => item.c)).toEqual(expected);
   expect(buildLegacyCompactPayload({ ...doc, headLayer: { ...doc.headLayer, visible: false } }).data.cr.deco.map((item) => item.c)).toEqual(['b', 'a']);
 });

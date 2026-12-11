@@ -2,13 +2,14 @@ import { createDefaultRole, normalizeCampCode } from '../../mock/options';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import type { BodyPartTab, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
 import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
+import { buildLayerOrder } from '../editor/layerOrdering';
 import { BODY_PART_TABS } from '../runtime/twlibPartRuntime';
 import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 import { asArray, asRecord, readProperty } from './rawInput';
 import { normalizeDecoration, normalizeGender, readHeadLayer, resolvePart } from './roleSchemaV1';
 
 interface PartSelection { id: string; frame: number; scale: number; }
-interface DecorationImportResult { decorations: DecorationLayer[]; originalIndexToId: Array<string | null>; headLayerIndex: number; headLayer: HeadLayerTransform; }
+interface DecorationImportResult { decorations: DecorationLayer[]; originalIndexToId: Array<string | null>; layerOrder: string[]; headLayer: HeadLayerTransform; }
 
 function extractDefaultRole(raw: unknown): unknown {
   return readProperty(raw, 'defaultRole') ?? readProperty(readProperty(raw, 'data'), 'defaultRole')
@@ -68,8 +69,9 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
   // This array is owned by the import. Reverse it in place; the index-to-id
   // table still uses original legacy indexes, including skipped sparse holes.
   const decorations = decorationsBottomToTop.reverse();
+  const layerOrder = buildLayerOrder(decorations, headLayerIndex);
 
-  return { decorations, originalIndexToId, headLayerIndex, headLayer };
+  return { decorations, originalIndexToId, layerOrder, headLayer };
 }
 
 export function convertLegacyRole(raw: unknown, envelope?: unknown): RoleDocument {
@@ -114,7 +116,7 @@ export function convertLegacyRole(raw: unknown, envelope?: unknown): RoleDocumen
     },
     partFrames,
     partScales,
-    headLayerIndex: importedDecos.headLayerIndex,
+    layerOrder: importedDecos.layerOrder,
     headLayer: importedDecos.headLayer,
     decorations: importedDecos.decorations,
     groups: [],

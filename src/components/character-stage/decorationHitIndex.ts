@@ -306,8 +306,7 @@ export function buildDecorationHitIndex(
   decorations: readonly DecorationLayer[],
   decoDisplays: ReadonlyMap<string, DecoDisplayRecord>,
   layerOrder?: readonly string[],
-  cellSize = DEFAULT_CELL_SIZE,
-  headLayerIndex?: number
+  cellSize = DEFAULT_CELL_SIZE
 ): DecorationHitIndex {
   const orderById = new Map<string, number>();
   const hasExplicitOrder = Boolean(layerOrder?.length);
@@ -317,15 +316,9 @@ export function buildDecorationHitIndex(
     }
   }
 
-  const hasFallbackHeadIndex = !hasExplicitOrder && headLayerIndex !== undefined && Number.isFinite(headLayerIndex);
-  const clampedHead = hasFallbackHeadIndex
-    ? Math.max(0, Math.min(decorations.length, Math.round(headLayerIndex!)))
-    : -1;
   const headOrderIndex = hasExplicitOrder
     ? (orderById.get(HEAD_LAYER_ID) ?? -Infinity)
-    : hasFallbackHeadIndex
-      ? decorations.length - clampedHead
-      : -Infinity;
+    : -Infinity;
 
   const index: DecorationHitIndex = {
     cellSize: Math.max(1, cellSize),
@@ -342,9 +335,7 @@ export function buildDecorationHitIndex(
     const record = decoDisplays.get(deco.id);
     if (!record) continue;
     // Canonical decoration array is top-first when no explicit layerOrder exists.
-    const fallbackOrder = hasFallbackHeadIndex
-      ? (i < clampedHead ? decorations.length - i : decorations.length - 1 - i)
-      : (decorations.length - 1 - i);
+    const fallbackOrder = decorations.length - 1 - i;
     const orderIndex = orderById.get(deco.id) ?? fallbackOrder;
     const entry = createDecorationHitEntry(deco, record, orderIndex, sharedShapeCache);
     if (entry) insertEntry(index, entry);

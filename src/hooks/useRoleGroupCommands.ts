@@ -19,6 +19,7 @@ interface UseRoleGroupCommandsOptions {
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
   commitRoleUpdatePreservingSelection(updater: (current: RoleDocument) => RoleDocument): void;
   updateGroupRole(update: GroupRoleUpdate): void;
+  toggleGroupCollapsed(groupId: string): void;
 }
 
 export function useRoleGroupCommands({
@@ -27,18 +28,14 @@ export function useRoleGroupCommands({
   selectedLayerIds,
   commitRole,
   commitRoleUpdatePreservingSelection,
-  updateGroupRole
+  updateGroupRole,
+  toggleGroupCollapsed
 }: UseRoleGroupCommandsOptions) {
   const groupSelected = useCallback(() => {
     const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
     if (!nextRole) return;
     commitRole(nextRole);
   }, [commitRole, roleRef, selectedLayerIds]);
-
-  const toggleGroupCollapsed = useCallback(
-    (groupId: string) => updateGroupRole({ type: 'toggle-collapsed', groupId }),
-    [updateGroupRole]
-  );
 
   const renameGroup = useCallback(
     (groupId: string, name: string) => updateGroupRole({ type: 'rename', groupId, name }),

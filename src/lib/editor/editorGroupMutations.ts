@@ -65,18 +65,10 @@ export function createGroupFromSelection(current: RoleDocument, selectedIds: str
     {
       id: createId('group'),
       name: `Group ${nextIndex}`,
-      itemIds,
       members: itemIds.map((id) => ({ type: 'layer', id })),
-      visible: true,
-      collapsed: false
+      visible: true
     }
   ];
-}
-
-export function toggleGroupCollapsedInRole(current: RoleDocument, groupId: string): void {
-  current.groups = (current.groups ?? []).map((group) =>
-    group.id === groupId ? { ...group, collapsed: !group.collapsed } : group
-  );
 }
 
 export function renameGroupInRole(current: RoleDocument, groupId: string, name: string): void {
@@ -88,15 +80,12 @@ export function renameGroupInRole(current: RoleDocument, groupId: string, name: 
 }
 
 export type GroupMetadataUpdate =
-  | { type: 'toggle-collapsed'; groupId: string }
   | { type: 'rename'; groupId: string; name: string };
 
-/** Preserve base-history normalization without cloning untouched layers. */
+/** Preserve group normalization without cloning untouched layers. */
 export function applyGroupMetadataUpdate(role: RoleDocument, update: GroupMetadataUpdate): RoleDocument {
-  // Keep cloneRole's group pre-normalization for legacy itemIds-only groups.
   const draft = { ...role, groups: (role.groups ?? []).map(cloneGroup) };
-  if (update.type === 'toggle-collapsed') toggleGroupCollapsedInRole(draft, update.groupId);
-  else renameGroupInRole(draft, update.groupId, update.name);
+  renameGroupInRole(draft, update.groupId, update.name);
   return syncGroups(touch(draft));
 }
 

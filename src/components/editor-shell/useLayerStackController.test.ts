@@ -12,18 +12,14 @@ const groups: DecorationGroup[] = [
   {
     id: 'root',
     name: 'Root',
-    itemIds: ['a', 'b'],
     members: [{ type: 'group', id: 'nested' }],
-    visible: true,
-    collapsed: false
+    visible: true
   },
   {
     id: 'nested',
     name: 'Nested',
-    itemIds: ['a', 'b'],
     members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }],
-    visible: true,
-    collapsed: false
+    visible: true
   }
 ];
 
@@ -81,7 +77,7 @@ describe('layer stack reorder resolver', () => {
     expect(resolveReferenceImageReorderTarget('reference-image:one', 'reference-image:one', undefined, context)).toBeNull();
     expect(resolveGroupBoundaryTarget('missing', 'before', context)).toBeNull();
     expect(resolveGroupBoundaryTarget('empty', 'before', {
-      groups: [{ ...groups[0], id: 'empty', itemIds: [], members: [] }],
+      groups: [{ ...groups[0], id: 'empty', members: [] }],
       roleLayerOrder: context.roleLayerOrder
     })).toBeNull();
   });

@@ -10,13 +10,14 @@ import {
   ORIGINAL_DECO_MIN_SCALE
 } from '../../constants/editor';
 import { clamp } from '../math';
-import { getHeadLayerIndex } from './layerOrdering';
+import { normalizeLayerOrder } from './layerOrdering';
 import { cloneGroup, normalizeGroupsForRole } from './groupTree';
 
 export function cloneRole(role: RoleDocument): RoleDocument {
   return {
     ...role,
     decorations: role.decorations.map((item) => ({ ...item })),
+    layerOrder: [...normalizeLayerOrder(role.layerOrder, role.decorations)],
     groups: (role.groups ?? []).map(cloneGroup),
     partFrames: { ...role.partFrames },
     partScales: { ...role.partScales },
@@ -69,18 +70,8 @@ export function clampDecoScaleForLayer(value: number, item: DecorationLayer): nu
   return clamp(Math.abs(value), min, max);
 }
 
-export function shiftHeadLayerForInsert(role: RoleDocument, insertIndex: number, count: number): void {
-  const headIndex = getHeadLayerIndex(role);
-  role.headLayerIndex = insertIndex <= headIndex ? headIndex + count : headIndex;
-}
-
-export function shiftHeadLayerForDeletedIndexes(role: RoleDocument, oldHeadIndex: number, deletedIndexes: number[]): void {
-  const removedAboveHead = deletedIndexes.filter((index) => index >= 0 && index < oldHeadIndex).length;
-  role.headLayerIndex = clamp(oldHeadIndex - removedAboveHead, 0, role.decorations.length);
-}
-
 export function syncGroups(role: RoleDocument): RoleDocument {
   const groups = normalizeGroupsForRole(role);
-  return { ...role, headLayerIndex: getHeadLayerIndex(role), groups };
+  return { ...role, layerOrder: normalizeLayerOrder(role.layerOrder, role.decorations), groups };
 }
 

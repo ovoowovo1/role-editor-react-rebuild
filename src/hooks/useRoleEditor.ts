@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { EDITOR_STAGE_MAX_SCALE, EDITOR_STAGE_MIN_SCALE } from '../constants/editor';
+import type { RoleCollabBridge } from '../types/collab';
 import {
   type InsertDraftPlacement,
   type InsertDraftScopes,
@@ -14,16 +15,23 @@ export type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings };
 
 export interface UseRoleEditorOptions {
   history?: GlobalHistoryController;
+  collabBridge?: RoleCollabBridge;
 }
 
 export function useRoleEditor(options: UseRoleEditorOptions = {}) {
   const fallbackHistory = useGlobalHistory();
   const globalHistory = options.history ?? fallbackHistory;
+  const collabBridge = options.collabBridge;
 
   const {
     role,
     roleRef,
     setRoleDirect,
+    collapsedGroupIds,
+    collapsedGroupIdsRef,
+    toggleGroupCollapsed,
+    replaceCollapsedGroupIds,
+    addCollapsedGroupIds,
     selectedTab,
     setSelectedTab,
     stageScale,
@@ -34,9 +42,14 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
 
   const commands = useEditorCommands({
     globalHistory,
+    collabBridge,
     role,
     roleRef,
     setRoleDirect,
+    collapsedGroupIdsRef,
+    toggleGroupCollapsed,
+    replaceCollapsedGroupIds,
+    addCollapsedGroupIds,
     insertDraftSettings,
     setSelectedTab
   });
@@ -50,12 +63,15 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
 
   return useMemo(() => ({
     role,
+    roleRef,
+    setRoleDirect,
     selectedTab,
     setSelectedTab,
     selectedDecorationIds: commands.stableSelectedIds,
     selectedDecorations: commands.stableSelectedDecorations,
     visibleOptionsByTab: derived.visibleOptionsByTab,
     groups: role.groups ?? [],
+    collapsedGroupIds,
     groupMap: derived.groupMap,
     canGroupSelected: derived.canGroupSelected,
     canMergeSelected: derived.canMergeSelected,
@@ -122,6 +138,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     insertDecorationBatch: commands.insertDecorationBatch,
     replaceDecorationGroupBatch: commands.replaceDecorationGroupBatch
   }), [
+    collapsedGroupIds,
     commands,
     derived,
     insertDraftSettings,

@@ -46,7 +46,7 @@ function fixture(includesHead: boolean): RoleDocument {
     .slice(Math.floor(i*leaves.length/branchCount),Math.floor((i+1)*leaves.length/branchCount))
     .map(g=>({type:'group',id:g.id}))));
   const root = makeGroup('root',branches.map(g=>({type:'group',id:g.id})));
-  const result=syncGroups({...createDefaultRole(),decorations,headLayerIndex:200,groups:[root,...branches,...leaves],updatedAt:'2026-01-01T00:00:00.000Z'});
+  const result=syncGroups({...createDefaultRole(),decorations,layerOrder:[...decorations.slice(0,200).map((d)=>d.id),HEAD_LAYER_ID,...decorations.slice(200).map((d)=>d.id)],groups:[root,...branches,...leaves],updatedAt:'2026-01-01T00:00:00.000Z'});
   strictEqual(result.groups.length,groupCount);
   return result;
 }

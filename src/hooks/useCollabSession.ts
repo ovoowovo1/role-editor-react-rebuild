@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { t } from '../i18n';
+import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
+import type { CollabSessionEngine } from '../lib/collab/collabSession';
+import type {
+  CollabCursorPoint,
+  CollabPeerProfile,
+  CollabRoomState,
+  CollabTransportMode,
+  CreateRoomOptions,
+  JoinRoomOptions,
+  RemotePeerPresence,
+  RoleCollabBridge
+} from '../types/collab';
+import type { RoleDocument } from '../types/role';
+
+const PROFILE_STORAGE_KEY = 'tw-role-collab-profile-v1';
+export const COLLAB_PEER_COLORS = [
+  '#f43f5e',
+  '#f97316',
+  '#eab308',
+  '#22c55e',
+  '#06b6d4',
+  '#3b82f6',
+  '#a855f7',
+  '#ec4899'
+] as const;
+
+function randomProfile(): CollabPeerProfile {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  const color = COLLAB_PEER_COLORS[Math.floor(Math.random() * COLLAB_PEER_COLORS.length)];
+  return { name: `Guest-${num}`, color };
+}
+
+function loadStoredProfile(): CollabPeerProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return randomProfile();
+    const parsed = JSON.parse(raw) as Partial<CollabPeerProfile>;
+    if (typeof parsed.name === 'string' && parsed.name.trim() && typeof parsed.color === 'string') {
+      return { name: parsed.name.trim().slice(0, 24), color: parsed.color };
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return randomProfile();
+}
+
+function saveStoredProfile(profile: CollabPeerProfile): void {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function parseRoomInput(input: string): { roomId: string; transportMode?: CollabTransportMode } {
+  const trimmed = input.trim();
+  if (!trimmed) return { roomId: '' };
+  try {
+    if (trimmed.includes('://') || trimmed.includes('?')) {
+      const url = new URL(trimmed, window.location.origin);
+      const room = url.searchParams.get('room')?.trim() ?? '';
+      const transport = url.searchParams.get('transport') === 'local' ? 'local' : undefined;
+      if (room) return { roomId: room, transportMode: transport };
+    }
+  } catch {
+    // Treat as raw room ID
+  }
+  return { roomId: trimmed };
+}
+
+function readInitialRoomParams(): { roomId: string; transportMode: CollabTransportMode } | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const roomId = params.get('room')?.trim();
+  if (!roomId) return null;
+  const transportMode: CollabTransportMode = params.get('transport') === 'local' ? 'local' : 'websocket';
+  return { roomId, transportMode };
+}
+
+function syncRoomQueryUrl(roomId: string | null, transportMode: CollabTransportMode): void {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  const url = new URL(window.location.href);
+  if (roomId) {
+    url.searchParams.set('room', roomId);
+    if (transportMode === 'local') url.searchParams.set('transport', 'local');
+    else url.searchParams.delete('transport');
+  } else {
+    url.searchParams.delete('room');
+    url.searchParams.delete('transport');
+  }
+  window.history.replaceState(null, '', url.toString());
+}
+
+export function buildCollabShareUrl(roomId: string, transportMode: CollabTransportMode): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', roomId);
+  if (transportMode === 'local') url.searchParams.set('transport', 'local');
+  else url.searchParams.delete('transport');
+  return url.toString();
+}
+
+export interface UseCollabSessionOptions {
+  roleRef: MutableRefObject<RoleDocument>;
+  setRoleDirect(nextRole: RoleDocument): void;
+  selectedIds: readonly string[];
+  clearHistory(): void;
+  setStatus(message: string): void;
+  bridgeRef: MutableRefObject<RoleCollabBridge | null>;
+}
+
+export function useCollabSession({
+  roleRef,
+  setRoleDirect,
+  selectedIds,
+  clearHistory,
+  setStatus,
+  bridgeRef
+}: UseCollabSessionOptions) {
+  const [state, setState] = useState<CollabRoomState>(() => ({
+    status: 'disconnected',
+    roomId: null,
+    transportMode: 'websocket',
+    hasPassword: false,
+    errorMessage: null,
+    profile: loadStoredProfile()
+  }));
+  const [remotePeers, setRemotePeers] = useState<RemotePeerPresence[]>([]);
+  const engineRef = useRef<CollabSessionEngine | null>(null);
+  const profileRef = useRef<CollabPeerProfile>(state.profile);
+  const selectedIdsRef = useRef<readonly string[]>(selectedIds);
+  const autoJoinAttemptedRef = useRef(false);
+
+  profileRef.current = state.profile;
+  selectedIdsRef.current = selectedIds;
+
+  // Bind the imperative bridge for useRoleHistoryController & useEditorSessionController
+  useEffect(() => {
+    bridgeRef.current = {
+      isActive: () => Boolean(engineRef.current),
+      commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
+      replaceDocument: (role) => {
+        engineRef.current?.replaceFromRole(role);
+      },
+      undo: () => engineRef.current?.undo() ?? false,
+      redo: () => engineRef.current?.redo() ?? false
+    };
+    return () => {
+      bridgeRef.current = null;
+    };
+  }, [bridgeRef]);
+
+  // Sync local selection to Awareness
+  useEffect(() => {
+    engineRef.current?.setLocalSelection(selectedIds);
+  }, [selectedIds]);
+
+  const teardownEngine = useCallback(() => {
+    if (engineRef.current) {
+      engineRef.current.destroy();
+      engineRef.current = null;
+    }
+    setRemotePeers([]);
+  }, []);
+
+  const connectEngine = useCallback(
+    async (options: {
+      roomId: string;
+      transportMode: CollabTransportMode;
+      authToken?: string;
+      password?: string;
+      hasPassword?: boolean;
+      fallbackRole?: RoleDocument;
+    }) => {
+      teardownEngine();
+      clearHistory();
+      setState((prev) => ({
+        ...prev,
+        status: 'connecting',
+        roomId: options.roomId,
+        transportMode: options.transportMode,
+        hasPassword: Boolean(options.hasPassword),
+        errorMessage: null
+      }));
+      syncRoomQueryUrl(options.roomId, options.transportMode);
+
+      const { CollabSessionEngine } = await loadCollabRuntime();
+      const engine = new CollabSessionEngine({
+        roomId: options.roomId,
+        transportMode: options.transportMode,
+        profile: profileRef.current,
+        authToken: options.authToken,
+        password: options.password,
+        fallbackRole: options.fallbackRole,
+        callbacks: {
+          onStatusChange: (status, errorMessage = null, hasPassword) => {
+            setState((prev) => ({
+              ...prev,
+              status,
+              errorMessage: errorMessage ?? null,
+              ...(hasPassword !== undefined ? { hasPassword } : {})
+            }));
+            if (status === 'connected') {
+              setStatus(t('collab.statusConnected', { roomId: options.roomId }));
+            } else if (status === 'reconnecting') {
+              setStatus(t('collab.statusReconnecting'));
+            } else if (status === 'auth-required') {
+              setStatus(t('collab.statusPasswordRequired'));
+            } else if (status === 'error' && errorMessage) {
+              setStatus(errorMessage);
+            }
+          },
+          onRemoteRoleChange: (nextRole) => {
+            setRoleDirect(nextRole);
+          },
+          onPeersChange: (peers) => {
+            setRemotePeers(peers);
+          }
+        }
+      });
+
+      engineRef.current = engine;
+      engine.setLocalSelection(selectedIdsRef.current);
+    },
+    [clearHistory, setRoleDirect, setStatus, teardownEngine]
+  );
+
+  const createRoom = useCallback(
+    async (options: CreateRoomOptions = {}) => {
+      const transportMode: CollabTransportMode = options.transportMode ?? 'websocket';
+      setState((prev) => ({ ...prev, status: 'connecting', errorMessage: null }));
+      try {
+        const { createCollabRoomOnServer } = await loadCollabRuntime();
+        const created = await createCollabRoomOnServer(roleRef.current, {
+          password: options.password,
+          transportMode
+        });
+        await connectEngine({
+          roomId: created.roomId,
+          transportMode,
+          authToken: created.authToken,
+          password: transportMode === 'local' ? options.password : undefined,
+          hasPassword: created.hasPassword,
+          fallbackRole: roleRef.current
+        });
+        return created.roomId;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setState((prev) => ({ ...prev, status: 'error', errorMessage: message }));
+        setStatus(message);
+        return null;
+      }
+    },
+    [connectEngine, roleRef, setStatus]
+  );
+
+  const joinRoom = useCallback(
+    async (options: JoinRoomOptions) => {
+      const parsed = parseRoomInput(options.roomId);
+      if (!parsed.roomId) return;
+      const transportMode = options.transportMode ?? parsed.transportMode ?? 'websocket';
+      await connectEngine({
+        roomId: parsed.roomId,
+        transportMode,
+        password: options.password
+      });
+    },
+    [connectEngine]
+  );
+
+  const submitPassword = useCallback(async (password: string): Promise<boolean> => {
+    const engine = engineRef.current;
+    if (!engine) return false;
+    return engine.submitPassword(password);
+  }, []);
+
+  const leaveRoom = useCallback(() => {
+    teardownEngine();
+    clearHistory();
+    syncRoomQueryUrl(null, 'websocket');
+    setState((prev) => ({
+      ...prev,
+      status: 'disconnected',
+      roomId: null,
+      hasPassword: false,
+      errorMessage: null
+    }));
+    setStatus(t('collab.statusLeft'));
+  }, [clearHistory, setStatus, teardownEngine]);
+
+  const updateProfile = useCallback((next: Partial<CollabPeerProfile>) => {
+    setState((prev) => {
+      const merged: CollabPeerProfile = {
+        name: (next.name ?? prev.profile.name).trim().slice(0, 24) || prev.profile.name,
+        color: next.color ?? prev.profile.color
+      };
+      saveStoredProfile(merged);
+      engineRef.current?.setLocalProfile(merged);
+      return { ...prev, profile: merged };
+    });
+  }, []);
+
+  const updateCursor = useCallback((point: CollabCursorPoint | null) => {
+    engineRef.current?.setLocalCursor(point);
+  }, []);
+
+  const copyShareLink = useCallback(async (): Promise<boolean> => {
+    if (!state.roomId) return false;
+    const url = buildCollabShareUrl(state.roomId, state.transportMode);
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus(t('collab.statusCopiedLink'));
+      return true;
+    } catch {
+      setStatus(url);
+      return false;
+    }
+  }, [setStatus, state.roomId, state.transportMode]);
+
+  // Auto-join if URL contains ?room=<id> on initial load
+  useEffect(() => {
+    if (autoJoinAttemptedRef.current) return;
+    autoJoinAttemptedRef.current = true;
+    const initial = readInitialRoomParams();
+    if (!initial) return;
+    void connectEngine({
+      roomId: initial.roomId,
+      transportMode: initial.transportMode
+    });
+  }, [connectEngine]);
+
+  // Cleanup on unmount and hard tab close (pagehide / beforeunload) so peers never see ghost cursors
+  useEffect(() => {
+    const handleUnload = () => {
+      engineRef.current?.destroy();
+      engineRef.current = null;
+    };
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+      teardownEngine();
+    };
+  }, [teardownEngine]);
+
+  const remotePeersByLayerId = useMemo(() => {
+    const map = new Map<string, RemotePeerPresence[]>();
+    for (const peer of remotePeers) {
+      for (const layerId of peer.selectedIds) {
+        const list = map.get(layerId);
+        if (list) list.push(peer);
+        else map.set(layerId, [peer]);
+      }
+    }
+    return map;
+  }, [remotePeers]);
+
+  return {
+    state,
+    remotePeers,
+    remotePeersByLayerId,
+    createRoom,
+    joinRoom,
+    submitPassword,
+    leaveRoom,
+    updateProfile,
+    updateCursor,
+    copyShareLink
+  };
+}
