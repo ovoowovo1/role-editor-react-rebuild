@@ -1,3 +1,4 @@
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback, type MutableRefObject } from 'react';
 import type { RoleDocument, TransformValues } from '../types/role';
 import type {
@@ -10,6 +11,8 @@ import {
 } from '../lib/editor/editorRoleUtils';
 import {
   applyGroupTransformToSelectedRole,
+  applyGroupTranslation,
+  groupTranslationForPatch,
   applySingleTransformPatchToSelectedRole,
   nextGroupTransformForNudge,
   nextGroupTransformForPatch,
@@ -24,6 +27,7 @@ type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: bo
 export function useEditorGroupTransformCommands({
   role,
   roleRef,
+  transientTransformBeforeRef,
   selectedDecorationIds,
   updateRole,
   groupTransformRef,
@@ -33,6 +37,7 @@ export function useEditorGroupTransformCommands({
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
   selectedDecorationIds: string[];
   updateRole: UpdateRole;
   groupTransformRef: MutableRefObject<DecoGroupParentTransform>;
@@ -51,6 +56,25 @@ export function useEditorGroupTransformCommands({
         if (!first) return;
 
         const currentGroupTransform = syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first);
+        const positionOnly = (patch.posX !== undefined || patch.posY !== undefined) &&
+          patch.rotate === undefined && patch.scale === undefined && patch.ratio === undefined;
+        if (positionOnly) {
+          // A shared offset preserves each item's dimensions and avoids rounding through the group matrix.
+          const baseline = transientTransformBeforeRef.current;
+          const origin = baseline?.find(item => item.id === first.id);
+          const origins = origin && baseline ? new Map(baseline.map(item => [item.id, item])) : undefined;
+          const { dx, dy } = groupTranslationForPatch(
+            currentGroupTransform, snapshot, origin ?? first, patch, positionRangeFromRole(currentRole),
+            origins ? baseline : null
+          );
+          setCurrentGroupTransform({
+            ...currentGroupTransform,
+            dx: currentGroupTransform.dx + ((origin?.x ?? first.x) + dx - first.x),
+            dy: currentGroupTransform.dy + ((origin?.y ?? first.y) + dy - first.y)
+          });
+          updateRole(current => applyGroupTranslation(current, selectedDecorationIds, dx, dy, origins), commit);
+          return;
+        }
         const boundedGroupTransform = nextGroupTransformForPatch({
           currentTransform: currentGroupTransform,
           snapshot,
@@ -71,7 +95,7 @@ export function useEditorGroupTransformCommands({
 
       updateRole((current) => applySingleTransformPatchToSelectedRole(current, selectedDecorationIds, patch), commit);
     },
-    [ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, selectedDecorationIds, setCurrentGroupTransform, updateRole]
+    [ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, selectedDecorationIds, setCurrentGroupTransform, transientTransformBeforeRef, updateRole]
   );
 
   const nudgeSelected = useCallback(

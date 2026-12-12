@@ -10,8 +10,9 @@ interface TransformRangePanelProps {
   selectionScaleMax: number;
   selectionRatioMin: number;
   selectionRatioMax: number;
-  onBeginTransient(): void;
+  onBeginTransient(preview?: boolean): void;
   onCommitTransient(): void;
+  onCancelTransient?(): void;
   onTransformChange(patch: Partial<TransformValues>, commit?: boolean): void;
 }
 
@@ -25,6 +26,7 @@ export function TransformRangePanel({
   selectionRatioMax,
   onBeginTransient,
   onCommitTransient,
+  onCancelTransient,
   onTransformChange
 }: TransformRangePanelProps) {
   const pr = Math.max(1, positionRange);
@@ -40,8 +42,9 @@ export function TransformRangePanel({
         step={0.25}
         disabled={disabled}
         //hint="C / V"
-        onBegin={onBeginTransient}
+        onBegin={() => onBeginTransient(!!onCancelTransient)}
         onCommit={onCommitTransient}
+        onCancel={onCancelTransient}
         onChange={(rotate, commit) => onTransformChange({ rotate }, commit)}
       />
       <RangeControl
@@ -53,8 +56,9 @@ export function TransformRangePanel({
         step={0.001}
         disabled={disabled}
         //hint="Z / X"
-        onBegin={onBeginTransient}
+        onBegin={() => onBeginTransient(!!onCancelTransient)}
         onCommit={onCommitTransient}
+        onCancel={onCancelTransient}
         onChange={(scale, commit) => onTransformChange({ scale }, commit)}
       />
       <RangeControl
@@ -66,8 +70,9 @@ export function TransformRangePanel({
         step={0.001}
         disabled={disabled}
         //hint="Shift+Z / Shift+X"
-        onBegin={onBeginTransient}
+        onBegin={() => onBeginTransient(!!onCancelTransient)}
         onCommit={onCommitTransient}
+        onCancel={onCancelTransient}
         onChange={(ratio, commit) => onTransformChange({ ratio }, commit)}
       />
       <div className="position-row">
@@ -79,8 +84,9 @@ export function TransformRangePanel({
           max={pr}
           step={0.1}
           disabled={disabled}
-          onBegin={onBeginTransient}
+          onBegin={() => onBeginTransient(!!onCancelTransient)}
           onCommit={onCommitTransient}
+          onCancel={onCancelTransient}
           numberMin={null}
           numberMax={null}
           onChange={(posX, commit) => onTransformChange({ posX }, commit)}
@@ -93,8 +99,9 @@ export function TransformRangePanel({
           max={pr}
           step={0.1}
           disabled={disabled}
-          onBegin={onBeginTransient}
+          onBegin={() => onBeginTransient(!!onCancelTransient)}
           onCommit={onCommitTransient}
+          onCancel={onCancelTransient}
           numberMin={null}
           numberMax={null}
           onChange={(posY, commit) => onTransformChange({ posY }, commit)}

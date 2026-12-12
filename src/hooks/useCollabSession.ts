@@ -1,3 +1,6 @@
+import { applyTransformDraft, createTransformDraft, nextTransformPreview, type TransformDraft } from '../lib/editor/transformPreviewDraft';
+import { captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import type { PeerMotionSource } from '../types/collab';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { t } from '../i18n';
@@ -151,6 +154,12 @@ export function useCollabSession({
     return () => window.clearTimeout(timer);
   }, [departure]);
 
+  const transformSequence = useRef(0);
+  const activeTransform = useRef<{
+    preview: DragPreview | null;
+    before: DecorationTransformTarget[];
+    draft: TransformDraft;
+  } | null>(null);
   const engineRef = useRef<CollabSessionEngine | null>(null);
   const profileRef = useRef<CollabPeerProfile>(state.profile);
   const selectedIdsRef = useRef<readonly string[]>(selectedIds);
@@ -160,11 +169,47 @@ export function useCollabSession({
   profileRef.current = state.profile;
   selectedIdsRef.current = selectedIds;
 
+  const sendTransformDraft = useCallback((transforms: readonly DecorationTransformTarget[]) => {
+    const session = activeTransform.current;
+    if (!session) return;
+    const items = transforms.filter(item => session.draft.has(item.id));
+    motion.localTransformIds = items.length ? new Set(items.map(item => item.id)) : undefined;
+    session.preview = nextTransformPreview(session.preview, items, session.before,
+      () => 'transform:' + ++transformSequence.current);
+    engineRef.current?.setLocalTransformPreview(session.preview);
+  }, [motion]);
+
+  const finishTransformPreview = useCallback((commit: boolean) => {
+    const session = activeTransform.current;
+    if (!session) return;
+    activeTransform.current = null;
+    motion.localTransformIds = undefined;
+    const engine = engineRef.current;
+    if (!engine?.canEdit()) return false;
+    const before = engine.committedRole();
+    const after = commit ? applyTransformDraft(before, session.draft) : before;
+    const changed = commit && engine.applyLocalDiff(before, after);
+    engine.setLocalTransformPreview(null);
+    setRoleDirect(after);
+    motion.draw?.(true);
+    return changed;
+  }, [motion, setRoleDirect]);
+
   // Bind the imperative bridge for useRoleHistoryController & useEditorSessionController
   useEffect(() => {
     bridgeRef.current = {
       isActive: () => engineRef.current?.canEdit() ?? false,
       commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
+      previewTransform: (before, after) => {
+        if (!engineRef.current?.canEdit()) return;
+        const draft = createTransformDraft(before, after);
+        if (!activeTransform.current && !draft.size) return;
+        activeTransform.current ??= { preview: null, before, draft };
+        activeTransform.current.draft = draft;
+        sendTransformDraft(after);
+      },
+      finishTransformPreview,
+      committedTransformRole: () => activeTransform.current ? engineRef.current?.committedRole() : undefined,
       replaceDocument: (role) => {
         engineRef.current?.replaceFromRole(role);
       },
@@ -174,7 +219,7 @@ export function useCollabSession({
     return () => {
       bridgeRef.current = null;
     };
-  }, [bridgeRef]);
+  }, [bridgeRef, finishTransformPreview, sendTransformDraft]);
 
   // Sync local selection to Awareness
   useEffect(() => {
@@ -182,6 +227,7 @@ export function useCollabSession({
   }, [selectedIds]);
 
   const teardownEngine = useCallback(() => {
+    finishTransformPreview(false);
     if (engineRef.current) {
       engineRef.current.destroy();
       engineRef.current = null;
@@ -189,7 +235,7 @@ export function useCollabSession({
     motion.current = [];
     setLayerPeers([]);
     setRemotePeers([]);
-  }, [motion]);
+  }, [finishTransformPreview, motion]);
 
   const connectEngine = useCallback(
     async (options: {
@@ -230,12 +276,15 @@ export function useCollabSession({
               ...(hasPassword !== undefined ? { hasPassword } : {})
             }));
             if (status === 'auth-required' && previousRole.current) {
+              activeTransform.current = null;
+              motion.localTransformIds = undefined;
               setRoleDirect(previousRole.current);
               clearHistory();
             }
             if (status === 'connected') {
               setStatus(t('collab.statusConnected', { roomId: options.roomId }));
             } else if (status === 'reconnecting') {
+              if (activeTransform.current) activeTransform.current.preview = null;
               setStatus(t('collab.statusReconnecting'));
             } else if (status === 'auth-required') {
               setStatus(t('collab.statusPasswordRequired'));
@@ -244,7 +293,23 @@ export function useCollabSession({
             }
           },
           onRemoteRoleChange: (nextRole) => {
-            setRoleDirect(nextRole);
+            const session = activeTransform.current;
+            if (!session) {
+              setRoleDirect(nextRole);
+              return;
+            }
+            const baseline = captureDecorationTransforms(nextRole, session.before.map(item => item.id));
+            if (baseline.length !== session.before.length) {
+              const remaining = new Set(baseline.map(item => item.id));
+              session.draft = new Map([...session.draft].filter(([id]) => remaining.has(id)));
+            }
+            const previous = session.preview;
+            const baselineChanges = createTransformDraft(session.before, baseline);
+            if (previous?.items.some(item => baselineChanges.has(item.id))) session.preview = null;
+            session.before.splice(0, session.before.length, ...baseline);
+            const local = applyTransformDraft(nextRole, session.draft);
+            setRoleDirect(local);
+            if (previous) sendTransformDraft(captureDecorationTransforms(local, [...session.draft.keys()]));
           },
           onMotion(peers, dragging) {
             motion.current = peers;
@@ -265,7 +330,7 @@ export function useCollabSession({
       engineRef.current = engine;
       engine.setLocalSelection(selectedIdsRef.current);
     },
-    [clearHistory, motion, roleRef, setRoleDirect, setStatus, teardownEngine]
+    [clearHistory, motion, roleRef, sendTransformDraft, setRoleDirect, setStatus, teardownEngine]
   );
 
   const createRoom = useCallback(
@@ -345,8 +410,8 @@ export function useCollabSession({
     });
   }, []);
 
-  const updateDragPreview = useCallback((preview: DragPreview | null) => {
-    engineRef.current?.setLocalDragPreview(preview);
+  const updateDragPreview = useCallback((preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
+    engineRef.current?.setLocalDragPreview(preview, cursor);
   }, []);
 
   const updateCursor = useCallback((point: CollabCursorPoint | null) => {

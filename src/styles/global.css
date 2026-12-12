@@ -768,6 +768,41 @@ input:disabled {
   pointer-events: auto;
 }
 
+.peer-cursors {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.peer-cursors > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 6px 0 0 10px;
+  color: white;
+  white-space: nowrap;
+  font: 700 10px system-ui, sans-serif;
+  text-shadow: 0 0 2px #0f172a, 0 0 3px #0f172a;
+}
+
+.peer-cursors > span::before,
+.peer-cursors > span::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 12px;
+  height: 13px;
+  background: white;
+  clip-path: polygon(0 0, 100% 47%, 38% 100%);
+}
+
+.peer-cursors > span::after {
+  background: var(--peer);
+  transform: translate(-0.5px, 0) scale(0.71);
+}
+
 .pixi-host canvas {
   display: block;
   width: 100% !important;

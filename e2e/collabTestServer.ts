@@ -1,3 +1,5 @@
+import { QUEUED_LIVE, isQueueableMotion } from '../src/lib/collab/liveBatch';
+import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 import http from 'node:http';
 import { WebSocketServer, WebSocket as WsSocket } from 'ws';
 import * as encoding from 'lib0/encoding';
@@ -24,6 +26,7 @@ import {
 interface PeerState {
   ws: WsSocket;
   authed: boolean;
+  liveBatch?: boolean;
   clientClocks: Map<number, number>;
 }
 
@@ -95,6 +98,21 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       if (peer === sender || !peer.authed || peer.ws.readyState !== WsSocket.OPEN) continue;
       peer.ws.send(frame);
     }
+  };
+
+  const motionRelays = new WeakMap<RoomRecord, ReturnType<typeof createLiveMotionRelay<PeerState>>>();
+  const roomRelay = (room: RoomRecord) => {
+    let relay = motionRelays.get(room);
+    if (!relay) {
+      relay = createLiveMotionRelay(
+        () => [...room.peers].filter(peer => peer.authed && peer.ws.readyState === WsSocket.OPEN)
+          .map(peer => ({ socket: peer, batch: peer.liveBatch === true })),
+        (peer, frame) => { if (peer.ws.readyState === WsSocket.OPEN) peer.ws.send(frame); },
+        () => room.peers.size
+      );
+      motionRelays.set(room, relay);
+    }
+    return relay;
   };
 
   const sendSyncStep1 = (room: RoomRecord, peer: PeerState) => {
@@ -208,7 +226,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       if (hasPassword) {
         ws.send(encodeControlFrame({ type: 'auth-required' }));
       } else {
-        ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: false }));
+        ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: false }));
         sendSyncStep1(room, peer);
       }
 
@@ -224,6 +242,10 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
 
         if (frameType === MSG_CONTROL) {
           const control = decodeControlFrame(payload);
+          if (control?.type === 'live-batch-ready' && peer.authed) {
+            peer.liveBatch = true;
+            return;
+          }
           if (!control || control.type !== 'auth') return;
           let ok = !room.passwordHash;
           if (!ok && control.token && room.tokens.has(control.token)) {
@@ -236,7 +258,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
             return;
           }
           peer.authed = true;
-          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: Boolean(room.passwordHash) }));
+          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: Boolean(room.passwordHash) }));
           sendSyncStep1(room, peer);
           return;
         }
@@ -246,15 +268,25 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
           return;
         }
 
-        if (frameType === MSG_LIVE) {
+        if (frameType === MSG_LIVE || frameType === QUEUED_LIVE) {
           if (bytes.length > 1048576) return;
           try {
             const id = decoding.readVarUint(decoding.createDecoder(payload));
-            if (peer.clientClocks.has(id)) broadcastToOthers(room, peer, bytes);
+            if (!peer.clientClocks.has(id)) return;
+            if (frameType === QUEUED_LIVE) {
+              if (!peer.liveBatch || !isQueueableMotion(bytes)) return;
+              const frame = bytes.slice();
+              frame[0] = MSG_LIVE;
+              roomRelay(room).enqueue(peer, frame);
+            } else {
+              roomRelay(room).discard(peer);
+              broadcastToOthers(room, peer, bytes);
+            }
           } catch { /* Ignore malformed presence frames. */ }
           return;
         }
         if (frameType === MSG_SYNC) {
+          roomRelay(room).discard(peer);
           const dec = decoding.createDecoder(payload);
           const replyEnc = encoding.createEncoder();
           const onUpdate = (update: Uint8Array, origin: unknown) => {
@@ -276,6 +308,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
 
         if (frameType === MSG_AWARENESS) {
+          roomRelay(room).discard(peer);
           try {
             const dec = decoding.createDecoder(payload);
             const count = decoding.readVarUint(dec);
@@ -294,6 +327,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       });
 
       ws.on('close', () => {
+        roomRelay(room).discard(peer);
         room.peers.delete(peer);
         broadcastAwarenessRemoval(room, peer);
       });

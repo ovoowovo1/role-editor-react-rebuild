@@ -3,14 +3,18 @@ import { Application, Texture } from 'pixi.js';
 import { stageRendererResolution } from '../../lib/stage/characterStageHelpers';
 import type { StageSceneState } from './types';
 
-const pendingStageRenderRaf = new WeakMap<Application, number>();
+interface StageRender {
+  frame: number;
+  beforeRender?: Set<() => void>;
+}
+const pendingStageRenders = new WeakMap<Application, StageRender>();
 
 export function cancelStageRender(app: Application | null | undefined): void {
   if (!app) return;
-  const rafId = pendingStageRenderRaf.get(app);
-  if (rafId !== undefined) {
-    cancelAnimationFrame(rafId);
-    pendingStageRenderRaf.delete(app);
+  const pending = pendingStageRenders.get(app);
+  if (pending) {
+    cancelAnimationFrame(pending.frame);
+    pendingStageRenders.delete(app);
   }
 }
 
@@ -18,16 +22,22 @@ export function cancelStageRender(app: Application | null | undefined): void {
  * Coalesce multiple scene/selection/transform updates within the same frame
  * into a single imperative Pixi render, avoiding idle 60fps ticker burn.
  */
-export function requestStageRender(app: Application | null | undefined): void {
+export function requestStageRender(app: Application | null | undefined, beforeRender?: () => void): void {
   if (!app || app.stage?.destroyed) return;
-  if (pendingStageRenderRaf.has(app)) return;
-  const rafId = requestAnimationFrame(() => {
-    pendingStageRenderRaf.delete(app);
+  const existing = pendingStageRenders.get(app);
+  if (existing) {
+    if (beforeRender) (existing.beforeRender ??= new Set()).add(beforeRender);
+    return;
+  }
+  const pending: StageRender = { frame: 0, beforeRender: beforeRender ? new Set([beforeRender]) : undefined };
+  pending.frame = requestAnimationFrame(() => {
+    pendingStageRenders.delete(app);
     if (!app.stage?.destroyed) {
+      if (pending.beforeRender) for (const callback of pending.beforeRender) callback();
       app.render();
     }
   });
-  pendingStageRenderRaf.set(app, rafId);
+  pendingStageRenders.set(app, pending);
 }
 
 export function ensureRenderWhenTexturesLoad(

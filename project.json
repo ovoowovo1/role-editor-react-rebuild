@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "name": "role-editor",
+  "targets": {
+    "e2e-collab": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["e2eWorkspace", "excludeTransformSpecs", "excludeFilesSpecs", "excludeToolSpecs"],
+      "options": { "command": "node scripts/e2e-groups.mjs collab" }
+    },
+    "e2e-transform": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["e2eWorkspace", "excludeCollab", "excludeFilesSpecs", "excludeToolSpecs"],
+      "options": { "command": "node scripts/e2e-groups.mjs transform" }
+    },
+    "e2e-files": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": ["e2eWorkspace", "excludeCollab", "excludeTransformSpecs", "excludeToolSpecs"],
+      "options": { "command": "node scripts/e2e-groups.mjs files" }
+    },
+    "e2e-tools": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "inputs": [
+        "e2eWorkspace",
+        "excludeCollab",
+        "excludeTransformSpecs",
+        "excludeFilesSpecs",
+        "!{workspaceRoot}/src/components/edit-controls/RangeControl.tsx"
+      ],
+      "options": { "command": "node scripts/e2e-groups.mjs tools" }
+    }
+  }
+}

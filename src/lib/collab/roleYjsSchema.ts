@@ -1,3 +1,4 @@
+import { changedDecorationIndices, rememberDecorationTransforms } from '../editor/decorationEdits';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { createDefaultRole } from '../../mock/options';
@@ -20,6 +21,7 @@ export const Y_ROOT_GROUPS = 'groups';
 export const LOCAL_YJS_ORIGIN = 'local-editor';
 
 const BODY_PARTS: readonly BodyPartTab[] = ['head', 'hand', 'foot', 'cape'];
+const TRANSFORM_KEYS = new Set(['x', 'y', 'rotation', 'scaleX', 'scaleY']);
 const HEAD_LAYER_SCALAR_KEYS = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'] as const;
 const DECO_SCALAR_KEYS = [
   'code',
@@ -215,6 +217,58 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
     ...roleDraft,
     groups: normalizeGroupsForRole(roleDraft)
   };
+}
+
+// Keep the last canonical projection separate from transient UI state.
+// An orderKey, membership, group, or non-timestamp metadata change invalidates
+// the index and falls back to the complete schema conversion.
+export function createRoleProjection(doc: Y.Doc) {
+  const { meta, decorations } = getRoleYRoots(doc);
+  let current: RoleDocument | undefined;
+  let positions = new WeakMap<object, number>();
+  const pending = new Set<number>();
+  let onlyTransforms = true;
+
+  function observe(transaction: Y.Transaction) {
+    if (!current) return;
+    for (const [type, keys] of transaction.changed) {
+      if (Object.is(type, meta) && keys.size === 1 && keys.has('updatedAt')) continue;
+      const index = positions.get(type);
+      if (index === undefined || keys.has('orderKey')) {
+        current = undefined;
+        pending.clear();
+        onlyTransforms = true;
+        return;
+      }
+      pending.add(index);
+      if (onlyTransforms) onlyTransforms = [...keys].every(key => key !== null && TRANSFORM_KEYS.has(key));
+    }
+  }
+
+  function read(): RoleDocument {
+    if (!current) {
+      current = yDocToRoleDocument(doc);
+      positions = new WeakMap();
+      current.decorations.forEach((layer, i) => {
+        const entry = decorations.get(layer.id);
+        if (entry) positions.set(entry, i);
+      });
+      return current;
+    }
+    const items = pending.size ? current.decorations.slice() : current.decorations;
+    for (const i of pending) {
+      const id = items[i].id;
+      items[i] = readDecoration(id, decorations.get(id)!);
+    }
+    if (onlyTransforms && pending.size) rememberDecorationTransforms(current.decorations, items, [...pending]);
+    pending.clear();
+    onlyTransforms = true;
+    current = { ...current, decorations: items, updatedAt: asString(meta.get('updatedAt'), current.updatedAt) };
+    return current;
+  }
+
+  doc.on('afterTransaction', observe);
+  return read;
 }
 
 function writeDecorationMap(target: Y.Map<unknown>, deco: DecorationLayer, orderKey: string): void {
@@ -432,6 +486,26 @@ export function applyRoleDiffToYDoc(
 
   const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
   let mutated = false;
+
+  const indices = changedDecorationIndices(before, after);
+  if (indices) {
+    doc.transact(() => {
+      for (const index of indices) {
+        const prev = before.decorations[index];
+        const next = after.decorations[index];
+        const entry = decoMap.get(next.id);
+        // A concurrent deletion must not be undone by a stale transform.
+        if (!(entry instanceof Y.Map)) continue;
+        for (const key of DECO_SCALAR_KEYS) {
+          if (prev[key] === next[key]) continue;
+          entry.set(key, next[key]);
+          mutated = true;
+        }
+      }
+      if (mutated) meta.set('updatedAt', after.updatedAt);
+    }, origin);
+    return mutated;
+  }
 
   doc.transact(() => {
     if (before.name !== after.name) {

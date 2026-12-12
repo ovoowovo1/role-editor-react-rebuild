@@ -99,6 +99,7 @@ export function useEditorCommands({
   const decorationCommands = useRoleDecorationCommands({
     role,
     roleRef,
+    transientTransformBeforeRef,
     insertDraftSettings,
     selectedDecorationIds,
     stableSelectedIds,

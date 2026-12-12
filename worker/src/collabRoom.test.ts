@@ -126,7 +126,9 @@ function createMockDurableObjectState() {
     }
   };
 
+  const background: Promise<unknown>[] = [];
   const state = {
+    waitUntil(promise: Promise<unknown>) { background.push(promise); },
     storage: {
       sql,
       transactionSync<T>(fn: () => T): T {
@@ -147,6 +149,7 @@ function createMockDurableObjectState() {
   return {
     state: state as unknown as DurableObjectState,
     sockets,
+    background,
     getSnapshot: () => snapshot,
     getUpdates: () => updates
   };
@@ -216,7 +219,7 @@ describe('CollabRoomDurableObject', () => {
     // Authenticate both sockets via control frame
     wsA.sent.length = 0;
     await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
-    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-ok', live: 1, hasPassword: true });
+    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: true });
     expect(wsA.sent[1][0]).toBe(MSG_SYNC); // Sync Step 1
 
     await room.webSocketMessage(wsB as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: authedB.authToken })));
@@ -282,4 +285,42 @@ describe('CollabRoomDurableObject', () => {
     expect(mock.getSnapshot()).not.toBeNull();
     awarenessA.destroy();
   });
+});
+
+it('persists and forwards a threshold update before compacting the room snapshot', async () => {
+  vi.useFakeTimers();
+  const seed = new Y.Doc();
+  try {
+    const mock = createMockDurableObjectState();
+    const room = new CollabRoomDurableObject(mock.state, {});
+    seed.getMap('meta').set('name', 'seed');
+    await room.initRoom({ initialStateBase64: bytesToBase64(Y.encodeStateAsUpdate(seed)) });
+    const a = createMockSocket(), b = createMockSocket();
+    mock.sockets.push(a, b);
+    a.serializeAttachment({ authed: true, clientClocks: {} });
+    b.serializeAttachment({ authed: true, clientClocks: {} });
+    let delta: Uint8Array | undefined;
+    seed.on('update', update => { delta = update; });
+    for (let i = 0; i < 100; i++) {
+      seed.getMap('meta').set('name', String(i));
+      const frame = encoding.createEncoder();
+      syncProtocol.writeUpdate(frame, delta!);
+      await room.webSocketMessage(a as unknown as WebSocket,
+        asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(frame))));
+    }
+    expect(b.sent).toHaveLength(100);
+    expect(mock.getUpdates()).toHaveLength(100);
+    expect(mock.background).toHaveLength(1);
+    await vi.runAllTimersAsync();
+    await Promise.all(mock.background);
+    expect(mock.getUpdates()).toHaveLength(0);
+    const restored = new Y.Doc();
+    Y.applyUpdate(restored, new Uint8Array(mock.getSnapshot()!.state));
+    expect(restored.getMap('meta').get('name')).toBe('99');
+    restored.destroy();
+    await room.webSocketClose(a as unknown as WebSocket);
+  } finally {
+    seed.destroy();
+    vi.useRealTimers();
+  }
 });

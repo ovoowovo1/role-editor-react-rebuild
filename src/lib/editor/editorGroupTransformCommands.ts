@@ -6,6 +6,7 @@ import {
   ORIGINAL_DECO_MIN_SCALE
 } from '../../constants/editor';
 import { clamp, clampToDisc, normalizeDegrees, round } from '../math';
+import { editDecorations } from './decorationEdits';
 import { mapDecorationTransforms } from './editorTransformUpdates';
 import {
   applyGroupParentToItem,
@@ -218,6 +219,45 @@ export function nextGroupTransformForFlip(
   return axis === 'horizontal'
     ? { ...currentTransform, scaleX: -currentTransform.scaleX }
     : { ...currentTransform, scaleY: -currentTransform.scaleY };
+}
+
+type Position = Pick<DecorationLayer, 'x' | 'y'>;
+
+export function groupTranslationForPatch(
+  parent: DecoGroupParentTransform,
+  snapshot: DecoGroupSnapshot,
+  first: Position,
+  patch: Partial<TransformValues>,
+  range: number,
+  baseline?: readonly Position[] | null
+): { dx: number; dy: number } {
+  const dx = patch.posX === undefined ? 0 : patch.posX - first.x;
+  const dy = patch.posY === undefined ? 0 : patch.posY - first.y;
+  let centerX = snapshot.centroidX + parent.dx;
+  let centerY = snapshot.centroidY + parent.dy;
+  if (baseline?.length) {
+    centerX = baseline.reduce((sum, item) => sum + item.x, 0) / baseline.length;
+    centerY = baseline.reduce((sum, item) => sum + item.y, 0) / baseline.length;
+  }
+  const x = centerX + dx;
+  const y = centerY + dy;
+  const bounded = clampToDisc(x, y, range);
+  return { dx: bounded.x === x ? dx : bounded.x - centerX, dy: bounded.y === y ? dy : bounded.y - centerY };
+}
+
+export function applyGroupTranslation(
+  role: RoleDocument,
+  ids: string[],
+  dx: number,
+  dy: number,
+  baseline?: ReadonlyMap<string, Position>
+): RoleDocument {
+  return editDecorations(role, ids, item => {
+    const origin = baseline?.get(item.id) ?? item;
+    const x = origin.x + dx;
+    const y = origin.y + dy;
+    return x === item.x && y === item.y ? item : { ...item, x, y };
+  });
 }
 
 export function applyGroupTransformToSelectedRole(

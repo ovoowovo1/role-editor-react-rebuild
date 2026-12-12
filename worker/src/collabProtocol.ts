@@ -5,7 +5,8 @@ export const MSG_CONTROL = 2;
 
 export type CollabControlMessage =
   | { type: 'auth'; token?: string; password?: string }
-  | { type: 'auth-ok'; live?: number; hasPassword: boolean }
+  | { type: 'live-batch-ready' }
+  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; hasPassword: boolean }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };

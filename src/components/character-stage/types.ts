@@ -1,3 +1,4 @@
+import type { DecorationTransformTarget } from '../../lib/editor/editorHistoryTypes';
 import type { createPeerGlowLayer } from './peerSelectionGlow';
 import type { MutableRefObject } from 'react';
 import type { Container, Graphics, Sprite, Text } from 'pixi.js';
@@ -112,7 +113,7 @@ export interface StageCallbacks {
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
-  onCollabDragPreview?(preview: DragPreview | null): void;
+  onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
@@ -170,10 +171,7 @@ export interface StageSceneState {
   pinOutlineLabelsContainer?: Container;
   pinOutlineLabelPool?: Text[];
   peerGlowLayer?: ReturnType<typeof createPeerGlowLayer>;
-  collabPresenceOverlay?: Container;
-  collabPresenceGraphic?: Graphics;
-  collabPresenceLabelsContainer?: Container;
-  collabPresenceLabelPool?: Text[];
+  peerCursors?: ReturnType<typeof import('./collabPresenceOverlay').createPeerCursors>;
   marqueeSelectionGraphic?: Graphics;
   selectionDragVisualKey: string;
   selectionDragVisualsById: Map<string, Container>;
@@ -183,7 +181,9 @@ export interface StageSceneState {
   headLayerGlowActive: boolean;
   failedTextures: Set<string>;
   displaySync?: { decorations: RoleDocument['decorations']; pending: Set<string> };
+  dragBatch?: ReturnType<typeof import('./dragBatch').beginDragBatch> | ReturnType<typeof import('./dragBatch').beginStaticDragCache>;
   remoteDragPositions?: Map<string, StagePointerPosition>;
+  remoteTransformPositions?: Map<string, Pick<DecorationTransformTarget, 'rotation' | 'scaleX' | 'scaleY'>>;
   decoDisplays: Map<string, DecoDisplayRecord>;
   decorationsById: Map<string, DecorationLayer>;
   referenceImageDisplays: Map<string, ReferenceImageDisplayRecord>;

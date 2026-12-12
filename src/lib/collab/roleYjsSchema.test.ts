@@ -1,8 +1,10 @@
+import { applyTranslateDelta, applyDecorationTransformTarget } from '../editor/editorTransformUtils';
 import * as Y from 'yjs';
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
+  createRoleProjection,
   applyRoleDiffToYDoc,
   getRoleYRoots,
   LOCAL_YJS_ORIGIN,
@@ -144,5 +146,55 @@ describe('Yjs role document schema', () => {
     const d1AfterUndo = afterUndoA.decorations.find((d) => d.id === 'd1')!;
     expect(d1AfterUndo.x).toBe(0);
     expect(d1AfterUndo.visible).toBe(false);
+  });
+});
+
+describe('incremental collaboration transforms', () => {
+  it('reads only changed decorations across edits, undo and structural fallback', () => {
+    const doc = new Y.Doc();
+    const read = createRoleProjection(doc);
+    const decorations = [makeDecorationLayer('a'), makeDecorationLayer('b')];
+    replaceYDocFromRole(doc, makeRoleDocument({ decorations }), 'seed');
+    const roots = getRoleYRoots(doc);
+    const undo = new Y.UndoManager([roots.meta, roots.decorations], { trackedOrigins: new Set([LOCAL_YJS_ORIGIN]) });
+    const initial = read();
+    const moved = applyTranslateDelta(initial, ['b'], 12.4, 4.2);
+    expect(applyRoleDiffToYDoc(doc, initial, moved)).toBe(true);
+    const next = read();
+    expect(next).toEqual(yDocToRoleDocument(doc));
+    expect(next.decorations.find(d => d.id === 'a')).toBe(initial.decorations.find(d => d.id === 'a'));
+    expect(next.layerOrder).toBe(initial.layerOrder);
+    const transformed = applyDecorationTransformTarget(next, [
+      { id: 'b', x: 7, y: 8, rotation: 27, scaleX: 2, scaleY: 0.8 }
+    ]);
+    undo.stopCapturing();
+    expect(applyRoleDiffToYDoc(doc, next, transformed)).toBe(true);
+    expect(read()).toEqual(yDocToRoleDocument(doc));
+    undo.undo();
+    expect(read()).toEqual(next);
+    roots.decorations.get('a')!.set('orderKey', 'zz');
+    expect(read()).toEqual(yDocToRoleDocument(doc));
+    roots.decorations.delete('b');
+    expect(applyRoleDiffToYDoc(doc, initial, moved)).toBe(false);
+    expect(read()).toEqual(yDocToRoleDocument(doc));
+    doc.destroy();
+  });
+
+  it('merges a delayed transform with other local edits and remote fields', () => {
+    const left = new Y.Doc(), right = new Y.Doc();
+    replaceYDocFromRole(left, makeRoleDocument({ decorations: [makeDecorationLayer('a'),makeDecorationLayer('b')] }));
+    Y.applyUpdate(right, Y.encodeStateAsUpdate(left));
+    const read = createRoleProjection(right);
+    const base = read();
+    const moved = applyTranslateDelta(base, ['a'], 1, 4);
+    applyRoleDiffToYDoc(left, base, moved);
+    const roots = getRoleYRoots(right);
+    roots.decorations.get('a')!.set('rotation', 75);
+    roots.decorations.get('b')!.set('name', 'new');
+    Y.applyUpdate(right, Y.encodeStateAsUpdate(left));
+    expect(read()).toEqual(yDocToRoleDocument(right));
+    expect(read().decorations.find(d => d.id === 'a')?.rotation).toBe(75);
+    left.destroy();
+    right.destroy();
   });
 });

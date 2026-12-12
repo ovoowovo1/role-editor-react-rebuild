@@ -21,8 +21,9 @@ export interface EditControlsProps {
   /** Deco ratio slider range (head deco uses 1..2 in the original). */
   selectionRatioMin: number;
   selectionRatioMax: number;
-  onBeginTransient(): void;
+  onBeginTransient(preview?: boolean): void;
   onCommitTransient(): void;
+  onCancelTransient?(): void;
   onCancelSelection(): void;
   onTransformChange(patch: Partial<TransformValues>, commit?: boolean): void;
   onFlip(): void;
@@ -56,5 +57,6 @@ export interface RangeControlProps {
   numberMax?: number | null;
   onBegin(): void;
   onCommit(): void;
+  onCancel?(): void;
   onChange(value: number, commit?: boolean): void;
 }

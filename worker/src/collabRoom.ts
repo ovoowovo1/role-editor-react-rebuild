@@ -1,3 +1,5 @@
+import { isQueueableMotion, QUEUED_LIVE } from '../../src/lib/collab/liveBatch';
+import { createLiveMotionRelay } from './liveMotionRelay';
 import { DurableObject } from 'cloudflare:workers';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
@@ -23,6 +25,7 @@ const AUTH_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SocketAttachment {
   authed: boolean;
+  liveBatch?: boolean;
   clientClocks: Record<string, number>;
 }
 
@@ -74,6 +77,7 @@ function readAttachment(ws: WebSocket): SocketAttachment {
   }
   return {
     authed: Boolean(raw?.authed),
+    liveBatch: raw?.liveBatch === true,
     clientClocks
   };
 }
@@ -89,6 +93,7 @@ function asUint8Array(data: ArrayBuffer | Uint8Array): Uint8Array {
 export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   private doc: Y.Doc | null = null;
   private pendingUpdateCount = 0;
+  private compactionScheduled = false;
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
@@ -181,7 +186,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     return doc;
   }
 
-  private persistUpdateAndCompact(update: Uint8Array, forceCompact = false): void {
+  private persistUpdate(update: Uint8Array): void {
     const now = Date.now();
     this.ctx.storage.sql.exec(
       'INSERT INTO y_updates (payload, created_at) VALUES (?, ?)',
@@ -189,9 +194,23 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       now
     );
     this.pendingUpdateCount += 1;
-    if (forceCompact || this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) {
-      this.compactUpdates();
-    }
+  }
+
+  private scheduleCompaction(): void {
+    if (this.pendingUpdateCount < COMPACT_UPDATE_THRESHOLD || this.compactionScheduled) return;
+    this.compactionScheduled = true;
+    this.ctx.waitUntil(new Promise<void>(resolve => {
+      setTimeout(() => {
+        this.compactionScheduled = false;
+        try {
+          if (this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) this.compactUpdates();
+        } catch (error) {
+          console.error('Collaboration snapshot compaction failed', error);
+        } finally {
+          resolve();
+        }
+      }, 0);
+    }));
   }
 
   private compactUpdates(): void {
@@ -275,6 +294,15 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     ws.send(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(encoder)));
   }
 
+  private readonly motionRelay = createLiveMotionRelay(
+    () => this.ctx.getWebSockets().flatMap(socket => {
+      const state = readAttachment(socket);
+      return state.authed ? [{ socket, batch: state.liveBatch === true }] : [];
+    }),
+    (socket, frame) => { try { socket.send(frame); } catch { /* Closed socket. */ } },
+    () => this.ctx.getWebSockets().length
+  );
+
   private broadcastToOthers(sender: WebSocket, frame: Uint8Array): void {
     for (const peer of this.ctx.getWebSockets()) {
       if (peer === sender) continue;
@@ -318,7 +346,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (hasPassword) {
       server.send(encodeControlFrame({ type: 'auth-required' }));
     } else {
-      server.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword: false }));
+      server.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: false }));
       this.sendSyncStep1(server);
     }
 
@@ -337,6 +365,10 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
 
     if (frameType === MSG_CONTROL) {
       const control = decodeControlFrame(payload);
+      if (control?.type === 'live-batch-ready' && attachment.authed) {
+        writeAttachment(ws, { ...attachment, liveBatch: true });
+        return;
+      }
       if (!control || control.type !== 'auth') return;
       const meta = this.ensureRoomMeta();
       const hasPassword = Boolean(meta.password_hash);
@@ -352,7 +384,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         return;
       }
       writeAttachment(ws, { ...attachment, authed: true });
-      ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, hasPassword }));
+      ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword }));
       this.sendSyncStep1(ws);
       return;
     }
@@ -362,15 +394,25 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       return;
     }
 
-    if (frameType === MSG_LIVE) {
+    if (frameType === MSG_LIVE || frameType === QUEUED_LIVE) {
       if (bytes.length > 1048576) return;
       try {
         const id = decoding.readVarUint(decoding.createDecoder(payload));
-        if (Object.hasOwn(attachment.clientClocks, id)) this.broadcastToOthers(ws, bytes);
+        if (!Object.hasOwn(attachment.clientClocks, id)) return;
+        if (frameType === QUEUED_LIVE) {
+          if (!attachment.liveBatch || !isQueueableMotion(bytes)) return;
+          const frame = bytes.slice();
+          frame[0] = MSG_LIVE;
+          this.motionRelay.enqueue(ws, frame);
+        } else {
+          this.motionRelay.discard(ws);
+          this.broadcastToOthers(ws, bytes);
+        }
       } catch { /* Ignore malformed presence frames. */ }
       return;
     }
     if (frameType === MSG_SYNC) {
+      this.motionRelay.discard(ws);
       const doc = this.ensureDocLoaded();
       const decoder = decoding.createDecoder(payload);
       const replyEncoder = encoding.createEncoder();
@@ -379,10 +421,11 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       // Persist incoming Yjs update BEFORE broadcasting (persist-first rule).
       const onUpdate = (update: Uint8Array, origin: unknown) => {
         if (origin !== ws) return;
-        this.persistUpdateAndCompact(update);
+        this.persistUpdate(update);
         const broadcastEncoder = encoding.createEncoder();
         syncProtocol.writeUpdate(broadcastEncoder, update);
         this.broadcastToOthers(ws, encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(broadcastEncoder)));
+        this.scheduleCompaction();
       };
 
       doc.on('update', onUpdate);
@@ -402,6 +445,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
 
     if (frameType === MSG_AWARENESS) {
+      this.motionRelay.discard(ws);
       // Track client IDs + clocks announced on this socket so we can remove them on disconnect.
       try {
         const decoder = decoding.createDecoder(payload);
@@ -434,6 +478,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
+    this.motionRelay.discard(ws);
     const attachment = readAttachment(ws);
     if (Object.keys(attachment.clientClocks).length > 0) {
       this.broadcastAwarenessRemoval(ws, attachment.clientClocks);

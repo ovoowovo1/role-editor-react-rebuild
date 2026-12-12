@@ -1,3 +1,4 @@
+import type { CollabCursorPoint } from '../../types/collab';
 import type { FederatedPointerEvent } from 'pixi.js';
 import type { RoleDocument } from '../../types/role';
 import {
@@ -78,7 +79,8 @@ function hitTestStageDecoration(
 
 export function createStagePointerHandlers(
   refs: StageRuntimeRefs,
-  onRenderRequest?: () => void
+  onRenderRequest?: () => void,
+  combineDragPresence = true
 ) {
   let pointerDown: { x: number; y: number; emptyStageTarget: boolean } | null = null;
   // The toolbar can reflow while dragging. Freeze the screen-to-role
@@ -93,6 +95,7 @@ export function createStagePointerHandlers(
     }
     return scene.disguiseRoot.toLocal(event.global);
   };
+  let pendingDragCursor: CollabCursorPoint | null | undefined;
   let pendingMove: StagePointerPosition | null = null;
   let moveRafId = 0;
   let pendingHover: StagePointerPosition | null = null;
@@ -154,7 +157,7 @@ export function createStagePointerHandlers(
     const nextHoverId = hoverDeco?.id ?? null;
     if (nextHoverId !== (scene.hoverHighlightDecoId ?? null)) {
       const point = hoverDeco && scene.remoteDragPositions?.get(hoverDeco.id);
-      syncHoverHighlight(scene, hoverDeco && point ? { ...hoverDeco, ...point } : hoverDeco);
+      syncHoverHighlight(scene, hoverDeco && point ? { ...hoverDeco, ...point, ...scene.remoteTransformPositions?.get(hoverDeco.id) } : hoverDeco);
       onRenderRequest?.();
     }
   };
@@ -171,7 +174,7 @@ export function createStagePointerHandlers(
     }
   };
 
-  const applyPointerMove = (position: StagePointerPosition): boolean => {
+  const applyPointerMove = (position: StagePointerPosition, cursor?: CollabCursorPoint | null): boolean => {
     if (marquee) {
       const updated = updateMarqueeSelection(marquee, position, refs, CLICK_MOVE_TOLERANCE_SQUARED);
       if (updated) onRenderRequest?.();
@@ -184,7 +187,7 @@ export function createStagePointerHandlers(
     }
     const updated = refs.brushDrawRef.current
       ? appendBrushFillPoint(position, refs)
-      : updateDecorationDrag(position, refs);
+      : cursor === undefined ? updateDecorationDrag(position, refs) : updateDecorationDrag(position, refs, cursor);
     if (updated) onRenderRequest?.();
     return updated;
   };
@@ -193,6 +196,7 @@ export function createStagePointerHandlers(
     if (moveRafId) cancelAnimationFrame(moveRafId);
     moveRafId = 0;
     pendingMove = null;
+    pendingDragCursor = undefined;
   };
 
   const flushScheduledMove = (latestPosition?: StagePointerPosition): boolean => {
@@ -202,18 +206,22 @@ export function createStagePointerHandlers(
 
     const position = pendingMove;
     pendingMove = null;
+    pendingDragCursor = undefined;
     return position ? applyPointerMove(position) : false;
   };
 
-  const schedulePointerMove = (event: FederatedPointerEvent): boolean => {
+  const schedulePointerMove = (event: FederatedPointerEvent, cursor?: CollabCursorPoint): boolean => {
     if (!hasActivePointerOperation()) return false;
     pendingMove = movePosition(event);
+    pendingDragCursor = cursor;
     if (!moveRafId) {
       moveRafId = requestAnimationFrame(() => {
         moveRafId = 0;
         const position = pendingMove;
         pendingMove = null;
-        if (position) applyPointerMove(position);
+        const latestCursor = pendingDragCursor;
+        pendingDragCursor = undefined;
+        if (position) applyPointerMove(position, latestCursor);
       });
     }
     return true;
@@ -300,12 +308,22 @@ export function createStagePointerHandlers(
     scheduleSelectDecoration(hitId, false);
   };
 
+  const hasCombinedDragPresence = () => {
+    const drag = refs.dragRef.current;
+    return combineDragPresence && Boolean(refs.callbacksRef.current.onCollabDragPreview)
+      && !!drag && drag.visual.kind !== 'reference-image';
+  };
+
   const handleMove = (event: FederatedPointerEvent) => {
+    const combined = hasCombinedDragPresence();
+    let cursor: CollabCursorPoint | undefined;
     const onCollabCursorMove = refs.callbacksRef.current.onCollabCursorMove;
     if (onCollabCursorMove && refs.sceneRef.current) {
       const local = refs.sceneRef.current.disguiseRoot.toLocal(event.global);
       if (Number.isFinite(local.x) && Number.isFinite(local.y)) {
-        onCollabCursorMove({ x: Math.round(local.x * 10) / 10, y: Math.round(local.y * 10) / 10 });
+        const point = { x: Math.round(local.x * 10) / 10, y: Math.round(local.y * 10) / 10 };
+        if (combined) cursor = point;
+        else onCollabCursorMove(point);
       }
     }
 
@@ -313,7 +331,7 @@ export function createStagePointerHandlers(
       pointerDown.emptyStageTarget = false;
     }
 
-    if (schedulePointerMove(event)) {
+    if (schedulePointerMove(event, cursor)) {
       if (pointerDown) pointerDown.emptyStageTarget = false;
     } else if (!hasActivePointerOperation()) {
       if (refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
@@ -386,6 +404,7 @@ export function createStagePointerHandlers(
 
   const handlePointerLeave = () => {
     clearHover();
+    pendingDragCursor = undefined;
     refs.callbacksRef.current.onCollabCursorMove?.(null);
   };
 

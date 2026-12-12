@@ -1,3 +1,4 @@
+import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { Container } from 'pixi.js';
 import { createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
 import { decorationDisplayKey } from '../../lib/stage/characterStageHelpers';
@@ -32,9 +33,29 @@ function removeGroup(layer: ReturnType<typeof createPeerGlowLayer>, key: string,
   layer.groups.delete(key);
 }
 
+const glowInputs = new WeakMap<StageSceneState, {
+  decorations: NonNullable<StageSceneState['displaySync']>['decorations'];
+  selected: readonly string[];
+  peers: readonly RemotePeerPresence[];
+}>();
+
+function sameIds(left: readonly string[], right: readonly string[]) {
+  return left === right || left.length === right.length && left.every((id, i) => id === right[i]);
+}
+
+function sameGlowSelection(left: RemotePeerPresence, right: RemotePeerPresence) {
+  if (left.clientId !== right.clientId || left.color !== right.color) return false;
+  if (left.dragPreview?.items === right.dragPreview?.items) {
+    return !!left.dragPreview || sameIds(left.selectedIds, right.selectedIds);
+  }
+  const ids = (peer: RemotePeerPresence) => peer.dragPreview?.items.map(item => item.id) ?? peer.selectedIds;
+  return sameIds(ids(left), ids(right));
+}
+
 export function clearPeerGlows(scene: StageSceneState) {
   const layer = scene.peerGlowLayer;
   if (!layer) return;
+  glowInputs.delete(scene);
   layer.byId.clear();
   for (const [key, group] of layer.groups) removeGroup(layer, key, group);
 }
@@ -47,6 +68,26 @@ export function syncPeerGlows(
   const layer = scene.peerGlowLayer;
   if (!layer) return;
   if (!peers.length) return clearPeerGlows(scene);
+  const decorations = scene.displaySync?.decorations;
+  const previous = glowInputs.get(scene);
+  if (decorations) glowInputs.set(scene, { decorations, selected, peers });
+  if (previous && decorations && sameIds(previous.selected, selected) &&
+      previous.peers.length === peers.length && previous.peers.every((peer, i) => sameGlowSelection(peer, peers[i]))) {
+    if (previous.decorations === decorations) return;
+    const changes = decorationTransformsBetween(previous.decorations, decorations);
+    if (changes) {
+      for (const index of changes) {
+        const deco = decorations[index];
+        const dimensions = scene.remoteTransformPositions?.get(deco.id);
+        for (const visual of layer.byId.get(deco.id) ?? []) {
+          applyDecorationDisplayTransform(visual, dimensions ? { ...deco, ...dimensions } : deco);
+          const display = scene.decoDisplays.get(deco.id);
+          if (display) visual.position.copyFrom(display.container.position);
+        }
+      }
+      return;
+    }
+  }
   layer.byId.clear();
   const depth = new Map(selected.map(id => [id, 1]));
   // Share a filter pass across all decorations of a peer at the same overlap depth.
@@ -102,7 +143,8 @@ export function syncPeerGlows(
         cached = { key: decorationDisplayKey(deco), visual };
         group.visuals.set(id, cached);
       }
-      applyDecorationDisplayTransform(cached.visual, deco);
+      const dimensions = scene.remoteTransformPositions?.get(id);
+      applyDecorationDisplayTransform(cached.visual, dimensions ? { ...deco, ...dimensions } : deco);
       const visuals = layer.byId.get(id);
       if (visuals) visuals.push(cached.visual);
       else layer.byId.set(id, [cached.visual]);

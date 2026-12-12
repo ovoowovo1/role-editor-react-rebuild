@@ -1,3 +1,4 @@
+import { editDecorations, layerIndex } from './decorationEdits';
 import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { normalizeLayerOrder } from './layerOrdering';
@@ -66,49 +67,41 @@ export function applyTranslateDelta(role: RoleDocument, ids: string[], dx: numbe
   const movingIds = new Set(ids.filter((id) => id !== HEAD_LAYER_ID));
   if (!movingIds.size || (Math.abs(dx) <= Number.EPSILON && Math.abs(dy) <= Number.EPSILON)) return role;
 
-  let changed = false;
-  const decorations = role.decorations.map((item) => {
-    if (!movingIds.has(item.id)) return item;
-    changed = true;
-    return {
-      ...item,
-      x: roundPosition(item.x + dx),
-      y: roundPosition(item.y + dy)
-    };
-  });
-
-  if (!changed) return role;
-  return {
-    ...role,
-    decorations,
-    updatedAt: new Date().toISOString()
-  };
+  return editDecorations(role, movingIds, item => ({
+    ...item,
+    x: roundPosition(item.x + dx),
+    y: roundPosition(item.y + dy)
+  }));
 }
 
 export function captureDecorationTransforms(role: RoleDocument, selectionIds: string[]): DecorationTransformTarget[] {
   const selected = new Set(selectionIds.filter((id) => id && id !== HEAD_LAYER_ID));
   if (!selected.size) return [];
 
-  const target: DecorationTransformTarget[] = [];
-  for (const item of role.decorations) {
-    if (!selected.has(item.id)) continue;
-    target.push({
+  const index = layerIndex(role.decorations);
+  const positions: number[] = [];
+  for (const id of selected) {
+    const position = index.get(id);
+    if (position !== undefined) positions.push(position);
+  }
+  positions.sort((a, b) => a - b);
+  return positions.map(position => {
+    const item = role.decorations[position];
+    return {
       id: item.id,
       x: item.x,
       y: item.y,
       scaleX: item.scaleX,
       scaleY: item.scaleY,
       rotation: item.rotation
-    });
-  }
-  return target;
+    };
+  });
 }
 
 export function applyDecorationTransformTarget(role: RoleDocument, target: DecorationTransformTarget[]): RoleDocument {
   if (!target.length) return role;
   const targetById = new Map(target.map((item) => [item.id, item]));
-  let changed = false;
-  const decorations = role.decorations.map((item) => {
+  return editDecorations(role, targetById.keys(), item => {
     const next = targetById.get(item.id);
     if (!next) return item;
     if (
@@ -120,12 +113,8 @@ export function applyDecorationTransformTarget(role: RoleDocument, target: Decor
     ) {
       return item;
     }
-    changed = true;
     return { ...item, x: next.x, y: next.y, scaleX: next.scaleX, scaleY: next.scaleY, rotation: next.rotation };
   });
-
-  if (!changed) return role;
-  return { ...role, decorations, updatedAt: new Date().toISOString() };
 }
 
 export function sameTransformTarget(a: DecorationTransformTarget[], b: DecorationTransformTarget[]): boolean {

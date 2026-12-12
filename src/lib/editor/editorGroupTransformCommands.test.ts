@@ -3,9 +3,11 @@ import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { snapshotGroupSelection } from './decoGroupTransform';
 import {
   applyGroupTransformToSelectedRole,
+  applyGroupTranslation,
   applySingleTransformPatchToSelectedRole,
   groupRatioBoundsForSnapshot,
   groupScaleBoundsForSnapshot,
+  groupTranslationForPatch,
   nextGroupTransformForFlip,
   nextGroupTransformForNudge,
   nextGroupTransformForPatch,
@@ -16,6 +18,31 @@ import {
 } from './editorGroupTransformCommands';
 
 describe('editor group transform commands', () => {
+  it('applies one bounded position offset without re-decomposing existing layer transforms', () => {
+    const a = makeDecorationLayer('a', { x: -16, y: 6, rotation: 25, scaleX: -1, scaleY: 1 });
+    const b = makeDecorationLayer('b', { x: 4, y: -2, rotation: 35, scaleX: 2, scaleY: 0.75 });
+    const role = makeRoleDocument({ decorations: [a, b] });
+    const snapshot = snapshotGroupSelection([a, b])!;
+    const parent = { scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 0, dy: 0 };
+    const unbounded = groupTranslationForPatch(parent, snapshot, a, { posX: -10 }, 60);
+    expect(unbounded).toEqual({ dx: 6, dy: 0 });
+    expect(applyGroupTranslation(role, ['a', 'b'], unbounded.dx, unbounded.dy).decorations)
+      .toEqual([{ ...a, x: -10 }, { ...b, x: 10 }]);
+
+    const bounded = groupTranslationForPatch(parent, snapshot, a, { posX: 100, posY: 80 }, 60);
+    expect(Math.hypot(snapshot.centroidX + bounded.dx, snapshot.centroidY + bounded.dy)).toBeCloseTo(60);
+    expect(applyGroupTranslation(role, ['a', 'b'], bounded.dx, bounded.dy).decorations)
+      .toEqual([a, b].map(item => ({ ...item, x: item.x + bounded.dx, y: item.y + bounded.dy })));
+
+    const origins = new Map([a, b].map(item => [item.id, item]));
+    let moved = role;
+    for (const x of [-15.9, -15.8, -15.7, -15.6]) {
+      const offset = groupTranslationForPatch(parent, snapshot, a, { posX: x }, 60, [a, b]);
+      moved = applyGroupTranslation(moved, ['a', 'b'], offset.dx, offset.dy, origins);
+      expect(moved.decorations).toEqual([a, b].map(item => ({ ...item, x: item.x + (x - a.x) })));
+    }
+  });
+
   it('derives group and selection bounds from snapshots', () => {
     const a = makeDecorationLayer('a', { scaleX: 2, scaleY: 4 });
     const b = makeDecorationLayer('b', { x: 10, scaleX: 0.5, scaleY: 0.25 });

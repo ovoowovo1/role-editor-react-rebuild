@@ -52,7 +52,7 @@ interface StageRuntimeControllerOptions {
   onClearSelection(): void;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
-  onCollabDragPreview?(preview: DragPreview | null): void;
+  onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 

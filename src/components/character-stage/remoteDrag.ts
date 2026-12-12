@@ -1,3 +1,4 @@
+import { beginDragBatch, releaseDragBatch } from './dragBatch';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import type { DragState, StageSceneState } from './types';
@@ -30,48 +31,145 @@ export function positionPreview(scene: StageSceneState, id: string, x: number, y
   if (scene.hoverHighlightDecoId === id) scene.hoverHighlightVisual?.position.set(x, y);
 }
 
-const singleDrag = new WeakMap<StageSceneState, {
-  items: NonNullable<RemotePeerPresence['dragPreview']>['items'];
-  layers: RoleDocument['decorations'];
-  size: number;
-}>();
+type Dimensions = { rotation: number; scaleX: number; scaleY: number };
 
-// Keep the transient positions separate from display transform keys and document data.
+function sameDimensions(a: Dimensions, b: Dimensions): boolean {
+  return a.rotation === b.rotation && a.scaleX === b.scaleX && a.scaleY === b.scaleY;
+}
+
+export function applyPreviewDimensions(scene: StageSceneState, id: string, value: Dimensions): void {
+  const apply = (visual?: import('pixi.js').Container | null) => {
+    if (!visual) return;
+    visual.rotation = value.rotation * Math.PI / 180;
+    visual.scale.set(value.scaleX, value.scaleY);
+  };
+  apply(scene.decoDisplays.get(id)?.container);
+  for (const visual of scene.peerGlowLayer?.byId.get(id) ?? []) apply(visual);
+  apply(scene.selectionDragVisualsById?.get(id));
+  if (scene.hoverHighlightDecoId === id) apply(scene.hoverHighlightVisual);
+}
+
+type ActivePeer = RemotePeerPresence & { dragPreview: NonNullable<RemotePeerPresence['dragPreview']> };
+type MotionPlan = {
+  layers: RoleDocument['decorations'];
+  local: DragState | null;
+  size: number;
+  overlaps: boolean;
+  triedBatch: boolean;
+  localTransformIds?: ReadonlySet<string>;
+  peers: Map<number, {
+    preview: ActivePeer['dragPreview'];
+    order?: number;
+    points: { id: string; x: number; y: number; point: { x: number; y: number } }[];
+  }>;
+};
+const plans = new WeakMap<StageSceneState, MotionPlan>();
+
+// Keep per-client origin lists across cursor motion, spectators joining, and
+// changes in which peer most recently moved an overlapping selection.
 export function syncRemoteDrags(
   scene: StageSceneState,
   role: RoleDocument,
   peers: readonly RemotePeerPresence[],
-  local: DragState | null
+  local: DragState | null,
+  motionOnly = false,
+  localTransformIds?: ReadonlySet<string>
 ): void {
   const previous = scene.remoteDragPositions;
-  if (!previous?.size && !peers.some(peer => peer.dragPreview)) return;
-  // The common case keeps the same immutable origins until release. Reuse
-  // every point, and re-evaluate ownership whenever the inputs change.
-  const drag = peers.length === 1 && !local ? peers[0].dragPreview : null;
-  const last = singleDrag.get(scene);
-  if (drag && previous && last?.items === drag.items && last.layers === role.decorations && previous.size === last.size) {
-    for (const item of drag.items) {
-      const point = previous.get(item.id);
-      if (!point) continue;
-      point.x = item.x + drag.dx;
-      point.y = item.y + drag.dy;
-      positionPreview(scene, item.id, point.x, point.y);
+  const previousTransforms = scene.remoteTransformPositions;
+  const active = peers.filter((peer): peer is ActivePeer => !!peer.dragPreview)
+    .sort((a, b) => (a.dragOrder ?? 0) - (b.dragOrder ?? 0));
+  const last = plans.get(scene);
+  const reuse = last && last.layers === role.decorations && last.local === local &&
+    last.localTransformIds === localTransformIds && !previousTransforms?.size &&
+    previous?.size === last.size && last.peers.size === active.length &&
+    active.every(peer => !peer.dragPreview.transform && last.peers.get(peer.clientId)?.preview.items === peer.dragPreview.items);
+
+  if (!motionOnly || !reuse) releaseDragBatch(scene);
+  if (!previous?.size && !active.length) {
+    plans.delete(scene);
+    return;
+  }
+  if (last && reuse) {
+    if (!motionOnly) last.triedBatch = false;
+    if (motionOnly && !last.triedBatch && active.length === 1 && !local &&
+        scene.displaySync?.decorations === role.decorations) {
+      last.triedBatch = true;
+      const preview = active[0].dragPreview;
+      scene.dragBatch = beginDragBatch(scene, preview);
+    }
+    // Even a stationary newest preview must claim its layers before older peers.
+    const claimed = last.overlaps ? new Set<string>() : null;
+    for (const { clientId, dragPreview, dragOrder } of claimed ? active.reverse() : active) {
+      const cached = last.peers.get(clientId)!;
+      if (!claimed && motionOnly && dragOrder === cached.order && cached.preview === dragPreview) continue;
+      cached.preview = dragPreview;
+      cached.order = dragOrder;
+      scene.dragBatch?.move(dragPreview);
+      for (const { id, x, y, point } of cached.points) {
+        const nextX = x + dragPreview.dx;
+        const nextY = y + dragPreview.dy;
+        if (claimed) {
+          if (claimed.has(id)) continue;
+          claimed.add(id);
+          if (motionOnly && point.x === nextX && point.y === nextY) continue;
+        }
+        point.x = nextX;
+        point.y = nextY;
+        if (!scene.dragBatch?.moving) positionPreview(scene, id, point.x, point.y);
+        else {
+          if (scene.decorationHitIndex) (scene.decorationHitIndex.pending ??= new Map()).set(id, point);
+          if (scene.hoverHighlightDecoId === id) scene.hoverHighlightVisual?.position.copyFrom(point);
+        }
+      }
     }
     return;
   }
+
   const own = new Set(local?.selectionIds);
+  for (const id of localTransformIds ?? []) own.add(id);
   const layers = previewLayers(scene, role);
   const next = new Map<string, { x: number; y: number }>();
-  const active = peers.filter(peer => peer.dragPreview).sort((a, b) => (a.dragOrder ?? 0) - (b.dragOrder ?? 0));
-  for (const { dragPreview: preview } of active) {
-    if (!preview) continue;
-    for (const { id, x, y } of preview.items) {
+  const transforms = new Map<string, Dimensions>();
+  const plan: MotionPlan = {
+    layers: role.decorations, local, localTransformIds, size: 0, overlaps: false, triedBatch: false, peers: new Map()
+  };
+  for (const { clientId, dragPreview: preview, dragOrder } of active) {
+    const points = [];
+    for (const { id, x, y, rotation, scaleX, scaleY } of preview.items) {
       if (own.has(id) || !layers.has(id)) continue;
-      next.set(id, { x: x + preview.dx, y: y + preview.dy });
+      const existing = next.get(id);
+      if (existing) plan.overlaps = true;
+      const point = existing ?? { x: 0, y: 0 };
+      point.x = x + preview.dx;
+      point.y = y + preview.dy;
+      next.set(id, point);
+      if (preview.transform && rotation !== undefined && scaleX !== undefined && scaleY !== undefined) {
+        transforms.set(id, { rotation, scaleX, scaleY });
+      } else transforms.delete(id);
+      points.push({ id, x, y, point });
+    }
+    plan.peers.set(clientId, { preview, order: dragOrder, points });
+  }
+  for (const [id, previousValue] of previousTransforms ?? []) {
+    const layer = layers.get(id);
+    if (!transforms.has(id) && layer && !sameDimensions(previousValue, layer)) {
+      scene.decorationHitIndex = null;
+      applyPreviewDimensions(scene, id, layer);
+    }
+  }
+  for (const [id, value] of transforms) {
+    const layer = layers.get(id)!;
+    const previousValue = previousTransforms?.get(id) ?? layer;
+    const changed = !sameDimensions(previousValue, value);
+    if (changed) scene.decorationHitIndex = null;
+    // A role/display sync can overwrite a peer's active rotation or scale.
+    if (changed || (!motionOnly && !sameDimensions(layer, value))) {
+      applyPreviewDimensions(scene, id, value);
     }
   }
   for (const id of previous?.keys() ?? []) {
-    if (own.has(id) || next.has(id)) continue;
+    if (next.has(id) || (own.has(id) && !localTransformIds?.has(id))) continue;
     const layer = layers.get(id);
     if (!layer) continue;
     positionPreview(scene, id, layer.x, layer.y);
@@ -87,7 +185,9 @@ export function syncRemoteDrags(
   for (const [id, point] of next) {
     positionPreview(scene, id, point.x, point.y);
   }
-  if (drag) singleDrag.set(scene, { items: drag.items, layers: role.decorations, size: next.size });
-  else singleDrag.delete(scene);
+  plan.size = next.size;
+  if (active.length) plans.set(scene, plan);
+  else plans.delete(scene);
   scene.remoteDragPositions = next;
+  scene.remoteTransformPositions = transforms.size ? transforms : undefined;
 }

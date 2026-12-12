@@ -5,6 +5,7 @@ import type { RoleDocument } from '../types/role';
 
 interface UseRoleFileActionsOptions {
   role: RoleDocument;
+  committedRole?(): RoleDocument | undefined;
   collapsedGroupIds?: ReadonlySet<string>;
   importRole(role: RoleDocument, collapsedGroupIds?: readonly string[]): void;
   mergeImportedRole(role: RoleDocument, collapsedGroupIds?: readonly string[]): void;
@@ -13,6 +14,7 @@ interface UseRoleFileActionsOptions {
 
 export function useRoleFileActions({
   role,
+  committedRole,
   collapsedGroupIds,
   importRole,
   mergeImportedRole,
@@ -52,25 +54,27 @@ export function useRoleFileActions({
 
   const handleDownloadTwrole = useCallback(async () => {
     try {
+      const exportRole = committedRole?.() ?? role;
       const { createTwroleBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
-      downloadBlob(await createTwroleBlobWithThumb(role, collapsedGroupIds), 'role.twrole');
+      downloadBlob(await createTwroleBlobWithThumb(exportRole, collapsedGroupIds), 'role.twrole');
       setStatus(t('status.downloadedTwrole'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus(`Export failed: ${message}`);
     }
-  }, [collapsedGroupIds, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, role, setStatus]);
 
   const handleExportJson = useCallback(async () => {
     try {
+      const exportRole = committedRole?.() ?? role;
       const { createRoleJsonBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
-      downloadBlob(await createRoleJsonBlobWithThumb(role, collapsedGroupIds), 'role.json');
+      downloadBlob(await createRoleJsonBlobWithThumb(exportRole, collapsedGroupIds), 'role.json');
       setStatus(t('status.exportedJson'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus(`Export failed: ${message}`);
     }
-  }, [collapsedGroupIds, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, role, setStatus]);
 
   return {
     handleImport,

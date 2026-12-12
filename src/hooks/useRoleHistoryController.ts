@@ -67,6 +67,7 @@ export function useRoleHistoryController({
   transientSelectionBeforeRef,
   restoreSelection
 }: UseRoleHistoryControllerOptions) {
+  const publishTransientTransform = useRef(false);
   const historyIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
 
   const recordRoleHistoryEntry = useCallback(
@@ -189,9 +190,14 @@ export function useRoleHistoryController({
     (updater: RoleUpdater) => {
       const current = roleRef.current;
       const nextRole = applyTransformUpdate(current, updater);
-      if (nextRole !== current) setRoleDirect(nextRole);
+      if (nextRole === current) return;
+      setRoleDirect(nextRole);
+      const before = transientTransformBeforeRef.current;
+      if (before && publishTransientTransform.current) {
+        collabBridge?.previewTransform?.(before, captureDecorationTransforms(nextRole, transientSelectionBeforeRef.current));
+      }
     },
-    [roleRef, setRoleDirect]
+    [collabBridge, roleRef, setRoleDirect, transientSelectionBeforeRef, transientTransformBeforeRef]
   );
 
   const updateBaseRoleAppearance = useCallback(
@@ -261,12 +267,20 @@ export function useRoleHistoryController({
   }, [globalHistory]);
 
   const cancelTransient = useCallback(() => {
+    publishTransientTransform.current = false;
+    const before = transientTransformBeforeRef.current;
+    if (collabBridge?.finishTransformPreview?.(false) === undefined && before) {
+      setRoleDirect(applyDecorationTransformTarget(roleRef.current, before));
+    }
     transientBeforeRef.current = null;
     transientTransformBeforeRef.current = null;
     transientSelectionBeforeRef.current = [];
     cancelPendingTransformHistory();
   }, [
     cancelPendingTransformHistory,
+    collabBridge,
+    roleRef,
+    setRoleDirect,
     transientBeforeRef,
     transientSelectionBeforeRef,
     transientTransformBeforeRef
@@ -290,8 +304,10 @@ export function useRoleHistoryController({
     [cancelTransient, collabBridge, globalHistory, replaceCollapsedGroupIds, selectedIdsRef, setRoleDirect, setSelectedLayerIds]
   );
 
-  const beginTransient = useCallback(() => {
+  const beginTransient = useCallback((preview = false) => {
     if (transientBeforeRef.current || transientTransformBeforeRef.current) return;
+    if (preview) cancelPendingTransformHistory();
+    publishTransientTransform.current = preview;
     const session = beginTransientSession(roleRef.current, stableSelectedIds, selectedIdsRef.current);
     transientSelectionBeforeRef.current = session.selectionIds;
 
@@ -304,6 +320,7 @@ export function useRoleHistoryController({
     transientTransformBeforeRef.current = null;
     transientBeforeRef.current = session.roleBefore;
   }, [
+    cancelPendingTransformHistory,
     roleRef,
     selectedIdsRef,
     stableSelectedIds,
@@ -313,12 +330,21 @@ export function useRoleHistoryController({
   ]);
 
   const commitTransient = useCallback(() => {
+    const wasPreview = publishTransientTransform.current;
+    publishTransientTransform.current = false;
     const before = transientBeforeRef.current;
     const transformBefore = transientTransformBeforeRef.current;
     const selectionBefore = transientSelectionBeforeRef.current;
     transientBeforeRef.current = null;
     transientTransformBeforeRef.current = null;
     transientSelectionBeforeRef.current = [];
+
+    const committedPreview = collabBridge?.finishTransformPreview?.(true);
+    if (committedPreview !== undefined) {
+      if (committedPreview) globalHistory.push({ domain: 'role-crdt' });
+      restoreSelection(selectionBefore);
+      return;
+    }
 
     const session = commitTransientSession(
       before,
@@ -340,7 +366,7 @@ export function useRoleHistoryController({
         restoreSelection(session.pendingTransform.selectionIds);
         return;
       }
-      queuePendingTransformHistory(session.pendingTransform);
+      if (!wasPreview) queuePendingTransformHistory(session.pendingTransform);
       return;
     }
 
@@ -349,6 +375,8 @@ export function useRoleHistoryController({
     }
     restoreSelection(session.restoreSelectionIds);
   }, [
+    collabBridge,
+    globalHistory,
     queuePendingTransformHistory,
     recordRoleHistoryEntry,
     restoreSelection,

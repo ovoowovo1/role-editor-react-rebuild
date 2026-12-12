@@ -1,19 +1,19 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const dir = 'reports/collab/';
+const dir = (process.env.COLLAB_BENCH_DIR ?? 'reports/collab') + '/';
 const read = version => JSON.parse(readFileSync(dir + version + '.json', 'utf8'));
 const before = read('before'), after = read('after');
 const modes = { idle: '閒置', cursor: '全選游標', single: '單層拖曳', all: '全選拖曳' };
-const metrics = ['sentKBs','receivedKBs','task','script','fps','frameP95','latencyP95','longTasks',
+const metrics = ['commitMs','cursors','positions','sentKBs','receivedKBs','task','script','fps','frameP95','latencyP95','longTasks',
   'packets','peak','startBytes','endBytes','syncBytes','shell','list','glows','lookups','indices','renders'];
 const lines = [
   '# 多人協作實測',
   '',
   '基準為 Git `' + before.base + '`，新版為目前工作區。兩版使用相同的 Production Build 設定、Playwright、本機 WebSocket 測試伺服器及 Chrome ' + before.chrome + '。',
   '',
-  '執行 `npm run bench:collab` 可重建本報告。需要本機 Git 基準、Chrome 或 Playwright Chromium，以及可用的 18924、18925 連接埠。',
+  '執行 `npm run bench:collab -- --core` 可重測 600 層及 3,000 層雙人場景。需要本機 Git 基準、Chrome 或 Playwright Chromium，以及可用的 18924、18925 連接埠。',
   '',
-  '每個情境先暖機一輪，再各量三輪，每輪約一秒，以 33 ms 間隔送出相同的指標事件。拖曳用真實滑鼠按下和放開，並等候遠端 Pixi 預覽數量正確，每輪放開後復原。四人場景由一人操作，量測其中一位觀看者。壅塞場景每五次移動以四次 96 KB 和一次 0 B 模擬 WebSocket bufferedAmount，不代表真實 WAN。',
+  '每個情境先暖機一輪，再各量三輪，游標與拖曳每輪以 33 ms 為目標間隔送出 15 個真實瀏覽器滑鼠事件。實際時長與送達封包數另列於原始數據。拖曳用真實滑鼠按下和放開，並等候遠端 Pixi 預覽數量正確，每輪放開後復原。未模擬壅塞的拖曳量測須有至少五個不同的遠端繪製座標。四人場景由一人操作，量測其中一位觀看者。壅塞場景每五次移動以四次 96 KB 和一次 0 B 模擬 WebSocket bufferedAmount，不代表真實 WAN。',
   '',
   '表格顯示舊版 → 新版的三輪中位數。每輪 P95 採最近順位法。另見 [全部中位數與 P95](summary.json)、[舊版逐輪資料](before.json)、[新版逐輪資料](after.json)、[舊版畫布](before.png)、[新版畫布](after.png)。',
   ''
@@ -53,8 +53,10 @@ table('600 層重點比較', '流量變化為新版相對舊版的差異。主�
 table('封包成本', '以十進位 KB 計算 WebSocket 應用層資料，未計 TLS 或框架開銷。移動期只計 Awareness 和即時封包。開始與放開是兩個獨立區間的總量，另列放開時的 Yjs 同步資料。低頻心跳可能落在取樣窗內。',
   ['sentKBs','receivedKBs','packets','peak','startBytes','endBytes','syncBytes'],
   ['傳送 KB/s','接收 KB/s','封包數','峰值 B','開始 B','結束 B','Yjs B']);
-table('接收端負載與延遲', 'FPS 為 requestAnimationFrame 頻率，實際 Pixi 繪製次數另計。延遲以同一主機時間軸，比對取樣窗中同序且大小相符的封包，從送出至接收端下一次 Pixi render 完成，屬估計值，未含顯示器呈現。缺少配對記為 —。長任務使用 PerformanceObserver。',
+table('接收端負載與延遲', 'FPS 為 requestAnimationFrame 頻率，實際 Pixi 繪製次數另計。延遲以同一主機時間軸，比對取樣窗中同序且大小相符的封包，從送出至接收端下一次 Pixi render 完成或獨立游標的位置更新，屬估計值，未含顯示器呈現。缺少配對記為 —。長任務使用 PerformanceObserver。',
   ['task','script','fps','frameP95','latencyP95','longTasks'],['主執行緒 %','腳本 %','FPS','幀間隔 P95 ms','延遲 P95 ms','長任務']);
+table('放開後同步與游標繪製', '同步時間從 Playwright 發出放開操作到確認接收端預覽結束且正式座標生效，包含測試工具等待及瀏覽器排程成本。獨立游標更新僅計新版，舊版游標由 Pixi 一起繪製。',
+  ['commitMs','cursors','renders','positions'], ['同步 ms','獨立游標更新','Pixi 繪製','不同預覽座標']);
 table('接收端工作次數', '計數器只注入量測用建置。命中索引按需建立，遠端頁面沒有主動點選，零次無法單獨證明命中測試正確，另有單元測試驗證跨格、點選和框選。',
   ['shell','list','glows','lookups','indices','renders'],['編輯器','清單','遮罩分組','查找表重建','命中索引建立','Pixi 繪製']);
 lines.push('## 記憶體與限制', '', '接收端強制 GC 後的 JS heap，單位為 MiB。依序為單選時、完成八次拖曳及復原後的全選狀態，以及額外三次訪客加入離開後。全選保留更多遮罩、Yjs 與快取，短時間取樣無法排除長期洩漏。', '',

@@ -35,6 +35,9 @@ export function EditorShell() {
   const collabBridge = useMemo<RoleCollabBridge>(() => ({
     isActive: () => collabBridgeRef.current?.isActive() ?? false,
     commitDiff: (before, after) => collabBridgeRef.current?.commitDiff(before, after) ?? false,
+    previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
+    finishTransformPreview: commit => collabBridgeRef.current?.finishTransformPreview?.(commit),
+    committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
     replaceDocument: (role) => {
       collabBridgeRef.current?.replaceDocument(role);
     },
@@ -77,6 +80,7 @@ export function EditorShell() {
     handleExportJson
   } = useRoleFileActions({
     role: editor.role,
+    committedRole: collabBridge.committedTransformRole,
     collapsedGroupIds: editor.collapsedGroupIds,
     importRole: session.importRole,
     mergeImportedRole: editor.mergeImportedRole,

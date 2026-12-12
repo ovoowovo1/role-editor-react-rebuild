@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "defaultBase": "origin/main",
+  "neverConnectToCloud": true,
+  "analytics": false,
+  "parallel": 1,
+  "namedInputs": {
+    "e2eWorkspace": [
+      "{workspaceRoot}/**/*",
+      "!{workspaceRoot}/**/*.md",
+      "!{workspaceRoot}/docs/**"
+    ],
+    "excludeCollab": [
+      "!{workspaceRoot}/e2e/editorCollab.e2e.ts",
+      "!{workspaceRoot}/e2e/collabTestServer.ts",
+      "!{workspaceRoot}/src/lib/collab/**",
+      "!{workspaceRoot}/src/components/collab/**",
+      "!{workspaceRoot}/src/hooks/useCollabSession.ts",
+      "!{workspaceRoot}/src/types/collab.ts",
+      "!{workspaceRoot}/worker/src/collab*.ts",
+      "!{workspaceRoot}/worker/src/liveMotionRelay*.ts"
+    ],
+    "excludeTransformSpecs": [
+      "!{workspaceRoot}/e2e/editorTransformFlow.e2e.ts",
+      "!{workspaceRoot}/e2e/editorStageSelectionDrag.e2e.ts",
+      "!{workspaceRoot}/e2e/editorUnifiedHistory.e2e.ts",
+      "!{workspaceRoot}/e2e/editorToolbarFlow.e2e.ts"
+    ],
+    "excludeFilesSpecs": [
+      "!{workspaceRoot}/e2e/editorImportExport.e2e.ts",
+      "!{workspaceRoot}/e2e/editorInsertAndAttributes.e2e.ts",
+      "!{workspaceRoot}/e2e/editorLayerFlow.e2e.ts",
+      "!{workspaceRoot}/e2e/editorWeaponAtlas.e2e.ts",
+      "!{workspaceRoot}/e2e/editorExtraFeatures.e2e.ts"
+    ],
+    "excludeToolSpecs": [
+      "!{workspaceRoot}/e2e/autoCreateRealWorker.e2e.ts",
+      "!{workspaceRoot}/e2e/batchRenderAblation.e2e.ts",
+      "!{workspaceRoot}/e2e/colorBlockLayout.e2e.ts",
+      "!{workspaceRoot}/e2e/editorAutoCreate.e2e.ts",
+      "!{workspaceRoot}/e2e/editorBlackAreaFill.e2e.ts",
+      "!{workspaceRoot}/e2e/editorPinOutline.e2e.ts"
+    ]
+  }
+}

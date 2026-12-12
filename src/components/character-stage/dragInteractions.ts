@@ -1,6 +1,8 @@
+import type { CollabCursorPoint } from '../../types/collab';
+import { releaseDragBatch } from './dragBatch';
 import { alignPeerGlows } from './peerSelectionGlow';
 import { Container } from 'pixi.js';
-import { positionPreview } from './remoteDrag';
+import { applyPreviewDimensions, positionPreview } from './remoteDrag';
 import type { DecorationLayer } from '../../types/role';
 import {
   dragAnchorPosition,
@@ -217,10 +219,12 @@ export function beginDecorationDrag(
   const selectionIds = selectedDecorations.map((deco) => deco.id);
   if (!selectionIds.includes(id)) return;
 
+  releaseDragBatch(scene);
   // A local drag always starts at the committed position, even during a peer preview.
   for (const layer of selectedDecorations) {
     if (scene.remoteDragPositions?.delete(layer.id)) {
       positionPreview(scene, layer.id, layer.x, layer.y);
+      if (scene.remoteTransformPositions?.delete(layer.id)) applyPreviewDimensions(scene, layer.id, layer);
       scene.decorationHitIndex = null;
     }
   }
@@ -271,7 +275,11 @@ export function beginDecorationDrag(
   beginDirectDrag(id, global, root, selectionIds, refs);
 }
 
-export function updateDecorationDrag(local: StagePointerPosition, refs: StageRuntimeRefs): boolean {
+export function updateDecorationDrag(
+  local: StagePointerPosition,
+  refs: StageRuntimeRefs,
+  cursor?: CollabCursorPoint | null
+): boolean {
   const drag = refs.dragRef.current;
   const scene = refs.sceneRef.current;
   if (!drag || !scene) return false;
@@ -304,7 +312,9 @@ export function updateDecorationDrag(local: StagePointerPosition, refs: StageRun
         .map(({ id, x, y }) => ({ id, x, y }));
       drag.preview = { dragId: String(++dragSequence), items, dx: 0, dy: 0 };
     }
-    publish({ ...drag.preview, dx: next.x - drag.visual.startX, dy: next.y - drag.visual.startY });
+    const preview = { ...drag.preview, dx: next.x - drag.visual.startX, dy: next.y - drag.visual.startY };
+    if (cursor === undefined) publish(preview);
+    else publish(preview, cursor);
   }
   scene.selectionDragController.position.set(
     drag.controllerStartX + next.x - drag.visual.startX,

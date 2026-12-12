@@ -22,7 +22,7 @@ interface EditorStagePanelProps {
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
   motion?: import('../../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
-  onCollabDragPreview?(preview: DragPreview | null): void;
+  onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
@@ -133,6 +133,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
         selectionRatioMax={editor.selectionRatioMax}
         onBeginTransient={editor.beginTransient}
         onCommitTransient={editor.commitTransient}
+        onCancelTransient={editor.selectedDecorations.length ? editor.cancelTransient : undefined}
         onCancelSelection={onClearSelection}
         onTransformChange={editor.updateSelectedTransform}
         onFlip={editor.flipSelected}

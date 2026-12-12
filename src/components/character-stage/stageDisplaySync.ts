@@ -1,3 +1,5 @@
+import { releaseDragBatch } from './dragBatch';
+import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { syncPeerGlows } from './peerSelectionGlow';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
@@ -9,7 +11,6 @@ import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform } from './actorVisuals';
 import { syncRemoteDrags } from './remoteDrag';
-import { drawCollabPresenceOverlay } from './collabPresenceOverlay';
 import {
   setDecorationInteractionEnabled,
   isDecorationDisplaySyncCurrent,
@@ -128,16 +129,27 @@ export function useStageDisplaySync({
 
   useEffect(() => {
     if (!motion) return;
+    let queuedScene: StageSceneState | null = null;
+    const applyDrag = () => {
+      if (queuedScene && queuedScene === sceneRef.current) {
+        syncRemoteDrags(queuedScene, roleRef.current, motion.current, dragRef.current, true, motion.localTransformIds);
+      }
+      queuedScene = null;
+    };
     motion.draw = dragging => {
       const scene = sceneRef.current;
       peersRef.current = motion.current;
       if (!scene) return;
-      if (dragging) syncRemoteDrags(scene, roleRef.current, motion.current, dragRef.current);
-      drawCollabPresenceOverlay(scene, motion.current, stageScale, facingQuarterTurns);
-      requestStageRender(appRef.current);
+      scene.peerCursors?.update(motion.current);
+      if (!dragging) return;
+      queuedScene = scene;
+      requestStageRender(appRef.current, applyDrag);
     };
-    return () => { delete motion.draw; };
-  }, [motion, appRef, sceneRef, roleRef, dragRef, stageScale, facingQuarterTurns]);
+    return () => {
+      queuedScene = null;
+      delete motion.draw;
+    };
+  }, [motion, appRef, sceneRef, roleRef, dragRef]);
 
   useEffect(() => {
     const syncDisplays = (repairDependentPaths: boolean) => {
@@ -169,7 +181,7 @@ export function useStageDisplaySync({
           layerOrder
         );
       }
-      syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag);
+      syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag, false, motion?.localTransformIds);
       if (repairDependentPaths) syncPeerGlows(currentScene, peersRef.current, selectedIdsRef.current);
       ensureRenderWhenTexturesLoad(
         appRef.current,
@@ -178,13 +190,16 @@ export function useStageDisplaySync({
           ...referenceImages.map((img) => img.src)
         ],
         () => {
+          releaseDragBatch(currentScene);
           currentScene.decorationHitIndex = null;
         }
       );
       requestStageRender(appRef.current);
     };
 
-    if (role.decorations.length >= DEFER_STAGE_SYNC_DECO_COUNT) {
+    const previous = sceneRef.current?.displaySync?.decorations;
+    const knownTransforms = previous && decorationTransformsBetween(previous, role.decorations);
+    if (!knownTransforms && role.decorations.length >= DEFER_STAGE_SYNC_DECO_COUNT) {
       scheduleDeferredStageSync(() => syncDisplays(true));
       return () => cancelDeferredStageSync();
     }
@@ -207,6 +222,7 @@ export function useStageDisplaySync({
     scheduleDeferredStageSync,
     selectedIdsRef,
     headGlowAlwaysOn,
+    motion,
     sceneVersion
   ]);
 
@@ -283,10 +299,10 @@ export function useStageDisplaySync({
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    syncRemoteDrags(scene, role, peersRef.current, dragRef.current);
+    syncRemoteDrags(scene, role, peersRef.current, dragRef.current, false, motion?.localTransformIds);
     syncPeerGlows(scene, peersRef.current, selectedIds);
-    drawCollabPresenceOverlay(scene, peersRef.current, stageScale, facingQuarterTurns);
+    scene.peerCursors?.update(peersRef.current);
     // requestStageRender already coalesces renders into one animation frame per app.
     requestStageRender(appRef.current);
-  }, [appRef, dragRef, facingQuarterTurns, remotePeers, role, sceneRef, sceneVersion, selectedIds, stageScale]);
+  }, [appRef, dragRef, facingQuarterTurns, motion, remotePeers, role, sceneRef, sceneVersion, selectedIds, stageScale]);
 }

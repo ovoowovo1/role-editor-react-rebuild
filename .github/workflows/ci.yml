@@ -30,8 +30,42 @@ jobs:
       - name: Verify generated manifests are current
         run: git diff --exit-code -- src/generated
 
+  e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Select affected E2E groups
+        if: github.event_name == 'pull_request'
+        id: plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: npm run test:e2e:affected -- --base "$PR_BASE_SHA" --github-plan
+
       - name: Install Playwright browsers
+        if: github.event_name == 'push' || steps.plan.outputs.mode != 'none'
         run: npx playwright install --with-deps chromium
 
-      - name: Run E2E smoke tests
+      - name: Run all E2E tests
+        if: github.event_name == 'push' || steps.plan.outputs.mode == 'full'
         run: npm run test:e2e
+
+      - name: Run affected E2E groups
+        if: steps.plan.outputs.mode == 'affected'
+        env:
+          E2E_TARGETS: ${{ steps.plan.outputs.targets }}
+          NX_DAEMON: 'false'
+          NX_ISOLATE_PLUGINS: 'false'
+        run: npx --no-install nx run-many --targets="$E2E_TARGETS" --parallel=1 --outputStyle=static

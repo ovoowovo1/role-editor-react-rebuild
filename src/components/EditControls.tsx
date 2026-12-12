@@ -27,6 +27,7 @@ export const EditControls = memo(function EditControls({
   selectionRatioMax,
   onBeginTransient,
   onCommitTransient,
+  onCancelTransient,
   onCancelSelection,
   onTransformChange,
   onFlip,
@@ -99,6 +100,7 @@ export const EditControls = memo(function EditControls({
           selectionRatioMax={selectionRatioMax}
           onBeginTransient={onBeginTransient}
           onCommitTransient={onCommitTransient}
+          onCancelTransient={onCancelTransient}
           onTransformChange={onTransformChange}
         />
       )}

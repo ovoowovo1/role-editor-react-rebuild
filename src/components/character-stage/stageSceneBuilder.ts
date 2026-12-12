@@ -12,7 +12,7 @@ import {
   createHeadLayerClip,
   prepareDisguiseRoot
 } from './actorVisuals';
-import { createCollabPresenceOverlayContainers } from './collabPresenceOverlay';
+import { createPeerCursors } from './collabPresenceOverlay';
 import type { StageSceneState } from './types';
 
 export function buildStageScene({
@@ -94,11 +94,7 @@ export function buildStageScene({
   pinOutlineLabelsContainer.eventMode = 'none';
   pinOutlineOverlay.addChild(pinOutlineGraphic, pinOutlineLabelsContainer);
 
-  const {
-    collabPresenceOverlay,
-    collabPresenceGraphic,
-    collabPresenceLabelsContainer
-  } = createCollabPresenceOverlayContainers();
+  const peerCursors = hostRef.current ? createPeerCursors(hostRef.current, disguiseRoot) : undefined;
 
   const peerGlowLayer = createPeerGlowLayer();
   const marqueeSelectionGraphic = new Graphics();
@@ -112,8 +108,7 @@ export function buildStageScene({
     brushFillOverlay,
     pinOutlineOverlay,
     marqueeSelectionGraphic,
-    headLayerSelectionOverlay,
-    collabPresenceOverlay
+    headLayerSelectionOverlay
   );
 
   const updatePosition = () => {
@@ -126,6 +121,7 @@ export function buildStageScene({
       backgroundRect.left - hostRect.left + backgroundRect.width / 2,
       backgroundRect.top - hostRect.top + backgroundRect.height / 2
     );
+    peerCursors?.refresh();
     onPositionUpdated?.();
   };
 
@@ -151,11 +147,8 @@ export function buildStageScene({
     pinOutlineGraphic,
     pinOutlineLabelsContainer,
     pinOutlineLabelPool: [],
-    collabPresenceOverlay,
-    collabPresenceGraphic,
-    collabPresenceLabelsContainer,
     peerGlowLayer,
-    collabPresenceLabelPool: [],
+    peerCursors,
     marqueeSelectionGraphic,
     selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),

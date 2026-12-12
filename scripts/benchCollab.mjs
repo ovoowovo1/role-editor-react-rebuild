@@ -6,8 +6,9 @@ import { relative } from 'node:path';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
 import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers.ts';
 
-const base = 'a8fc605';
-const folder = 'reports/collab';
+const staticCacheDisabled = process.argv.includes('--without-static-cache');
+const base = '865e9e0';
+const folder = process.env.COLLAB_BENCH_DIR ?? (process.argv.includes('--after') ? 'reports/collab-followup' : 'reports/collab');
 mkdirSync(folder, { recursive: true });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 << 20 });
 const changed = new Set(git('diff', '--name-only', base, '--', 'src').trim().split(/\r?\n/));
@@ -37,6 +38,9 @@ async function compile(version) {
         code = code.replace(anchor, anchor + ' window.probe.' + name + '++;'
           + (name === 'renders' ? ' window.painted();' : ''));
       }
+      if (path.endsWith('/collabPresenceOverlay.ts')) {
+        code = code.replace('node.style.transform =', 'window.probe.cursors++; window.painted(true); node.style.transform =');
+      }
       return code.replace('sceneRef.current = scene;', 'sceneRef.current = window.scene = scene;');
     }
   }] });
@@ -52,11 +56,13 @@ function probes() {
   let pending = false;
   window.reset = () => {
     pending = false;
-    window.probe = { shell: 0, list: 0, glows: 0, lookups: 0, indices: 0, renders: 0,
-      sent: [], received: [], paints: [], frames: [], long: [] };
+    window.probe = { cursors: 0, shell: 0, list: 0, glows: 0, lookups: 0, indices: 0, renders: 0,
+      sent: [], received: [], paints: [], frames: [], long: [], positions: [] };
   };
   window.reset();
-  window.painted = () => {
+  window.painted = cursor => {
+    if (cursor && window.waitForDrag) return;
+    if (window.waitForDrag) window.probe.positions.push(window.scene?.remoteDragPositions?.values().next().value?.x);
     if (pending) window.probe.paints.push([window.probe.received.length - 1, now()]);
     pending = false;
   };
@@ -75,7 +81,7 @@ function probes() {
       super(...args);
       this.addEventListener('message', e => {
         const type = new Uint8Array(e.data)[0];
-        if (type === 1 || type === 3) {
+        if (type === 1 || type === 3 || type === 4) {
           window.probe.received.push([e.data.byteLength, now()]);
           pending = true;
         }
@@ -83,7 +89,7 @@ function probes() {
     }
     get bufferedAmount() { return window.queue ?? super.bufferedAmount; }
     send(data) {
-      if (data[0] === 1 || data[0] === 3) window.probe.sent.push([data.byteLength, now()]);
+      if (data[0] === 1 || data[0] === 3 || data[0] === 5) window.probe.sent.push([data.byteLength, now()]);
       if (data[0] === 0) window.probe.sync = (window.probe.sync ?? 0) + data.byteLength;
       super.send(data);
     }
@@ -104,6 +110,8 @@ async function scenario(browser, version, n, users, slow, rows) {
   const origin = 'http://127.0.0.1:18925/';
   await ctx.route('**/*', r => r.request().url().startsWith(origin) ? r.continue() : r.abort());
   const a = await ctx.newPage(), b = await ctx.newPage();
+  const errors = [];
+  ctx.on('pageerror', error => errors.push(error.message));
   const role = makeEditorSmokeRole(1);
   role.decorations = Array.from({length:n}, (_,i) => ({ ...role.decorations[0],
     id: 'deco_00000000-0000-4000-8000-' + String(i).padStart(12,'0'),
@@ -126,6 +134,8 @@ async function scenario(browser, version, n, users, slow, rows) {
   await join(b);
   for (let i=2; i<users; i++) await join(await ctx.newPage());
   const cdp = await ctx.newCDPSession(b);
+  if (process.argv.includes('--receive-foreground')) await b.bringToFront();
+  else await a.bringToFront();
   await cdp.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
   const heap = async () => {
@@ -139,7 +149,7 @@ async function scenario(browser, version, n, users, slow, rows) {
   await a.mouse.move(x,y);
   await wait(400);
   const memory = [await heap()];
-  for (const mode of ['single','idle','cursor','all']) {
+  for (const mode of staticCacheDisabled ? ['single'] : ['single','idle','cursor','all']) {
     if (mode === 'idle' && n > 1) {
       await a.keyboard.press('Control+a');
       await wait(400);
@@ -156,31 +166,27 @@ async function scenario(browser, version, n, users, slow, rows) {
       }
       await wait(100);
       const startBytes = await a.evaluate(() => window.probe.sent.reduce((s,[v])=>s+v,0));
+      await b.evaluate(drag => { window.waitForDrag = drag; }, drag);
       await Promise.all([reset(a),reset(b)]);
       const t0 = await metrics();
-      await a.evaluate(async ({x,y,mode,drag,slow,duration}) => {
-        const canvas = document.querySelector('.pixi-host canvas');
-        let i=0;
-        const timer = setInterval(() => {
-          i++;
-          if (slow) window.queue = i%5 ? 96000 : 0;
-          if (mode !== 'idle') canvas.dispatchEvent(new PointerEvent('pointermove', {
-            bubbles:true, clientX:x+35*Math.sin(i/8),clientY:y+30*Math.cos(i/7),
-            pointerId:1,pointerType:'mouse',isPrimary:true,buttons:drag?1:0
-          }));
-        },33);
-        await new Promise(r=>setTimeout(r,duration));
-        clearInterval(timer);
-        window.queue = undefined;
-      }, {x,y,mode,drag,slow,duration:trial?1000:300});
+      const duration = trial ? 1000 : 300;
+      const started = performance.now();
+      if (mode === 'idle') await wait(duration);
+      else for (let i = 1; i <= (trial ? 15 : 5); i++) {
+        if (slow) await a.evaluate(value => { window.queue = value; }, i % 5 ? 96000 : 0);
+        await a.mouse.move(x + i * 2, y + 9*Math.sin(i/5));
+        await wait(Math.max(0, i*33 + started - performance.now()));
+      }
+      if (slow) await a.evaluate(() => { window.queue = undefined; });
       const end = await metrics();
       const dt = end.Timestamp-t0.Timestamp;
       const [sent, peer] = await Promise.all([a.evaluate(()=>window.probe.sent), b.evaluate(()=>window.probe)]);
       const {received, paints, frames, long, shell, list, glows, lookups, indices, renders} = peer;
       const latencies = paints.flatMap(([i,t]) => sent[i]?.[0]===received[i][0] && t>=sent[i][1] ? [t-sent[i][1]] : []);
-      let endBytes=0, syncBytes=0;
+      let endBytes=0, syncBytes=0, commitMs=0;
       if (drag) {
         await reset(a);
+        const releaseStart = performance.now();
         await a.mouse.up();
         await b.waitForFunction(() => !window.scene.remoteDragPositions?.size);
         const release = await a.evaluate(()=>window.probe);
@@ -188,14 +194,18 @@ async function scenario(browser, version, n, users, slow, rows) {
         syncBytes = release.sync ?? 0;
         // Wait for the deferred display pass on very large roles before undo.
         await b.waitForFunction(id => window.scene.decorationsById.get(id)?.x !== 0, id);
+        commitMs = performance.now() - releaseStart;
         await a.keyboard.press('Control+z');
         await b.waitForFunction(id => window.scene.decoDisplays.get(id)?.container.x === 0 &&
           window.scene.decorationsById.get(id)?.x === 0, id);
         await wait(100);
       }
       if (!trial) continue;
+      if (errors.length) throw Error('Browser errors: '+errors.join('; '));
+      const positions = new Set(peer.positions.filter(Number.isFinite)).size;
+      if (drag && !slow && positions < 5) throw Error(`${version} ${n} ${mode} trial ${trial}: ${positions} distinct preview paints in ${dt.toFixed(2)} s, ${sent.length} packets`);
       if (mode !== 'idle' && !sent.length) throw Error('Missing traffic ' + mode);
-      rows.push({ n, users, slow, mode, trial, dt, startBytes, endBytes, syncBytes, packets:sent.length,
+      rows.push({ n, users, slow, mode, trial, dt, commitMs, cursors:peer.cursors, positions, startBytes, endBytes, syncBytes, packets:sent.length,
         sentKBs:bytes(sent)/dt/1000, receivedKBs:bytes(received)/dt/1000, peak:Math.max(0,...sent.map(p=>p[0])),
         task:100*(end.TaskDuration-t0.TaskDuration)/dt, script:100*(end.ScriptDuration-t0.ScriptDuration)/dt,
         fps:frames.length/dt, frameP95:percentile(frames), longTasks:long.length, latencyP95:percentile(latencies),
@@ -220,15 +230,21 @@ async function scenario(browser, version, n, users, slow, rows) {
 
 const server = await startCollabTestServer(18924);
 const browser = await chromium.launch({ executablePath: existsSync(chrome) ? chrome : undefined });
+const watchdog = setTimeout(() => { console.error('Benchmark exceeded ten minutes'); void browser.close(); }, 600_000);
 try {
-  for (const version of ['before','after']) {
+  const versions = process.argv.includes('--before') ? ['before']
+    : process.argv.includes('--after') ? ['after'] : ['before', 'after'];
+  for (const version of versions) {
     const vite = await compile(version);
     try {
-      const file = folder+'/'+version+'.json';
+      const file = folder + '/' + (staticCacheDisabled ? 'without-static-cache' : version) + '.json';
       const data = process.argv.includes('--resume') && existsSync(file)
-        ? JSON.parse(readFileSync(file,'utf8')) : { base, version, chrome:browser.version(), rows:[], heaps:[] };
-      const cases = [[1,2,false],[100,2,false],[600,2,false],[1000,2,false],[3000,2,false],[600,4,false],[600,2,true]];
+        ? JSON.parse(readFileSync(file,'utf8')) : { base, version, chrome:browser.version(), staticCacheDisabled, receiverForeground:process.argv.includes('--receive-foreground'), rows:[], heaps:[] };
+      const cases = staticCacheDisabled ? [[3000,2,false]] : process.argv.includes('--core')
+        ? [[600,2,false],[3000,2,false]]
+        : [[1,2,false],[100,2,false],[600,2,false],[1000,2,false],[3000,2,false],[600,4,false],[600,2,true]];
       for (const [n, users, slow] of cases) {
+        if (data.base !== base || data.chrome !== browser.version()) throw Error('Incompatible benchmark checkpoint');
         if (data.heaps.some(r => r.n === n && r.users === users && r.slow === slow)) continue;
         console.log('Running',version,n,users,slow);
         data.heaps.push(await scenario(browser, version, n, users, slow, data.rows));
@@ -240,6 +256,6 @@ try {
       }
     } finally { await vite.close(); }
   }
-} finally { await browser.close(); await server.close(); }
+} finally { clearTimeout(watchdog); await browser.close(); await server.close(); }
 
-await import('./reportCollab.mjs');
+if (existsSync(folder + '/before.json') && existsSync(folder + '/after.json')) await import('./reportCollab.mjs');

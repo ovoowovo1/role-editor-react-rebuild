@@ -152,6 +152,32 @@ describe('stage pointer interactions', () => {
     expect(mocks.commitDecorationDrag).toHaveBeenCalledOnce();
   });
 
+  it('pairs the latest cursor with the drag frame and flushes the final position on pointer-up', () => {
+    const refs = makeRuntimeRefs();
+    refs.sceneRef.current = { disguiseRoot: new Container() } as StageSceneState;
+    refs.dragRef.current = { visual: { kind: 'direct' } } as DragState;
+    refs.callbacksRef.current.onCollabDragPreview = vi.fn();
+    const cursor = vi.fn();
+    refs.callbacksRef.current.onCollabCursorMove = cursor;
+    const handlers = createStagePointerHandlers(refs, undefined, true);
+    const stage = {};
+    handlers.handleMove(pointerEvent(5, 6, stage, stage));
+    handlers.handleMove(pointerEvent(8, 9, stage, stage));
+    expect(cursor).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(1);
+    raf.runNext();
+    expect(mocks.updateDecorationDrag).toHaveBeenLastCalledWith({ x: 8, y: 9 }, refs, { x: 8, y: 9 });
+
+    handlers.handleMove(pointerEvent(10, 11, stage, stage));
+    handlers.handlePointerLeave();
+    expect(cursor).toHaveBeenCalledWith(null);
+    raf.runNext();
+    expect(mocks.updateDecorationDrag).toHaveBeenLastCalledWith({ x: 10, y: 11 }, refs);
+    handlers.handleUp(pointerEvent(12, 13, stage, stage));
+    expect(mocks.updateDecorationDrag).toHaveBeenLastCalledWith({ x: 12, y: 13 }, refs);
+    expect(mocks.commitDecorationDrag).toHaveBeenCalledOnce();
+  });
+
   it('uses the same frame scheduler for brush strokes and commits the final point', () => {
     const refs = makeRuntimeRefs();
     refs.brushFillRef.current.active = true;

@@ -1,3 +1,4 @@
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
@@ -12,6 +13,7 @@ type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => v
 export function useRoleTransformCommands({
   role,
   roleRef,
+  transientTransformBeforeRef,
   selectedDecorationIds,
   stableSelectedIds,
   baseSelectedDecorations,
@@ -23,6 +25,7 @@ export function useRoleTransformCommands({
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
   selectedDecorationIds: string[];
   stableSelectedIds: string[];
   baseSelectedDecorations: DecorationLayer[];
@@ -53,6 +56,7 @@ export function useRoleTransformCommands({
   } = useEditorGroupTransform({
     role,
     roleRef,
+    transientTransformBeforeRef,
     selectedDecorationIds,
     selectedDecorations: baseSelectedDecorations,
     updateRole: updateTransformRoleSilent

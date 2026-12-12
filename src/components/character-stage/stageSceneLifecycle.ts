@@ -1,3 +1,4 @@
+import { releaseDragBatch } from './dragBatch';
 import { clearPeerGlows } from './peerSelectionGlow';
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { Application } from 'pixi.js';
@@ -141,6 +142,7 @@ export function useStageSceneLifecycle({
           gafSources.decorationsTexture
         ],
         () => {
+          releaseDragBatch(scene);
           scene.decorationHitIndex = null;
         }
       );
@@ -170,6 +172,8 @@ export function useStageSceneLifecycle({
         canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
         cleanupTextureListeners();
         pointerHandlers.dispose();
+        releaseDragBatch(scene);
+        scene.peerCursors?.destroy();
         clearPeerGlows(scene);
         hideHoverHighlight(scene);
         dragRef.current = null;

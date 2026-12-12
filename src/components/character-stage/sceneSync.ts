@@ -1,3 +1,5 @@
+import { decorationTransformsBetween, layerIndex } from '../../lib/editor/decorationEdits';
+import { releaseDragBatch } from './dragBatch';
 import { Container } from 'pixi.js';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../../lib/editor/layerOrdering';
@@ -110,7 +112,7 @@ export function syncDisguiseChildOrder(
       (cached.requestedOrder && requestedLayerOrder &&
         cached.requestedOrder.length === requestedLayerOrder.length &&
         cached.requestedOrder.every((id, index) => id === requestedLayerOrder[index]))) &&
-    (cached.decorations === role.decorations ||
+    (cached.decorations === role.decorations || decorationTransformsBetween(cached.decorations, role.decorations) ||
       (cached.decorations.length === role.decorations.length &&
         cached.decorations.every((deco, index) => deco.id === role.decorations[index].id)))) {
     cached.decorations = role.decorations;
@@ -123,6 +125,7 @@ export function syncDisguiseChildOrder(
   // new IDs against old display records would temporarily blank the stage.
   if (!isDecorationDisplaySyncCurrent(scene, role) && !decorationIdsMatchLookup(scene, role)) return;
 
+  releaseDragBatch(scene);
   const requestedOrder = requestedLayerOrder ?? layerIdsForRole(role).reverse();
   const roleContainer = (id: string) => id === HEAD_LAYER_ID
     ? scene.headLayerClip
@@ -171,8 +174,7 @@ export function syncDisguiseChildOrder(
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
     scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
-    scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : [],
-    scene.collabPresenceOverlay ? [scene.collabPresenceOverlay] : []
+    scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : []
   );
   scene.layerOrder = [...requestedOrder];
   orderCache.set(scene, {
@@ -210,7 +212,7 @@ export function ensureDecorationHitIndex(
     const previews = scene.remoteDragPositions;
     const decorations = previews?.size ? role.decorations.map(layer => {
       const point = previews.get(layer.id);
-      return point ? { ...layer, ...point } : layer;
+      return point ? { ...layer, ...point, ...scene.remoteTransformPositions?.get(layer.id) } : layer;
     }) : role.decorations;
     scene.decorationHitIndex = buildDecorationHitIndex(
       decorations,
@@ -254,9 +256,20 @@ export function syncDecorationDisplayRecords(
   const previous = scene.displaySync;
   if (previous?.decorations === role.decorations && previous.pending.size === 0) return;
 
+  releaseDragBatch(scene);
   let membershipChanged = decorationsById.size !== role.decorations.length;
   const pending = new Set<string>();
-  for (let index = 0; index < role.decorations.length; index++) {
+  const changes = previous && decorationTransformsBetween(previous.decorations, role.decorations);
+  const work = changes ? new Set(changes) : null;
+  if (work && previous?.pending.size) {
+    const positions = layerIndex(role.decorations);
+    for (const id of previous.pending) {
+      const index = positions.get(id);
+      if (index !== undefined) work.add(index);
+    }
+  }
+  const indices = work ?? role.decorations.keys();
+  for (const index of indices) {
     const deco = role.decorations[index];
     if (previous?.decorations[index] === deco && !previous.pending.has(deco.id)) continue;
     const known = decorationsById.get(deco.id);

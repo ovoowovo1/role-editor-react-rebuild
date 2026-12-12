@@ -58,7 +58,7 @@ interface CharacterStageProps {
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
   motion?: import('../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
-  onCollabDragPreview?(preview: DragPreview | null): void;
+  onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 

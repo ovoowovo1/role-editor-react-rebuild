@@ -1,3 +1,4 @@
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
@@ -22,6 +23,7 @@ import { useRoleTransformCommands } from './useRoleTransformCommands';
 interface UseRoleDecorationCommandsOptions {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
   setRoleDirect(next: RoleDocument): void;
   insertDraftSettings: InsertDraftSettings;
   selectedDecorationIds: string[];
@@ -44,6 +46,7 @@ interface UseRoleDecorationCommandsOptions {
 export function useRoleDecorationCommands({
   role,
   roleRef,
+  transientTransformBeforeRef,
   setRoleDirect,
   insertDraftSettings,
   selectedDecorationIds,
@@ -62,6 +65,7 @@ export function useRoleDecorationCommands({
   const transformCommands = useRoleTransformCommands({
     role,
     roleRef,
+    transientTransformBeforeRef,
     selectedDecorationIds,
     stableSelectedIds,
     baseSelectedDecorations,

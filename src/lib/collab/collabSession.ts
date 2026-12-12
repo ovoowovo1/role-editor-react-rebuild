@@ -1,3 +1,4 @@
+import { LIVE_BATCH, QUEUED_LIVE, unpackLiveBatch, isQueueableMotion } from './liveBatch';
 import { MSG_LIVE, decodeMotion, encodeMotion, type Motion } from './livePresence';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
@@ -19,9 +20,10 @@ import {
   isYDocInitialized,
   LOCAL_YJS_ORIGIN,
   replaceYDocFromRole,
-  yDocToRoleDocument
+  createRoleProjection
 } from './roleYjsSchema';
-import { loadCollabRoomState, saveCollabRoomState } from './indexedDbStore';
+import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
+import { saveCollabRoomState } from './indexedDbStore';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -38,7 +40,8 @@ const textDecoder = new TextDecoder();
 
 type ControlMessage =
   | { type: 'auth'; token?: string; password?: string }
-  | { type: 'auth-ok'; live?: number; hasPassword: boolean }
+  | { type: 'live-batch-ready' }
+  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; hasPassword: boolean }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };
@@ -233,6 +236,8 @@ export interface CollabSessionConfig {
   callbacks: CollabSessionCallbacks;
 }
 
+type LocalDragPreview = DragPreview & { inspector?: true };
+
 interface AwarenessUserState {
   live?: number;
   name?: string;
@@ -243,7 +248,7 @@ interface AwarenessUserState {
 }
 
 function validPreview(value: DragPreview | null | undefined): value is DragPreview {
-  return !!value && typeof value.dragId === 'string' && Number.isFinite(value.dx) && Number.isFinite(value.dy)
+  return !!value && !value.transform && typeof value.dragId === 'string' && Number.isFinite(value.dx) && Number.isFinite(value.dy)
     && Array.isArray(value.items) && value.items.length > 0
     && value.items.every(item => item && typeof item.id === 'string'
       && Number.isFinite(item.x) && Number.isFinite(item.y));
@@ -253,6 +258,7 @@ export class CollabSessionEngine {
   readonly roomId: string;
   readonly transportMode: CollabTransportMode;
   readonly doc: Y.Doc;
+  private readonly readRole: () => RoleDocument;
   readonly awareness: awarenessProtocol.Awareness;
   readonly undoManager: Y.UndoManager;
 
@@ -261,9 +267,11 @@ export class CollabSessionEngine {
   private profile: CollabPeerProfile;
   private selectedIds: string[] = [];
   private cursor: CollabCursorPoint | null = null;
-  private dragPreview: DragPreview | null = null;
-  private pendingDrag?: DragPreview;
+  private dragPreview: LocalDragPreview | null = null;
+  private pendingDrag?: LocalDragPreview;
   private supportsLive = false;
+  private supportsLiveBatch = false;
+  private batchMotion: { dragging: boolean } | null = null;
   private live = false;
   private sequence = 0;
   private congested = false;
@@ -271,14 +279,21 @@ export class CollabSessionEngine {
   private peers: RemotePeerPresence[] = [];
   private dragOrder = 0;
   private remoteDrags = new Map<number, { preview: DragPreview; order: number }>();
+  private pendingDragCursor: CollabCursorPoint | null | undefined;
   private pendingCursor: CollabCursorPoint | null | undefined = undefined;
+  private lastPresenceSend = -Infinity;
   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private idbUpdates: Uint8Array[] = [];
   private idbSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private synced = false;
   private authed = false;
   private cacheRestored = false;
   private accessGranted = false;
+
+  committedRole(): RoleDocument {
+    return this.readRole();
+  }
 
   canEdit(): boolean {
     return this.accessGranted && !this.destroyed;
@@ -297,6 +312,7 @@ export class CollabSessionEngine {
     this.password = config.password;
 
     this.doc = new Y.Doc();
+    this.readRole = createRoleProjection(this.doc);
     this.awareness = new awarenessProtocol.Awareness(this.doc);
     const roots = getRoleYRoots(this.doc);
     this.undoManager = new Y.UndoManager([roots.meta, roots.decorations, roots.groups], {
@@ -355,7 +371,7 @@ export class CollabSessionEngine {
   }
 
   private async unlockLocal(fallbackRole?: RoleDocument): Promise<void> {
-    const cached = await loadCollabRoomState(this.roomId);
+    const cached = await restoreCollabRoomCache(this.roomId);
     if (this.destroyed) return;
     this.grantAccess(cached);
     if (!isYDocInitialized(this.doc) && fallbackRole) replaceYDocFromRole(this.doc, fallbackRole, 'init');
@@ -367,7 +383,7 @@ export class CollabSessionEngine {
     this.accessGranted = true;
     this.cacheRestored = true;
     if (cached?.length) Y.applyUpdate(this.doc, cached, IDB_ORIGIN);
-    if (isYDocInitialized(this.doc)) this.callbacks.onRemoteRoleChange(yDocToRoleDocument(this.doc));
+    if (isYDocInitialized(this.doc)) this.callbacks.onRemoteRoleChange(this.readRole());
   }
 
   private connectBroadcastChannel(): void {
@@ -449,7 +465,7 @@ export class CollabSessionEngine {
         incoming = incoming.then(async () => {
           if (this.destroyed || socket !== ws) return;
           if (bytes[0] === MSG_CONTROL && decodeControlFrame(bytes.subarray(1))?.type === 'auth-ok') {
-            const cached = this.cacheRestored ? null : await loadCollabRoomState(this.roomId);
+            const cached = this.cacheRestored ? null : await restoreCollabRoomCache(this.roomId);
             if (this.destroyed || socket !== ws) return;
             this.grantAccess(cached);
           }
@@ -462,10 +478,12 @@ export class CollabSessionEngine {
         this.authed = false;
         this.synced = false;
         if (this.destroyed || closedByUser) return;
-        this.supportsLive = this.live = this.congested = false;
+        this.supportsLive = this.live = this.congested = this.supportsLiveBatch = false;
         if (this.presenceTimer) clearTimeout(this.presenceTimer);
         this.presenceTimer = null;
-        this.setLocalDragPreview(null);
+        this.pendingDrag = undefined;
+        this.pendingDragCursor = undefined;
+        this.dragPreview = null;
         this.pendingCursor = undefined;
         this.cursor = null;
         this.publishLocalAwareness();
@@ -555,6 +573,8 @@ export class CollabSessionEngine {
       } else if (control.type === 'auth-ok') {
         this.authed = true;
         this.supportsLive = this.live = control.live === 1;
+        this.supportsLiveBatch = control.liveBatch === true;
+        if (this.supportsLiveBatch) this.transport?.send(encodeControlFrame({ type: 'live-batch-ready' }));
         this.hasPassword = control.hasPassword;
         this.synced = true;
         this.callbacks.onStatusChange('connected', null, control.hasPassword);
@@ -578,6 +598,21 @@ export class CollabSessionEngine {
       return;
     }
 
+    if (frameType === LIVE_BATCH && this.supportsLiveBatch) {
+      const frames = unpackLiveBatch(payload);
+      if (!frames.length) return;
+      const previous = this.peers;
+      const combined = { dragging: false };
+      this.batchMotion = combined;
+      try {
+        for (const frame of frames) this.handleIncomingFrame(frame);
+      } finally {
+        this.batchMotion = null;
+      }
+      if (this.peers !== previous) this.callbacks.onMotion?.(this.peers, combined.dragging);
+      return;
+    }
+
     if (frameType === MSG_LIVE && this.supportsLive) {
       const motion = decodeMotion(payload, this.motions);
       if (!motion) return;
@@ -591,13 +626,15 @@ export class CollabSessionEngine {
       this.peers = this.peers.slice();
       const prev = peer.dragPreview;
       const unchanged = prev && dragPreview && prev.dragId === dragPreview.dragId
-        && prev.dx === dragPreview.dx && prev.dy === dragPreview.dy;
+        && !dragPreview.transform && prev.dx === dragPreview.dx && prev.dy === dragPreview.dy;
       const dragOrder = unchanged ? peer.dragOrder : dragPreview ? ++this.dragOrder : undefined;
       this.peers[index] = { ...peer, cursor, dragPreview, dragOrder };
       if (!this.callbacks.onMotion || !!peer.cursor !== !!cursor || peer.dragPreview?.dragId !== dragPreview?.dragId) {
         this.callbacks.onPeersChange(this.peers);
       } else {
-        this.callbacks.onMotion(this.peers, !!dragPreview && !unchanged);
+        const dragging = !!dragPreview && !unchanged;
+        if (this.batchMotion) this.batchMotion.dragging ||= dragging;
+        else this.callbacks.onMotion(this.peers, dragging);
       }
       return;
     }
@@ -614,7 +651,10 @@ export class CollabSessionEngine {
 
   private handleDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (this.destroyed) return;
-    this.scheduleIndexedDbSave();
+    if (this.cacheRestored && origin !== IDB_ORIGIN && typeof indexedDB !== 'undefined') {
+      this.idbUpdates.push(update);
+      this.scheduleIndexedDbSave();
+    }
 
     if (origin !== REMOTE_ORIGIN && origin !== IDB_ORIGIN && this.authed) {
       const enc = encoding.createEncoder();
@@ -624,7 +664,7 @@ export class CollabSessionEngine {
 
     if (origin === REMOTE_ORIGIN || origin === this.undoManager) {
       if (isYDocInitialized(this.doc)) {
-        this.callbacks.onRemoteRoleChange(yDocToRoleDocument(this.doc));
+        this.callbacks.onRemoteRoleChange(this.readRole());
       }
     }
   };
@@ -650,6 +690,7 @@ export class CollabSessionEngine {
     const live = this.supportsLive && [...states].every(([id, state]) => id === this.doc.clientID || state.live === 1);
     if (live !== this.live && this.authed) {
       this.live = live;
+      if (!live) this.clearLocalPreview(true, false);
       this.publishLocalAwareness();
       if (live) this.sendMotion(true);
     }
@@ -709,7 +750,7 @@ export class CollabSessionEngine {
       color: this.profile.color,
       selectedIds: this.selectedIds,
       live: this.supportsLive ? 1 : undefined,
-      ...(this.live ? {} : { cursor: this.cursor, dragPreview: this.dragPreview })
+      ...(this.live ? {} : { cursor: this.cursor, dragPreview: this.dragPreview?.inspector ? null : this.dragPreview })
     } satisfies AwarenessUserState);
   }
 
@@ -719,12 +760,24 @@ export class CollabSessionEngine {
     this.transport?.send(encodePrefixedFrame(MSG_AWARENESS, encoded));
   }
 
+  private flushIndexedDbUpdates(): void {
+    if (!this.idbUpdates.length) return;
+    const updates = this.idbUpdates;
+    this.idbUpdates = [];
+    const update = updates.length === 1 ? updates[0] : Y.mergeUpdates(updates);
+    void writeCollabRoomUpdate(this.roomId, update).then(saved => {
+      if (saved || this.destroyed) return;
+      // Retain failed writes for the next edit or an orderly disconnect.
+      this.idbUpdates.unshift(update);
+    });
+  }
+
   private scheduleIndexedDbSave(): void {
-    if (this.idbSaveTimer) clearTimeout(this.idbSaveTimer);
+    // Bound write latency even if edits arrive continuously.
+    if (this.idbSaveTimer) return;
     this.idbSaveTimer = setTimeout(() => {
       this.idbSaveTimer = null;
-      if (this.destroyed) return;
-      void saveCollabRoomState(this.roomId, Y.encodeStateAsUpdate(this.doc));
+      if (!this.destroyed) this.flushIndexedDbUpdates();
     }, IDB_SAVE_DEBOUNCE_MS);
   }
 
@@ -776,46 +829,82 @@ export class CollabSessionEngine {
   setLocalCursor(point: CollabCursorPoint | null): void {
     if (!this.authed || this.destroyed) return;
     this.pendingCursor = point;
+    this.pendingDragCursor = undefined;
     this.schedulePresence();
   }
 
-  setLocalDragPreview(preview: DragPreview | null): void {
-    if (this.destroyed) return;
+  setLocalTransformPreview(preview: DragPreview | null): void {
     if (preview) {
-      if (!this.authed) return;
-      this.pendingDrag = preview;
-      this.schedulePresence();
-      return;
+      if (this.live) this.queueLocalPreview({ ...preview, inspector: true });
+    } else {
+      this.clearLocalPreview(true);
     }
-    this.pendingDrag = undefined;
-    if (!this.dragPreview) return;
-    this.dragPreview = null;
-    if (this.authed) this.sendMotion(false);
   }
 
-  private sendMotion(start: boolean): void {
+  setLocalDragPreview(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void {
+    if (preview) this.queueLocalPreview(preview, cursor);
+    else this.clearLocalPreview(false);
+  }
+
+  private queueLocalPreview(preview: LocalDragPreview, cursor?: CollabCursorPoint | null): void {
+    if (this.destroyed || !this.authed) return;
+    this.pendingDrag = preview;
+    this.pendingDragCursor = cursor;
+    if (cursor !== undefined) {
+      if (this.presenceTimer) clearTimeout(this.presenceTimer);
+      this.presenceTimer = null;
+      const continuing = this.dragPreview?.dragId === preview.dragId;
+      if (continuing && performance.now() - this.lastPresenceSend < PRESENCE_THROTTLE_MS) {
+        // Send from a fresh animation frame when it reaches the deadline.
+        // This timer flushes the final sample when the pointer stops.
+        this.armPresenceTimer();
+        return;
+      }
+    }
+    this.schedulePresence();
+  }
+
+  private clearLocalPreview(inspector: boolean, broadcast = true): void {
+    if (this.destroyed) return;
+    if (this.pendingDrag && Boolean(this.pendingDrag.inspector) === inspector) {
+      this.pendingDrag = undefined;
+      this.pendingDragCursor = undefined;
+    }
+    if (!this.dragPreview || Boolean(this.dragPreview.inspector) !== inspector) return;
+    this.dragPreview = null;
+    if (broadcast && this.authed) this.sendMotion(false);
+  }
+
+  private sendMotion(start: boolean, replaceable = false): void {
     if (!this.live) return this.publishLocalAwareness();
-    this.transport?.send(encodeMotion(this.doc.clientID, {
+    const frame = encodeMotion(this.doc.clientID, {
       sequence: ++this.sequence, cursor: this.cursor, dragPreview: this.dragPreview
-    }, start));
+    }, start);
+    if (this.supportsLiveBatch && replaceable && !this.dragPreview?.transform && isQueueableMotion(frame)) frame[0] = QUEUED_LIVE;
+    this.transport?.send(frame);
   }
 
   private schedulePresence(): void {
     if (this.presenceTimer || this.destroyed) return;
-    const cursor = this.pendingCursor;
+    const cursor = this.pendingDragCursor === undefined ? this.pendingCursor : this.pendingDragCursor;
     const drag = this.pendingDrag;
     if (cursor === undefined && !drag) return;
     const start = !!drag && drag.dragId !== this.dragPreview?.dragId;
     const queued = this.transport?.bufferedAmount?.() ?? 0;
     this.congested = this.congested ? queued >= 16384 : queued > 65536;
-    if (this.congested && !start) return this.armPresenceTimer();
+    // Changing the inspector stream's encoding can require a new origin list mid-gesture.
+    const replacesInspector = drag?.inspector && this.dragPreview?.inspector;
+    if (this.congested && (!start || replacesInspector)) return this.armPresenceTimer();
     this.pendingCursor = undefined;
+    this.pendingDragCursor = undefined;
     this.pendingDrag = undefined;
     const moved = cursor !== undefined && (cursor?.x !== this.cursor?.x || cursor?.y !== this.cursor?.y);
     if (!drag && !moved) return;
+    const visibilityChanged = cursor !== undefined && Boolean(cursor) !== Boolean(this.cursor);
     if (cursor !== undefined) this.cursor = cursor;
     if (drag) this.dragPreview = drag;
-    this.sendMotion(start);
+    this.lastPresenceSend = performance.now();
+    this.sendMotion(start, !start && !visibilityChanged);
     this.armPresenceTimer();
   }
 
@@ -834,9 +923,7 @@ export class CollabSessionEngine {
       awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], 'leave');
     }
     this.destroyed = true;
-    if (this.cacheRestored && isYDocInitialized(this.doc)) {
-      void saveCollabRoomState(this.roomId, Y.encodeStateAsUpdate(this.doc));
-    }
+    this.flushIndexedDbUpdates();
     this.transport?.destroy();
     this.transport = null;
     this.doc.off('update', this.handleDocUpdate);

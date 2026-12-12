@@ -17,6 +17,11 @@ https://role-editor-react-rebuild.ovoowovo.workers.dev/
 - 透過 Worker API 管理 color block presets。
 - 透過 GAF manifest 載入 runtime preview 需要的 asset metadata。
 - 使用 Vitest 覆蓋 editor utilities、serialization、layer ordering、group logic、conversion helper 與 worker helper。
+- 圖片自動拼貼：以 Rust/WASM 搭配 Web Worker 將圖片自動轉成 decoration layers（`crates/auto-create-wasm`）。
+- 黑色區域填補與 Pin outline 轉換，可將色塊或輪廓轉為 deco layers。
+- 參考圖層、武器動畫圖集預覽與全域 undo/redo 歷史。
+- 即時多人協作：以 Yjs 同步 role 文件，由 Cloudflare Durable Object（`CollabRoomDurableObject`）作為協作房間。
+- 內建繁體中文與英文介面（`src/i18n`）及鍵盤快捷鍵說明。
 
 ## 系統流程
 
@@ -36,6 +41,24 @@ https://role-editor-react-rebuild.ovoowovo.workers.dev/
   <img src="./docs/images/image-to-twrole-auto-generation-flow.svg" alt="圖片轉 TWRole 自動生成流程" width="100%" />
 </div>
 
+### 架構圖
+
+瀏覽器主執行緒與 Web Worker 的分工：
+
+<div align="center">
+  <img src="./docs/images/browser-worker-architecture.svg" alt="瀏覽器與 Worker 架構" width="100%" />
+</div>
+
+Role 匯入的 Web Worker 流程：
+
+<div align="center">
+  <img src="./docs/images/web-worker-role-import-flow.svg" alt="Web Worker 匯入流程" width="100%" />
+</div>
+
+## 演算法說明
+
+較複雜的演算法（空間索引、自動拼貼、黑色區域填補、Pin outline、GAF runtime、協作、history 與圖層排序）都有繁體中文說明，請見 [docs/algorithms/README.md](./docs/algorithms/README.md)。
+
 ## 技術棧
 
 - Vite
@@ -44,8 +67,10 @@ https://role-editor-react-rebuild.ovoowovo.workers.dev/
 - Pixi.js
 - Vitest
 - Playwright
-- Cloudflare Workers / Wrangler
-- Drizzle ORM
+- Cloudflare Workers / Wrangler / Durable Objects
+- Yjs（協作同步）
+- Rust + WebAssembly（自動拼貼）
+- Drizzle ORM + Neon Postgres（經 Hyperdrive）
 
 ## 開始使用
 
@@ -82,6 +107,9 @@ npm run build                   # 產生 GAF manifest、執行 TypeScript 檢查
 npm run preview                 # 預覽 production build
 npm run test                    # 以 watch mode 執行 Vitest
 npm run test:run                # 執行一次 Vitest
+npm run test:coverage           # 執行 Vitest 並產生 coverage
+npm run check:bundle            # 檢查 bundle 邊界
+npm run build:wasm              # 建立 auto-create 的 Rust WASM（需 Rust 與 wasm32 target）
 npm run check                   # 執行單元測試、前端 build、Worker 與 renderer 檢查
 npm run test:e2e                # 執行 Playwright e2e 測試
 npm run test:e2e:headed         # 以 headed mode 執行 Playwright e2e 測試
@@ -97,6 +125,10 @@ npm run db:generate             # 產生 Drizzle migration
 npm run db:push                 # 推送 Drizzle schema
 npm run db:seed:color-blocks    # 寫入 color block preset seed data
 npm run db:migrate:color-blocks # 遷移 color block presets
+npm run bench:collab            # 協作效能 benchmark
+npm run bench:collab:latency    # 協作延遲 benchmark
+npm run bench:auto-create       # 自動拼貼 benchmark
+npm run bench:editor-history    # editor history benchmark
 ```
 
 ## 專案結構
@@ -112,10 +144,32 @@ src/
   styles/       全域樣式
   test/         測試 fixtures
   types/        TypeScript role types
+  i18n/         繁體中文與英文介面字串
+  workers/      Web Worker（自動拼貼、黑色區域填補、role 匯入）
 
 worker/
-  src/          Cloudflare Worker API、HTTP helper 與 database schema
+  src/          Cloudflare Worker API、HTTP helper、database schema、協作房間（collabRoom）與 live motion relay
+
+crates/         Rust/WASM 自動拼貼（auto-create-wasm）
+renderer/       伺服器端 renderer
+e2e/            Playwright e2e 測試
+benchmarks/     編輯器渲染 benchmark
+scripts/        GAF manifest 產生、benchmark 與資料庫工具腳本
+drizzle/        Drizzle migration
+docs/           架構圖與演算法說明
 ```
+
+## 環境變數
+
+複製 `.env.example` 為 `.env` 後調整：
+
+| 變數 | 說明 |
+|---|---|
+| `VITE_COLOR_BLOCK_API_BASE` | 前端呼叫 color block API 的 base path（預設 `/api`） |
+| `COLOR_BLOCK_API_PROXY_TARGET` | Vite dev server 代理到本機 Worker 的位址（預設 `http://127.0.0.1:8787`） |
+| `DATABASE_URL` | Neon Postgres 連線字串，供 migrate / seed 腳本使用，請勿提交到版本庫 |
+
+Worker 的詳細設定請見 [worker/README.md](./worker/README.md)。
 
 ## GAF Assets
 
@@ -189,8 +243,30 @@ npm run test:run
 npm run build
 ```
 
-執行 e2e 測試：
+產生 coverage 報告：
+
+```bash
+npm run test:coverage
+```
+
+執行 e2e 測試（涵蓋匯入匯出、圖層、transform、自動拼貼、協作、武器圖集等流程）：
 
 ```bash
 npm run test:e2e
 ```
+
+日常開發可用 Nx 比較 Git 改動，包含未追蹤的新檔。
+
+```bash
+npm run test:e2e:affected                      # 預設比較 origin/main
+npm run test:e2e:affected -- --explain         # 只列出組別及原因
+npm run test:e2e:affected -- --base=HEAD       # 只檢查本機未提交的改動
+```
+
+PR 以目標分支 SHA 揀選組別。推送至 main 或無法解析比較基準時跑完整套件。
+純文件改動會略過 E2E。共用設定、測試 helper 或未分類的程式碼會觸發全部四組，依序執行且不快取結果。
+
+分組由 `nx.json` 的 `namedInputs` 維護。將測試路徑列入所屬組的排除清單，其他組就會忽略該檔。
+未分類的 `e2e/**/*.e2e.ts` 由工具組執行，改動這些檔案會保守地選取全部組別。
+
+效能 benchmark 請參考「可用指令」中的 `bench:*` 指令。
