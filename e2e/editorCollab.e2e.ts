@@ -1456,6 +1456,9 @@ test('25. legacy capability fallback and no live frames before password verifica
 });
 
 test('26. release and undo update a single layer without waiting for the 3000-layer idle pass', async ({ page, context }, info) => {
+  // CI spends up to 12s on room creation alone, before loading the second
+  // 3000-layer scene. Keep the individual drag/commit/undo deadlines intact.
+  test.setTimeout(90_000);
   const role = makeEditorSmokeRole(1);
   role.decorations = Array.from({ length: 3000 }, (_, i) => ({
     ...role.decorations[0], id: 'large-' + i, x: i ? 40 : 0, y: i ? 40 : 0

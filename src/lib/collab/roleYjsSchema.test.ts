@@ -186,6 +186,127 @@ describe('incremental collaboration transforms', () => {
     remote.destroy();
   });
 
+  it('rebases membership and layer insertions on remote changes, including undo and redo', () => {
+    const doc = new Y.Doc();
+    const group = (ids: string) => makeDecorationGroup('g', {
+      members: [...ids].map(id => ({ type: 'layer', id }))
+    });
+    replaceYDocFromRole(doc, makeRoleDocument({
+      decorations: [...'abcde'].map(id => makeDecorationLayer(id)), groups: [group('abc')]
+    }));
+    const stale = yDocToRoleDocument(doc);
+    const roots = getRoleYRoots(doc);
+    const undo = new Y.UndoManager([roots.groups, roots.decorations], {
+      trackedOrigins: new Set([LOCAL_YJS_ORIGIN])
+    });
+    applyRoleDiffToYDoc(doc, stale, {
+      ...stale, layerOrder: [...stale.layerOrder].reverse(), groups: [group('abd')]
+    }, 'remote');
+    const remote = yDocToRoleDocument(doc);
+    applyRoleDiffToYDoc(doc, stale, {
+      ...stale, groups: [group('abce')], decorations: [...stale.decorations, makeDecorationLayer('x')],
+      layerOrder: [...stale.layerOrder, 'x']
+    });
+    const merged = yDocToRoleDocument(doc);
+    expect(merged.groups).toEqual([group('abed')]);
+    expect(merged.layerOrder).toEqual(['e', 'x', 'd', 'c', 'b', 'a', HEAD_LAYER_ID]);
+    undo.undo();
+    expect(yDocToRoleDocument(doc)).toEqual(remote);
+    undo.redo();
+    expect(yDocToRoleDocument(doc)).toEqual(merged);
+    doc.destroy();
+  });
+
+  it('merges three offline peers with reordered, delayed and duplicate updates', () => {
+    const docs = [new Y.Doc(), new Y.Doc(), new Y.Doc()];
+    const [a, b, c] = docs;
+    replaceYDocFromRole(a, makeRoleDocument({
+      decorations: [...'abcdefgh'].map(id => makeDecorationLayer(id)),
+      groups: ['ab', 'cd', 'ef', 'gh'].map(pair => makeDecorationGroup(pair, {
+        members: [...pair].map(id => ({ type: 'layer', id }))
+      }))
+    }));
+    const seed = Y.encodeStateAsUpdate(a);
+    const vector = Y.encodeStateVector(a);
+    Y.applyUpdate(b, seed);
+    Y.applyUpdate(c, seed);
+    const role = yDocToRoleDocument(a);
+    const [g1, g2, g3, g4] = role.groups;
+    const undo = new Y.UndoManager(getRoleYRoots(a).groups, { trackedOrigins: new Set([LOCAL_YJS_ORIGIN]) });
+    applyRoleDiffToYDoc(a, role, { ...role, groups: [g2, g3, g1, g4] });
+    applyRoleDiffToYDoc(b, role, { ...role, groups: [g1, g4, g2, g3],
+      layerOrder: [HEAD_LAYER_ID, ...'bcadefgh'] });
+    applyRoleDiffToYDoc(c, role, { ...role, name: 'offline', layerOrder: [HEAD_LAYER_ID, ...'abcdhefg'] });
+    const updates = docs.map(doc => Y.encodeStateAsUpdate(doc, vector));
+    docs.forEach((doc, i) => {
+      for (const offset of [1, 2, 1]) Y.applyUpdate(doc, updates[(i + offset) % 3]);
+    });
+    const merged = yDocToRoleDocument(a);
+    expect(merged.groups).toEqual([g4, g2, g3, g1]);
+    expect(merged.layerOrder).toEqual([HEAD_LAYER_ID, ...'bcadhefg']);
+    expect(merged.name).toBe('offline');
+    for (const doc of docs) expect(yDocToRoleDocument(doc)).toEqual(merged);
+    undo.undo();
+    expect(yDocToRoleDocument(a).groups).toEqual([g1, g4, g2, g3]);
+    undo.redo();
+    expect(yDocToRoleDocument(a)).toEqual(merged);
+    docs.forEach(doc => doc.destroy());
+  });
+
+  it('uses a surviving successor for prefix inserts and splits a concurrent key tie locally', () => {
+    const doc = new Y.Doc();
+    replaceYDocFromRole(doc, makeRoleDocument({
+      decorations: [...'abc'].map(id => makeDecorationLayer(id))
+    }));
+    const { decorations } = getRoleYRoots(doc);
+    const stale = yDocToRoleDocument(doc);
+    decorations.get('b')!.set('orderKey', decorations.get('a')!.get('orderKey'));
+    const last = decorations.get('c')!.get('orderKey');
+    applyRoleDiffToYDoc(doc, stale, {
+      ...stale, decorations: [...stale.decorations, makeDecorationLayer('x'), makeDecorationLayer('y')],
+      layerOrder: ['x', HEAD_LAYER_ID, 'a', 'y', 'b', 'c']
+    });
+    expect(yDocToRoleDocument(doc).layerOrder).toEqual(['x', HEAD_LAYER_ID, 'a', 'y', 'b', 'c']);
+    expect(decorations.get('c')!.get('orderKey')).toBe(last);
+    doc.destroy();
+  });
+
+  it('appends a new group after remote additions when all original groups disappeared', () => {
+    const doc = new Y.Doc();
+    const group = (pair: string) => makeDecorationGroup(pair, {
+      members: [...pair].map(id => ({ type: 'layer', id }))
+    });
+    replaceYDocFromRole(doc, makeRoleDocument({
+      decorations: [...'abcdef'].map(id => makeDecorationLayer(id)), groups: [group('ab')]
+    }));
+    const stale = yDocToRoleDocument(doc);
+    applyRoleDiffToYDoc(doc, stale, { ...stale, groups: [group('ef')] }, 'remote');
+    applyRoleDiffToYDoc(doc, stale, { ...stale, groups: [group('cd'), ...stale.groups] });
+    expect(yDocToRoleDocument(doc).groups).toEqual([group('ef'), group('cd')]);
+    doc.destroy();
+  });
+
+  it('projects metadata without replacing the layer or group arrays', () => {
+    const doc = new Y.Doc();
+    replaceYDocFromRole(doc, makeRoleDocument({ decorations: [makeDecorationLayer('a')] }));
+    const read = createRoleProjection(doc);
+    const before = read();
+    applyRoleDiffToYDoc(doc, before, { ...before, name: 'new' });
+    const renamed = read();
+    expect(renamed.name).toBe('new');
+    expect(renamed.headLayer).toBe(before.headLayer);
+    applyRoleDiffToYDoc(doc, renamed, {
+      ...renamed, camp: 'royal', gender: 'female', positionRange: 123,
+      headLayer: { ...before.headLayer, rotation: 30 }, parts: { ...before.parts, head: 'changed' }
+    });
+    const next = read();
+    expect(next).toEqual(yDocToRoleDocument(doc));
+    expect(next.decorations).toBe(before.decorations);
+    expect(next.layerOrder).toBe(before.layerOrder);
+    expect(next.groups).toBe(before.groups);
+    doc.destroy();
+  });
+
   it('reads only changed decorations across edits, undo and structural fallback', () => {
     const doc = new Y.Doc();
     const read = createRoleProjection(doc);

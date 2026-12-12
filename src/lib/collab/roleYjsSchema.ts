@@ -134,8 +134,7 @@ function readGroup(id: string, map: Y.Map<unknown>): DecorationGroup {
   };
 }
 
-export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
-  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
+function readMetadata(meta: Y.Map<unknown>) {
   const camp = asString(meta.get('camp'), 'skydow');
   const rawGender = meta.get('gender');
   const gender: GenderCode = rawGender === 'female' ? 'female' : 'male';
@@ -150,8 +149,26 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
     partScales[part] = asNumber(meta.get(`partScale.${part}`), base.partScales[part]);
   }
 
+  const positionRangeRaw = meta.get('positionRange');
+  const positionRange = typeof positionRangeRaw === 'number' && Number.isFinite(positionRangeRaw)
+    ? positionRangeRaw
+    : base.positionRange;
+
+  return {
+    name: asString(meta.get('name'), base.name),
+    camp,
+    gender,
+    parts,
+    partFrames,
+    partScales,
+    headLayer: readHeadLayer(meta.get('headLayer') as Y.Map<unknown> | undefined, base.headLayer),
+    positionRange
+  };
+}
+
+export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
+  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
   const headMap = meta.get('headLayer') as Y.Map<unknown> | undefined;
-  const headLayer = readHeadLayer(headMap, base.headLayer);
   const headOrderKey = headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
     ? (headMap.get('orderKey') as string)
     : 'V';
@@ -192,22 +209,10 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
   });
   sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
 
-  const positionRangeRaw = meta.get('positionRange');
-  const positionRange = typeof positionRangeRaw === 'number' && Number.isFinite(positionRangeRaw)
-    ? positionRangeRaw
-    : base.positionRange;
-
   const roleDraft: RoleDocument = {
     schemaVersion: 1,
-    name: asString(meta.get('name'), base.name),
-    camp,
-    gender,
-    ...(positionRange !== undefined ? { positionRange } : {}),
-    parts,
-    partFrames,
-    partScales,
+    ...readMetadata(meta),
     layerOrder,
-    headLayer,
     decorations,
     groups: sortableGroups.map((entry) => entry.group),
     updatedAt: asString(meta.get('updatedAt'), new Date().toISOString())
@@ -220,19 +225,30 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
 }
 
 // Keep the last canonical projection separate from transient UI state.
-// An orderKey, membership, group, or non-timestamp metadata change invalidates
-// the index and falls back to the complete schema conversion.
+// Only structural changes invalidate the layer index.
 export function createRoleProjection(doc: Y.Doc) {
   const { meta, decorations } = getRoleYRoots(doc);
   let current: RoleDocument | undefined;
   let positions = new WeakMap<object, number>();
   const pending = new Set<number>();
   let onlyTransforms = true;
+  let metadataDirty = false;
+  let nameDirty = false;
 
   function observe(transaction: Y.Transaction) {
     if (!current) return;
     for (const [type, keys] of transaction.changed) {
-      if (Object.is(type, meta) && keys.size === 1 && keys.has('updatedAt')) continue;
+      if (Object.is(type, meta) && !keys.has('headLayer')) {
+        for (const key of keys) {
+          if (key === 'name') nameDirty = true;
+          else if (key !== 'updatedAt') metadataDirty = true;
+        }
+        continue;
+      }
+      if (Object.is(type, meta.get('headLayer')) && !keys.has('orderKey')) {
+        metadataDirty = true;
+        continue;
+      }
       const index = positions.get(type);
       if (index === undefined || keys.has('orderKey')) {
         current = undefined;
@@ -247,6 +263,7 @@ export function createRoleProjection(doc: Y.Doc) {
 
   function read(): RoleDocument {
     if (!current) {
+      nameDirty = metadataDirty = false;
       current = yDocToRoleDocument(doc);
       positions = new WeakMap();
       current.decorations.forEach((layer, i) => {
@@ -255,6 +272,13 @@ export function createRoleProjection(doc: Y.Doc) {
       });
       return current;
     }
+    if (metadataDirty) {
+      current = { ...current, ...readMetadata(meta) };
+    } else if (nameDirty) {
+      const name = meta.get('name');
+      current = { ...current, name: typeof name === 'string' ? name : readMetadata(meta).name };
+    }
+    nameDirty = metadataDirty = false;
     const items = pending.size ? current.decorations.slice() : current.decorations;
     for (const i of pending) {
       const id = items[i].id;
@@ -344,28 +368,15 @@ export function replaceYDocFromRole(doc: Y.Doc, role: RoleDocument, origin: unkn
   }, origin);
 }
 
-/**
- * Computes indices forming a Longest Strictly Increasing Subsequence (LIS) on
- * existing fractional orderKeys. Anchoring those items lets us assign new keys
- * ONLY to moved/inserted items (O(1) updates for single-layer drag on 5,000 layers).
- */
-function computeAnchorIndices(
-  targetOrder: readonly string[],
-  currentKeyById: ReadonlyMap<string, string>
-): Set<number> {
-  const candidates: Array<{ targetIndex: number; key: string; id: string }> = [];
-  for (let i = 0; i < targetOrder.length; i += 1) {
-    const id = targetOrder[i];
-    const key = currentKeyById.get(id);
-    if (key !== undefined) {
-      candidates.push({ targetIndex: i, key, id });
-    }
-  }
+// A longest increasing subsequence of original positions identifies the
+// entries that stayed put in the local edit, independent of remote moves.
+function computeAnchorIndices(targetOrder: string[], original: Map<string, number>): Set<number> {
+  const candidates: Array<{ targetIndex: number; rank: number }> = [];
+  targetOrder.forEach((id, targetIndex) => {
+    const rank = original.get(id);
+    if (rank !== undefined) candidates.push({ targetIndex, rank });
+  });
   if (!candidates.length) return new Set();
-
-  // Strictly increasing by (key, id) — matching yDocToRoleDocument comparator!
-  const compareCandidate = (a: { key: string; id: string }, b: { key: string; id: string }) =>
-    compareOrderKeys(a.key, b.key) || compareOrderKeys(a.id, b.id);
 
   const tailIndices: number[] = [];
   const prevIndex = new Int32Array(candidates.length).fill(-1);
@@ -375,7 +386,7 @@ function computeAnchorIndices(
     let hi = tailIndices.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (compareCandidate(candidates[tailIndices[mid]], candidates[i]) < 0) lo = mid + 1;
+      if (candidates[tailIndices[mid]].rank < candidates[i].rank) lo = mid + 1;
       else hi = mid;
     }
     if (lo > 0) prevIndex[i] = tailIndices[lo - 1];
@@ -402,54 +413,33 @@ function computeMinimalOrderKeyUpdates(
   const updates = new Map<string, string>();
   if (!targetOrder.length) return updates;
 
-  const anchors = computeAnchorIndices(targetOrder, currentKeyById);
-  const resolvedKeys = new Array<string>(targetOrder.length);
-  for (const idx of anchors) {
-    resolvedKeys[idx] = currentKeyById.get(targetOrder[idx])!;
-  }
-
   let index = 0;
   while (index < targetOrder.length) {
-    if (anchors.has(index)) {
-      index += 1;
+    if (currentKeyById.has(targetOrder[index])) {
+      index++;
       continue;
     }
     const start = index;
-    while (index < targetOrder.length && !anchors.has(index)) {
-      index += 1;
+    while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
+    const left = start ? currentKeyById.get(targetOrder[start - 1])! : null;
+    let right = currentKeyById.get(targetOrder[index]) ?? null;
+    // Concurrent inserts can share a key. Split only the tied run on the
+    // right, leaving unrelated anchors (and their undo history) untouched.
+    while (left !== null && right === left) {
+      index++;
+      while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
+      right = currentKeyById.get(targetOrder[index]) ?? null;
     }
-    const end = index; // exclusive
-    const leftKey = start > 0 ? resolvedKeys[start - 1] : null;
-    const rightKey = end < targetOrder.length ? resolvedKeys[end] : null;
-
-    // If two anchors share the exact same key (rare concurrent tie), fall back to regenerating
-    // cleanly from the right anchor or full run so generateNKeysBetween always receives left < right.
-    if (leftKey !== null && rightKey !== null && compareOrderKeys(leftKey, rightKey) >= 0) {
-      const regenerated = generateNKeysBetween(null, null, targetOrder.length);
-      for (let i = 0; i < targetOrder.length; i += 1) {
-        if (currentKeyById.get(targetOrder[i]) !== regenerated[i]) {
-          updates.set(targetOrder[i], regenerated[i]);
-        }
-      }
-      return updates;
-    }
-
-    const generated = generateNKeysBetween(leftKey, rightKey, end - start);
-    for (let offset = 0; offset < generated.length; offset += 1) {
-      const targetIdx = start + offset;
-      resolvedKeys[targetIdx] = generated[offset];
-      if (currentKeyById.get(targetOrder[targetIdx]) !== generated[offset]) {
-        updates.set(targetOrder[targetIdx], generated[offset]);
-      }
-    }
+    const keys = generateNKeysBetween(left, right, index - start);
+    keys.forEach((key, i) => updates.set(targetOrder[start + i], key));
   }
-
   return updates;
 }
 
 // Only a local insertion or move needs new keys. Stale snapshots can still
 // contain remote deletions and an obsolete order for the surviving entries.
 function localOrderUpdates(before: string[], after: string[], current: Map<string, string>) {
+  if (before.length === after.length && before.every((id, i) => id === after[i])) return new Map<string, string>();
   const previous = new Set(before);
   const target = after.filter(id => current.has(id) || !previous.has(id));
   const retained = new Set(target);
@@ -457,7 +447,37 @@ function localOrderUpdates(before: string[], after: string[], current: Map<strin
   if (original.length === target.length && original.every((id, i) => id === target[i])) {
     return new Map<string, string>();
   }
-  return computeMinimalOrderKeyUpdates(target, current);
+  const ranks = new Map(original.map((id, i) => [id, i]));
+  const anchors = computeAnchorIndices(target, ranks);
+  const fixed = new Map(current);
+  const afterAnchor = new Map<string, string[]>();
+  const prefix: string[] = [];
+  let run = prefix;
+  let first: string | undefined;
+  target.forEach((id, i) => {
+    if (anchors.has(i)) {
+      first ??= id;
+      run = [];
+      afterAnchor.set(id, run);
+    } else {
+      fixed.delete(id);
+      run.push(id);
+    }
+  });
+
+  // Keep current order, including remote additions. Insert each changed run
+  // after its predecessor, or before its successor when it has no predecessor.
+  const ordered = [...fixed.keys()].sort((a, b) =>
+    compareOrderKeys(fixed.get(a)!, fixed.get(b)!) || compareOrderKeys(a, b));
+  const merged: string[] = [];
+  for (const id of ordered) {
+    if (id === first) merged.push(...prefix);
+    merged.push(id);
+    const suffix = afterAnchor.get(id);
+    if (suffix) merged.push(...suffix);
+  }
+  if (first === undefined) merged.push(...prefix);
+  return computeMinimalOrderKeyUpdates(merged, fixed);
 }
 
 function sameMembers(a: readonly DecorationGroupMember[], b: readonly DecorationGroupMember[]): boolean {
@@ -469,7 +489,7 @@ function sameMembers(a: readonly DecorationGroupMember[], b: readonly Decoration
   return true;
 }
 
-function syncGroupMembersMap(membersMap: Y.Map<string>, nextMembers: readonly DecorationGroupMember[]): void {
+function syncGroupMembersMap(membersMap: Y.Map<string>, previousMembers: readonly DecorationGroupMember[], nextMembers: readonly DecorationGroupMember[]): void {
   const currentKeys = new Map<string, string>();
   membersMap.forEach((value, key) => {
     if (typeof value === 'string') currentKeys.set(key, value);
@@ -477,10 +497,11 @@ function syncGroupMembersMap(membersMap: Y.Map<string>, nextMembers: readonly De
 
   const targetKeys = nextMembers.map(memberKey);
   const targetSet = new Set(targetKeys);
-  for (const key of currentKeys.keys()) {
-    if (!targetSet.has(key)) membersMap.delete(key);
+  const previous = previousMembers.map(memberKey);
+  for (const key of previous) {
+    if (!targetSet.has(key) && currentKeys.delete(key)) membersMap.delete(key);
   }
-  const updates = computeMinimalOrderKeyUpdates(targetKeys, currentKeys);
+  const updates = localOrderUpdates(previous, targetKeys, currentKeys);
   updates.forEach((orderKey, key) => {
     membersMap.set(key, orderKey);
   });
@@ -560,6 +581,12 @@ export function applyRoleDiffToYDoc(
         headMap.set(key, after.headLayer[key]);
         mutated = true;
       }
+    }
+
+    if (before.decorations === after.decorations && before.layerOrder === after.layerOrder &&
+        before.groups === after.groups) {
+      if (mutated) meta.set('updatedAt', after.updatedAt);
+      return;
     }
 
     // Decorations diff (field updates + adds + deletes)
@@ -678,7 +705,7 @@ export function applyRoleDiffToYDoc(
           membersMap = new Y.Map<string>();
           entry.set('members', membersMap);
         }
-        syncGroupMembersMap(membersMap as Y.Map<string>, afterGroup.members);
+        syncGroupMembersMap(membersMap as Y.Map<string>, beforeGroup.members, afterGroup.members);
         mutated = true;
       }
     }
