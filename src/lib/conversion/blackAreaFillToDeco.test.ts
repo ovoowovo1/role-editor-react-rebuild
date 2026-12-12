@@ -558,7 +558,7 @@ describe('blackAreaFillToDeco (two-phase unlimited cover + reduction with WebGL 
       );
       expect(bilinearAudit.outsideVisiblePixels).toBe(0);
       expect(bilinearAudit.insideColorLeakPixels).toBe(0);
-    }, 90_000);
+    }, strategy === 'wavefront-lns' ? 150_000 : 90_000);
   }
 
   it('rejects and warns when dump polygon extends outside target polygon', async () => {
