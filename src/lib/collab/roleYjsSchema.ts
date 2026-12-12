@@ -447,6 +447,19 @@ function computeMinimalOrderKeyUpdates(
   return updates;
 }
 
+// Only a local insertion or move needs new keys. Stale snapshots can still
+// contain remote deletions and an obsolete order for the surviving entries.
+function localOrderUpdates(before: string[], after: string[], current: Map<string, string>) {
+  const previous = new Set(before);
+  const target = after.filter(id => current.has(id) || !previous.has(id));
+  const retained = new Set(target);
+  const original = before.filter(id => retained.has(id));
+  if (original.length === target.length && original.every((id, i) => id === target[i])) {
+    return new Map<string, string>();
+  }
+  return computeMinimalOrderKeyUpdates(target, current);
+}
+
 function sameMembers(a: readonly DecorationGroupMember[], b: readonly DecorationGroupMember[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -554,7 +567,7 @@ export function applyRoleDiffToYDoc(
     const afterDecoById = new Map(after.decorations.map((item) => [item.id, item] as const));
 
     for (const id of beforeDecoById.keys()) {
-      if (!afterDecoById.has(id)) {
+      if (!afterDecoById.has(id) && decoMap.has(id)) {
         decoMap.delete(id);
         mutated = true;
       }
@@ -571,12 +584,14 @@ export function applyRoleDiffToYDoc(
     });
 
     const targetOrder = normalizeLayerOrder(after.layerOrder, after.decorations);
-    const orderUpdates = computeMinimalOrderKeyUpdates(targetOrder, currentLayerKeys);
+    const orderUpdates = localOrderUpdates(
+      normalizeLayerOrder(before.layerOrder, before.decorations), targetOrder, currentLayerKeys
+    );
 
     for (const [id, afterDeco] of afterDecoById) {
       const beforeDeco = beforeDecoById.get(id);
       let entry = decoMap.get(id);
-      if (!beforeDeco || !(entry instanceof Y.Map)) {
+      if (!beforeDeco) {
         entry = new Y.Map<unknown>();
         writeDecorationMap(entry, afterDeco, orderUpdates.get(id) ?? currentLayerKeys.get(id) ?? generateKeyBetween(null, null));
         decoMap.set(id, entry);
@@ -585,6 +600,7 @@ export function applyRoleDiffToYDoc(
         continue;
       }
 
+      if (!(entry instanceof Y.Map)) continue;
       if (beforeDeco !== afterDeco) {
         for (const key of DECO_SCALAR_KEYS) {
           if (beforeDeco[key] !== afterDeco[key]) {
@@ -617,7 +633,7 @@ export function applyRoleDiffToYDoc(
     const afterGroupById = new Map(afterGroups.map((g) => [g.id, g] as const));
 
     for (const id of beforeGroupById.keys()) {
-      if (!afterGroupById.has(id)) {
+      if (!afterGroupById.has(id) && groupMap.has(id)) {
         groupMap.delete(id);
         mutated = true;
       }
@@ -629,7 +645,8 @@ export function applyRoleDiffToYDoc(
         currentGroupKeys.set(id, entry.get('orderKey') as string);
       }
     });
-    const groupOrderUpdates = computeMinimalOrderKeyUpdates(
+    const groupOrderUpdates = localOrderUpdates(
+      beforeGroups.map((g) => g.id),
       afterGroups.map((g) => g.id),
       currentGroupKeys
     );
@@ -637,7 +654,7 @@ export function applyRoleDiffToYDoc(
     for (const afterGroup of afterGroups) {
       const beforeGroup = beforeGroupById.get(afterGroup.id);
       let entry = groupMap.get(afterGroup.id);
-      if (!beforeGroup || !(entry instanceof Y.Map)) {
+      if (!beforeGroup) {
         entry = new Y.Map<unknown>();
         writeGroupMap(entry, afterGroup, groupOrderUpdates.get(afterGroup.id) ?? currentGroupKeys.get(afterGroup.id) ?? generateKeyBetween(null, null));
         groupMap.set(afterGroup.id, entry);
@@ -646,6 +663,7 @@ export function applyRoleDiffToYDoc(
         continue;
       }
 
+      if (!(entry instanceof Y.Map)) continue;
       if (beforeGroup.name !== afterGroup.name) {
         entry.set('name', afterGroup.name);
         mutated = true;

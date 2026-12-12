@@ -150,6 +150,42 @@ describe('Yjs role document schema', () => {
 });
 
 describe('incremental collaboration transforms', () => {
+  it.each([true, false])('preserves remote deletes and order across stale rename (delete first: %s)', deleteFirst => {
+    const local = new Y.Doc();
+    const remote = new Y.Doc();
+    replaceYDocFromRole(local, makeRoleDocument({
+      decorations: ['a', 'b', 'c', 'aa', 'bb', 'cc'].map(id => makeDecorationLayer(id)),
+      groups: ['a', 'b', 'c'].map(id => makeDecorationGroup('g-' + id, {
+        members: [{ type: 'layer', id }, { type: 'layer', id: id + id }]
+      }))
+    }));
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(local));
+    const stale = yDocToRoleDocument(local);
+    const updates: Uint8Array[] = [];
+    remote.on('update', update => updates.push(update));
+    const roots = getRoleYRoots(remote);
+    remote.transact(() => {
+      roots.decorations.delete('a');
+      roots.groups.delete('g-a');
+    });
+    const remaining = yDocToRoleDocument(remote);
+    applyRoleDiffToYDoc(remote, remaining, {
+      ...remaining, layerOrder: ['c', 'b', HEAD_LAYER_ID, 'aa', 'bb', 'cc'], groups: [...remaining.groups].reverse()
+    });
+    expect(updates).toHaveLength(2);
+    if (!deleteFirst) updates.reverse();
+    for (const update of updates) Y.applyUpdate(local, update);
+    const expected = { ...yDocToRoleDocument(remote), name: 'renamed', updatedAt: stale.updatedAt };
+    expect(expected.layerOrder).toEqual(['c', 'b', HEAD_LAYER_ID, 'aa', 'bb', 'cc']);
+    expect(expected.groups.map(group => group.id)).toEqual(['g-c', 'g-b']);
+    applyRoleDiffToYDoc(local, stale, { ...stale, name: 'renamed' });
+    expect(yDocToRoleDocument(local)).toEqual(expected);
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(local));
+    expect(yDocToRoleDocument(remote)).toEqual(expected);
+    local.destroy();
+    remote.destroy();
+  });
+
   it('reads only changed decorations across edits, undo and structural fallback', () => {
     const doc = new Y.Doc();
     const read = createRoleProjection(doc);

@@ -465,6 +465,9 @@ export class CollabSessionEngine {
         incoming = incoming.then(async () => {
           if (this.destroyed || socket !== ws) return;
           if (bytes[0] === MSG_CONTROL && decodeControlFrame(bytes.subarray(1))?.type === 'auth-ok') {
+            // Public rooms can acknowledge both the initial upgrade and the
+            // creator token. Restore and request the full state once per socket.
+            if (this.isSynced()) return;
             const cached = this.cacheRestored ? null : await restoreCollabRoomCache(this.roomId);
             if (this.destroyed || socket !== ws) return;
             this.grantAccess(cached);

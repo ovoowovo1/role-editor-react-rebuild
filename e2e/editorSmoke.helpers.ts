@@ -126,7 +126,7 @@ export async function importRoleFile(page: Page, filePath: string, expectedDecoC
   await expect(page.locator('[data-layer-id]').first()).toBeVisible({ timeout: 20_000 });
 }
 
-export function watchPageErrors(page: Page): PageErrorMonitor {
+export function watchPageErrors(page: Page, expectedConsoleError?: (text: string) => boolean): PageErrorMonitor {
   const monitor: PageErrorMonitor = { errors: [] };
   page.on('pageerror', (error) => {
     monitor.errors.push(`pageerror: ${error.message}`);
@@ -135,7 +135,7 @@ export function watchPageErrors(page: Page): PageErrorMonitor {
     if (message.type() === 'error') {
       const text = message.text();
       const sourceUrl = message.location().url;
-      if (!isIgnorableConsoleError(text, sourceUrl)) {
+      if (!isIgnorableConsoleError(text, sourceUrl) && !expectedConsoleError?.(text)) {
         monitor.errors.push(`console: ${text}`);
       }
     }

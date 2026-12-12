@@ -39,7 +39,7 @@ test.afterEach(() => {
 
 async function createWsRoom(
   page: Page,
-  options: { nickname?: string; password?: string; local?: boolean } = {}
+  options: { nickname?: string; password?: string; local?: boolean; largeRoom?: boolean } = {}
 ): Promise<string> {
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
   await page.getByTestId('collab-open-button').click();
@@ -53,9 +53,36 @@ async function createWsRoom(
   if (options.local) {
     await page.getByTestId('collab-local-mode-checkbox').check();
   }
+  const start = Date.now();
+  let syncRequests = 0;
+  if (options.largeRoom) {
+    const mark = (phase: string) => console.log(`Room setup +${Date.now() - start}ms ${phase}`);
+    page.on('response', response => {
+      if (response.url().endsWith('/collab/rooms')) mark(`HTTP ${response.status()}`);
+    });
+    page.on('websocket', socket => {
+      if (!socket.url().endsWith('/ws')) return;
+      mark('WebSocket');
+      socket.on('framesent', ({ payload }) => {
+        if (typeof payload !== 'string' && payload[0] === 0 && payload[1] === 0) syncRequests++;
+      });
+      socket.on('framereceived', function receive({ payload }: { payload: string | Buffer }) {
+        if (typeof payload === 'string') return;
+        if (payload[0] === 2 && payload.subarray(1).toString().includes('"auth-ok"')) mark('auth-ok');
+        if (payload[0] === 0 && payload[1] === 1) {
+          mark('sync step 2 received');
+          socket.off('framereceived', receive);
+        }
+      });
+    });
+  }
   await page.getByTestId('collab-create-submit').click();
-  await expect(page.getByTestId('collab-connected-summary')).toBeVisible();
+  await expect(page.getByTestId('collab-connected-summary')).toBeVisible(options.largeRoom ? { timeout: 15_000 } : {});
   const shareUrl = await page.getByTestId('collab-share-url-input').inputValue();
+  if (options.largeRoom) {
+    await expect.poll(() => syncRequests).toBe(1);
+    console.log(`Room setup +${Date.now() - start}ms share URL available`);
+  }
   await page.getByTestId('collab-dialog').locator('.modal-close').click();
   await expect(page.getByTestId('collab-dialog')).toBeHidden();
   return shareUrl;
@@ -583,13 +610,18 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   page,
   context
 }, testInfo) => {
-  const monitorA = watchPageErrors(page);
+  let outage = false;
+  const expectedOutage = (text: string) => outage && text ===
+    `WebSocket connection to '${roomWs}' failed: Error during WebSocket handshake: Unexpected response code: 503`;
+  const monitorA = watchPageErrors(page, expectedOutage);
   const fixture = await writeRoleFixture(testInfo, 'collab-conflict-source', makeEditorSmokeRole(4));
   await importRoleFile(page, fixture, 4);
   const shareUrl = await createWsRoom(page, { nickname: 'Alice' });
 
+  const room = new URL(shareUrl);
+  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws`;
   const pageB = await context.newPage();
-  const monitorB = watchPageErrors(pageB);
+  const monitorB = watchPageErrors(pageB, expectedOutage);
   await pageB.goto(shareUrl);
   await expect(pageB.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   await expect.poll(() => visibleLayerIds(pageB)).toEqual([
@@ -601,6 +633,7 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   ]);
 
   // Drop network so both peers diverge offline
+  outage = true;
   collabServer.setAcceptingWs(false);
   collabServer.dropAllSockets();
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-reconnecting/);
@@ -628,6 +661,7 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   );
 
   // Reconnect and verify exact deterministic convergence of both order and fields
+  outage = false;
   collabServer.setAcceptingWs(true);
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
   await expect(pageB.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
@@ -1428,7 +1462,7 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   }));
   role.headLayerIndex = role.decorations.length;
   await importRoleFile(page, await writeRoleFixture(info, 'fast-undo', role));
-  const url = await createWsRoom(page);
+  const url = await createWsRoom(page, { largeRoom: true });
   const b = await context.newPage();
   await observeStage(b);
   await b.goto(url);
