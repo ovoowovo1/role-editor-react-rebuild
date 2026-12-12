@@ -287,6 +287,49 @@ describe('CollabRoomDurableObject', () => {
   });
 });
 
+it('replays the same update after a failed journal write without leaking unpersisted state', async () => {
+  const mock = createMockDurableObjectState();
+  const room = new CollabRoomDurableObject(mock.state, {});
+  const seed = new Y.Doc();
+  seed.getMap('meta').set('name', 'seed');
+  await room.initRoom({ initialStateBase64: bytesToBase64(Y.encodeStateAsUpdate(seed)) });
+  const a = Object.assign(createMockSocket(), { close: vi.fn() });
+  const b = createMockSocket();
+  mock.sockets.push(a, b);
+  for (const peer of [a, b]) peer.serializeAttachment({ authed: true, clientClocks: {} });
+  const vector = Y.encodeStateVector(seed);
+  seed.getMap('meta').set('name', 'edited');
+  const enc = encoding.createEncoder();
+  syncProtocol.writeUpdate(enc, Y.encodeStateAsUpdate(seed, vector));
+  const packet = asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(enc)));
+  const failure = vi.spyOn(mock.state.storage.sql, 'exec').mockImplementationOnce(() => {
+    throw new Error('journal unavailable');
+  });
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await room.webSocketMessage(a as unknown as WebSocket, packet);
+    expect(report).toHaveBeenCalledWith('Collaboration sync failed', expect.any(Error));
+  } finally {
+    failure.mockRestore();
+    report.mockRestore();
+  }
+  expect(mock.getUpdates()).toHaveLength(0);
+  expect(b.sent).toHaveLength(0);
+  expect(a.close).toHaveBeenCalledOnce();
+  const reconnected = createMockSocket();
+  reconnected.serializeAttachment({ authed: true, clientClocks: {} });
+  mock.sockets.splice(0, 1, reconnected);
+  await room.webSocketMessage(reconnected as unknown as WebSocket, packet);
+  expect(mock.getUpdates()).toHaveLength(1);
+  expect(b.sent).toHaveLength(1);
+  const restored = new Y.Doc();
+  Y.applyUpdate(restored, new Uint8Array(mock.getSnapshot()!.state));
+  Y.applyUpdate(restored, new Uint8Array(mock.getUpdates()[0].payload));
+  expect(restored.getMap('meta').get('name')).toBe('edited');
+  restored.destroy();
+  seed.destroy();
+});
+
 it('persists and forwards a threshold update before compacting the room snapshot', async () => {
   vi.useFakeTimers();
   const seed = new Y.Doc();

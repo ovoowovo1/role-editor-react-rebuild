@@ -276,6 +276,85 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
   expect(monitorB.errors.filter((msg) => !msg.includes('401'))).toEqual([]);
 });
 
+test('offline overlapping groups keep one parent through ungroup, undo, redo and reload', async ({ page, context }, info) => {
+  const guest = await context.newPage();
+  const peers = [page, guest];
+  await Promise.all(peers.map(p => observeStage(p)));
+  await importRoleFile(page, await writeRoleFixture(info, 'overlapping-groups', makeEditorSmokeRole(5)), 5);
+  const url = await createWsRoom(page);
+  await guest.goto(url);
+  await expect.poll(() => visibleLayerIds(guest)).toHaveLength(6);
+  const owners = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().groups
+    .filter(group => group.members.some(member => member.id === 'e2e-deco-5'))
+    .map(group => group.id));
+  const createGroup = async (p: Page, ids: number[]) => {
+    for (const [i, id] of ids.entries()) {
+      await p.getByTestId('layer-row-e2e-deco-' + id).locator('.layer-badge')
+        .click({ modifiers: i ? ['ControlOrMeta'] : [] });
+    }
+    await p.getByTestId('group-selected-button').click();
+    return firstGroupId(p);
+  };
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const p of peers) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  const ids = await Promise.all([createGroup(page, [1, 2, 5]), createGroup(guest, [3, 4, 5])]);
+  const winner = ids.sort()[0];
+  collabServer.setAcceptingWs(true);
+  for (const p of peers) {
+    await expect(p.locator('[data-testid^="group-row-"]')).toHaveCount(2, { timeout: 15_000 });
+    await expect.poll(() => owners(p)).toEqual([winner]);
+  }
+  await guest.getByTestId('group-ungroup-' + winner).click();
+  for (const p of peers) await expect.poll(() => owners(p)).toEqual([]);
+  await guest.keyboard.press('Control+z');
+  for (const p of peers) await expect.poll(() => owners(p)).toEqual([winner]);
+  await guest.keyboard.press('Control+Shift+z');
+  for (const p of peers) await expect.poll(() => owners(p)).toEqual([]);
+  await page.reload();
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect(page.locator('[data-testid^="group-row-"]')).toHaveCount(1);
+  expect(await owners(page)).toEqual([]);
+});
+
+test('offline imports select a single complete role through undo, redo and a fresh join', async ({ page, context }, info) => {
+  const { b, url } = await pair(page, info);
+  const peers = [page, b];
+  const ids = ['left-import', 'right-import'];
+  const files = await Promise.all(ids.map(id => {
+    const role = makeEditorSmokeRole(1);
+    role.decorations[0].id = id;
+    return writeRoleFixture(info, id, role);
+  }));
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  await Promise.all(peers.map(async (peer, index) => {
+    await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+    await peer.getByTestId('import-file-input').setInputFiles(files[index]);
+    await expect.poll(() => visibleLayerIds(peer)).toEqual([ids[index], 'head']);
+  }));
+  collabServer.setAcceptingWs(true);
+  for (const peer of peers) {
+    await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  }
+  await expect.poll(async () => JSON.stringify(await visibleLayerIds(page)) === JSON.stringify(await visibleLayerIds(b))).toBe(true);
+  const merged = await visibleLayerIds(page);
+  const winner = ids.indexOf(merged[0]);
+  expect(winner).toBeGreaterThanOrEqual(0);
+  expect(merged).toEqual([ids[winner], 'head']);
+  await peers[winner].getByTestId('undo-button').click();
+  for (const peer of peers) await expect.poll(() => visibleLayerIds(peer)).toEqual([ids[1 - winner], 'head']);
+  await peers[winner].keyboard.press('Control+Shift+z');
+  for (const peer of peers) await expect.poll(() => visibleLayerIds(peer)).toEqual(merged);
+  const fresh = await context.browser()!.newPage();
+  try {
+    await fresh.goto(url);
+    await expect.poll(() => visibleLayerIds(fresh)).toEqual(merged);
+  } finally {
+    await fresh.close();
+  }
+});
+
 test('4. camp, gender, body parts, and in-room role file import sync atomically across peers', async ({
   page,
   context
@@ -454,6 +533,30 @@ test('6. full Presence lifecycle: nickname/color edit, live canvas cursor broadc
   expectNoPageErrors(monitorC);
 });
 
+test('immediate reload preserves a local room edit before the debounce expires', async ({ page }) => {
+  const monitor = watchPageErrors(page);
+  await page.goto('/');
+  await createWsRoom(page, { nickname: 'FastReload', local: true });
+  // Reproduce an IDB open request that is still pending when the page exits.
+  await page.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name, version) => name === 'tw-role-editor-collab-v1'
+      ? {} as IDBOpenDBRequest : open(name, version);
+  });
+  await page.locator('.choice-block').nth(0).click();
+  await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
+  const order = await visibleLayerIds(page);
+  await page.reload();
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(order);
+  await expect.poll(() => page.evaluate(() =>
+    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
+  await page.reload();
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(order);
+  expectNoPageErrors(monitor);
+});
+
 test('7. full page reload restores room state from IndexedDB offline cache with zero peers online', async ({
   page
 }) => {
@@ -516,6 +619,53 @@ function makeLargeCollabRole(decoCount: number): RoleDocument {
     updatedAt: '2026-01-01T00:00:00.000Z'
   };
 }
+
+test('undo after concurrent offline nudges keeps a valid coordinate on both peers', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const read = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => read(b)).toBe(2);
+  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const peer of [page, b]) {
+    await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  }
+  await page.keyboard.press('ArrowRight');
+  await b.keyboard.press('ArrowLeft');
+  expect(await read(page)).toBe(3);
+  expect(await read(b)).toBe(1);
+  collabServer.setAcceptingWs(true);
+  for (const peer of [page, b]) {
+    await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15000 });
+  }
+  await expect.poll(async () => (await read(page)) === (await read(b))).toBe(true);
+  const winner = await read(page);
+  expect([1, 3]).toContain(winner);
+  await (winner === 3 ? page : b).getByTestId('undo-button').click();
+  // The relay may have already garbage-collected the losing value.
+  for (const peer of [page, b]) {
+    await expect.poll(async () => [2, 4 - winner].includes(await read(peer))).toBe(true);
+  }
+  expect(await read(page)).toBe(await read(b));
+});
+
+test('consecutive keyboard edits reach Yjs before the next key and survive undo on both peers', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const positions = await page.evaluate(() => {
+    const { engine } = window as Probe;
+    return Array.from({ length: 3 }, () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+      return engine.committedRole().decorations[0].x;
+    });
+  });
+  expect(positions).toEqual([1, 2, 3]);
+  const read = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x);
+  await expect.poll(() => read(b)).toBe(3);
+  await page.keyboard.press('Control+z');
+  for (const p of [page, b]) await expect.poll(() => read(p)).toBe(2);
+});
 
 test('8. batch & compound edits: copy/paste, mirror copy, group multi-select transform, bulk delete & per-user undo', async ({
   page,
@@ -1293,6 +1443,55 @@ async function pair(p: Page, info: import('@playwright/test').TestInfo, large = 
   return { b, url };
 }
 
+test('cancelled navigation leaves the collaboration session editable', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const cancelled = await page.evaluate(() => {
+    window.addEventListener('beforeunload', event => event.preventDefault(), { once: true });
+    return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  });
+  expect(cancelled).toBe(true);
+  expect(await page.evaluate(() => (window as Probe).engine.isSynced())).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => xAt(b, 'e2e-deco-1')).toBe(1);
+});
+
+test('local page cache restoration immediately shows stationary peers', async ({ page, context }) => {
+  await page.goto('/');
+  const url = await createWsRoom(page, { local: true });
+  const peer = await context.newPage();
+  await peer.goto(url);
+  const others = (tab: Page) => tab.locator('[data-testid^="collab-remote-peer-"]');
+  await expect(others(page)).toHaveCount(1);
+  await expect(others(peer)).toHaveCount(1);
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+    await expect(others(peer)).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(others(peer)).toHaveCount(1);
+    await expect(others(page)).toHaveCount(1);
+  }
+});
+
+test('page cache restoration reconnects and keeps individual undo history', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => xAt(b, id)).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect.poll(() => b.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(1);
+  await b.evaluate(() => {
+    const engine = (window as Probe).engine;
+    const before = engine.committedRole();
+    engine.applyLocalDiff(before, { ...before, name: 'while away' });
+  });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.isSynced())).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.committedRole().name)).toBe('while away');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => xAt(b, id)).toBe(0);
+  expect(await b.evaluate(() => (window as Probe).engine.committedRole().name)).toBe('while away');
+});
+
 test('19. 600-layer drag sends one origin list then compact moves', async ({ page }, info) => {
   const sizes: number[] = [];
   page.on('websocket', ws => ws.on('framesent', ({payload}) => {
@@ -1512,6 +1711,24 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   await expect.poll(() => xAt(b,id)).toBe(0);
   expect(await count()).toBe(0);
   await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
+});
+
+test('a corrupt IndexedDB journal cannot be mistaken for a new empty room', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async room => {
+    const store = await import('/src/lib/collab/indexedDbStore.ts');
+    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+    await store.saveCollabRoomState(room, Uint8Array.of(0, 0));
+    await store.appendCollabRoomUpdate(room, Uint8Array.of(255));
+    try {
+      return await cache.restoreCollabRoomCache(room) ? 'loaded' : 'empty';
+    } catch {
+      return 'damaged';
+    } finally {
+      await store.deleteCollabRoomState(room);
+    }
+  }, 'corrupt-' + crypto.randomUUID());
+  expect(result).toBe('damaged');
 });
 
 test('27. IndexedDB restores concurrent journal writes after snapshot compaction', async ({ page, context }) => {

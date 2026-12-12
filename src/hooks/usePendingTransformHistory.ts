@@ -12,12 +12,14 @@ import type { RoleDocument } from '../types/role';
 export function usePendingTransformHistory({
   role,
   roleRef,
+  isCollaborating,
   selectedIdsRef,
   recordRoleHistoryEntry,
   restoreSelection
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  isCollaborating?: () => boolean;
   selectedIdsRef: MutableRefObject<string[]>;
   recordRoleHistoryEntry(entry: RoleHistoryEntry): void;
   restoreSelection(ids: string[]): void;
@@ -88,9 +90,15 @@ export function usePendingTransformHistory({
 
       pendingTransformHistoryRef.current ??= { target: beforeTarget, selectionIds };
       action();
+      // Discrete commands update roleRef synchronously. Waiting for a render
+      // lets another key or a remote transaction replace the pending delta.
+      if (isCollaborating?.()) {
+        finalizePendingTransformHistory(roleRef.current);
+        return;
+      }
       schedulePendingTransformFinalize();
     },
-    [roleRef, schedulePendingTransformFinalize, selectedIdsRef]
+    [finalizePendingTransformHistory, isCollaborating, roleRef, schedulePendingTransformFinalize, selectedIdsRef]
   );
 
   const queuePendingTransformHistory = useCallback(

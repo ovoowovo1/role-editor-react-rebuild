@@ -22,6 +22,7 @@ import {
   replaceYDocFromRole,
   createRoleProjection
 } from './roleYjsSchema';
+import { createRoleUndoManager } from './roleUndo';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
 import { saveCollabRoomState } from './indexedDbStore';
 
@@ -33,6 +34,23 @@ const REMOTE_ORIGIN = 'remote-sync';
 const IDB_ORIGIN = 'idb-cache';
 const PRESENCE_THROTTLE_MS = 33;
 const IDB_SAVE_DEBOUNCE_MS = 450;
+// Leaving a room starts a final asynchronous save. A new session in the
+// same tab can read the preceding snapshot before that save or retry commits.
+const pendingRoomWrites = new Map<string, Set<Uint8Array>>();
+const reloadKey = (roomId: string) => 'tw-collab-pending:' + roomId;
+
+function readReloadUpdate(roomId: string) {
+  try { return sessionStorage.getItem(reloadKey(roomId)); }
+  catch { return null; }
+}
+
+async function restoreSessionState(roomId: string) {
+  const pending = [...(pendingRoomWrites.get(roomId) ?? [])];
+  const cached = await restoreCollabRoomCache(roomId);
+  if (!pending.length) return cached;
+  // Yjs updates are idempotent if a write completed during the read.
+  return Y.mergeUpdates(cached ? [cached, ...pending] : pending);
+}
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
 
 const textEncoder = new TextEncoder();
@@ -69,10 +87,17 @@ function decodeControlFrame(payload: Uint8Array): ControlMessage | null {
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   }
   return btoa(binary);
+}
+
+function fromBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 function generateLocalRoomId(): string {
@@ -221,7 +246,7 @@ interface CollabTransport {
 
 export interface CollabSessionCallbacks {
   onStatusChange(status: CollabConnectionStatus, errorMessage?: string | null, hasPassword?: boolean): void;
-  onRemoteRoleChange(role: RoleDocument): void;
+  onRemoteRoleChange(role: RoleDocument, replaced?: boolean): void;
   onMotion?(peers: RemotePeerPresence[], dragging: boolean): void;
   onPeersChange(peers: RemotePeerPresence[]): void;
 }
@@ -259,6 +284,7 @@ export class CollabSessionEngine {
   readonly transportMode: CollabTransportMode;
   readonly doc: Y.Doc;
   private readonly readRole: () => RoleDocument;
+  private activeMeta: Y.Map<unknown>;
   readonly awareness: awarenessProtocol.Awareness;
   readonly undoManager: Y.UndoManager;
 
@@ -286,6 +312,7 @@ export class CollabSessionEngine {
   private idbUpdates: Uint8Array[] = [];
   private idbSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  private suspended = false;
   private synced = false;
   private authed = false;
   private cacheRestored = false;
@@ -296,7 +323,7 @@ export class CollabSessionEngine {
   }
 
   canEdit(): boolean {
-    return this.accessGranted && !this.destroyed;
+    return this.accessGranted && !this.destroyed && !this.suspended && isYDocInitialized(this.doc);
   }
   private hasPassword = false;
   private authToken?: string;
@@ -312,13 +339,10 @@ export class CollabSessionEngine {
     this.password = config.password;
 
     this.doc = new Y.Doc();
+    this.activeMeta = getRoleYRoots(this.doc).meta;
     this.readRole = createRoleProjection(this.doc);
     this.awareness = new awarenessProtocol.Awareness(this.doc);
-    const roots = getRoleYRoots(this.doc);
-    this.undoManager = new Y.UndoManager([roots.meta, roots.decorations, roots.groups], {
-      trackedOrigins: new Set([LOCAL_YJS_ORIGIN]),
-      captureTimeout: 0
-    });
+    this.undoManager = createRoleUndoManager(this.doc);
 
     this.doc.on('update', this.handleDocUpdate);
     this.awareness.on('update', this.handleAwarenessUpdate);
@@ -370,24 +394,41 @@ export class CollabSessionEngine {
     await this.unlockLocal(fallbackRole);
   }
 
-  private async unlockLocal(fallbackRole?: RoleDocument): Promise<void> {
-    const cached = await restoreCollabRoomCache(this.roomId);
-    if (this.destroyed) return;
-    this.grantAccess(cached);
+  private async unlockLocal(fallbackRole?: RoleDocument): Promise<boolean> {
+    try {
+      const cached = await restoreSessionState(this.roomId);
+      if (this.destroyed) return false;
+      this.grantAccess(cached);
+    } catch {
+      if (!this.destroyed) this.callbacks.onStatusChange('error', 'Cannot restore local room data', this.hasPassword);
+      return false;
+    }
     if (!isYDocInitialized(this.doc) && fallbackRole) replaceYDocFromRole(this.doc, fallbackRole, 'init');
     this.connectBroadcastChannel();
+    return true;
   }
 
   private grantAccess(cached: Uint8Array | null): void {
+    if (cached?.length) Y.applyUpdate(this.doc, cached, IDB_ORIGIN);
+    const checkpoint = readReloadUpdate(this.roomId);
+    if (checkpoint) {
+      const update = fromBase64(checkpoint);
+      Y.applyUpdate(this.doc, update, IDB_ORIGIN);
+      void writeCollabRoomUpdate(this.roomId, update).then(saved => {
+        if (saved && readReloadUpdate(this.roomId) === checkpoint) {
+          sessionStorage.removeItem(reloadKey(this.roomId));
+        }
+      }).catch(() => { /* Keep the checkpoint for the next reload. */ });
+    }
+    this.cacheRestored = true;
     this.authed = true;
     this.accessGranted = true;
-    this.cacheRestored = true;
-    if (cached?.length) Y.applyUpdate(this.doc, cached, IDB_ORIGIN);
     if (isYDocInitialized(this.doc)) this.callbacks.onRemoteRoleChange(this.readRole());
   }
 
   private connectBroadcastChannel(): void {
     if (typeof BroadcastChannel === 'undefined') {
+      this.synced = true;
       this.callbacks.onStatusChange('connected', null, this.hasPassword);
       return;
     }
@@ -441,7 +482,6 @@ export class CollabSessionEngine {
           ws?.close();
           return;
         }
-        reconnectAttempt = 0;
         if (this.authToken || this.password) {
           ws?.send(encodeControlFrame({
             type: 'auth',
@@ -467,31 +507,34 @@ export class CollabSessionEngine {
           if (bytes[0] === MSG_CONTROL && decodeControlFrame(bytes.subarray(1))?.type === 'auth-ok') {
             // Public rooms can acknowledge both the initial upgrade and the
             // creator token. Restore and request the full state once per socket.
-            if (this.isSynced()) return;
-            const cached = this.cacheRestored ? null : await restoreCollabRoomCache(this.roomId);
-            if (this.destroyed || socket !== ws) return;
-            this.grantAccess(cached);
+            if (this.authed) return;
+            try {
+              const cached = this.cacheRestored ? null : await restoreSessionState(this.roomId);
+              if (this.destroyed || socket !== ws) return;
+              this.grantAccess(cached);
+            } catch {
+              if (this.destroyed || socket !== ws) return;
+              // A new connection cannot repair a damaged local journal.
+              closedByUser = true;
+              ws = null;
+              socket.close();
+              this.callbacks.onStatusChange('error', 'Cannot restore local room data', this.hasPassword);
+              return;
+            }
           }
           this.handleIncomingFrame(bytes);
+          if (this.synced) reconnectAttempt = 0;
         }).catch(() => socket.close());
       };
 
       ws.onclose = () => {
+        if (socket !== ws) return;
         ws = null;
         this.authed = false;
         this.synced = false;
         if (this.destroyed || closedByUser) return;
-        this.supportsLive = this.live = this.congested = this.supportsLiveBatch = false;
-        if (this.presenceTimer) clearTimeout(this.presenceTimer);
-        this.presenceTimer = null;
-        this.pendingDrag = undefined;
-        this.pendingDragCursor = undefined;
-        this.dragPreview = null;
-        this.pendingCursor = undefined;
-        this.cursor = null;
+        this.resetPresence();
         this.publishLocalAwareness();
-        const peers = [...this.awareness.getStates().keys()].filter(id => id !== this.doc.clientID);
-        awarenessProtocol.removeAwarenessStates(this.awareness, peers, REMOTE_ORIGIN);
         reconnectAttempt += 1;
         const delay = Math.min(15_000, 1000 * 2 ** Math.min(4, reconnectAttempt - 1));
         this.callbacks.onStatusChange('reconnecting', null, this.hasPassword);
@@ -535,8 +578,7 @@ export class CollabSessionEngine {
         this.callbacks.onStatusChange('auth-required', 'Invalid room password', true);
         return false;
       }
-      await this.unlockLocal();
-      return true;
+      return this.unlockLocal();
     }
 
     const token = await authenticateRemoteRoom(this.roomId, password);
@@ -579,8 +621,6 @@ export class CollabSessionEngine {
         this.supportsLiveBatch = control.liveBatch === true;
         if (this.supportsLiveBatch) this.transport?.send(encodeControlFrame({ type: 'live-batch-ready' }));
         this.hasPassword = control.hasPassword;
-        this.synced = true;
-        this.callbacks.onStatusChange('connected', null, control.hasPassword);
         this.sendSyncStep1();
         this.publishLocalAwareness();
       } else if (control.type === 'error') {
@@ -594,9 +634,19 @@ export class CollabSessionEngine {
     if (frameType === MSG_SYNC) {
       const decoder = decoding.createDecoder(payload);
       const replyEncoder = encoding.createEncoder();
-      syncProtocol.readSyncMessage(decoder, replyEncoder, this.doc, REMOTE_ORIGIN);
+      const message = syncProtocol.readSyncMessage(decoder, replyEncoder, this.doc, REMOTE_ORIGIN,
+        error => { throw error; });
       if (encoding.length(replyEncoder) > 0) {
         this.transport?.send(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(replyEncoder)));
+      }
+      // Authentication does not mean the initial document has arrived yet.
+      if (!this.synced && message === syncProtocol.messageYjsSyncStep2) {
+        if (!isYDocInitialized(this.doc)) {
+          this.callbacks.onStatusChange('error', 'Room has no initial document', this.hasPassword);
+          return;
+        }
+        this.synced = true;
+        this.callbacks.onStatusChange('connected', null, this.hasPassword);
       }
       return;
     }
@@ -654,6 +704,9 @@ export class CollabSessionEngine {
 
   private handleDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (this.destroyed) return;
+    const meta = getRoleYRoots(this.doc).meta;
+    const replaced = this.activeMeta !== meta;
+    this.activeMeta = meta;
     if (this.cacheRestored && origin !== IDB_ORIGIN && typeof indexedDB !== 'undefined') {
       this.idbUpdates.push(update);
       this.scheduleIndexedDbSave();
@@ -667,7 +720,7 @@ export class CollabSessionEngine {
 
     if (origin === REMOTE_ORIGIN || origin === this.undoManager) {
       if (isYDocInitialized(this.doc)) {
-        this.callbacks.onRemoteRoleChange(this.readRole());
+        this.callbacks.onRemoteRoleChange(this.readRole(), replaced);
       }
     }
   };
@@ -768,11 +821,23 @@ export class CollabSessionEngine {
     const updates = this.idbUpdates;
     this.idbUpdates = [];
     const update = updates.length === 1 ? updates[0] : Y.mergeUpdates(updates);
-    void writeCollabRoomUpdate(this.roomId, update).then(saved => {
-      if (saved || this.destroyed) return;
-      // Retain failed writes for the next edit or an orderly disconnect.
-      this.idbUpdates.unshift(update);
+    const pending = pendingRoomWrites.get(this.roomId) ?? new Set<Uint8Array>();
+    pendingRoomWrites.set(this.roomId, pending);
+    pending.add(update);
+    void this.persistUpdate(update).finally(() => {
+      pending.delete(update);
+      if (!pending.size) pendingRoomWrites.delete(this.roomId);
     });
+  }
+
+  private async persistUpdate(update: Uint8Array): Promise<void> {
+    // A write can finish after leaving the room. Retry the captured bytes
+    // once without reading the destroyed document or waiting for a new edit.
+    const save = () => writeCollabRoomUpdate(this.roomId, update).catch(() => false);
+    if (await save()) return;
+    if (!this.destroyed) await new Promise(resolve => setTimeout(resolve, IDB_SAVE_DEBOUNCE_MS));
+    if (await save()) return;
+    if (!this.destroyed) this.idbUpdates.unshift(update);
   }
 
   private scheduleIndexedDbSave(): void {
@@ -785,10 +850,11 @@ export class CollabSessionEngine {
   }
 
   isSynced(): boolean {
-    return this.synced && this.authed;
+    return this.synced && this.authed && !this.destroyed;
   }
 
   applyLocalDiff(before: RoleDocument, after: RoleDocument): boolean {
+    if (!this.canEdit()) return false;
     const mutated = applyRoleDiffToYDoc(this.doc, before, after, LOCAL_YJS_ORIGIN);
     if (mutated) {
       this.undoManager.stopCapturing();
@@ -797,6 +863,7 @@ export class CollabSessionEngine {
   }
 
   replaceFromRole(role: RoleDocument): void {
+    if (!this.canEdit()) return;
     replaceYDocFromRole(this.doc, role, LOCAL_YJS_ORIGIN);
     this.undoManager.stopCapturing();
   }
@@ -916,6 +983,48 @@ export class CollabSessionEngine {
       this.presenceTimer = null;
       this.schedulePresence();
     }, PRESENCE_THROTTLE_MS);
+  }
+
+  checkpointForReload(): void {
+    const updates = [...(pendingRoomWrites.get(this.roomId) ?? []), ...this.idbUpdates];
+    if (!updates.length) return;
+    try {
+      const prior = readReloadUpdate(this.roomId);
+      if (prior) updates.push(fromBase64(prior));
+      sessionStorage.setItem(reloadKey(this.roomId), bytesToBase64(Y.mergeUpdates(updates)));
+    } catch {
+      // Storage may be unavailable or full. Still attempt the normal IDB flush.
+    }
+  }
+
+  suspendForPageCache(): void {
+    if (this.destroyed || this.suspended || !this.transport) return;
+    this.suspended = true;
+    if (this.authed) this.awareness.setLocalState(null);
+    this.authed = this.synced = false;
+    this.transport.destroy();
+    this.transport = null;
+    this.flushIndexedDbUpdates();
+    this.resetPresence();
+  }
+
+  private resetPresence(): void {
+    if (this.presenceTimer) clearTimeout(this.presenceTimer);
+    this.presenceTimer = null;
+    this.pendingDrag = undefined;
+    this.pendingCursor = this.pendingDragCursor = undefined;
+    this.cursor = this.dragPreview = null;
+    this.supportsLive = this.live = this.congested = this.supportsLiveBatch = false;
+    const peers = [...this.awareness.getStates().keys()].filter(id => id !== this.doc.clientID);
+    awarenessProtocol.removeAwarenessStates(this.awareness, peers, REMOTE_ORIGIN);
+  }
+
+  resumeFromPageCache(): void {
+    if (this.destroyed || !this.suspended) return;
+    this.suspended = false;
+    this.publishLocalAwareness();
+    if (this.transportMode === 'websocket') this.startWebSocketTransport();
+    else void this.unlockLocal();
   }
 
   destroy(): void {

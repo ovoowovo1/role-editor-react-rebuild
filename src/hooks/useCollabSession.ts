@@ -156,6 +156,7 @@ export function useCollabSession({
 
   const transformSequence = useRef(0);
   const activeTransform = useRef<{
+    cancelled?: boolean;
     preview: DragPreview | null;
     before: DecorationTransformTarget[];
     draft: TransformDraft;
@@ -187,8 +188,9 @@ export function useCollabSession({
     const engine = engineRef.current;
     if (!engine?.canEdit()) return false;
     const before = engine.committedRole();
-    const after = commit ? applyTransformDraft(before, session.draft) : before;
-    const changed = commit && engine.applyLocalDiff(before, after);
+    const shouldCommit = commit && !session.cancelled;
+    const after = shouldCommit ? applyTransformDraft(before, session.draft) : before;
+    const changed = shouldCommit && engine.applyLocalDiff(before, after);
     engine.setLocalTransformPreview(null);
     setRoleDirect(after);
     motion.draw?.(true);
@@ -201,7 +203,7 @@ export function useCollabSession({
       isActive: () => engineRef.current?.canEdit() ?? false,
       commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
       previewTransform: (before, after) => {
-        if (!engineRef.current?.canEdit()) return;
+        if (!engineRef.current?.canEdit() || activeTransform.current?.cancelled) return;
         const draft = createTransformDraft(before, after);
         if (!activeTransform.current && !draft.size) return;
         activeTransform.current ??= { preview: null, before, draft };
@@ -292,8 +294,19 @@ export function useCollabSession({
               setStatus(errorMessage);
             }
           },
-          onRemoteRoleChange: (nextRole) => {
+          onRemoteRoleChange: (nextRole, replaced) => {
             const session = activeTransform.current;
+            if (session && (replaced || session.cancelled)) {
+              // Consume the pending release without applying an old draft to
+              // matching layer IDs in a different document.
+              session.cancelled = true;
+              session.preview = null;
+              session.draft = new Map();
+              motion.localTransformIds = undefined;
+              engineRef.current?.setLocalTransformPreview(null);
+              setRoleDirect(nextRole);
+              return;
+            }
             if (!session) {
               setRoleDirect(nextRole);
               return;
@@ -443,17 +456,26 @@ export function useCollabSession({
     });
   }, [connectEngine]);
 
-  // Cleanup on unmount and hard tab close (pagehide / beforeunload) so peers never see ghost cursors
+  // Navigation can still be cancelled at beforeunload. Only pagehide means
+  // the page actually left, and a cached page can later resume in place.
   useEffect(() => {
-    const handleUnload = () => {
+    const handleUnload = (event: PageTransitionEvent) => {
+      engineRef.current?.checkpointForReload();
+      if (event.persisted) {
+        engineRef.current?.suspendForPageCache();
+        return;
+      }
       engineRef.current?.destroy();
       engineRef.current = null;
     };
+    const handleShow = (event: PageTransitionEvent) => {
+      if (event.persisted) engineRef.current?.resumeFromPageCache();
+    };
     window.addEventListener('pagehide', handleUnload);
-    window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pageshow', handleShow);
     return () => {
       window.removeEventListener('pagehide', handleUnload);
-      window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pageshow', handleShow);
       teardownEngine();
     };
   }, [teardownEngine]);

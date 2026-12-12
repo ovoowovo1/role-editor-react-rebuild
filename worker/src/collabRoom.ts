@@ -416,7 +416,6 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       const doc = this.ensureDocLoaded();
       const decoder = decoding.createDecoder(payload);
       const replyEncoder = encoding.createEncoder();
-      const messageType = decoding.peekVarUint(decoder);
 
       // Persist incoming Yjs update BEFORE broadcasting (persist-first rule).
       const onUpdate = (update: Uint8Array, origin: unknown) => {
@@ -430,16 +429,23 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
 
       doc.on('update', onUpdate);
       try {
-        syncProtocol.readSyncMessage(decoder, replyEncoder, doc, ws);
+        // y-protocols otherwise logs and swallows errors from update listeners.
+        syncProtocol.readSyncMessage(decoder, replyEncoder, doc, ws, error => { throw error; });
+      } catch (error) {
+        // Applying an update advances Yjs clocks before the SQL insert. Never
+        // acknowledge or compact those clocks after a failed write. Reload from
+        // durable state on the next exchange so the sender can replay its diff.
+        this.doc = null;
+        doc.destroy();
+        console.error('Collaboration sync failed', error);
+        ws.close(1011, 'Room sync failed');
+        return;
       } finally {
         doc.off('update', onUpdate);
       }
 
       if (encoding.length(replyEncoder) > 0) {
         ws.send(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(replyEncoder)));
-      }
-      if (messageType === syncProtocol.messageYjsSyncStep1) {
-        // Also ensure our step 1 was sent if needed (already sent on auth-ok).
       }
       return;
     }

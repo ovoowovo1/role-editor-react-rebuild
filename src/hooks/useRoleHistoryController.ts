@@ -98,6 +98,7 @@ export function useRoleHistoryController({
   } = usePendingTransformHistory({
     role,
     roleRef,
+    isCollaborating: collabBridge?.isActive,
     selectedIdsRef,
     recordRoleHistoryEntry,
     restoreSelection

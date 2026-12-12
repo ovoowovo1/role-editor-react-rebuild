@@ -74,11 +74,8 @@ export async function loadCollabRoomState(
     readUpdates(store, roomId, setResult);
   });
   if (updates.length < 2) return updates[0] ?? null;
-  try {
-    return await merge(updates);
-  } catch {
-    return null;
-  }
+  // Only an absent cache is empty. A failed merge may contain unsynced edits.
+  return merge(updates);
 }
 
 export function saveCollabRoomState(roomId: string, state: Uint8Array): Promise<void> {

@@ -23,14 +23,11 @@ export function useEditorState() {
   const [insertDraftSettings, setInsertDraftSettingsState] = useState<InsertDraftSettings>(DEFAULT_INSERT_SETTINGS);
 
   useEffect(() => {
-    roleRef.current = role;
-  }, [role]);
-
-  useEffect(() => {
     collapsedGroupIdsRef.current = collapsedGroupIds;
   }, [collapsedGroupIds]);
 
   const setRoleDirect = useCallback((nextRole: RoleDocument) => {
+    // A passive effect from an earlier render must not roll this reference back.
     roleRef.current = nextRole;
     setRoleState(nextRole);
   }, []);
