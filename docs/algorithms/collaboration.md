@@ -12,8 +12,8 @@
 
 | 元件 | 輸入 | 輸出 |
 | --- | --- | --- |
-| `CollabSessionEngine` | `roomId`、`transportMode`（`'websocket'` 或 `'local'`）、profile、token/password、`fallbackRole` | callbacks：`onStatusChange`、`onRemoteRoleChange(role)`、`onPeersChange`、`onMotion`；方法 `applyLocalDiff(before, after)`、`undo/redo` 等 |
-| `roleYjsSchema` | `RoleDocument` 差異 | Y.Doc 的 `meta` / `decorations` / `groups` 三個 root map 變更；反向 `yDocToRoleDocument` |
+| `CollabSessionEngine` | `roomId`、`transportMode`（`'websocket'` 或 `'local'`）、profile、token/password、`fallbackRole` | callbacks：`onStatusChange`、`onRemoteRoleChange(role, replaced?)`、`onPeersChange`、`onMotion`；方法 `applyLocalDiff(before, after)`、`undo/redo` 等 |
+| `roleYjsSchema` | `RoleDocument` 差異或整份替換 | 讀寫作用中的 `meta` / `decorations` / `groups` maps；整份替換以 `roleImports` 保存版本；反向 `yDocToRoleDocument` |
 | `CollabRoomDurableObject` | WebSocket 二進位幀 `[type, ...payload]` | 對其他已認證 peer 的轉播；SQLite 中的 snapshot + updates |
 | `createLiveMotionRelay` | 各 socket 的 motion 幀 | 16 ms 視窗內合併後的幀（可再打包為 batch） |
 
@@ -95,25 +95,27 @@ flowchart TD
 
 ## 對應檔案
 
-- 客戶端 session：[collabSession.ts](file:///d:/code/role-editor-react-rebuild/src/lib/collab/collabSession.ts#L255-L910)
-  - 連線／重連：[L416-L516](file:///d:/code/role-editor-react-rebuild/src/lib/collab/collabSession.ts#L416-L516)
-  - 收幀分派：[L543-L636](file:///d:/code/role-editor-react-rebuild/src/lib/collab/collabSession.ts#L543-L636)
-  - awareness 與 peers 合併：[L676-L736](file:///d:/code/role-editor-react-rebuild/src/lib/collab/collabSession.ts#L676-L736)
-  - presence 節流／送出：[L827-L890](file:///d:/code/role-editor-react-rebuild/src/lib/collab/collabSession.ts#L827-L890)
-- Y.Doc 結構與 diff：[roleYjsSchema.ts](file:///d:/code/role-editor-react-rebuild/src/lib/collab/roleYjsSchema.ts#L18-L53)（roots）、[投影 L225-L272](file:///d:/code/role-editor-react-rebuild/src/lib/collab/roleYjsSchema.ts#L225-L272)、[LIS L352-L448](file:///d:/code/role-editor-react-rebuild/src/lib/collab/roleYjsSchema.ts#L352-L448)、[applyRoleDiffToYDoc L476-L682](file:///d:/code/role-editor-react-rebuild/src/lib/collab/roleYjsSchema.ts#L476-L682)
-- Durable Object：[collabRoom.ts](file:///d:/code/role-editor-react-rebuild/worker/src/collabRoom.ts#L93-L494)（認證 [L356-L390](file:///d:/code/role-editor-react-rebuild/worker/src/collabRoom.ts#L356-L390)；sync [L414-L445](file:///d:/code/role-editor-react-rebuild/worker/src/collabRoom.ts#L414-L445)）
-- 協定／密碼工具：[collabProtocol.ts](file:///d:/code/role-editor-react-rebuild/worker/src/collabProtocol.ts#L1-L151)
-- Motion 合併：[liveMotionRelay.ts](file:///d:/code/role-editor-react-rebuild/worker/src/liveMotionRelay.ts#L10-L57)
+- 客戶端 session：[collabSession.ts](../../src/lib/collab/collabSession.ts#L251-L1076)
+  - 連線／重連：[L416-L584](../../src/lib/collab/collabSession.ts#L416-L584)
+  - 收幀分派：[L611-L742](../../src/lib/collab/collabSession.ts#L611-L742)
+  - awareness 與 peers 合併：[L743-L820](../../src/lib/collab/collabSession.ts#L743-L820)
+  - presence 節流／送出：[L931-L1019](../../src/lib/collab/collabSession.ts#L931-L1019)
+- Y.Doc 結構與 diff：[roleYjsSchema.ts](../../src/lib/collab/roleYjsSchema.ts#L18-L103)（roots 與 import 版本）、[投影 L347-L439](../../src/lib/collab/roleYjsSchema.ts#L347-L439)、[LIS L530-L649](../../src/lib/collab/roleYjsSchema.ts#L530-L649)、[applyRoleDiffToYDoc L682-L966](../../src/lib/collab/roleYjsSchema.ts#L682-L966)
+- Durable Object：[collabRoom.ts](../../worker/src/collabRoom.ts#L93-L500)（認證 [L356-L390](../../worker/src/collabRoom.ts#L356-L390)；sync [L414-L445](../../worker/src/collabRoom.ts#L414-L445)）
+- 協定／密碼工具：[collabProtocol.ts](../../worker/src/collabProtocol.ts#L1-L151)
+- Motion 合併：[liveMotionRelay.ts](../../worker/src/liveMotionRelay.ts#L10-L57)
 
 ## Y.Doc 結構
 
 | Root | 內容 |
 | --- | --- |
-| `meta`（Y.Map） | `schemaVersion`（存在即視為已初始化，`isYDocInitialized`）、`name`、`camp`、`gender`、`positionRange`、`updatedAt`、`part.<tab>` / `partFrame.<tab>` / `partScale.<tab>`（tab = head/hand/foot/cape）、`headLayer`（子 Y.Map，含 `orderKey`） |
+| `meta`（Y.Map） | 初始文件／舊文件的作用中 metadata；包含 `schemaVersion`（存在即視為已初始化）、`name`、`camp`、`gender`、`positionRange`、`updatedAt`、`part.<tab>` / `partFrame.<tab>` / `partScale.<tab>`（tab = head/hand/foot/cape）、`headLayer`（子 Y.Map，含 `orderKey`） |
 | `decorations`（Y.Map<Y.Map>） | key 為 decoration id；欄位 `code, assetId, name, x, y, scaleX, scaleY, rotation, visible, opacity, orderKey` |
 | `groups`（Y.Map<Y.Map>） | `name, visible, orderKey`，`members` 為 Y.Map（key 由 `memberKey` 產生，value 為成員 orderKey） |
+| `roleImports`（Y.Array） | 整份角色替換時新增的版本序列項目；每個項目含 `importId` 與自己的 `meta` / `decorations` / `groups` maps。`getRoleYRoots` 會選出目前作用中的版本。 |
+| `roleImportAuthors`（Y.Map） | 以 `importId` 為 key 的可撤銷啟用標記；標記存在時該替換版本可見，撤銷標記會讓讀取退回前一個有效版本。 |
 
-頭部圖層以 `HEAD_LAYER_ID` 參與排序，但存在 `meta.headLayer` 而不在 `decorations`。UndoManager 追蹤這三個 root，只追蹤 origin `local-editor`，`captureTimeout: 0`。
+頭部圖層以 `HEAD_LAYER_ID` 參與排序，但存在作用中 `meta.headLayer` 而不在 `decorations`。`createRoleUndoManager` 的 scope 是整個 `Y.Doc`（包含替換版本與啟用標記），只追蹤 origin `local-editor`，`captureTimeout: 0`。
 
 ## 陣列與常見陷阱
 
@@ -121,7 +123,7 @@ flowchart TD
 - **先持久化再廣播**：伺服器在 `onUpdate`（僅 `origin === ws`）中先 `persistUpdate` 才 `broadcastToOthers`。改動順序會讓崩潰後遺失已廣播的 update。
 - **併發刪除不復活**：快速路徑中若 `decoMap.get(id)` 不是 `Y.Map`（已被刪），會跳過而不重建，避免 stale transform 復活圖層。完整 diff 路徑則會為「before 沒有或 entry 缺失」的項目重新建立 entry。
 - **整份快取要失效**：投影快取只處理 decoration 欄位變動；`orderKey` 變更、未知 map 或非 decoration 變更一律整份重建。新增 Y 結構時要確認 `observe` 能判斷。
-- **`replaceYDocFromRole` 對每個 decoration 都新建 Y.Map**（覆蓋同 id 的舊 map），會丟失該 entry 上併發的細粒度編輯；僅用於初始化與整份取代，一般編輯請用 `applyRoleDiffToYDoc`。
+- **整份替換使用版本序列**：`replaceYDocFromRole` 在已初始化文件中會建立新的 `roleImports` 項目，並為每個 decoration 建立新的 Y.Map。這讓整份文件替換可作為單一可撤銷版本；舊版本保留供 undo/併發合併使用。它會丟失舊 entry 上的細粒度狀態，因此一般編輯仍應使用 `applyRoleDiffToYDoc`。
 - **本機模式（`local`）**：以 `BroadcastChannel('tw-collab:<roomId>')` 同步，密碼僅以 `SHA-256(roomId:password)` 存在 localStorage（非伺服器等級保護），無法驗證 meta 時一律拒絕。
 - **認證與 token**：`auth-required` 只有在客戶端尚無 token/password 時才轉為 UI 狀態；`auth-error` 會清掉 token 與 password。`submitPassword` 成功後清除明文 password、保留 token。
 - **live 模式需全員支援**：`live` 只有在所有已知 peer 的 awareness 都有 `live === 1` 時為真；否則 cursor / dragPreview 退回 awareness 路徑，並在 `publishLocalAwareness` 中帶出。收到 `MSG_LIVE` 時若對方 awareness 同時有 `cursor` 欄位則忽略。

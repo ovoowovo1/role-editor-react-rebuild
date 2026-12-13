@@ -1,6 +1,6 @@
 # 自動拼貼演算法（Auto-Create Collage）
 
-本文件說明 `auto-create-twrole` 模組如何將目標影像分解並逼近為一組裝飾圖層（`DecorationLayer[]`）。空間索引（`TileSpatialIndex`）、二元遮罩積分圖（`BinaryMaskIndex`）與局部色彩動差索引（`TargetMomentIndex`）的內部結構已獨立記錄於 [spatial-index.md](file:///d:/code/role-editor-react-rebuild/docs/algorithms/spatial-index.md)，本文僅描述拼貼主流程與引擎實作。
+本文件說明 `auto-create-twrole` 模組如何將目標影像分解並逼近為一組裝飾圖層（`DecorationLayer[]`）。空間索引（`TileSpatialIndex`）、二元遮罩積分圖（`BinaryMaskIndex`）與局部色彩動差索引（`TargetMomentIndex`）的內部結構已獨立記錄於 [spatial-index.md](spatial-index.md)，本文僅描述拼貼主流程與引擎實作。
 
 ---
 
@@ -130,7 +130,7 @@ flowchart TD
 ### 3. 來源素材評分與經驗記憶（`sourceChoiceScores`）
 - **色彩與紋理相似度**：
   $$\text{base} = \exp\left(-\frac{\|\text{meanRgb} - \text{targetColor}\|^2}{2 \sigma_c^2}\right)$$
-  當目標局部標準差 `complexity` 較高時，混入標準差高斯核 $\exp\left(-\frac{\|\text{stdRgb} - \text{targetStd}\|^2}{2 \sigma_s^2}\right)$，權重由 `gradientStdWeight` 與 `complexity / (3 * gradientComplexityThreshold)` 決定。
+  當目標局部標準差 `complexity` 較高時，混入標準差高斯核 $\exp\left(-\frac{\|\text{stdRgb} - \text{targetStd}\|^2}{2 \sigma_s^2}\right)$。來源評分的混合係數為 $\text{mix} = \operatorname{clamp}(\text{complexity} / (3 \cdot \text{DEFAULT\_GRADIENT\_COMPLEXITY\_THRESHOLD}), 0, 1)$，標準差權重為 $\operatorname{clamp}(\text{gradientStdWeight} \cdot \text{mix}, 0, 1)$；這裡使用固定預設常數（目前為 `18`），不是設定值 `gradientComplexityThreshold`。後者仍用於判斷候選是否走漸層尺寸策略。
 - **加權與記憶乘數**：
   $$\text{score}_i = \max\left(10^{-9},\ \text{base} \times \big(0.7 + 0.6 \min(1, 2 \cdot \text{alphaRatio})\big) \times \text{memoryMultiplier}\right)$$
   其中 `ExperienceMemory` 將 RGB 量化為每通道 4-bit（共 $16^3$ 個 bin），將全域 `source_stats` 與 `(source, colorBin)` 的 `color_stats` 各自透過接受率與 $\tanh$ 平均增益映射至 `[0.35, 2.75]` 後相乘。
@@ -151,20 +151,20 @@ flowchart TD
 ## 對應檔案
 
 ### TypeScript 模組
-- 執行排程與生命週期：[runner.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/runner.ts#L91-L462)
-- 目標與來源資料前處理：[sourcePipeline.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/sourcePipeline.ts#L77-L354)
-- 候選生成、來源評分與座標正規化：[candidateSearch.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/candidateSearch.ts#L24-L360)
-- Alpha 內縮遮罩與兩段式包容檢查：[containment.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/containment.ts#L17-L191)
-- Canvas2D 變換光柵化與 LRU 快取：[variantCache.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/variantCache.ts#L25-L240)
-- TS 拼貼核心引擎：[collageEngine.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/collageEngine.ts#L68-L1153)
-- WASM 橋接與記憶體管理：[wasmCollageEngine.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/wasmCollageEngine.ts#L91-L753)
-- 常數與預設參數定義：[contracts.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/auto-create-twrole/contracts.ts#L4-L109)
-- 空間索引與積分圖文件：[spatial-index.md](file:///d:/code/role-editor-react-rebuild/docs/algorithms/spatial-index.md)
+- 執行排程與生命週期：[runner.ts](../../src/lib/conversion/auto-create-twrole/runner.ts#L80-L462)
+- 目標與來源資料前處理：[sourcePipeline.ts](../../src/lib/conversion/auto-create-twrole/sourcePipeline.ts#L25-L354)
+- 候選生成、來源評分與座標正規化：[candidateSearch.ts](../../src/lib/conversion/auto-create-twrole/candidateSearch.ts#L19-L360)
+- Alpha 內縮遮罩與兩段式包容檢查：[containment.ts](../../src/lib/conversion/auto-create-twrole/containment.ts#L17-L191)
+- Canvas2D 變換光柵化與 LRU 快取：[variantCache.ts](../../src/lib/conversion/auto-create-twrole/variantCache.ts#L25-L240)
+- TS 拼貼核心引擎：[collageEngine.ts](../../src/lib/conversion/auto-create-twrole/collageEngine.ts#L68-L1153)
+- WASM 橋接與記憶體管理：[wasmCollageEngine.ts](../../src/lib/conversion/auto-create-twrole/wasmCollageEngine.ts#L91-L753)
+- 常數與預設參數定義：[contracts.ts](../../src/lib/conversion/auto-create-twrole/contracts.ts#L4-L109)
+- 空間索引與積分圖文件：[spatial-index.md](spatial-index.md)
 
 ### Rust / WASM 模組
-- WASM 拼貼核心引擎與 SIMD128 評估：[collage.rs](file:///d:/code/role-editor-react-rebuild/crates/auto-create-wasm/src/collage.rs#L197-L1479)
-- 數值索引、誤差場與空間雜湊：[numeric.rs](file:///d:/code/role-editor-react-rebuild/crates/auto-create-wasm/src/numeric.rs#L25-L495)
-- Mipmap 金字塔、雙線性光柵化與 LRU 快取：[variant_cache.rs](file:///d:/code/role-editor-react-rebuild/crates/auto-create-wasm/src/variant_cache.rs#L11-L443)
+- WASM 拼貼核心引擎與 SIMD128 評估：[collage.rs](../../crates/auto-create-wasm/src/collage.rs#L197-L1479)
+- 數值索引、誤差場與空間雜湊：[numeric.rs](../../crates/auto-create-wasm/src/numeric.rs#L25-L495)
+- Mipmap 金字塔、雙線性光柵化與 LRU 快取：[variant_cache.rs](../../crates/auto-create-wasm/src/variant_cache.rs#L11-L443)
 
 ---
 
