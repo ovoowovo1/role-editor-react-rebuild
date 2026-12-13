@@ -50,8 +50,3 @@ export function normalizeImportedRole(raw: unknown): ImportResult {
 export function parseRoleBytes(bytes: Uint8Array): ImportResult {
   return normalizeImportedRole(decodeRolePayload(bytes));
 }
-
-export async function parseRoleFile(file: File): Promise<ImportResult> {
-  const buffer = await file.arrayBuffer();
-  return parseRoleBytes(new Uint8Array(buffer));
-}

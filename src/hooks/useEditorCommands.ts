@@ -1,8 +1,9 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { camps, createDefaultRole } from '../mock/options';
 import type { RoleCollabBridge } from '../types/collab';
 import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import { useRoleClipboardCommands } from './useRoleClipboardCommands';
 import { useRoleDecorationCommands } from './useRoleDecorationCommands';
@@ -37,14 +38,12 @@ export function useEditorCommands({
   insertDraftSettings: InsertDraftSettings;
   setSelectedTab: Dispatch<SetStateAction<PartTab>>;
 }) {
-  const selection = useRoleSelection({ role, roleRef });
+  const activeRoleTxRef = useRef<ActiveRoleTransaction | null>(null);
+  const selection = useRoleSelection({ role, roleRef, activeRoleTxRef });
   const {
     selectedLayerIds,
     setSelectedLayerIds,
     selectedIdsRef,
-    transientBeforeRef,
-    transientTransformBeforeRef,
-    transientSelectionBeforeRef,
     selectedDecorationIds,
     stableSelectedIds,
     stableSelectedDecorations,
@@ -67,9 +66,7 @@ export function useEditorCommands({
     stableSelectedIds,
     selectedIdsRef,
     setSelectedLayerIds,
-    transientBeforeRef,
-    transientTransformBeforeRef,
-    transientSelectionBeforeRef,
+    activeRoleTxRef,
     restoreSelection
   });
 
@@ -77,15 +74,17 @@ export function useEditorCommands({
     canUndo,
     canRedo,
     commitRole,
-    commitRoleUpdate,
-    commitRoleUpdatePreservingSelection,
-    applySilentRoleUpdate,
+    commitRolePreservingSelection,
+    commitDirectTranslate,
+    commitDirectDecorationPatch,
+    commitDirectVisibility,
+    commitDirectToggleVisibility,
     applySilentTransformUpdate,
     updateBaseRoleAppearance,
     updateGroupRole,
     importRole,
-    recordRoleHistoryEntry,
     withTransformHistory,
+    restoreHistorySelection,
     applyUndoEntry,
     applyRedoEntry,
     undo,
@@ -99,21 +98,20 @@ export function useEditorCommands({
   const decorationCommands = useRoleDecorationCommands({
     role,
     roleRef,
-    transientTransformBeforeRef,
+    activeRoleTxRef,
     insertDraftSettings,
     selectedDecorationIds,
     stableSelectedIds,
     baseSelectedDecorations,
     selectedIdsRef,
     commitRole,
-    commitRoleUpdate,
-    recordRoleHistoryEntry,
-    restoreSelection,
-    applySilentRoleUpdate,
+    commitDirectTranslate,
+    commitDirectDecorationPatch,
+    commitDirectVisibility,
+    commitDirectToggleVisibility,
     applySilentTransformUpdate,
     updateBaseRoleAppearance,
-    withTransformHistory,
-    setRoleDirect
+    withTransformHistory
   });
 
   const clipboardCommands = useRoleClipboardCommands({
@@ -130,7 +128,7 @@ export function useEditorCommands({
     roleRef,
     selectedLayerIds,
     commitRole,
-    commitRoleUpdatePreservingSelection,
+    commitRolePreservingSelection,
     updateGroupRole,
     toggleGroupCollapsed
   });
@@ -141,7 +139,7 @@ export function useEditorCommands({
     selectedDecorationIds,
     selectedLayerIds,
     commitRole,
-    commitRoleUpdatePreservingSelection
+    commitRolePreservingSelection
   });
 
   const mergeCommands = useRoleMergeCommands({
@@ -179,6 +177,7 @@ export function useEditorCommands({
     cancelTransient,
     applyUndoEntry,
     applyRedoEntry,
+    restoreHistorySelection,
     undo,
     redo,
     clearRedo,

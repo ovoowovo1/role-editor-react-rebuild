@@ -7,6 +7,8 @@
 | 模組 | 目的 |
 | --- | --- |
 | editorRoleHistoryPatch | 只記錄 `RoleDocument` 前後差異（而非整份快照），供 undo/redo 雙向套用 |
+| roleTransactionDraft | 受控交易寫入器：以原生 CoW 結構共享直接 O(k) 產出雙向 `RoleHistoryPatch`（複雜結構操作保留 diff fallback） |
+| historyDispatcher | 統一單人／協作／跨 domain `composite` 的 Undo/Redo 分派與選取還原 |
 | groupTree | 群組（可巢狀）的索引、後代圖層展開、環偵測、群組正規化 |
 | layerOrdering | 維護 `layerOrder`（含 head 的總順序）與 `decorations` 陣列的一致性 |
 | editorGroupTransformCommands | 多選圖層視為群組時的縮放/比例/位置/旋轉/翻轉邊界與變換計算 |

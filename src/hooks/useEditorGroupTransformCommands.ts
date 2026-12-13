@@ -1,4 +1,4 @@
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import { useCallback, type MutableRefObject } from 'react';
 import type { RoleDocument, TransformValues } from '../types/role';
 import type {
@@ -27,7 +27,7 @@ type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: bo
 export function useEditorGroupTransformCommands({
   role,
   roleRef,
-  transientTransformBeforeRef,
+  activeRoleTxRef,
   selectedDecorationIds,
   updateRole,
   groupTransformRef,
@@ -37,7 +37,7 @@ export function useEditorGroupTransformCommands({
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
-  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
+  activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
   selectedDecorationIds: string[];
   updateRole: UpdateRole;
   groupTransformRef: MutableRefObject<DecoGroupParentTransform>;
@@ -60,7 +60,7 @@ export function useEditorGroupTransformCommands({
           patch.rotate === undefined && patch.scale === undefined && patch.ratio === undefined;
         if (positionOnly) {
           // A shared offset preserves each item's dimensions and avoids rounding through the group matrix.
-          const baseline = transientTransformBeforeRef.current;
+          const baseline = activeRoleTxRef.current?.transformTargetsBefore ?? null;
           const origin = baseline?.find(item => item.id === first.id);
           const origins = origin && baseline ? new Map(baseline.map(item => [item.id, item])) : undefined;
           const { dx, dy } = groupTranslationForPatch(
@@ -95,7 +95,7 @@ export function useEditorGroupTransformCommands({
 
       updateRole((current) => applySingleTransformPatchToSelectedRole(current, selectedDecorationIds, patch), commit);
     },
-    [ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, selectedDecorationIds, setCurrentGroupTransform, transientTransformBeforeRef, updateRole]
+    [activeRoleTxRef, ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, selectedDecorationIds, setCurrentGroupTransform, updateRole]
   );
 
   const nudgeSelected = useCallback(

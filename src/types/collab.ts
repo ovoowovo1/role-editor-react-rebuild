@@ -1,5 +1,12 @@
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import type { DecorationTransformTarget, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
 import type { RoleDocument } from './role';
+
+export type CollabHistoryStepStatus = 'applied' | 'missing' | 'empty';
+export type CollabHistorySyncAction = 'clear' | 'clear-redo' | 'reconcile';
+export interface CollabHistorySyncPayload {
+  past: ReadonlySet<string>;
+  future: ReadonlySet<string>;
+}
 
 export type CollabConnectionStatus =
   | 'disconnected'
@@ -56,13 +63,16 @@ export interface CollabRoomState {
 
 export interface RoleCollabBridge {
   isActive(): boolean;
-  commitDiff(before: RoleDocument, after: RoleDocument): boolean;
+  commitPatch?(before: RoleDocument, after: RoleDocument, patch: RoleHistoryPatch, txId?: string): boolean;
+  commitDiff(before: RoleDocument, after: RoleDocument, txId?: string): boolean;
   previewTransform?(before: DecorationTransformTarget[], after: DecorationTransformTarget[]): void;
-  finishTransformPreview?(commit: boolean): boolean | undefined;
+  finishTransformPreview?(commit: boolean, txId?: string): boolean | undefined;
   committedTransformRole?(): RoleDocument | undefined;
-  replaceDocument(role: RoleDocument): void;
-  undo(): boolean;
-  redo(): boolean;
+  committedRole?(): RoleDocument | undefined;
+  replaceDocument(role: RoleDocument, txId?: string): void;
+  undo(txId?: string): CollabHistoryStepStatus;
+  redo(txId?: string): CollabHistoryStepStatus;
+  syncHistoryState?(action: CollabHistorySyncAction, liveRoleCrdtTxIds?: CollabHistorySyncPayload): void;
 }
 
 export interface CreateRoomOptions {

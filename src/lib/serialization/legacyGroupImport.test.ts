@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import type { ImportResult } from '../../types/role';
-import { applyLegacyPayloadMetadata, getLegacyCampGender } from './legacyGroupImport';
+import { applyLegacyPayloadMetadata, getLegacyCampGender } from './legacyImportMetadata';
 import { normalizeImportedRole } from './roleSerializationImport';
 
 function importResult(): ImportResult {

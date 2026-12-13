@@ -182,6 +182,13 @@ export function useReferenceImageLayers({
     });
   }, [globalHistory]);
 
+  const cancelTransform = useCallback(() => {
+    const before = transientRef.current;
+    transientRef.current = null;
+    if (!before) return;
+    applySnapshot(before);
+  }, [applySnapshot]);
+
   const removeImage = useCallback((id: string) => {
     const nextImages = currentRef.current.images.filter((image) => image.id !== id);
     if (nextImages.length === currentRef.current.images.length) return;
@@ -241,6 +248,7 @@ export function useReferenceImageLayers({
     updateImage,
     beginTransform,
     commitTransform,
+    cancelTransform,
     removeImage,
     toggleImageVisibility,
     clear,

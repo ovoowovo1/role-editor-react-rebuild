@@ -1,8 +1,7 @@
-import type { DecorationGroup, RoleDocument } from '../../types/role';
-import { createId } from '../math';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
+import { rememberDecorationTransforms } from './decorationEdits';
 import { syncGroups, touch } from './editorRoleUtils';
 import {
-  cloneGroup,
   descendantLayerIdsForGroup,
   descendantLayerIdsFromIndex,
   directParentGroup,
@@ -42,52 +41,8 @@ export function ungroupedSelectedIds(role: RoleDocument, selectedIds: string[]):
   return role.decorations.filter((item) => selected.has(item.id) && !groupMap.has(item.id)).map((item) => item.id);
 }
 
-/** Early-exit version: stops scanning after finding 2 ungrouped items. */
-export function hasUngroupedSelected(role: RoleDocument, selectedIds: string[]): boolean {
-  if (selectedIds.length < 2) return false;
-  const groupMap = makeGroupMap(role.groups ?? []);
-  const selected = new Set(selectedIds);
-  let found = 0;
-  for (const item of role.decorations) {
-    if (selected.has(item.id) && !groupMap.has(item.id)) {
-      if (++found >= 2) return true;
-    }
-  }
-  return false;
-}
-
-export function createGroupFromSelection(current: RoleDocument, selectedIds: string[]): void {
-  const itemIds = ungroupedSelectedIds(current, selectedIds);
-  if (itemIds.length < 2) return;
-  const nextIndex = (current.groups ?? []).length + 1;
-  current.groups = [
-    ...(current.groups ?? []),
-    {
-      id: createId('group'),
-      name: `Group ${nextIndex}`,
-      members: itemIds.map((id) => ({ type: 'layer', id })),
-      visible: true
-    }
-  ];
-}
-
-export function renameGroupInRole(current: RoleDocument, groupId: string, name: string): void {
-  const trimmed = name.trim();
-  if (!trimmed) return;
-  current.groups = (current.groups ?? []).map((group) =>
-    group.id === groupId ? { ...group, name: trimmed } : group
-  );
-}
-
 export type GroupMetadataUpdate =
   | { type: 'rename'; groupId: string; name: string };
-
-/** Preserve group normalization without cloning untouched layers. */
-export function applyGroupMetadataUpdate(role: RoleDocument, update: GroupMetadataUpdate): RoleDocument {
-  const draft = { ...role, groups: (role.groups ?? []).map(cloneGroup) };
-  renameGroupInRole(draft, update.groupId, update.name);
-  return syncGroups(touch(draft));
-}
 
 export type GroupRoleUpdate = GroupMetadataUpdate | { type: 'set-visibility'; groupId: string; visible: boolean };
 
@@ -122,7 +77,20 @@ export function applyGroupVisibilityToDraft(
   }
 
   draft.groups = groups.map((item) => (groupIds.has(item.id) && item.visible !== visible ? { ...item, visible } : item));
-  draft.decorations = draft.decorations.map((item) => (layerIds.has(item.id) && item.visible !== visible ? { ...item, visible } : item));
+  let nextDecorations: DecorationLayer[] | undefined;
+  const changedIndices: number[] = [];
+  for (let index = 0; index < draft.decorations.length; index += 1) {
+    const item = draft.decorations[index];
+    if (layerIds.has(item.id) && item.visible !== visible) {
+      nextDecorations ??= draft.decorations.slice();
+      nextDecorations[index] = { ...item, visible };
+      changedIndices.push(index);
+    }
+  }
+  if (nextDecorations) {
+    rememberDecorationTransforms(draft.decorations, nextDecorations, changedIndices);
+    draft.decorations = nextDecorations;
+  }
   return layerIds;
 }
 
@@ -131,18 +99,19 @@ export function setGroupVisibleInRole(current: RoleDocument, groupId: string, vi
 }
 
 export function applyBaseGroupVisibilityUpdate(role: RoleDocument, groupId: string, visible: boolean): RoleDocument {
-  const draft = { ...role, groups: (role.groups ?? []).map(cloneGroup) };
+  const draft: RoleDocument = { ...role };
   setGroupVisibleInRole(draft, groupId, visible);
   return syncGroups(touch(draft));
 }
 
-export function ungroupInRole(current: RoleDocument, groupId: string): void {
-  const groups = current.groups ?? [];
+export function roleWithUngrouped(role: RoleDocument, groupId: string): RoleDocument {
+  const groups = role.groups ?? [];
   const group = groups.find((item) => item.id === groupId);
-  const itemIds = new Set(group ? descendantLayerIdsForGroup(groups, group.id) : []);
-  const groupMembers = group ? membersForGroup(group) : [];
-  const parent = group ? directParentGroup(groups, { type: 'group', id: groupId }) : undefined;
-  current.groups = groups
+  if (!group) return role;
+  const itemIds = new Set(descendantLayerIdsForGroup(groups, group.id));
+  const groupMembers = membersForGroup(group);
+  const parent = directParentGroup(groups, { type: 'group', id: groupId });
+  const nextGroups = groups
     .filter((item) => item.id !== groupId)
     .map((item) => {
       if (parent && item.id === parent.id) {
@@ -153,5 +122,24 @@ export function ungroupInRole(current: RoleDocument, groupId: string): void {
       }
       return item;
     });
-  current.decorations = current.decorations.map((item) => (itemIds.has(item.id) ? { ...item, visible: true } : item));
+  let nextDecorations: DecorationLayer[] | undefined;
+  const changedIndices: number[] = [];
+  for (let index = 0; index < role.decorations.length; index += 1) {
+    const item = role.decorations[index];
+    if (itemIds.has(item.id) && !item.visible) {
+      nextDecorations ??= role.decorations.slice();
+      nextDecorations[index] = { ...item, visible: true };
+      changedIndices.push(index);
+    }
+  }
+  if (nextDecorations) {
+    rememberDecorationTransforms(role.decorations, nextDecorations, changedIndices);
+  }
+  return syncGroups(
+    touch({
+      ...role,
+      groups: nextGroups,
+      decorations: nextDecorations ?? role.decorations
+    })
+  );
 }

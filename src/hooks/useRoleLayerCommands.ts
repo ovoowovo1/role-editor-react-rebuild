@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
-import { moveSelectedToBoundaryInRole } from '../lib/editor/editorDecorationMutations';
+import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
+import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
 import { reorderGroupWithoutUngrouping } from '../lib/editor/editorGroupReorder';
 import { reorderIncludingHead } from '../lib/editor/headLayerMutations';
@@ -12,7 +13,7 @@ interface UseRoleLayerCommandsOptions {
   selectedDecorationIds: string[];
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  commitRoleUpdatePreservingSelection(updater: (current: RoleDocument) => RoleDocument): void;
+  commitRolePreservingSelection(nextRole: RoleDocument): void;
 }
 
 export function useRoleLayerCommands({
@@ -21,7 +22,7 @@ export function useRoleLayerCommands({
   selectedDecorationIds,
   selectedLayerIds,
   commitRole,
-  commitRoleUpdatePreservingSelection
+  commitRolePreservingSelection
 }: UseRoleLayerCommandsOptions) {
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
@@ -58,12 +59,11 @@ export function useRoleLayerCommands({
   const moveSelectedToBoundary = useCallback(
     (boundary: 'top' | 'bottom') => {
       if (!selectedDecorationIds.length) return;
-      commitRoleUpdatePreservingSelection((current) => {
-        moveSelectedToBoundaryInRole(current, selectedDecorationIds, boundary);
-        return current;
-      });
+      const moved = roleWithMovedSelectedToBoundary(roleRef.current, selectedDecorationIds, boundary);
+      if (moved === roleRef.current) return;
+      commitRolePreservingSelection(syncGroups(touch(moved)));
     },
-    [commitRoleUpdatePreservingSelection, selectedDecorationIds]
+    [commitRolePreservingSelection, roleRef, selectedDecorationIds]
   );
 
   return {

@@ -37,11 +37,6 @@ function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
   });
 }
 
-export async function parseRoleFileInWorker(file: File): Promise<ImportResult> {
-  const buffer = await file.arrayBuffer();
-  return parseRoleBytesInWorker(new Uint8Array(buffer));
-}
-
 export async function parseRoleFileWithWorkerFallback(file: File): Promise<ImportResult> {
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);

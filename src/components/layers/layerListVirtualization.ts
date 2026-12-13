@@ -8,7 +8,6 @@ import type { LayerRowModel } from './layerListModels';
 export const ITEM_ROW_HEIGHT = 77;
 export const GROUP_ROW_HEIGHT = 60;
 export const SPACER_ROW_HEIGHT = 98;
-export const VIRTUAL_OVERSCAN_ROWS = 8;
 export const VIRTUAL_DRAG_OVERSCAN_ROWS = 20;
 
 export type VirtualLayerRow = LayerRowModel | {
@@ -222,20 +221,6 @@ export function virtualItemsInViewport(
   return virtualItemsInWindow(rows, geometry, updateVirtualWindow(undefined, geometry, scrollTop, viewportHeight, overscanRows));
 }
 
-/** Convenience wrapper for callers that do not need to cache row geometry. */
-export function buildVirtualItems(
-  rows: VirtualLayerRow[],
-  scrollTop: number,
-  viewportHeight: number,
-  overscanRows: number
-): VirtualLayout {
-  const geometry = buildVirtualGeometry(rows);
-  return {
-    ...geometry,
-    visibleItems: virtualItemsInViewport(rows, geometry, scrollTop, viewportHeight, overscanRows)
-  };
-}
-
 export function closestDraggableTarget(
   targets: DraggableTarget[],
   virtualY: number
@@ -257,10 +242,6 @@ export function closestDraggableTarget(
   return Math.abs(next.center - virtualY) < Math.abs(virtualY - previous.center)
     ? next
     : previous;
-}
-
-export function closestDraggableRowId(targets: DraggableTarget[], virtualY: number): string | null {
-  return closestDraggableTarget(targets, virtualY)?.rowId ?? null;
 }
 
 export function layerIdFromRowId(rowId: string): string | null {

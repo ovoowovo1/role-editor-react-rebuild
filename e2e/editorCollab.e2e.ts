@@ -1517,14 +1517,14 @@ async function observeStage(p: Page, legacy = false) {
     const body = (await response.text()).replace('app.render();', 'window.stageCalls=(window.stageCalls||0)+1; app.render();');
     await route.fulfill({ response, body });
   });
-  await p.route('**/layers/LayerListFixed.tsx*', async route => {
+  await p.route('**/layers/LayerList.tsx*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace('const [selectItemsOpen,', 'window.listCalls=(window.listCalls||0)+1; const [selectItemsOpen,');
     await route.fulfill({ response, body });
   });
   await p.route('**/collab/collabSession.ts*', async route => {
     const response = await route.fetch();
-    let body = (await response.text()).replace('this.publishLocalAwareness();', 'window.engine = this; this.publishLocalAwareness();');
+    let body = (await response.text()).replace('this.awareness = this.presence.awareness;', 'window.engine = this; this.awareness = this.presence.awareness;');
     if (legacy) body = body.replace(/control\.live\s*===\s*1/g, 'false');
     await route.fulfill({ response, body });
   });

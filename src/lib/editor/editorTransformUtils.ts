@@ -30,36 +30,20 @@ export function transformValuesFromSingleDeco(deco: DecorationLayer): TransformV
 }
 
 export function cloneHistoryEntry(entry: RoleHistoryEntry): RoleHistoryEntry {
-  if (entry.kind === 'patch') {
-    // Patches own immutable scalar/typed-array data. Selection arrays are
-    // treated as immutable by the selection hook and can be shared between
-    // entries; the old full RoleDocument is intentionally not copied.
-    if (entry.selectionIds === undefined && entry.inverseSelectionIds === undefined) {
-      return {
-        kind: 'patch',
-        patch: entry.patch
-      };
-    }
+  // Patches own immutable scalar/typed-array data. Selection arrays are
+  // treated as immutable by the selection hook and can be shared between
+  // entries; the old full RoleDocument is intentionally not copied.
+  if (entry.selectionIds === undefined && entry.inverseSelectionIds === undefined) {
     return {
       kind: 'patch',
-      patch: entry.patch,
-      selectionIds: entry.selectionIds,
-      inverseSelectionIds: entry.inverseSelectionIds
-    };
-  }
-  if (entry.kind === 'transform') {
-    return {
-      kind: 'transform',
-      target: entry.target.map((item) => ({ ...item })),
-      selectionIds: entry.selectionIds
+      patch: entry.patch
     };
   }
   return {
-    kind: 'translate',
-    ids: [...entry.ids],
-    dx: entry.dx,
-    dy: entry.dy,
-    selectionIds: entry.selectionIds
+    kind: 'patch',
+    patch: entry.patch,
+    selectionIds: entry.selectionIds,
+    inverseSelectionIds: entry.inverseSelectionIds
   };
 }
 

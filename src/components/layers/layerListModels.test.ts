@@ -11,7 +11,7 @@ import {
 } from './layerListModels';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { buildVirtualGeometry, type VirtualLayerRow } from './layerListVirtualization';
-import { sameDecorationRow, sameLayerId, sameLayerListInput, sameReferenceImageRow } from './useStableLayerListInput';
+import { sameDecorationRow, sameLayerListInput, sameReferenceImageRow } from './useStableLayerListInput';
 
 function layer(id: string): DecorationLayer {
   return {
@@ -185,8 +185,6 @@ describe('layer list row models', () => {
     expect(sameLayerListInput(input, [{ ...a, visible: false }, b], sameDecorationRow)).toBe(false);
     expect(sameLayerListInput(input, [b, a], sameDecorationRow)).toBe(false);
     expect(sameLayerListInput(input, [a], sameDecorationRow)).toBe(false);
-    expect(sameLayerListInput(input, [{ ...a, visible: false }, b], sameLayerId)).toBe(true);
-    expect(sameLayerListInput(input, [b, a], sameLayerId)).toBe(false);
   });
 
   it('refreshes image rows for a changed name, thumbnail or visibility but not a transform', () => {

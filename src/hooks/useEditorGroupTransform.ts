@@ -1,4 +1,4 @@
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { useEditorGroupTransformCommands } from './useEditorGroupTransformCommands';
@@ -9,14 +9,14 @@ type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: bo
 export function useEditorGroupTransform({
   role,
   roleRef,
-  transientTransformBeforeRef,
+  activeRoleTxRef,
   selectedDecorationIds,
   selectedDecorations,
   updateRole
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
-  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
+  activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
   selectedDecorationIds: string[];
   selectedDecorations: DecorationLayer[];
   updateRole: UpdateRole;
@@ -41,7 +41,7 @@ export function useEditorGroupTransform({
   const transformCommands = useEditorGroupTransformCommands({
     role,
     roleRef,
-    transientTransformBeforeRef,
+    activeRoleTxRef,
     selectedDecorationIds,
     updateRole,
     groupTransformRef,

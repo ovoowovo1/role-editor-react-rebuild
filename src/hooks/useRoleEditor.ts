@@ -92,6 +92,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     cancelTransient: commands.cancelTransient,
     applyUndoEntry: commands.applyUndoEntry,
     applyRedoEntry: commands.applyRedoEntry,
+    restoreHistorySelection: commands.restoreHistorySelection,
     undo: commands.undo,
     redo: commands.redo,
     clearRedo: commands.clearRedo,

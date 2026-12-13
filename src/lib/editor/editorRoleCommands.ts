@@ -1,20 +1,16 @@
-import type { BodyPartTab, DecorationLayer, EditorClipboardItem, GenderCode, PartOption, RoleDocument } from '../../types/role';
+import type { BodyPartTab, DecorationLayer, GenderCode, PartOption, RoleDocument } from '../../types/role';
 import { getPartFrame } from '../runtime/twlibPartRuntime';
 import { normalizeDegrees } from '../math';
 import { copyDecoration } from './editorImportMerge';
-import { pasteClipboardIntoRole } from './editorDecorationMutations';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
 import {
   captureDecorationTransforms,
   roundPosition,
 } from './editorTransformUtils';
-import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import { cloneGroup } from './groupTree';
 import { validSelectionIds } from './editorTransformUtils';
-import type { DecorationTransformTarget, HistoryIdPool, LocalHistoryEntry } from './editorHistoryTypes';
-
-const BASE_CLIPBOARD_PASTE_OFFSET_STEP = 8;
+import type { DecorationTransformTarget } from './editorHistoryTypes';
 
 export function selectionIdsForCommand(...candidates: string[][]): string[] {
   const selected = candidates.find((ids) => ids.length > 0) ?? [];
@@ -23,18 +19,6 @@ export function selectionIdsForCommand(...candidates: string[][]): string[] {
 
 export function commandSelectionIdsForRole(role: RoleDocument, ...candidates: string[][]): string[] {
   return validSelectionIds(role, selectionIdsForCommand(...candidates));
-}
-
-export function stableSelectionIdsForRole(
-  role: RoleDocument,
-  selectedLayerIds: string[],
-  transientActive: boolean,
-  ...fallbacks: string[][]
-): string[] {
-  const current = validSelectionIds(role, selectedLayerIds);
-  if (current.length) return current;
-  if (!transientActive) return [];
-  return commandSelectionIdsForRole(role, ...fallbacks);
 }
 
 export function selectionIdsToRestoreForRole(role: RoleDocument, ids: string[]): string[] {
@@ -60,44 +44,6 @@ export function beginTransientSession(
   // Role updates clone before mutating, so this immutable role reference is
   // sufficient for the transient baseline and avoids another full copy.
   return { selectionIds, transformBefore: null, roleBefore: role };
-}
-
-export interface CommitTransientSessionResult {
-  pendingTransform: { target: DecorationTransformTarget[]; selectionIds: string[] } | null;
-  historyEntry: LocalHistoryEntry | null;
-  restoreSelectionIds: string[];
-}
-
-export function commitTransientSession(
-  roleBefore: RoleDocument | null,
-  transformBefore: DecorationTransformTarget[] | null,
-  selectionBefore: string[],
-  currentRole: RoleDocument,
-  fallbackSelectedIds: string[],
-  idPool?: HistoryIdPool
-): CommitTransientSessionResult {
-  if (transformBefore) {
-    return {
-      pendingTransform: { target: transformBefore, selectionIds: selectionBefore },
-      historyEntry: null,
-      restoreSelectionIds: selectionBefore
-    };
-  }
-
-  return {
-    pendingTransform: null,
-    historyEntry:
-      roleBefore
-        ? makeRoleHistoryEntry(
-            roleBefore,
-            currentRole,
-            selectionBefore,
-            selectionIdsForCommand(fallbackSelectedIds, selectionBefore),
-            idPool
-          )
-        : null,
-    restoreSelectionIds: selectionIdsForCommand(selectionBefore, fallbackSelectedIds)
-  };
 }
 
 export function clipboardDecorationsFromSelection(selectedDecorations: DecorationLayer[]): DecorationLayer[] {
@@ -126,28 +72,6 @@ export function pasteLocalClipboardIntoRole(
   };
 }
 
-export interface BaseClipboardPasteResult {
-  pastedIds: string[];
-  pasteCount: number;
-  offset: number;
-}
-
-export function pasteBaseClipboardIntoRole(
-  current: RoleDocument,
-  baseClipboard: EditorClipboardItem[],
-  selectedDecorationIds: string[],
-  pasteCount: number
-): BaseClipboardPasteResult | null {
-  if (!baseClipboard.length) return null;
-  const nextPasteCount = pasteCount + 1;
-  const offset = nextPasteCount * BASE_CLIPBOARD_PASTE_OFFSET_STEP;
-  return {
-    pastedIds: pasteClipboardIntoRole(current, baseClipboard, selectedDecorationIds, offset),
-    pasteCount: nextPasteCount,
-    offset
-  };
-}
-
 export function mirroredCopiedDecorations(
   selectedDecorations: DecorationLayer[],
   axis: 'horizontal' | 'vertical'
@@ -160,11 +84,6 @@ export function mirroredCopiedDecorations(
         : { y: roundPosition(-item.y), scaleY: -item.scaleY, rotation: normalizeDegrees(-item.rotation) }
     )
   );
-}
-
-export interface CenterMirrorExpansionResult {
-  originalDecorations: DecorationLayer[];
-  copiedDecorations: DecorationLayer[];
 }
 
 function centerMirrorPivot(selectedDecorations: readonly DecorationLayer[]): { x: number; y: number } {
@@ -202,20 +121,6 @@ export function centeredMirroredCopiedDecorations(
           }
     )
   );
-}
-
-/**
- * Keeps the historical result shape for internal callers while ensuring that
- * center-mirror commands never modify the original decoration positions.
- */
-export function centeredMirroredExpansion(
-  selectedDecorations: DecorationLayer[],
-  axis: 'horizontal' | 'vertical'
-): CenterMirrorExpansionResult {
-  return {
-    originalDecorations: selectedDecorations.map((item) => ({ ...item })),
-    copiedDecorations: centeredMirroredCopiedDecorations(selectedDecorations, axis)
-  };
 }
 
 export function roleWithChosenBodyPart(

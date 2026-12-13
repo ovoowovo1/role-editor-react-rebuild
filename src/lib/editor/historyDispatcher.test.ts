@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
+import type { RoleCollabBridge } from '../../types/collab';
+import type { GlobalHistoryEntry } from './editorHistoryTypes';
+import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
+import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from './historyDispatcher';
+
+describe('historyDispatcher', () => {
+  it('dispatches composite multi-domain entries in reverse on undo and forward on redo', () => {
+    const order: string[] = [];
+    let role = makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 10 })] });
+    const roleEntry = makeRoleHistoryEntry(
+      makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 0 })] }),
+      role
+    )!;
+    const pinAfter = {
+      ...EMPTY_PIN_OUTLINE_DRAFT,
+      pins: [{ id: 'p1', x: 1, y: 2 }]
+    };
+
+    const composite: GlobalHistoryEntry = {
+      domain: 'composite',
+      entries: [
+        { domain: 'role', entry: roleEntry },
+        { domain: 'pin-outline', before: EMPTY_PIN_OUTLINE_DRAFT, after: pinAfter }
+      ]
+    };
+
+    const handlers = {
+      role: {
+        applyUndo: (entry: typeof roleEntry) => {
+          order.push('role-undo');
+          const res = resolveRoleHistoryUndo(role, entry);
+          role = res.nextRole;
+          return res.inverseEntry;
+        },
+        applyRedo: (entry: typeof roleEntry) => {
+          order.push('role-redo');
+          const res = resolveRoleHistoryRedo(role, entry);
+          role = res.nextRole;
+          return res.inverseEntry;
+        }
+      },
+      pinOutline: {
+        applyDraft: (draft: typeof pinAfter) => {
+          order.push(draft.pins.length ? 'pin-redo' : 'pin-undo');
+        }
+      }
+    };
+
+    const undoRes = dispatchGlobalHistoryUndo(composite, handlers);
+    expect(undoRes.status).toBe('applied');
+    expect(order).toEqual(['pin-undo', 'role-undo']);
+    expect(role.decorations[0].x).toBe(0);
+
+    order.length = 0;
+    const redoRes = dispatchGlobalHistoryRedo(
+      undoRes.status === 'applied' ? undoRes.inverse : composite,
+      handlers
+    );
+    expect(redoRes.status).toBe('applied');
+    expect(order).toEqual(['role-redo', 'pin-redo']);
+    expect(role.decorations[0].x).toBe(10);
+  });
+
+  it('restores validSelectionIds for role-crdt and skips missing tokens without aborting', () => {
+    const currentRole = makeRoleDocument({
+      decorations: [makeDecorationLayer('alive')]
+    });
+    const restoreSelection = vi.fn();
+    const bridge: RoleCollabBridge = {
+      isActive: () => true,
+      commitDiff: () => true,
+      replaceDocument: () => undefined,
+      committedRole: () => currentRole,
+      undo: (txId) => (txId === 'tx-ok' ? 'applied' : 'missing'),
+      redo: (txId) => (txId === 'tx-ok' ? 'applied' : 'missing')
+    };
+
+    const handlers = {
+      roleCrdt: {
+        bridge,
+        getCurrentRole: () => currentRole,
+        restoreSelection
+      }
+    };
+
+    expect(
+      dispatchGlobalHistoryUndo({ domain: 'role-crdt', txId: 'tx-stale' }, handlers)
+    ).toEqual({ status: 'skip' });
+
+    const applied = dispatchGlobalHistoryUndo(
+      {
+        domain: 'role-crdt',
+        txId: 'tx-ok',
+        selectionIds: ['alive', 'deleted-by-peer'],
+        inverseSelectionIds: ['alive']
+      },
+      handlers
+    );
+    expect(applied).toEqual({
+      status: 'applied',
+      inverse: {
+        domain: 'role-crdt',
+        txId: 'tx-ok',
+        selectionIds: ['alive'],
+        inverseSelectionIds: ['alive', 'deleted-by-peer']
+      }
+    });
+    expect(restoreSelection).toHaveBeenCalledWith(['alive']);
+  });
+
+  it('aborts cleanly when a domain handler is not registered', () => {
+    const res = dispatchGlobalHistoryUndo(
+      {
+        domain: 'black-area-fill',
+        before: EMPTY_BLACK_AREA_FILL_DRAFT,
+        after: EMPTY_BLACK_AREA_FILL_DRAFT
+      },
+      {}
+    );
+    expect(res).toEqual({ status: 'abort' });
+  });
+});

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { ungroupInRole } from '../editor/editorGroupMutations';
+import { roleWithUngrouped } from '../editor/editorGroupMutations';
 import {
   applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN,
   replaceYDocFromRole, yDocToRoleDocument
@@ -100,8 +100,7 @@ it('keeps the same parent across reorder, reload, ungroup and local undo/redo', 
   const sorted = read();
   expect(sorted.groups).toEqual([...initial.groups].reverse());
   const undo = new Y.UndoManager(roots.groups, { trackedOrigins: new Set([LOCAL_YJS_ORIGIN]) });
-  const next = structuredClone(sorted);
-  ungroupInRole(next, 'A');
+  const next = roleWithUngrouped(sorted, 'A');
   applyRoleDiffToYDoc(doc, sorted, next);
   expect(read().groups).toEqual([group('B', 'cd')]);
   undo.undo();

@@ -7,6 +7,7 @@ import type {
   RolePartFrames,
   RolePartScales
 } from '../../types/role';
+import { layerIndex, rememberDecorationTransforms } from './decorationEdits';
 import { cloneGroup } from './groupTree';
 import {
   type HistoryIdPool,
@@ -24,13 +25,38 @@ export function createHistoryIdPool(): HistoryIdPool {
   return { ids: [], indexById: new Map() };
 }
 
-function internHistoryId(pool: HistoryIdPool, id: string): number {
+export function internHistoryId(pool: HistoryIdPool, id: string): number {
   const existing = pool.indexById.get(id);
   if (existing !== undefined) return existing;
   const index = pool.ids.length;
   pool.ids.push(id);
   pool.indexById.set(id, index);
   return index;
+}
+
+export function isDirectYjsPatch(patch: RoleHistoryPatch): boolean {
+  if (
+    patch.layerOrder ||
+    patch.decorations.order ||
+    patch.decorations.presence.length > 0 ||
+    patch.groups.order ||
+    patch.groups.presence.length > 0
+  ) {
+    return false;
+  }
+  for (const field of patch.groups.fields) {
+    if ('members' in field.after || 'members' in field.before) return false;
+  }
+  return true;
+}
+
+export function createEmptyRoleHistoryPatch(idPool: HistoryIdPool = createHistoryIdPool()): RoleHistoryPatch {
+  return {
+    idPool,
+    headLayer: {},
+    decorations: { fields: [], presence: [], visibility: null, order: null },
+    groups: { fields: [], presence: [], order: null }
+  };
 }
 
 function cloneLayer(layer: DecorationLayer): DecorationLayer {
@@ -330,6 +356,46 @@ function orderedByHistoryIds<T extends { id: string }>(
   return ordered;
 }
 
+/** Lazily copy only changed decorations using WeakMap ID index; preserves PixiJS fast-path. */
+function applyDecorationFieldOnlyChanges<C>(
+  items: DecorationLayer[],
+  changes: Map<string, C>,
+  update: (item: DecorationLayer, change: C) => DecorationLayer
+): DecorationLayer[] {
+  if (changes.size === 0) return items;
+  const indexMap = layerIndex(items);
+  // Fall back to linear scan if malformed legacy input has duplicate IDs.
+  if (indexMap.size === items.length) {
+    let next: DecorationLayer[] | undefined;
+    const changedIndices: number[] = [];
+    for (const [id, change] of changes) {
+      const idx = indexMap.get(id);
+      if (idx === undefined) continue;
+      next ??= items.slice();
+      next[idx] = update(items[idx], change);
+      changedIndices.push(idx);
+    }
+    if (!next) return items;
+    rememberDecorationTransforms(items, next, changedIndices);
+    return next;
+  }
+
+  let next: DecorationLayer[] | undefined;
+  const changedIndices: number[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const change = changes.get(item.id);
+    if (change !== undefined) {
+      next ??= items.slice();
+      next[index] = update(item, change);
+      changedIndices.push(index);
+    }
+  }
+  if (!next) return items;
+  rememberDecorationTransforms(items, next, changedIndices);
+  return next;
+}
+
 /** Lazily copy only the changed collection; unrelated item references remain stable. */
 function applyFieldOnlyChanges<T extends { id: string }, C>(
   items: T[],
@@ -404,7 +470,7 @@ export function applyRoleHistoryPatch(
           changes.set(id, { ...changes.get(id), visible: values[position] === 1 });
         });
       }
-      next.decorations = applyFieldOnlyChanges(role.decorations, changes, (layer, change) => ({ ...layer, ...change }));
+      next.decorations = applyDecorationFieldOnlyChanges(role.decorations, changes, (layer, change) => ({ ...layer, ...change }));
     }
   } else {
     const decorationValues = new Map(role.decorations.map((layer) => [layer.id, layer]));

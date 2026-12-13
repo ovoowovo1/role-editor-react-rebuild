@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { createRoleTransactionDraft } from './roleTransactionDraft';
 import type { RoleHistoryEntry } from './editorHistoryTypes';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
 
 describe('editor history commands', () => {
-  it('undoes and redoes translate entries while preserving selection ids', () => {
-    const current = makeRoleDocument({
-      decorations: [makeDecorationLayer('a', { x: 10, y: 20 })]
+  it('undoes and redoes direct translate patches while preserving selection ids', () => {
+    const before = makeRoleDocument({
+      decorations: [makeDecorationLayer('a', { x: 7, y: 24 })]
     });
+    const draft = createRoleTransactionDraft(before);
+    expect(draft.translateDecorations(['a'], 3, -4)).toBe(true);
+    const committed = draft.finalize()!;
     const entry: RoleHistoryEntry = {
-      kind: 'translate',
-      ids: ['a'],
-      dx: 3,
-      dy: -4,
-      selectionIds: ['a']
+      kind: 'patch',
+      patch: committed.patch,
+      selectionIds: ['a'],
+      inverseSelectionIds: ['a']
     };
 
-    const undoResult = resolveRoleHistoryUndo(current, entry);
+    const undoResult = resolveRoleHistoryUndo(committed.after, entry);
     expect(undoResult.nextRole.decorations[0]).toMatchObject({ x: 7, y: 24 });
     expect(undoResult.inverseEntry).toEqual(entry);
     expect(undoResult.restoreSelectionIds).toEqual(['a']);
@@ -28,28 +31,40 @@ describe('editor history commands', () => {
     expect(redoResult.restoreSelectionIds).toEqual(['a']);
   });
 
-  it('undoes and redoes transform entries while capturing current transform for inverse step', () => {
-    const current = makeRoleDocument({
-      decorations: [makeDecorationLayer('a', { x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 })]
+  it('undoes and redoes direct transform patches bidirectionally without re-capturing', () => {
+    const before = makeRoleDocument({
+      decorations: [makeDecorationLayer('a', { x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 })]
     });
+    const draft = createRoleTransactionDraft(before);
+    expect(
+      draft.setDecorationsTransform([{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }])
+    ).toBe(true);
+    const committed = draft.finalize()!;
     const entry: RoleHistoryEntry = {
-      kind: 'transform',
-      target: [{ id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }],
-      selectionIds: ['a']
+      kind: 'patch',
+      patch: committed.patch,
+      selectionIds: ['a'],
+      inverseSelectionIds: ['a']
     };
 
-    const undoResult = resolveRoleHistoryUndo(current, entry);
-    expect(undoResult.nextRole.decorations[0]).toMatchObject({ x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 });
-    expect(undoResult.inverseEntry).toEqual({
-      kind: 'transform',
-      target: [{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }],
-      selectionIds: ['a']
+    const undoResult = resolveRoleHistoryUndo(committed.after, entry);
+    expect(undoResult.nextRole.decorations[0]).toMatchObject({
+      x: 1,
+      y: 2,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0
     });
     expect(undoResult.restoreSelectionIds).toEqual(['a']);
 
     const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
-    expect(redoResult.nextRole.decorations[0]).toMatchObject({ x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 });
-    expect(redoResult.inverseEntry).toEqual(entry);
+    expect(redoResult.nextRole.decorations[0]).toMatchObject({
+      x: 9,
+      y: 8,
+      scaleX: 2,
+      scaleY: 3,
+      rotation: 45
+    });
     expect(redoResult.restoreSelectionIds).toEqual(['a']);
   });
 
@@ -80,7 +95,7 @@ describe('editor history commands', () => {
     const undoResult = resolveRoleHistoryUndo(after, entry);
     expect(undoResult.nextRole.camp).toBe('royal');
     expect(undoResult.restoreSelectionIds).toBeUndefined();
-    expect(undoResult.inverseEntry.kind === 'patch' && undoResult.inverseEntry.selectionIds).toBeUndefined();
+    expect(undoResult.inverseEntry.selectionIds).toBeUndefined();
 
     const redoResult = resolveRoleHistoryRedo(undoResult.nextRole, undoResult.inverseEntry);
     expect(redoResult.nextRole.camp).toBe('rebel');

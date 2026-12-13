@@ -156,14 +156,6 @@ export function reorderReferenceImageLayerOrder(
   return order;
 }
 
-export function cloneReferenceImageSnapshot(snapshot: ReferenceImageHistorySnapshot): ReferenceImageHistorySnapshot {
-  return {
-    images: snapshot.images.map((image) => ({ ...image })),
-    selectedId: snapshot.selectedId,
-    layerOrder: normalizedLayerOrder(snapshot)
-  };
-}
-
 export function sameReferenceImageSnapshot(a: ReferenceImageHistorySnapshot, b: ReferenceImageHistorySnapshot): boolean {
   const aOrder = normalizedLayerOrder(a);
   const bOrder = normalizedLayerOrder(b);

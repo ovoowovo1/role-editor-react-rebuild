@@ -1,4 +1,8 @@
-import { HISTORY_LIMIT, type GlobalHistoryEntry } from './editorHistoryTypes';
+import {
+  HISTORY_LIMIT,
+  type GlobalHistoryEntry,
+  type GlobalHistoryLeafEntry
+} from './editorHistoryTypes';
 import { cloneHistoryEntry } from './editorTransformUtils';
 
 export interface GlobalHistoryState {
@@ -7,9 +11,19 @@ export interface GlobalHistoryState {
   prunedGeneration: number;
 }
 
+export type GlobalHistoryResolveResult =
+  | { status: 'applied'; inverse: GlobalHistoryEntry }
+  | { status: 'skip' }
+  | { status: 'abort' };
+
+export type GlobalHistoryResolver = (
+  entry: GlobalHistoryEntry
+) => GlobalHistoryResolveResult | GlobalHistoryEntry | null;
+
 export interface GlobalHistoryStepResult {
   state: GlobalHistoryState;
   applied: boolean;
+  skipped: boolean;
 }
 
 export function createGlobalHistoryState(): GlobalHistoryState {
@@ -20,7 +34,7 @@ export function createGlobalHistoryState(): GlobalHistoryState {
   };
 }
 
-export function cloneGlobalHistoryEntry(entry: GlobalHistoryEntry): GlobalHistoryEntry {
+function cloneGlobalHistoryLeaf(entry: GlobalHistoryLeafEntry): GlobalHistoryLeafEntry {
   if (entry.domain === 'role') {
     return {
       domain: 'role',
@@ -28,6 +42,24 @@ export function cloneGlobalHistoryEntry(entry: GlobalHistoryEntry): GlobalHistor
     };
   }
   return entry;
+}
+
+export function cloneGlobalHistoryEntry(entry: GlobalHistoryEntry): GlobalHistoryEntry {
+  if (entry.domain === 'composite') {
+    return {
+      domain: 'composite',
+      entries: entry.entries.map(cloneGlobalHistoryLeaf)
+    };
+  }
+  return cloneGlobalHistoryLeaf(entry);
+}
+
+function normalizeResolveResult(
+  raw: GlobalHistoryResolveResult | GlobalHistoryEntry | null
+): GlobalHistoryResolveResult {
+  if (raw === null) return { status: 'abort' };
+  if ('status' in raw) return raw;
+  return { status: 'applied', inverse: raw };
 }
 
 export function pushGlobalHistoryEntry(
@@ -49,43 +81,91 @@ export function pushGlobalHistoryEntry(
 
 export function popGlobalUndo(
   state: GlobalHistoryState,
-  resolveInverse: (entry: GlobalHistoryEntry) => GlobalHistoryEntry | null,
+  resolveInverse: GlobalHistoryResolver,
   limit = HISTORY_LIMIT
 ): GlobalHistoryStepResult {
-  if (!state.past.length) return { state, applied: false };
-  const entry = state.past[state.past.length - 1];
-  const inverse = resolveInverse(entry);
-  if (!inverse) return { state, applied: false };
-  const nextFuture = [cloneGlobalHistoryEntry(inverse), ...state.future];
-  const trimmed = nextFuture.length > limit;
-  return {
-    applied: true,
-    state: {
-      past: state.past.slice(0, -1),
-      future: trimmed ? nextFuture.slice(0, limit) : nextFuture,
-      prunedGeneration: trimmed ? state.prunedGeneration + 1 : state.prunedGeneration
+  let past = state.past;
+  let prunedGeneration = state.prunedGeneration;
+  let skipped = false;
+
+  while (past.length > 0) {
+    const entry = past[past.length - 1];
+    const resolved = normalizeResolveResult(resolveInverse(entry));
+    if (resolved.status === 'skip') {
+      past = past.slice(0, -1);
+      prunedGeneration += 1;
+      skipped = true;
+      continue;
     }
+    if (resolved.status === 'abort') {
+      return {
+        applied: false,
+        skipped,
+        state: skipped ? { past, future: state.future, prunedGeneration } : state
+      };
+    }
+    const nextFuture = [cloneGlobalHistoryEntry(resolved.inverse), ...state.future];
+    const trimmed = nextFuture.length > limit;
+    return {
+      applied: true,
+      skipped,
+      state: {
+        past: past.slice(0, -1),
+        future: trimmed ? nextFuture.slice(0, limit) : nextFuture,
+        prunedGeneration: trimmed ? prunedGeneration + 1 : prunedGeneration
+      }
+    };
+  }
+
+  return {
+    applied: false,
+    skipped,
+    state: skipped ? { past, future: state.future, prunedGeneration } : state
   };
 }
 
 export function shiftGlobalRedo(
   state: GlobalHistoryState,
-  resolveInverse: (entry: GlobalHistoryEntry) => GlobalHistoryEntry | null,
+  resolveInverse: GlobalHistoryResolver,
   limit = HISTORY_LIMIT
 ): GlobalHistoryStepResult {
-  if (!state.future.length) return { state, applied: false };
-  const entry = state.future[0];
-  const inverse = resolveInverse(entry);
-  if (!inverse) return { state, applied: false };
-  const nextPast = [...state.past, cloneGlobalHistoryEntry(inverse)];
-  const trimmed = nextPast.length > limit;
-  return {
-    applied: true,
-    state: {
-      past: trimmed ? nextPast.slice(nextPast.length - limit) : nextPast,
-      future: state.future.slice(1),
-      prunedGeneration: trimmed ? state.prunedGeneration + 1 : state.prunedGeneration
+  let future = state.future;
+  let prunedGeneration = state.prunedGeneration;
+  let skipped = false;
+
+  while (future.length > 0) {
+    const entry = future[0];
+    const resolved = normalizeResolveResult(resolveInverse(entry));
+    if (resolved.status === 'skip') {
+      future = future.slice(1);
+      prunedGeneration += 1;
+      skipped = true;
+      continue;
     }
+    if (resolved.status === 'abort') {
+      return {
+        applied: false,
+        skipped,
+        state: skipped ? { past: state.past, future, prunedGeneration } : state
+      };
+    }
+    const nextPast = [...state.past, cloneGlobalHistoryEntry(resolved.inverse)];
+    const trimmed = nextPast.length > limit;
+    return {
+      applied: true,
+      skipped,
+      state: {
+        past: trimmed ? nextPast.slice(nextPast.length - limit) : nextPast,
+        future: future.slice(1),
+        prunedGeneration: trimmed ? prunedGeneration + 1 : prunedGeneration
+      }
+    };
+  }
+
+  return {
+    applied: false,
+    skipped,
+    state: skipped ? { past: state.past, future, prunedGeneration } : state
   };
 }
 
@@ -107,14 +187,52 @@ export function clearGlobalRedo(state: GlobalHistoryState): GlobalHistoryState {
   };
 }
 
+function collectLeafReferenceImageUrls(entry: GlobalHistoryLeafEntry, urls: Set<string>): void {
+  if (entry.domain !== 'reference-image') return;
+  for (const image of entry.before.images) urls.add(image.src);
+  for (const image of entry.after.images) urls.add(image.src);
+}
+
 export function collectReachableReferenceImageUrls(state: GlobalHistoryState): Set<string> {
   const urls = new Set<string>();
   for (const stack of [state.past, state.future]) {
     for (const entry of stack) {
-      if (entry.domain !== 'reference-image') continue;
-      for (const image of entry.before.images) urls.add(image.src);
-      for (const image of entry.after.images) urls.add(image.src);
+      if (entry.domain === 'composite') {
+        for (const leaf of entry.entries) collectLeafReferenceImageUrls(leaf, urls);
+      } else {
+        collectLeafReferenceImageUrls(entry, urls);
+      }
     }
   }
   return urls;
+}
+
+export interface LiveRoleCrdtTxIds {
+  past: Set<string>;
+  future: Set<string>;
+}
+
+function collectLeafCrdtTxIds(entry: GlobalHistoryLeafEntry, txIds: Set<string>): void {
+  if (entry.domain === 'role-crdt' && entry.txId) {
+    txIds.add(entry.txId);
+  }
+}
+
+function collectStackCrdtTxIds(entries: readonly GlobalHistoryEntry[]): Set<string> {
+  const txIds = new Set<string>();
+  for (const entry of entries) {
+    if (entry.domain === 'composite') {
+      for (const leaf of entry.entries) collectLeafCrdtTxIds(leaf, txIds);
+    } else {
+      collectLeafCrdtTxIds(entry, txIds);
+    }
+  }
+  return txIds;
+}
+
+export function collectLiveRoleCrdtTxIds(state: GlobalHistoryState): LiveRoleCrdtTxIds {
+  return {
+    past: collectStackCrdtTxIds(state.past),
+    future: collectStackCrdtTxIds(state.future)
+  };
 }

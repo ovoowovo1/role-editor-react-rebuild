@@ -1,8 +1,13 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
+import {
+  dispatchGlobalHistoryRedo,
+  dispatchGlobalHistoryUndo,
+  type HistoryDispatchHandlers
+} from '../../lib/editor/historyDispatcher';
 import type { RoleCollabBridge } from '../../types/collab';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
@@ -33,6 +38,14 @@ export function useEditorSessionController({
     positionRange: editor.role.positionRange,
     history
   });
+
+  useEffect(
+    () =>
+      history.subscribeSync((action, liveRoleCrdtTxIds) => {
+        collabBridge?.syncHistoryState?.(action, liveRoleCrdtTxIds);
+      }),
+    [collabBridge, history]
+  );
 
   const clearSelection = useCallback(() => {
     editor.clearSelection();
@@ -65,61 +78,46 @@ export function useEditorSessionController({
     reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
   }, [reference.images, reference.updateImage]);
 
-  const undo = useCallback(() => {
-    history.undo((entry) => {
-      if (entry.domain === 'role-crdt') {
-        return collabBridge?.undo() ? entry : null;
-      }
-      if (entry.domain === 'role') {
-        return { domain: 'role', entry: editor.applyUndoEntry(entry.entry) };
-      }
-      if (entry.domain === 'reference-image') {
-        reference.applySnapshot(entry.before);
-        return entry;
-      }
-      if (entry.domain === 'pin-outline') {
-        shell.applyPinOutlineDraft(entry.before);
-        return entry;
-      }
-      shell.applyBlackAreaFillDraft(entry.before);
-      return entry;
-    });
-  }, [
+  const buildHandlers = useCallback((): HistoryDispatchHandlers => ({
+    role: {
+      applyUndo: editor.applyUndoEntry,
+      applyRedo: editor.applyRedoEntry
+    },
+    roleCrdt: {
+      bridge: collabBridge,
+      getCurrentRole: () => editor.roleRef?.current ?? editor.role,
+      restoreSelection: (ids) => editor.restoreHistorySelection?.(ids)
+    },
+    referenceImage: {
+      applySnapshot: reference.applySnapshot
+    },
+    pinOutline: {
+      applyDraft: shell.applyPinOutlineDraft
+    },
+    blackAreaFill: {
+      applyDraft: shell.applyBlackAreaFillDraft
+    }
+  }), [
     collabBridge,
+    editor.applyRedoEntry,
     editor.applyUndoEntry,
-    history,
+    editor.restoreHistorySelection,
+    editor.role,
+    editor.roleRef,
     reference.applySnapshot,
     shell.applyBlackAreaFillDraft,
     shell.applyPinOutlineDraft
   ]);
 
+  const undo = useCallback(() => {
+    const handlers = buildHandlers();
+    history.undo((entry) => dispatchGlobalHistoryUndo(entry, handlers));
+  }, [buildHandlers, history]);
+
   const redo = useCallback(() => {
-    history.redo((entry) => {
-      if (entry.domain === 'role-crdt') {
-        return collabBridge?.redo() ? entry : null;
-      }
-      if (entry.domain === 'role') {
-        return { domain: 'role', entry: editor.applyRedoEntry(entry.entry) };
-      }
-      if (entry.domain === 'reference-image') {
-        reference.applySnapshot(entry.after);
-        return entry;
-      }
-      if (entry.domain === 'pin-outline') {
-        shell.applyPinOutlineDraft(entry.after);
-        return entry;
-      }
-      shell.applyBlackAreaFillDraft(entry.after);
-      return entry;
-    });
-  }, [
-    collabBridge,
-    editor.applyRedoEntry,
-    history,
-    reference.applySnapshot,
-    shell.applyBlackAreaFillDraft,
-    shell.applyPinOutlineDraft
-  ]);
+    const handlers = buildHandlers();
+    history.redo((entry) => dispatchGlobalHistoryRedo(entry, handlers));
+  }, [buildHandlers, history]);
 
   const importRole = useCallback(
     (

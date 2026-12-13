@@ -1,14 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../types/role';
-import { copiedClipboardItems } from '../lib/editor/editorDecorationMutations';
+import { copiedClipboardItems, roleWithPastedBaseClipboard } from '../lib/editor/editorDecorationMutations';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
-import { cloneRole, syncGroups, touch } from '../lib/editor/editorRoleUtils';
+import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import {
   centeredMirroredCopiedDecorations,
   clipboardDecorationsFromSelection,
   mirroredCopiedDecorations,
-  pasteBaseClipboardIntoRole,
   pasteLocalClipboardIntoRole
 } from '../lib/editor/editorRoleCommands';
 
@@ -46,10 +45,10 @@ export function useRoleClipboardCommands({
       if (!baseClipboard.length) return;
       const pasteCountBefore = pasteCountRef.current;
       pasteCountRef.current = pasteCountBefore + 1;
-      const draft = cloneRole(roleRef.current);
-      const result = pasteBaseClipboardIntoRole(draft, baseClipboard, selectedDecorationIds, pasteCountBefore);
+      const offset = (pasteCountBefore + 1) * 8;
+      const result = roleWithPastedBaseClipboard(roleRef.current, baseClipboard, selectedDecorationIds, offset);
       if (!result) return;
-      commitRole(syncGroups(touch(draft)), result.pastedIds);
+      commitRole(syncGroups(touch(result.role)), result.pastedIds);
       return;
     }
 

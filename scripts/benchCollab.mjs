@@ -19,7 +19,7 @@ async function compile(version) {
   const outDir = 'node_modules/.cache/collab-' + version;
   const hooks = [
     ['EditorShell.tsx', 'function EditorShell() {', 'shell'],
-    ['LayerListFixed.tsx', '}: LayerListProps, ref) {', 'list'],
+    ['LayerList.tsx', '}: LayerListProps, ref) {', 'list'],
     ['peerSelectionGlow.ts', '  const depth = new Map(selected.map(id => [id, 1]));', 'glows'],
     ['remoteDrag.ts', 'new Map(role.decorations.map(layer => [layer.id, layer]));', 'lookups'],
     ['decorationHitIndex.ts', 'const orderById = new Map<string, number>();', 'indices'],

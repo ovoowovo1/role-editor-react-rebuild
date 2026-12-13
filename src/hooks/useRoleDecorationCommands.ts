@@ -1,43 +1,38 @@
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
-import { HEAD_LAYER_ID } from '../constants/layers';
 import { findOptionByCode, optionById, partOptions } from '../mock/options';
 import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
-import {
-  roleWithDeletedDecoration,
-  roleWithSelectedVisibility,
-  roleWithToggledDecorationVisibility
-} from '../lib/editor/editorDecorationMutations';
+import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
-import { toggleHeadVisibility } from '../lib/editor/headLayerMutations';
 import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
 import {
   type BaseRoleAppearanceUpdate,
   selectionIdsForCommand
 } from '../lib/editor/editorRoleCommands';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import { useRoleDragCommands } from './useRoleDragCommands';
 import { useRoleTransformCommands } from './useRoleTransformCommands';
 
 interface UseRoleDecorationCommandsOptions {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
-  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
-  setRoleDirect(next: RoleDocument): void;
+  activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
   insertDraftSettings: InsertDraftSettings;
   selectedDecorationIds: string[];
   stableSelectedIds: string[];
   baseSelectedDecorations: DecorationLayer[];
   selectedIdsRef: MutableRefObject<string[]>;
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  commitRoleUpdate(updater: (current: RoleDocument) => RoleDocument, afterSelectionIds?: string[]): void;
-  recordRoleHistoryEntry(
-    entry: { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] },
-    explicitDiff?: { before: RoleDocument; after: RoleDocument }
+  commitDirectTranslate(ids: readonly string[], dx: number, dy: number, selectionIds: string[]): void;
+  commitDirectDecorationPatch(
+    id: string,
+    patch: Partial<DecorationLayer>,
+    selectedIds: string[],
+    commit: boolean
   ): void;
-  restoreSelection(ids: string[]): void;
-  applySilentRoleUpdate(updater: (current: RoleDocument) => RoleDocument): void;
+  commitDirectVisibility(ids: readonly string[], visible: boolean): void;
+  commitDirectToggleVisibility(id: string): void;
   applySilentTransformUpdate(updater: (current: RoleDocument) => RoleDocument): void;
   updateBaseRoleAppearance(update: BaseRoleAppearanceUpdate): void;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
@@ -46,18 +41,17 @@ interface UseRoleDecorationCommandsOptions {
 export function useRoleDecorationCommands({
   role,
   roleRef,
-  transientTransformBeforeRef,
-  setRoleDirect,
+  activeRoleTxRef,
   insertDraftSettings,
   selectedDecorationIds,
   stableSelectedIds,
   baseSelectedDecorations,
   selectedIdsRef,
   commitRole,
-  commitRoleUpdate,
-  recordRoleHistoryEntry,
-  restoreSelection,
-  applySilentRoleUpdate,
+  commitDirectTranslate,
+  commitDirectDecorationPatch,
+  commitDirectVisibility,
+  commitDirectToggleVisibility,
   applySilentTransformUpdate,
   updateBaseRoleAppearance,
   withTransformHistory
@@ -65,23 +59,20 @@ export function useRoleDecorationCommands({
   const transformCommands = useRoleTransformCommands({
     role,
     roleRef,
-    transientTransformBeforeRef,
+    activeRoleTxRef,
     selectedDecorationIds,
     stableSelectedIds,
     baseSelectedDecorations,
     selectedIdsRef,
-    applySilentRoleUpdate,
+    commitDirectDecorationPatch,
     applySilentTransformUpdate,
-    commitRoleUpdate,
     withTransformHistory
   });
   const dragCommands = useRoleDragCommands({
     roleRef,
-    setRoleDirect,
     stableSelectedIds,
     selectedIdsRef,
-    recordRoleHistoryEntry,
-    restoreSelection
+    commitDirectTranslate
   });
 
   const choosePart = useCallback(
@@ -108,20 +99,16 @@ export function useRoleDecorationCommands({
 
   const setSelectedVisible = useCallback(
     (visible: boolean) => {
-      commitRole(roleWithSelectedVisibility(roleRef.current, selectedDecorationIds, visible));
+      commitDirectVisibility(selectedDecorationIds, visible);
     },
-    [commitRole, roleRef, selectedDecorationIds]
+    [commitDirectVisibility, selectedDecorationIds]
   );
 
   const toggleDecorationVisibility = useCallback(
     (id: string) => {
-      if (id === HEAD_LAYER_ID) {
-        commitRole(toggleHeadVisibility(roleRef.current));
-        return;
-      }
-      commitRole(roleWithToggledDecorationVisibility(roleRef.current, id));
+      commitDirectToggleVisibility(id);
     },
-    [commitRole, roleRef]
+    [commitDirectToggleVisibility]
   );
 
   const deleteDecoration = useCallback(

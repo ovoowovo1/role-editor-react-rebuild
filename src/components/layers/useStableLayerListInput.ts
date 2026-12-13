@@ -29,10 +29,6 @@ export function useStableLayerListInput<T>(
   return stable;
 }
 
-export function sameLayerId(left: DecorationLayer, right: DecorationLayer): boolean {
-  return left.id === right.id;
-}
-
 export function sameDecorationRow(left: DecorationLayer, right: DecorationLayer): boolean {
   return left.id === right.id && left.assetId === right.assetId && left.visible === right.visible;
 }

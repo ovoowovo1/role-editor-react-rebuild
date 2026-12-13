@@ -8,6 +8,7 @@ import { HISTORY_LIMIT, type GlobalHistoryEntry } from './editorHistoryTypes';
 import {
   clearGlobalHistory,
   clearGlobalRedo,
+  collectLiveRoleCrdtTxIds,
   collectReachableReferenceImageUrls,
   createGlobalHistoryState,
   popGlobalUndo,
@@ -139,7 +140,12 @@ describe('globalHistoryCore', () => {
       state,
       {
         domain: 'role',
-        entry: { kind: 'translate', ids: ['a'], dx: 1, dy: 2, selectionIds: ['a'] }
+        entry: makeRoleHistoryEntry(
+          makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 0, y: 0 })] }),
+          makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 1, y: 2 })] }),
+          ['a'],
+          ['a']
+        )!
       },
       3
     );
@@ -180,8 +186,8 @@ describe('globalHistoryCore', () => {
 
   it('does not mutate state when undo or redo is unavailable or resolver returns null', () => {
     const empty = createGlobalHistoryState();
-    expect(popGlobalUndo(empty, (entry) => entry)).toEqual({ state: empty, applied: false });
-    expect(shiftGlobalRedo(empty, (entry) => entry)).toEqual({ state: empty, applied: false });
+    expect(popGlobalUndo(empty, (entry) => entry)).toEqual({ state: empty, applied: false, skipped: false });
+    expect(shiftGlobalRedo(empty, (entry) => entry)).toEqual({ state: empty, applied: false, skipped: false });
 
     const withRole = pushGlobalHistoryEntry(empty, {
       domain: 'role',
@@ -190,6 +196,35 @@ describe('globalHistoryCore', () => {
         makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 5 })] })
       )!
     });
-    expect(popGlobalUndo(withRole, () => null)).toEqual({ state: withRole, applied: false });
+    expect(popGlobalUndo(withRole, () => null)).toEqual({ state: withRole, applied: false, skipped: false });
+  });
+
+  it('auto-skips stale entries without jamming and supports composite multi-domain entries', () => {
+    let state = createGlobalHistoryState();
+    state = pushGlobalHistoryEntry(state, {
+      domain: 'composite',
+      entries: [
+        { domain: 'role-crdt', txId: 'tx-live' },
+        { domain: 'reference-image', before: refSnapshot([]), after: refSnapshot(['blob:comp']) }
+      ]
+    });
+    state = pushGlobalHistoryEntry(state, { domain: 'role-crdt', txId: 'tx-stale' });
+
+    expect([...collectReachableReferenceImageUrls(state)]).toEqual(['blob:comp']);
+    const live = collectLiveRoleCrdtTxIds(state);
+    expect([...live.past].sort()).toEqual(['tx-live', 'tx-stale']);
+    expect([...live.future]).toEqual([]);
+
+    const undone = popGlobalUndo(state, (entry) => {
+      if (entry.domain === 'role-crdt' && entry.txId === 'tx-stale') {
+        return { status: 'skip' };
+      }
+      return { status: 'applied', inverse: entry };
+    });
+    expect(undone.applied).toBe(true);
+    expect(undone.skipped).toBe(true);
+    expect(undone.state.past).toHaveLength(0);
+    expect(undone.state.future).toHaveLength(1);
+    expect(undone.state.future[0].domain).toBe('composite');
   });
 });

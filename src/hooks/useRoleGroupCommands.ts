@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
 import {
-  ungroupInRole,
+  roleWithUngrouped,
   type GroupRoleUpdate
 } from '../lib/editor/editorGroupMutations';
 import {
@@ -17,7 +17,7 @@ interface UseRoleGroupCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
-  commitRoleUpdatePreservingSelection(updater: (current: RoleDocument) => RoleDocument): void;
+  commitRolePreservingSelection(nextRole: RoleDocument): void;
   updateGroupRole(update: GroupRoleUpdate): void;
   toggleGroupCollapsed(groupId: string): void;
 }
@@ -27,7 +27,7 @@ export function useRoleGroupCommands({
   roleRef,
   selectedLayerIds,
   commitRole,
-  commitRoleUpdatePreservingSelection,
+  commitRolePreservingSelection,
   updateGroupRole,
   toggleGroupCollapsed
 }: UseRoleGroupCommandsOptions) {
@@ -62,12 +62,9 @@ export function useRoleGroupCommands({
         commitRole(ungroupIncludingHead(roleRef.current, groupId));
         return;
       }
-      commitRoleUpdatePreservingSelection((current) => {
-        ungroupInRole(current, groupId);
-        return current;
-      });
+      commitRolePreservingSelection(roleWithUngrouped(roleRef.current, groupId));
     },
-    [commitRole, commitRoleUpdatePreservingSelection, role.groups, roleRef]
+    [commitRole, commitRolePreservingSelection, role.groups, roleRef]
   );
 
   return {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
-import { LayerList, type LayerListHandle } from './layers/LayerListFixed';
+import { LayerList, type LayerListHandle } from './layers/LayerList';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
@@ -34,15 +34,21 @@ export function EditorShell() {
   const collabBridgeRef = useRef<RoleCollabBridge | null>(null);
   const collabBridge = useMemo<RoleCollabBridge>(() => ({
     isActive: () => collabBridgeRef.current?.isActive() ?? false,
-    commitDiff: (before, after) => collabBridgeRef.current?.commitDiff(before, after) ?? false,
+    commitPatch: (before, after, patch, txId) =>
+      collabBridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
+    commitDiff: (before, after, txId) => collabBridgeRef.current?.commitDiff(before, after, txId) ?? false,
     previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
-    finishTransformPreview: commit => collabBridgeRef.current?.finishTransformPreview?.(commit),
+    finishTransformPreview: (commit, txId) => collabBridgeRef.current?.finishTransformPreview?.(commit, txId),
     committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
-    replaceDocument: (role) => {
-      collabBridgeRef.current?.replaceDocument(role);
+    committedRole: () => collabBridgeRef.current?.committedRole?.(),
+    replaceDocument: (role, txId) => {
+      collabBridgeRef.current?.replaceDocument(role, txId);
     },
-    undo: () => collabBridgeRef.current?.undo() ?? false,
-    redo: () => collabBridgeRef.current?.redo() ?? false
+    undo: (txId) => collabBridgeRef.current?.undo(txId) ?? 'empty',
+    redo: (txId) => collabBridgeRef.current?.redo(txId) ?? 'empty',
+    syncHistoryState: (action, liveRoleCrdtTxIds) => {
+      collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
+    }
   }), []);
   const editor = useRoleEditor({ history, collabBridge });
   const [status, setStatus] = useState(t('status.ready'));

@@ -182,7 +182,7 @@ export function useCollabSession({
     engineRef.current?.setLocalTransformPreview(session.preview);
   }, [motion]);
 
-  const finishTransformPreview = useCallback((commit: boolean) => {
+  const finishTransformPreview = useCallback((commit: boolean, txId?: string) => {
     const session = activeTransform.current;
     if (!session) return;
     activeTransform.current = null;
@@ -197,7 +197,7 @@ export function useCollabSession({
       if (retained.length !== draft.size) draft = new Map(retained.map(id => [id, session.draft.get(id)!]));
     }
     const after = shouldCommit ? applyTransformDraft(before, draft) : before;
-    const changed = shouldCommit && engine.applyLocalDiff(before, after);
+    const changed = shouldCommit && engine.applyLocalDiff(before, after, txId);
     engine.setLocalTransformPreview(null);
     setRoleDirect(after);
     motion.draw?.(true);
@@ -208,7 +208,8 @@ export function useCollabSession({
   useEffect(() => {
     bridgeRef.current = {
       isActive: () => engineRef.current?.canEdit() ?? false,
-      commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
+      commitPatch: (before, after, patch, txId) => engineRef.current?.applyLocalPatch(before, after, patch, txId) ?? false,
+      commitDiff: (before, after, txId) => engineRef.current?.applyLocalDiff(before, after, txId) ?? false,
       previewTransform: (before, after) => {
         const engine = engineRef.current;
         if (!engine?.canEdit() || activeTransform.current?.cancelled) return;
@@ -224,11 +225,15 @@ export function useCollabSession({
       },
       finishTransformPreview,
       committedTransformRole: () => activeTransform.current ? engineRef.current?.committedRole() : undefined,
-      replaceDocument: (role) => {
-        engineRef.current?.replaceFromRole(role);
+      committedRole: () => engineRef.current?.committedRole(),
+      replaceDocument: (role, txId) => {
+        engineRef.current?.replaceFromRole(role, txId);
       },
-      undo: () => engineRef.current?.undo() ?? false,
-      redo: () => engineRef.current?.redo() ?? false
+      undo: (txId) => engineRef.current?.undo(txId) ?? 'empty',
+      redo: (txId) => engineRef.current?.redo(txId) ?? 'empty',
+      syncHistoryState: (action, liveRoleCrdtTxIds) => {
+        engineRef.current?.syncHistoryState(action, liveRoleCrdtTxIds);
+      }
     };
     return () => {
       bridgeRef.current = null;

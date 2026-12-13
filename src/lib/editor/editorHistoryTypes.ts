@@ -91,24 +91,32 @@ export interface DecorationTransformTarget {
   rotation: number;
 }
 
-export type RoleHistoryEntry =
-  | {
-      kind: 'patch';
-      patch: RoleHistoryPatch;
-      selectionIds?: string[];
-      inverseSelectionIds?: string[];
-    }
-  | { kind: 'translate'; ids: string[]; dx: number; dy: number; selectionIds: string[] }
-  | { kind: 'transform'; target: DecorationTransformTarget[]; selectionIds: string[] };
+export interface RoleHistoryEntry {
+  kind: 'patch';
+  patch: RoleHistoryPatch;
+  selectionIds?: string[];
+  inverseSelectionIds?: string[];
+}
 
 export type LocalHistoryEntry = RoleHistoryEntry;
 
-export type GlobalHistoryEntry =
+export interface RoleCrdtHistoryEntry {
+  domain: 'role-crdt';
+  txId: string;
+  selectionIds?: string[];
+  inverseSelectionIds?: string[];
+}
+
+export type GlobalHistoryLeafEntry =
   | { domain: 'role'; entry: RoleHistoryEntry }
-  | { domain: 'role-crdt' }
+  | RoleCrdtHistoryEntry
   | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot }
   | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
   | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft };
+
+export type GlobalHistoryEntry =
+  | GlobalHistoryLeafEntry
+  | { domain: 'composite'; entries: GlobalHistoryLeafEntry[] };
 
 function sameRecord<T, K extends keyof T>(a: T, b: T, keys: readonly K[]): boolean {
   return keys.every((key) => a[key] === b[key]);

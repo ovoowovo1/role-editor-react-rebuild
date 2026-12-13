@@ -41,13 +41,6 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
-export function moveBlock<T>(items: T[], moving: T[], targetIndex: number): T[] {
-  const movingSet = new Set(moving);
-  const remaining = items.filter((item) => !movingSet.has(item));
-  const boundedIndex = clamp(targetIndex, 0, remaining.length);
-  return [...remaining.slice(0, boundedIndex), ...moving, ...remaining.slice(boundedIndex)];
-}
-
 export function safeNumber(value: unknown, fallback: number): number {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : fallback;

@@ -3,17 +3,13 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import { referenceImageLayerToken } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer, EditorClipboardItem, RoleDocument } from '../../types/role';
 import {
-  deleteDecorationFromRole,
-  deleteSelectedFromRole,
-  insertAfterSelection,
-  mirrorCopySelectedInRole,
-  pasteClipboardIntoRole,
   roleWithDeletedDecoration,
+  roleWithPastedBaseClipboard,
   roleWithSelectedVisibility,
   roleWithToggledDecorationVisibility
 } from './editorDecorationMutations';
+import { removeSelectedDecos } from './editorTransformUtils';
 import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
-import { cloneRole } from './editorRoleUtils';
 import { layerIdsForRole } from './layerOrdering';
 import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
 
@@ -136,11 +132,8 @@ describe('editor decoration mutations', () => {
       decorations: [current.decorations[0], layer('a', { x: 99 }), ...current.decorations.slice(1)],
       layerOrder: ['a', 'a', 'b', HEAD_LAYER_ID, 'c']
     };
-    const baseline = cloneRole(duplicate);
-    deleteDecorationFromRole(baseline, 'a');
     const next = roleWithDeletedDecoration(duplicate, 'a');
 
-    expect(next).toEqual(baseline);
     expect(next.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'c']);
     expect(next.decorations).toEqual([current.decorations[1], current.decorations[2]]);
     expect(next.decorations[0]).toBe(current.decorations[1]);
@@ -179,19 +172,11 @@ describe('editor decoration mutations', () => {
   it('deletes selected decorations and preserves head position in layerOrder', () => {
     const current = role();
 
-    deleteSelectedFromRole(current, ['a', 'c']);
+    const next = removeSelectedDecos(current, ['a', 'c'])!;
 
-    expect(current.decorations.map((item) => item.id)).toEqual(['b']);
-    expect(current.layerOrder).toEqual(['b', HEAD_LAYER_ID]);
-    expect(current.groups[0].members).toEqual([]);
-  });
-
-  it('finds the last matching paste slot regardless of selection order or duplicate layer IDs', () => {
-    const current = { ...role(), decorations: [layer('a'), layer('b'), layer('a'), layer('c')] };
-    expect(insertAfterSelection(current, ['missing', 'b', 'a', 'b'])).toBe(3);
-    expect(insertAfterSelection(current, ['c', 'a'])).toBe(4);
-    expect(insertAfterSelection(current, ['missing'])).toBe(0);
-    expect(insertAfterSelection(current, [])).toBe(0);
+    expect(next.decorations.map((item) => item.id)).toEqual(['b']);
+    expect(next.layerOrder).toEqual(['b', HEAD_LAYER_ID]);
+    expect(next.groups).toEqual([]);
   });
 
   it('pastes clipboard items after the selection and moves the head layer', () => {
@@ -201,23 +186,12 @@ describe('editor decoration mutations', () => {
       { code: 'y', assetId: 'y', name: 'y', x: 3, y: 4, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 }
     ];
 
-    const pastedIds = pasteClipboardIntoRole(current, clipboard, ['a'], 5);
+    const result = roleWithPastedBaseClipboard(current, clipboard, ['a'], 5)!;
 
-    expect(pastedIds).toHaveLength(2);
-    expect(current.decorations.map((item) => item.code)).toEqual(['a', 'x', 'y', 'b', 'c']);
-    expect(current.decorations[1]).toMatchObject({ x: 6, y: 7 });
-    expect(current.decorations[2]).toMatchObject({ x: 8, y: 9 });
-    expect(current.layerOrder).toEqual(['a', pastedIds[0], pastedIds[1], 'b', HEAD_LAYER_ID, 'c']);
-  });
-
-  it('creates mirrored copies with normalized rotation', () => {
-    const current = role();
-
-    const copiedIds = mirrorCopySelectedInRole(current, ['a'], 'horizontal');
-
-    expect(copiedIds).toHaveLength(1);
-    expect(current.decorations.map((item) => item.id)).toHaveLength(4);
-    expect(current.decorations[1]).toMatchObject({ code: 'a', x: -1, scaleX: -1, rotation: -30 });
-    expect(current.layerOrder).toEqual(['a', copiedIds[0], 'b', HEAD_LAYER_ID, 'c']);
+    expect(result.pastedIds).toHaveLength(2);
+    expect(result.role.decorations.map((item) => item.code)).toEqual(['a', 'x', 'y', 'b', 'c']);
+    expect(result.role.decorations[1]).toMatchObject({ x: 6, y: 7 });
+    expect(result.role.decorations[2]).toMatchObject({ x: 8, y: 9 });
+    expect(result.role.layerOrder).toEqual(['a', result.pastedIds[0], result.pastedIds[1], 'b', HEAD_LAYER_ID, 'c']);
   });
 });

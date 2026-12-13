@@ -1,11 +1,10 @@
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
 import { transformValuesFromSingleDeco } from '../lib/editor/editorTransformUtils';
-import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import { useEditorGroupTransform } from './useEditorGroupTransform';
 
 type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => void;
@@ -13,26 +12,29 @@ type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => v
 export function useRoleTransformCommands({
   role,
   roleRef,
-  transientTransformBeforeRef,
+  activeRoleTxRef,
   selectedDecorationIds,
   stableSelectedIds,
   baseSelectedDecorations,
   selectedIdsRef,
-  applySilentRoleUpdate,
+  commitDirectDecorationPatch,
   applySilentTransformUpdate,
-  commitRoleUpdate,
   withTransformHistory
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
-  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
+  activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
   selectedDecorationIds: string[];
   stableSelectedIds: string[];
   baseSelectedDecorations: DecorationLayer[];
   selectedIdsRef: MutableRefObject<string[]>;
-  applySilentRoleUpdate: SilentRoleUpdater;
+  commitDirectDecorationPatch(
+    id: string,
+    patch: Partial<DecorationLayer>,
+    selectedIds: string[],
+    commit: boolean
+  ): void;
   applySilentTransformUpdate: SilentRoleUpdater;
-  commitRoleUpdate(updater: (current: RoleDocument) => RoleDocument, afterSelectionIds?: string[]): void;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
 }) {
   const updateTransformRoleSilent = useCallback(
@@ -56,7 +58,7 @@ export function useRoleTransformCommands({
   } = useEditorGroupTransform({
     role,
     roleRef,
-    transientTransformBeforeRef,
+    activeRoleTxRef,
     selectedDecorationIds,
     selectedDecorations: baseSelectedDecorations,
     updateRole: updateTransformRoleSilent
@@ -74,16 +76,10 @@ export function useRoleTransformCommands({
   const updateDecoration = useCallback(
     (id: string, patch: Partial<DecorationLayer>, commit?: boolean) => {
       const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-
-      const runUpdate = (current: RoleDocument) => {
-        const selectedIds = selectionIdsForCommand(selectionBefore, selectedIdsRef.current);
-        return patchDecorationForSelectionDrag(current, id, patch, selectedIds);
-      };
-
-      if (commit) commitRoleUpdate(runUpdate, selectionBefore);
-      else applySilentRoleUpdate(runUpdate);
+      const selectedIds = selectionIdsForCommand(selectionBefore, selectedIdsRef.current);
+      commitDirectDecorationPatch(id, patch, selectedIds, Boolean(commit));
     },
-    [applySilentRoleUpdate, commitRoleUpdate, selectedIdsRef, stableSelectedIds]
+    [commitDirectDecorationPatch, selectedIdsRef, stableSelectedIds]
   );
 
   const updateSelectedTransform = useCallback(

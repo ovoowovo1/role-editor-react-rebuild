@@ -1,13 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { applyGroupMetadataUpdate } from '../../lib/editor/editorGroupMutations';
+import {
+  applyRolePatchToYDoc,
+  createRoleProjection,
+  getRoleYRoots,
+  LOCAL_YJS_ORIGIN,
+  replaceYDocFromRole
+} from '../../lib/collab/roleYjsSchema';
+import { createRoleUndoManager } from '../../lib/collab/roleUndo';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../../lib/editor/editorHistoryCommands';
-import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
+import type { GlobalHistoryEntry, GlobalHistoryLeafEntry } from '../../lib/editor/editorHistoryTypes';
 import { applyBaseRoleAppearanceUpdate } from '../../lib/editor/editorRoleCommands';
 import { createHistoryIdPool, makeRoleHistoryEntry } from '../../lib/editor/editorRoleHistoryPatch';
-import { applyTranslateDelta } from '../../lib/editor/editorTransformUtils';
+import { createRoleTransactionDraft } from '../../lib/editor/roleTransactionDraft';
+import { validSelectionIds } from '../../lib/editor/editorTransformUtils';
 import {
   clearGlobalHistory,
+  collectLiveRoleCrdtTxIds,
   collectReachableReferenceImageUrls,
   createGlobalHistoryState,
   popGlobalUndo,
@@ -49,11 +59,15 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
       role = next;
     },
     renameGroup(groupId: string, name: string) {
-      const next = applyGroupMetadataUpdate(role, { type: 'rename', groupId, name });
-      const entry = makeRoleHistoryEntry(role, next, undefined, undefined, idPool);
-      if (!entry) return;
-      history = pushGlobalHistoryEntry(history, { domain: 'role', entry });
-      role = next;
+      const draft = createRoleTransactionDraft(role, idPool);
+      if (!draft.patchGroupFields(groupId, { name })) return;
+      const committed = draft.finalize();
+      if (!committed) return;
+      history = pushGlobalHistoryEntry(history, {
+        domain: 'role',
+        entry: { kind: 'patch', patch: committed.patch }
+      });
+      role = committed.after;
     },
     toggleGroupCollapsed(groupId: string) {
       if (!role.groups?.some((group) => group.id === groupId)) return;
@@ -63,13 +77,15 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
       collapsedGroupIds = next;
     },
     dragLayer(id: string, dx: number, dy: number) {
-      const next = applyTranslateDelta(role, [id], dx, dy);
-      if (next === role) return;
+      const draft = createRoleTransactionDraft(role, idPool);
+      if (!draft.translateDecorations([id], dx, dy)) return;
+      const committed = draft.finalize();
+      if (!committed) return;
       history = pushGlobalHistoryEntry(history, {
         domain: 'role',
-        entry: { kind: 'translate', ids: [id], dx, dy, selectionIds: [id] }
+        entry: { kind: 'patch', patch: committed.patch, selectionIds: [id], inverseSelectionIds: [id] }
       });
-      role = next;
+      role = committed.after;
       selection = [id];
     },
     setRefImage(next: ReferenceImageHistorySnapshot) {
@@ -292,5 +308,121 @@ describe('unified single-layer editor session history integration', () => {
 
     session.clearAll();
     expect(session.state.history.past).toHaveLength(0);
+  });
+
+  it('restores filtered collab selection on CRDT undo/redo, auto-skips stale tokens, syncs pruning, and handles composite entries', () => {
+    const doc = new Y.Doc();
+    const peerDoc = new Y.Doc();
+    try {
+      const initial = makeRoleDocument({
+        decorations: [makeDecorationLayer('a', { x: 0, y: 0 }), makeDecorationLayer('b', { x: 10, y: 0 })]
+      });
+      replaceYDocFromRole(doc, initial, 'seed');
+      Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(doc));
+      const project = createRoleProjection(doc);
+      const undoManager = createRoleUndoManager(doc);
+      const syncSpy = vi.fn();
+
+      let history = createGlobalHistoryState();
+      let selection: string[] = ['a', 'b'];
+      let pinDraft: PinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT;
+
+      // Commit tagged CRDT edit #1 with selection ['a', 'b']
+      const before1 = project();
+      const draft1 = createRoleTransactionDraft(before1);
+      draft1.translateDecorations(['a', 'b'], 5, 0);
+      const committed1 = draft1.finalize()!;
+      undoManager.beginTaggedTransaction('tx-1');
+      applyRolePatchToYDoc(doc, committed1.before, committed1.after, committed1.patch, LOCAL_YJS_ORIGIN);
+      undoManager.stopCapturing();
+      undoManager.endTaggedTransaction();
+      history = pushGlobalHistoryEntry(history, {
+        domain: 'role-crdt',
+        txId: 'tx-1',
+        selectionIds: ['a', 'b'],
+        inverseSelectionIds: ['a', 'b']
+      });
+
+      // Push a composite entry (pin-outline + stale role-crdt) and a standalone stale role-crdt
+      const nextPin: PinOutlineDraft = {
+        pins: [{ id: 'p1', x: 1, y: 2 }],
+        edgesByPinId: {},
+        selectedPinId: 'p1',
+        selectedEdgePinId: null
+      };
+      const compositeEntries: GlobalHistoryLeafEntry[] = [
+        { domain: 'pin-outline', before: pinDraft, after: nextPin },
+        { domain: 'role-crdt', txId: 'tx-stale-inner' }
+      ];
+      pinDraft = nextPin;
+      history = pushGlobalHistoryEntry(history, { domain: 'composite', entries: compositeEntries });
+      history = pushGlobalHistoryEntry(history, { domain: 'role-crdt', txId: 'tx-stale-top' });
+
+      // Remote peer deletes layer 'b'
+      getRoleYRoots(peerDoc).decorations.delete('b');
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peerDoc));
+
+      const resolveUndoLeaf = (entry: GlobalHistoryLeafEntry) => {
+        if (entry.domain === 'role-crdt') {
+          if (undoManager.undoByTxId(entry.txId) !== 'applied') return { status: 'skip' as const };
+          if (entry.selectionIds !== undefined) {
+            selection = validSelectionIds(project(), entry.selectionIds);
+          }
+          return {
+            status: 'applied' as const,
+            inverse: {
+              ...entry,
+              selectionIds: entry.inverseSelectionIds ?? entry.selectionIds,
+              inverseSelectionIds: entry.selectionIds
+            }
+          };
+        }
+        if (entry.domain === 'pin-outline') {
+          pinDraft = entry.before;
+          return { status: 'applied' as const, inverse: entry };
+        }
+        return { status: 'skip' as const };
+      };
+
+      // Undo #1 skips 'tx-stale-top' and undoes the composite (skipping stale inner token, reverting pinDraft)
+      const step1 = popGlobalUndo(history, (entry) => {
+        if (entry.domain === 'composite') {
+          const inverse: GlobalHistoryLeafEntry[] = [];
+          for (let i = entry.entries.length - 1; i >= 0; i -= 1) {
+            const res = resolveUndoLeaf(entry.entries[i]);
+            if (res.status === 'applied') inverse.unshift(res.inverse);
+          }
+          return inverse.length
+            ? { status: 'applied', inverse: inverse.length === 1 ? inverse[0] : { domain: 'composite', entries: inverse } }
+            : { status: 'skip' };
+        }
+        return resolveUndoLeaf(entry);
+      });
+      expect(step1.applied).toBe(true);
+      expect(step1.skipped).toBe(true);
+      expect(pinDraft.pins).toHaveLength(0);
+      history = step1.state;
+
+      // Undo #2 applies tx-1 and restores selection filtered to surviving layer ['a'] (excluding deleted 'b')
+      selection = [];
+      const step2 = popGlobalUndo(history, (entry) =>
+        entry.domain === 'composite' ? { status: 'skip' } : resolveUndoLeaf(entry)
+      );
+      expect(step2.applied).toBe(true);
+      expect(project().decorations.find((d) => d.id === 'a')?.x).toBe(0);
+      expect(selection).toEqual(['a']);
+      history = step2.state;
+
+      // Reconcile synchronization removes evicted txIds from both Yjs undo/redo stacks
+      const liveIds = collectLiveRoleCrdtTxIds(history);
+      syncSpy('reconcile', liveIds);
+      undoManager.reconcileStacks(liveIds.past, liveIds.future);
+      expect(syncSpy).toHaveBeenCalledWith('reconcile', { past: new Set(), future: new Set(['tx-1']) });
+
+      undoManager.destroy();
+    } finally {
+      doc.destroy();
+      peerDoc.destroy();
+    }
   });
 });

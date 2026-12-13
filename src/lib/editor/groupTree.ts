@@ -1,6 +1,5 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../../types/role';
-import { orderedLayerIds } from './layerOrdering';
 
 function groupMembers(group: DecorationGroup): DecorationGroupMember[] {
   if (!Array.isArray(group.members)) return [];
@@ -173,42 +172,6 @@ export function descendantLayerIdsFromIndex(byId: ReadonlyMap<string, Decoration
 
   visit(groupId);
   return ids;
-}
-
-export function layerIdsForMember(groups: DecorationGroup[], member: DecorationGroupMember): string[] {
-  return member.type === 'group' ? descendantLayerIdsForGroup(groups, member.id) : [member.id];
-}
-
-export function topLevelMembersForRole(role: RoleDocument): DecorationGroupMember[] {
-  const groups = role.groups ?? [];
-  const nestedGroupIds = new Set<string>();
-  const groupedLayerIds = new Set<string>();
-  const topGroupByLayerId = new Map<string, DecorationGroup>();
-  for (const group of groups) {
-    for (const member of groupMembers(group)) {
-      if (member.type === 'group') nestedGroupIds.add(member.id);
-      else groupedLayerIds.add(member.id);
-    }
-  }
-  groups
-    .filter((group) => !nestedGroupIds.has(group.id))
-    .forEach((group) => {
-      descendantLayerIdsForGroup(groups, group.id).forEach((id) => topGroupByLayerId.set(id, group));
-    });
-
-  const members: DecorationGroupMember[] = [];
-  const addedGroups = new Set<string>();
-  for (const id of orderedLayerIds(role, role.decorations.map((item) => item.id).concat(HEAD_LAYER_ID))) {
-    const group = topGroupByLayerId.get(id);
-    if (group && !addedGroups.has(group.id)) {
-      addedGroups.add(group.id);
-      members.push({ type: 'group', id: group.id });
-      continue;
-    }
-    if (!groupedLayerIds.has(id)) members.push({ type: 'layer', id });
-  }
-
-  return members;
 }
 
 export function topLevelGroupIds(groups: DecorationGroup[]): Set<string> {

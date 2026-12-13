@@ -3,10 +3,7 @@ import { gzip } from 'pako';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
-import {
-  createTwroleBlob,
-  exportOriginalLikeRoleConfig
-} from './roleSerializationExport';
+import { createTwroleBlobWithThumb } from './legacyTwroleExport';
 import { parseRoleFileWithWorkerFallback } from './roleImportClient';
 import { normalizeImportedRole, parseRoleBytes } from './roleSerializationImport';
 import { decodeRolePayload } from './rolePayloadDecoder';
@@ -295,7 +292,7 @@ describe('role serialization', () => {
   });
 
   it('round-trips exported twrole bytes through the legacy parser path', async () => {
-    const blob = await createTwroleBlob(role());
+    const blob = await createTwroleBlobWithThumb(role());
     const bytes = new Uint8Array(await blob.arrayBuffer());
 
     const result = parseRoleBytes(bytes);
@@ -303,15 +300,5 @@ describe('role serialization', () => {
     expect(result.role.decorations).toHaveLength(2);
     expect(result.role.headLayer).toMatchObject({ x: 3, y: 4, rotation: 45 });
     expect(result.warnings[0]).toContain('legacy or foreign role file');
-  });
-
-  it('exports an original-like config with the head layer and radians', () => {
-    const config = exportOriginalLikeRoleConfig(role());
-
-    expect(config.head).toEqual({ f: 1, s: 1.2 });
-    expect(config.deco).toHaveLength(3);
-    expect(config.deco[0]).toMatchObject({ c: 'b' });
-    expect(config.deco[1]).toMatchObject({ c: 'head', x: 3, y: 4 });
-    expect(config.deco[1].r).toBeCloseTo(Math.PI / 4);
   });
 });

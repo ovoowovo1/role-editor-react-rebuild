@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import {
   DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
   isAutoCreateTwroleStoppedError,
-  type AutoCreateTwroleCheckpoint,
   type AutoCreateTwroleProgress,
-  type AutoCreateTwroleResult,
   type AutoCreateTwroleSettings
 } from '../../lib/conversion/auto-create-twrole/contracts';
 import { canRunAutoCreateTwroleWorker, runAutoCreateTwroleInWorker } from '../../lib/conversion/autoCreateTwroleWorkerClient';
@@ -14,11 +12,8 @@ import { settingsForScope, type InsertDraftSettings } from '../../lib/editor/edi
 import { insertDecorationBatchIntoRole } from '../../lib/editor/editorImportMerge';
 import { createTwroleBlobWithThumb } from '../../lib/serialization/legacyTwroleExport';
 import {
-  MAX_MSE_HISTORY_POINTS,
-  mseHistoryPoint,
   preloadAutoCreateMseChartCanvas,
-  shouldRecordMseProgress,
-  type MseHistoryPoint
+  shouldRecordMseProgress
 } from './AutoCreateMseChart';
 import {
   buildSourceTitleItems,
@@ -32,6 +27,10 @@ import {
   withAutoCreateLogEvery,
   withAutoCreateProcessPreview
 } from './autoCreatePanelUtils';
+import {
+  autoCreateRunReducer,
+  INITIAL_AUTO_CREATE_RUN_STATE
+} from './autoCreateRunState';
 import {
   AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE,
   renderAutoCreateWorkspacePreview,
@@ -59,16 +58,19 @@ export function useAutoCreateController({
   const [settings, setSettings] = useState<AutoCreateTwroleSettings>(DEFAULT_AUTO_CREATE_TWROLE_SETTINGS);
   const [file, setFile] = useState<File | null>(null);
   const [targetPreviewUrl, setTargetPreviewUrl] = useState<string | null>(null);
-  const [result, setResult] = useState<AutoCreateTwroleResult | null>(null);
-  const [progress, setProgress] = useState<AutoCreateTwroleProgress | null>(null);
-  const [mseHistory, setMseHistory] = useState<MseHistoryPoint[]>([]);
-  const [checkpoint, setCheckpoint] = useState<AutoCreateTwroleCheckpoint | null>(null);
-  const [running, setRunning] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const [inserted, setInserted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [workspacePreviewUrl, setWorkspacePreviewUrl] = useState<string | null>(null);
-  const [workspacePreviewWarning, setWorkspacePreviewWarning] = useState<string | null>(null);
+  const [runState, dispatchRun] = useReducer(autoCreateRunReducer, INITIAL_AUTO_CREATE_RUN_STATE);
+  const {
+    result,
+    progress,
+    mseHistory,
+    checkpoint,
+    running,
+    stopping,
+    inserted,
+    error,
+    workspacePreviewUrl,
+    workspacePreviewWarning
+  } = runState;
   const workerAvailable = useMemo(() => canRunAutoCreateTwroleWorker(), []);
   const [sourceTitleSearch, setSourceTitleSearch] = useState('');
   const [excludedSourceTitles, setExcludedSourceTitles] = useState<string[]>([]);
@@ -90,8 +92,7 @@ export function useAutoCreateController({
   useEffect(() => {
     const gate = workspacePreviewGateRef.current!;
     const requestRevision = gate.begin();
-    setWorkspacePreviewUrl(null);
-    setWorkspacePreviewWarning(null);
+    dispatchRun({ type: 'reset-workspace-preview' });
     if (!shouldRenderAutoCreateWorkspacePreview(result, running)) {
       return () => {
         if (gate.isCurrent(requestRevision)) gate.invalidate();
@@ -108,7 +109,7 @@ export function useAutoCreateController({
     void renderAutoCreateWorkspacePreview({ role: roleRef.current, result })
       .then((preview) => {
         if (!gate.isCurrent(requestRevision)) return;
-        setWorkspacePreviewUrl(preview.dataUrl);
+        dispatchRun({ type: 'set-workspace-preview-url', url: preview.dataUrl });
       })
       .catch((previewError: unknown) => {
         if (!gate.isCurrent(requestRevision)) return;
@@ -117,7 +118,7 @@ export function useAutoCreateController({
         // Worker pixels are only a loading placeholder. Once the canonical
         // Pixi render has failed, do not keep showing a preview that may differ
         // from what insertion would display in the workspace.
-        setWorkspacePreviewWarning(message);
+        dispatchRun({ type: 'set-workspace-preview-warning', warning: message });
         onStatusRef.current(message);
       })
       .finally(() => {
@@ -170,38 +171,27 @@ export function useAutoCreateController({
   const savePreviewDuringProcess = settings.exportEvery > 0;
 
   const recordProgress = useCallback((nextProgress: AutoCreateTwroleProgress) => {
-    setProgress(nextProgress);
-    if (!shouldRecordMseProgress(nextProgress)) return;
-    preloadAutoCreateMseChartCanvas();
-    setMseHistory((current) => {
-      const nextPoint = mseHistoryPoint(nextProgress);
-      if (current.some((point) => point.key === nextPoint.key)) return current;
-      const next = [...current, nextPoint];
-      return next.length > MAX_MSE_HISTORY_POINTS ? next.slice(-MAX_MSE_HISTORY_POINTS) : next;
-    });
+    if (shouldRecordMseProgress(nextProgress)) {
+      preloadAutoCreateMseChartCanvas();
+    }
+    dispatchRun({ type: 'record-progress', progress: nextProgress });
   }, []);
 
   const resetGeneratedOutput = () => {
-    setResult(null);
-    setCheckpoint(null);
-    setStopping(false);
-    setInserted(false);
-    setProgress(null);
-    setMseHistory([]);
+    dispatchRun({ type: 'reset-output' });
   };
 
   const acceptFile = (incoming: File | null | undefined) => {
     if (!incoming) return;
     if (!isImageFile(incoming)) {
-      setError(t('autoCreate.error.fileType'));
+      dispatchRun({ type: 'set-error', message: t('autoCreate.error.fileType') });
       return;
     }
 
     if (targetPreviewUrl) URL.revokeObjectURL(targetPreviewUrl);
     setTargetPreviewUrl(URL.createObjectURL(incoming));
     setFile(incoming);
-    setError(null);
-    resetGeneratedOutput();
+    dispatchRun({ type: 'reset-output', clearError: true });
   };
 
   const patchNumber = (key: AutoCreateNumericSettingKey, rawValue: string) => {
@@ -211,11 +201,7 @@ export function useAutoCreateController({
       if (key === 'tileBudget') return { ...current, tileBudget: Math.max(0, nextValue) };
       return withAutoCreateLogEvery(current, Math.max(1, nextValue));
     });
-    setResult(null);
-    setCheckpoint(null);
-    setInserted(false);
-    setProgress(null);
-    setMseHistory([]);
+    dispatchRun({ type: 'reset-output' });
   };
 
   const patchSavePreview = (checked: boolean) => {
@@ -257,7 +243,7 @@ export function useAutoCreateController({
     if (!file || running || filteredDecoOptions.length === 0) return;
     if (!workerAvailable) {
       const message = t('autoCreate.error.workerUnavailable');
-      setError(message);
+      dispatchRun({ type: 'set-error', message });
       onStatus(t('status.autoCreateFailed', { message }));
       return;
     }
@@ -266,29 +252,24 @@ export function useAutoCreateController({
     abortRef.current = controller;
     const resumeSnapshot = checkpoint?.snapshot ?? null;
 
-    setRunning(true);
-    setStopping(false);
-    setError(null);
-    if (!resumeSnapshot) {
-      setResult(null);
-      setMseHistory([]);
-    }
-    setInserted(false);
-    setProgress(
-      resumeSnapshot && checkpoint
-        ? checkpoint.progress
-        : {
-            stage: 'sources',
-            step: 0,
-            total: Math.max(1, filteredDecoOptions.length),
-            mse: 0,
-            active: 0,
-            accepted: 0,
-            rejected: 0,
-            pruned: 0,
-            replaced: 0
-          }
-    );
+    dispatchRun({
+      type: 'start-run',
+      isResume: Boolean(resumeSnapshot),
+      initialProgress:
+        resumeSnapshot && checkpoint
+          ? checkpoint.progress
+          : {
+              stage: 'sources',
+              step: 0,
+              total: Math.max(1, filteredDecoOptions.length),
+              mse: 0,
+              active: 0,
+              accepted: 0,
+              rejected: 0,
+              pruned: 0,
+              replaced: 0
+            }
+    });
 
     try {
       const next = await runAutoCreateTwroleInWorker({
@@ -299,25 +280,27 @@ export function useAutoCreateController({
         signal: controller.signal,
         onProgress: recordProgress,
         onCheckpoint: (nextCheckpoint) => {
-          setCheckpoint(nextCheckpoint);
-          setResult(nextCheckpoint.result);
-          recordProgress(nextCheckpoint.progress);
-          setInserted(false);
+          if (shouldRecordMseProgress(nextCheckpoint.progress)) {
+            preloadAutoCreateMseChartCanvas();
+          }
+          dispatchRun({ type: 'checkpoint', checkpoint: nextCheckpoint });
         }
       });
-      setResult(next);
-      setCheckpoint(null);
+      dispatchRun({ type: 'complete-run', result: next });
       onStatus(t('status.autoCreateConverted', { count: next.decorations.length }));
     } catch (err) {
       if (isAutoCreateTwroleStoppedError(err)) {
-        setResult(err.result);
-        setCheckpoint(err.checkpoint);
-        recordProgress(err.checkpoint.progress);
-        setInserted(false);
-        setError(null);
+        if (shouldRecordMseProgress(err.checkpoint.progress)) {
+          preloadAutoCreateMseChartCanvas();
+        }
+        dispatchRun({
+          type: 'stopped-run',
+          result: err.result,
+          checkpoint: err.checkpoint
+        });
         onStatus(t('status.autoCreateStopped'));
       } else if ((err as DOMException)?.name === 'AbortError') {
-        setError(t('autoCreate.error.aborted'));
+        dispatchRun({ type: 'set-error', message: t('autoCreate.error.aborted') });
         onStatus(t('status.autoCreateStopped'));
       } else {
         const message = isAutoCreateEmptyTargetError(err)
@@ -327,19 +310,18 @@ export function useAutoCreateController({
             : err instanceof Error
               ? err.message
               : String(err);
-        setError(message);
+        dispatchRun({ type: 'set-error', message });
         onStatus(t('status.autoCreateFailed', { message }));
       }
     } finally {
-      setRunning(false);
-      setStopping(false);
+      dispatchRun({ type: 'finish-run' });
       abortRef.current = null;
     }
   };
 
   const stop = () => {
     if (!abortRef.current || stopping) return;
-    setStopping(true);
+    dispatchRun({ type: 'request-stop' });
     abortRef.current.abort();
   };
 
@@ -347,7 +329,7 @@ export function useAutoCreateController({
     if (!result || inserted) return;
     const count = onInsert(result.decorations, t('autoCreate.groupName.default'));
     if (count <= 0) return;
-    setInserted(true);
+    dispatchRun({ type: 'mark-inserted' });
     onStatus(t('status.autoCreateInserted', { count }));
   };
 

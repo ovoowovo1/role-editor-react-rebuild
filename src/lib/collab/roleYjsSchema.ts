@@ -1,4 +1,6 @@
 import { changedDecorationIndices, rememberDecorationTransforms } from '../editor/decorationEdits';
+import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
+import { isDirectYjsPatch } from '../editor/editorRoleHistoryPatch';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { createDefaultRole } from '../../mock/options';
@@ -957,6 +959,115 @@ export function applyRoleDiffToYDoc(
     });
 
     rememberSource(doc, meta, after, nextSource);
+    if (mutated) {
+      meta.set('updatedAt', after.updatedAt);
+    }
+  }, origin);
+
+  return mutated;
+}
+
+/**
+ * Direct O(k) Yjs writer for field/visibility/scalar RoleHistoryPatch updates.
+ * Falls back to applyRoleDiffToYDoc for structural (order/presence/membership) changes.
+ */
+export function applyRolePatchToYDoc(
+  doc: Y.Doc,
+  before: RoleDocument,
+  after: RoleDocument,
+  patch: RoleHistoryPatch,
+  origin: unknown = LOCAL_YJS_ORIGIN
+): boolean {
+  if (!isYDocInitialized(doc)) {
+    replaceYDocFromRole(doc, after, origin);
+    return true;
+  }
+  if (!isDirectYjsPatch(patch)) {
+    return applyRoleDiffToYDoc(doc, before, after, origin);
+  }
+
+  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
+  const source = sources.get(doc)?.get(before);
+  if (source && source.meta !== meta) return false;
+  const staleLayer = (id: string) => source?.layers.has(id) && source.layers.get(id) !== decoMap.get(id);
+  const staleGroup = (id: string) => source?.groups.has(id) && source.groups.get(id) !== groupMap.get(id);
+  rememberSource(doc, meta, after, source);
+
+  let mutated = false;
+  function write(map: Y.Map<unknown>, key: string, value: unknown) {
+    if (map.get(key) === value) return;
+    map.set(key, value);
+    mutated = true;
+  }
+
+  doc.transact(() => {
+    if (patch.name) write(meta, 'name', patch.name.after);
+    if (patch.camp) write(meta, 'camp', patch.camp.after);
+    if (patch.gender) write(meta, 'gender', patch.gender.after);
+    if (patch.positionRange && meta.get('positionRange') !== patch.positionRange.after) {
+      if (patch.positionRange.after !== undefined) meta.set('positionRange', patch.positionRange.after);
+      else meta.delete('positionRange');
+      mutated = true;
+    }
+
+    if (patch.parts) {
+      for (const part of BODY_PARTS) {
+        if (patch.parts.before[part] !== patch.parts.after[part]) {
+          write(meta, `part.${part}`, patch.parts.after[part]);
+        }
+      }
+    }
+    if (patch.partFrames) {
+      for (const part of BODY_PARTS) {
+        if (patch.partFrames.before[part] !== patch.partFrames.after[part]) {
+          write(meta, `partFrame.${part}`, patch.partFrames.after[part]);
+        }
+      }
+    }
+    if (patch.partScales) {
+      for (const part of BODY_PARTS) {
+        if (patch.partScales.before[part] !== patch.partScales.after[part]) {
+          write(meta, `partScale.${part}`, patch.partScales.after[part]);
+        }
+      }
+    }
+
+    const headKeys = Object.keys(patch.headLayer) as (keyof HeadLayerTransform)[];
+    if (headKeys.length > 0) {
+      const headMap = ensureHeadLayerMap(meta);
+      for (const key of headKeys) {
+        const change = patch.headLayer[key];
+        if (change) write(headMap, key, change.after);
+      }
+    }
+
+    for (const change of patch.decorations.fields) {
+      const id = patch.idPool.ids[change.index];
+      const entry = decoMap.get(id);
+      if (!(entry instanceof Y.Map) || staleLayer(id)) continue;
+      for (const key of Object.keys(change.after) as (keyof typeof change.after)[]) {
+        write(entry, key, change.after[key]);
+      }
+    }
+
+    const visibility = patch.decorations.visibility;
+    if (visibility) {
+      for (let i = 0; i < visibility.indices.length; i += 1) {
+        const id = patch.idPool.ids[visibility.indices[i]];
+        const entry = decoMap.get(id);
+        if (!(entry instanceof Y.Map) || staleLayer(id)) continue;
+        write(entry, 'visible', visibility.after[i] === 1);
+      }
+    }
+
+    for (const change of patch.groups.fields) {
+      const id = patch.idPool.ids[change.index];
+      const entry = groupMap.get(id);
+      if (!(entry instanceof Y.Map) || staleGroup(id)) continue;
+      if (change.after.name !== undefined) write(entry, 'name', change.after.name);
+      if (change.after.visible !== undefined) write(entry, 'visible', change.after.visible);
+    }
+
     if (mutated) {
       meta.set('updatedAt', after.updatedAt);
     }

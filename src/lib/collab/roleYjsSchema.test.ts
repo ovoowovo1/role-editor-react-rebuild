@@ -6,12 +6,14 @@ import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../.
 import {
   createRoleProjection,
   applyRoleDiffToYDoc,
+  applyRolePatchToYDoc,
   getRoleYRoots,
   LOCAL_YJS_ORIGIN,
   replaceYDocFromRole,
   retainYjsDecorationIds,
   yDocToRoleDocument
 } from './roleYjsSchema';
+import { createRoleTransactionDraft } from '../editor/roleTransactionDraft';
 
 describe('Yjs role document schema', () => {
   it('round-trips a full RoleDocument with HEAD position, decorations, and nested groups', () => {
@@ -410,6 +412,38 @@ it('retains the live identities of a multi-layer preview, not IDs reused by a pe
     expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual(['edited']);
     replaceYDocFromRole(a, role);
     expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual([]);
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
+});
+
+
+it('writes direct bidirectional patches to Y.Doc with staleLayer protection and parity with full diff', () => {
+  const a = new Y.Doc();
+  const b = new Y.Doc();
+  try {
+    const initial = makeRoleDocument({
+      decorations: [makeDecorationLayer('a', { x: 1, y: 2 }), makeDecorationLayer('b', { x: 5, y: 6 })]
+    });
+    replaceYDocFromRole(a, initial, 'seed');
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    const project = createRoleProjection(a);
+    const snapshot = project();
+
+    const draft = createRoleTransactionDraft(snapshot);
+    expect(draft.translateDecorations(['a'], 10, -4)).toBe(true);
+    expect(draft.toggleDecorationVisibility('b')).toBe(true);
+    const committed = draft.finalize()!;
+    expect(committed.directYjsEligible).toBe(true);
+
+    getRoleYRoots(b).decorations.delete('b');
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+
+    expect(applyRolePatchToYDoc(a, committed.before, committed.after, committed.patch, LOCAL_YJS_ORIGIN)).toBe(true);
+    const projected = project();
+    expect(projected.decorations.find((d) => d.id === 'a')).toMatchObject({ x: 11, y: -2 });
+    expect(projected.decorations.find((d) => d.id === 'b')).toBeUndefined();
   } finally {
     a.destroy();
     b.destroy();

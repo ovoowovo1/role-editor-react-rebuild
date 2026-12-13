@@ -11,12 +11,15 @@ import {
   decorationSelectionIndex, orderedIndexedDecorations, retainEqualArray,
   stableIndexedSelectionIds, validIndexedLayerIds, type DecorationSelectionIndex
 } from '../lib/editor/editorSelectionIndex';
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { RoleDocument } from '../types/role';
+
+const EMPTY_SELECTION: string[] = [];
 
 interface UseRoleSelectionOptions {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
+  activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
 }
 
 function useStableArray<T>(values: T[]): T[] {
@@ -29,9 +32,6 @@ export interface RoleSelectionState {
   selectedLayerIds: string[];
   setSelectedLayerIds: Dispatch<SetStateAction<string[]>>;
   selectedIdsRef: MutableRefObject<string[]>;
-  transientBeforeRef: MutableRefObject<RoleDocument | null>;
-  transientTransformBeforeRef: MutableRefObject<DecorationTransformTarget[] | null>;
-  transientSelectionBeforeRef: MutableRefObject<string[]>;
   selectedDecorationIds: string[];
   stableSelectedIds: string[];
   stableSelectedDecorations: RoleDocument['decorations'];
@@ -44,12 +44,9 @@ export interface RoleSelectionState {
   selectGroup(groupId: string, additive?: boolean): void;
 }
 
-export function useRoleSelection({ role, roleRef }: UseRoleSelectionOptions): RoleSelectionState {
+export function useRoleSelection({ role, roleRef, activeRoleTxRef }: UseRoleSelectionOptions): RoleSelectionState {
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
   const selectedIdsRef = useRef<string[]>([]);
-  const transientBeforeRef = useRef<RoleDocument | null>(null);
-  const transientTransformBeforeRef = useRef<DecorationTransformTarget[] | null>(null);
-  const transientSelectionBeforeRef = useRef<string[]>([]);
   const previousIndex = useRef<DecorationSelectionIndex>();
   const index = useMemo(() => {
     const next = decorationSelectionIndex(role.decorations, previousIndex.current);
@@ -72,20 +69,21 @@ export function useRoleSelection({ role, roleRef }: UseRoleSelectionOptions): Ro
   useEffect(() => {
     if (selectedLayerIds.length) {
       selectedIdsRef.current = selectedLayerIds;
-    } else if (!transientBeforeRef.current && !transientTransformBeforeRef.current) {
+    } else if (!activeRoleTxRef.current) {
       selectedIdsRef.current = [];
     }
-  }, [selectedLayerIds]);
+  }, [activeRoleTxRef, selectedLayerIds]);
 
   const stableSelectedIds = useStableArray(useMemo(() => {
+    const activeTx = activeRoleTxRef.current;
     return stableIndexedSelectionIds(
       index,
       selectedLayerIds,
-      Boolean(transientBeforeRef.current || transientTransformBeforeRef.current),
-      transientSelectionBeforeRef.current,
+      Boolean(activeTx),
+      activeTx?.selectionBefore ?? EMPTY_SELECTION,
       selectedIdsRef.current
     );
-  }, [index, role, selectedLayerIds]));
+  }, [activeRoleTxRef, index, role, selectedLayerIds]));
 
   const stableSelectedDecorations = useStableArray(useMemo(
     () => orderedIndexedDecorations(role.decorations, index, stableSelectedIds),
@@ -126,8 +124,6 @@ export function useRoleSelection({ role, roleRef }: UseRoleSelectionOptions): Ro
 
   const clearSelection = useCallback(() => {
     selectedIdsRef.current = [];
-    transientTransformBeforeRef.current = null;
-    transientSelectionBeforeRef.current = [];
     setSelectedLayerIds([]);
   }, []);
 
@@ -153,9 +149,6 @@ export function useRoleSelection({ role, roleRef }: UseRoleSelectionOptions): Ro
     selectedLayerIds,
     setSelectedLayerIds,
     selectedIdsRef,
-    transientBeforeRef,
-    transientTransformBeforeRef,
-    transientSelectionBeforeRef,
     selectedDecorationIds,
     stableSelectedIds,
     stableSelectedDecorations,

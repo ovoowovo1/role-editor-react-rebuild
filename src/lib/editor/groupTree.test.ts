@@ -6,8 +6,7 @@ import {
   descendantLayerIdsForGroup,
   isGroupDescendant,
   normalizeGroupsForRole,
-  removeMembersFromAllGroups,
-  topLevelMembersForRole
+  removeMembersFromAllGroups
 } from './groupTree';
 
 function layer(id: string): DecorationLayer {
@@ -182,21 +181,6 @@ describe('group tree utils', () => {
     expect(next[1].members).toEqual([{ type: 'group', id: 'child' }, { type: 'layer', id: 'b' }]);
     expect(next[2].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
     expect(groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: HEAD_LAYER_ID }]);
-  });
-
-  it('returns top-level members in role layer order', () => {
-    const groups = [
-      group('pair', [
-        { type: 'layer', id: 'a' },
-        { type: 'layer', id: 'b' }
-      ])
-    ];
-
-    expect(topLevelMembersForRole(role(groups))).toEqual([
-      { type: 'group', id: 'pair' },
-      { type: 'layer', id: HEAD_LAYER_ID },
-      { type: 'layer', id: 'c' }
-    ]);
   });
 });
 

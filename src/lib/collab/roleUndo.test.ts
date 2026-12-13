@@ -389,3 +389,41 @@ it('restores each complete version across sequential import, edit, undo and redo
   a.destroy();
   b.destroy();
 });
+
+it('preserves txId across undo/redo roundtrips, skips missing tokens, and syncs pruning', () => {
+  const { a, read, manager } = pair();
+  const base = read();
+
+  manager.beginTaggedTransaction('tx-1');
+  const step1 = applyTranslateDelta(base, ['shared'], 10, 0);
+  applyRoleDiffToYDoc(a, base, step1);
+  manager.stopCapturing();
+  manager.endTaggedTransaction();
+
+  manager.beginTaggedTransaction('tx-2');
+  const step2 = applyTranslateDelta(step1, ['shared'], 5, 0);
+  applyRoleDiffToYDoc(a, step1, step2);
+  manager.stopCapturing();
+  manager.endTaggedTransaction();
+
+  // Missing token never jams or pops an unrelated transaction
+  expect(manager.undoByTxId('tx-nonexistent')).toBe('missing');
+  expect(read().decorations[0].x).toBe(57);
+
+  // Exact txId roundtrip: undo -> redo -> undo preserves txId metadata
+  expect(manager.undoByTxId('tx-2')).toBe('applied');
+  expect(read().decorations[0].x).toBe(52);
+  expect(manager.redoByTxId('tx-2')).toBe('applied');
+  expect(read().decorations[0].x).toBe(57);
+  expect(manager.undoByTxId('tx-2')).toBe('applied');
+  expect(read().decorations[0].x).toBe(52);
+
+  // clearRedoStack removes tx-2 from redoStack
+  manager.clearRedoStack();
+  expect(manager.redoByTxId('tx-2')).toBe('missing');
+
+  // reconcileStacks removes evicted transactions from both undoStack and redoStack
+  manager.reconcileStacks(new Set(), new Set());
+  expect(manager.undoByTxId('tx-1')).toBe('missing');
+  a.destroy();
+});

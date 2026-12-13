@@ -5,15 +5,15 @@ import type { LayerRowModel } from './layerListModels';
 import { createLayerDragGroupQueries } from './layerDragGroupQueries';
 import {
   buildVirtualGeometry,
-  buildVirtualItems,
   canJoinGroupId,
   canJoinTargetGroup,
-  closestDraggableRowId,
+  closestDraggableTarget,
   dropStateForTarget,
   LayerNumberOutOfRangeError,
   nextDraggableRowId,
   parseLayerNumberInput,
   updateVirtualWindow,
+  virtualItemsInViewport,
   virtualItemsInWindow,
   type VirtualLayerRow
 } from './layerListVirtualization';
@@ -75,12 +75,13 @@ describe('layer list virtualization helpers', () => {
       { key: 'spacer', rowId: 'spacer', type: 'spacer' as const, selected: false }
     ];
 
-    const layout = buildVirtualItems(rows, 70, 80, 0);
+    const geometry = buildVirtualGeometry(rows);
+    const visibleItems = virtualItemsInViewport(rows, geometry, 70, 80, 0);
 
-    expect(layout.totalHeight).toBe(252);
-    expect(layout.visibleItems.map((item) => item.row.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
-    expect(layout.draggableTargets.map((item) => item.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
-    expect(closestDraggableRowId(layout.draggableTargets, 90)).toBe(`${ITEM_ROW_PREFIX}b`);
+    expect(geometry.totalHeight).toBe(252);
+    expect(visibleItems.map((item) => item.row.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
+    expect(geometry.draggableTargets.map((item) => item.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
+    expect(closestDraggableTarget(geometry.draggableTargets, 90)?.rowId).toBe(`${ITEM_ROW_PREFIX}b`);
     expect(nextDraggableRowId(rows, 1, 1)).toBeNull();
   });
 
@@ -99,7 +100,7 @@ describe('layer list virtualization helpers', () => {
     const resized = updateVirtualWindow(movedPastBoundary, geometry, 386, 500, 2);
     expect(resized.endIndex).toBeGreaterThan(movedPastBoundary.endIndex);
     expect(virtualItemsInWindow(rows, geometry, resized))
-      .toEqual(buildVirtualItems(rows, 386, 500, 2).visibleItems);
+      .toEqual(virtualItemsInViewport(rows, geometry, 386, 500, 2));
   });
 
   it('refreshes row bounds after a same-height group reorder and tolerates shrinking rows', () => {
@@ -189,14 +190,14 @@ describe('layer list virtualization helpers', () => {
     const collapsedGroupIds = new Set(['closed']);
     const groups = [root, child, grandchild, closed];
     const queries = createLayerDragGroupQueries(groups);
-    const layout = buildVirtualItems([
+    const layout = buildVirtualGeometry([
       groupRow(root),
       { ...groupRow(child), grouped: true, depth: 1 },
       { ...groupRow(grandchild), grouped: true, depth: 2 },
       itemRow('leaf', grandchild),
       { ...groupRow(closed), collapsed: true },
       itemRow('outside')
-    ], 0, 999, 0);
+    ]);
 
     for (const active of ['group:root', 'group:child', 'group:grandchild', 'item:outside', 'item:leaf', 'reference-image:ref']) {
       for (const target of layout.draggableTargets) {
