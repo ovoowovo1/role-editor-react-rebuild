@@ -78,10 +78,11 @@ export async function loadCollabRoomState(
   return merge(updates);
 }
 
-export function saveCollabRoomState(roomId: string, state: Uint8Array): Promise<void> {
-  return accessRoom<void>('readwrite', undefined, store => {
+export function saveCollabRoomState(roomId: string, state: Uint8Array): Promise<boolean> {
+  return accessRoom('readwrite', false, (store, setResult) => {
     store.put(state, roomId);
     store.delete(journal(roomId));
+    setResult(true);
   });
 }
 

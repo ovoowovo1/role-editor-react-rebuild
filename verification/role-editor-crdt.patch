@@ -1,0 +1,907 @@
+diff --git a/e2e/editorCollab.e2e.ts b/e2e/editorCollab.e2e.ts
+index 7c4f762..c75b1e0 100644
+--- a/e2e/editorCollab.e2e.ts
++++ b/e2e/editorCollab.e2e.ts
+@@ -276,6 +276,43 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
+   expect(monitorB.errors.filter((msg) => !msg.includes('401'))).toEqual([]);
+ });
+ 
++test('offline drop into a concurrently removed group keeps every layer through reconnect and reload', async ({ page, context }, info) => {
++  const guest = await context.newPage();
++  const peers = [page, guest];
++  const role = makeEditorSmokeRole(3, { grouped: true });
++  await importRoleFile(page, await writeRoleFixture(info, 'offline-drop-removed-group', role), 3);
++  const groupId = await firstGroupId(page);
++  const url = await createWsRoom(page);
++  await guest.goto(url);
++  for (const p of peers) {
++    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
++    await expect(p.getByTestId('group-row-' + groupId)).toBeVisible();
++  }
++
++  collabServer.setAcceptingWs(false);
++  collabServer.dropAllSockets();
++  for (const p of peers) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
++
++  await page.getByTestId('group-ungroup-' + groupId).click();
++  await expect(page.getByTestId('group-row-' + groupId)).toHaveCount(0);
++  await pointerDrag(guest, guest.getByTestId('layer-drag-e2e-deco-3'), guest.getByTestId('group-row-' + groupId), 0.5);
++  await expect(guest.getByTestId('layer-row-e2e-deco-3')).toHaveClass(/group-child/);
++
++  collabServer.setAcceptingWs(true);
++  const assertLayers = async (p: Page) => {
++    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
++    await expect(p.locator('[data-testid^="group-row-"]')).toHaveCount(0);
++    await expect.poll(async () => [...await visibleLayerIds(p)].sort())
++      .toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
++  };
++  await Promise.all(peers.map(assertLayers));
++  const mergedOrder = await visibleLayerIds(guest);
++  await expect.poll(() => visibleLayerIds(page)).toEqual(mergedOrder);
++  await guest.reload();
++  await assertLayers(guest);
++  await expect.poll(() => visibleLayerIds(guest)).toEqual(mergedOrder);
++});
++
+ test('offline overlapping groups keep one parent through ungroup, undo, redo and reload', async ({ page, context }, info) => {
+   const guest = await context.newPage();
+   const peers = [page, guest];
+@@ -580,6 +617,46 @@ test('7. full page reload restores room state from IndexedDB offline cache with
+   expectNoPageErrors(monitor);
+ });
+ 
++test('an idle local room persists a pending edit after two IndexedDB write failures', async ({ page, context }) => {
++  await page.goto('/');
++  const url = await createWsRoom(page, { nickname: 'CacheRetry', local: true });
++  const room = new URL(url).searchParams.get('room')!;
++  await page.evaluate(() => {
++    const original = IDBDatabase.prototype.transaction;
++    let failures = 2;
++    IDBDatabase.prototype.transaction = function (...args) {
++      if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && failures > 0) {
++        failures -= 1;
++        throw new DOMException('Simulated temporary storage error', 'UnknownError');
++      }
++      return original.apply(this, args);
++    };
++  });
++  await page.locator('.choice-block').nth(0).click();
++  await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
++  const order = await visibleLayerIds(page);
++
++  // Check the journal before closing, reloading or making another edit: those
++  // actions could flush the queue and mask the missing idle retry.
++  await expect.poll(() => page.evaluate(roomId => new Promise<number>((resolve, reject) => {
++    const request = indexedDB.open('tw-role-editor-collab-v1', 1);
++    request.onerror = () => reject(request.error);
++    request.onsuccess = () => {
++      const db = request.result;
++      const tx = db.transaction('rooms', 'readonly');
++      const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
++      tx.oncomplete = () => { db.close(); resolve(count.result); };
++      tx.onabort = () => { db.close(); reject(tx.error); };
++    };
++  }), room), { timeout: 7000 }).toBeGreaterThan(0);
++
++  await page.close();
++  const restored = await context.newPage();
++  await restored.goto(url);
++  await expect(restored.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
++  await expect.poll(() => visibleLayerIds(restored)).toEqual(order);
++});
++
+ function makeLargeCollabRole(decoCount: number): RoleDocument {
+   const manifestPath = path.resolve(process.cwd(), 'src/generated/gafManifest.json');
+   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { decorationGafSymbols?: string[] };
+@@ -651,6 +728,41 @@ test('undo after concurrent offline nudges keeps a valid coordinate on both peer
+   expect(await read(page)).toBe(await read(b));
+ });
+ 
++test('redo does not skip a superseded edit after a WebSocket reconnect', async ({ page }, info) => {
++  const { b } = await pair(page, info);
++  const read = (p: Page) => p.evaluate(() => {
++    const [first] = (window as Probe).engine.committedRole().decorations;
++    return [first.x, first.y, Number(first.visible)];
++  });
++  const peers = [page, b];
++  const expectState = async (state: number[]) => {
++    for (const peer of peers) await expect.poll(() => read(peer)).toEqual(state);
++  };
++  await page.keyboard.press('ArrowRight');
++  await page.keyboard.press('ArrowDown');
++  await page.getByTestId('layer-visibility-e2e-deco-1').click();
++  await expectState([1, 1, 0]);
++
++  collabServer.setAcceptingWs(false);
++  collabServer.dropAllSockets();
++  for (const peer of peers) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
++  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
++  await b.keyboard.press('ArrowDown');
++  await expect.poll(() => read(b)).toEqual([1, 2, 0]);
++  collabServer.setAcceptingWs(true);
++  for (const peer of peers) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
++  await expectState([1, 2, 0]);
++
++  for (const state of [[1, 2, 1], [1, 2, 1], [0, 2, 1]]) {
++    await page.getByTestId('undo-button').click();
++    await expectState(state);
++  }
++  for (const state of [[1, 2, 1], [1, 2, 1], [1, 2, 0]]) {
++    await page.getByTestId('redo-button').click();
++    await expectState(state);
++  }
++});
++
+ test('consecutive keyboard edits reach Yjs before the next key and survive undo on both peers', async ({ page }, info) => {
+   const { b } = await pair(page, info);
+   const positions = await page.evaluate(() => {
+@@ -1430,7 +1542,8 @@ const preview = (p: Page, dx: number | null) => p.evaluate(dx => {
+ async function pair(p: Page, info: import('@playwright/test').TestInfo, large = false, legacy = false) {
+   await observeStage(p);
+   const role = large ? makeLargeCollabRole(600) : makeEditorSmokeRole(1);
+-  await importRoleFile(p, await writeRoleFixture(info, 'presence', role));
++  await importRoleFile(p, await writeRoleFixture(info, 'presence', role), role.decorations.length);
++  await expect(p.getByTestId('layer-row-' + role.decorations[0].id)).toBeVisible();
+   const url = await createWsRoom(p);
+   const b = await p.context().newPage();
+   await observeStage(b, legacy);
+@@ -1472,6 +1585,59 @@ test('local page cache restoration immediately shows stationary peers', async ({
+   }
+ });
+ 
++test('local room creation reports a failed snapshot write and can be retried', async ({ page }) => {
++  await page.goto('/');
++  await page.getByTestId('collab-open-button').click();
++  await page.getByTestId('collab-local-mode-checkbox').check();
++
++  // A failed IndexedDB open means a room cannot be recovered on reload.
++  await page.evaluate(() => {
++    const open = indexedDB.open.bind(indexedDB);
++    Object.defineProperty(window, 'restoreCollabTestDb', { value: () => { indexedDB.open = open; } });
++    indexedDB.open = (name, version) => {
++      if (name === 'tw-role-editor-collab-v1') throw new DOMException('Storage unavailable', 'QuotaExceededError');
++      return open(name, version);
++    };
++  });
++  await page.getByTestId('collab-create-submit').click();
++  await expect(page.getByTestId('collab-error-message')).toHaveText('Cannot save local room data');
++  await expect(page.getByTestId('collab-connected-summary')).toHaveCount(0);
++  expect(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('tw-collab-local-meta:')))).toBe(false);
++
++  await page.evaluate(() => (window as Window & { restoreCollabTestDb(): void }).restoreCollabTestDb());
++  await page.getByTestId('collab-create-submit').click();
++  await expect(page.getByTestId('collab-connected-summary')).toBeVisible();
++});
++
++test('local inspector previews still reach the other tab after page-cache restore', async ({ page, context }, info) => {
++  await observeStage(page);
++  await importRoleFile(page, await writeRoleFixture(info, 'local-page-cache-motion', makeEditorSmokeRole(1)), 1);
++  const url = await createWsRoom(page, { local: true });
++  const peer = await context.newPage();
++  await observeStage(peer);
++  await peer.goto(url);
++  const id = 'e2e-deco-1';
++  await expect(peer.getByTestId('layer-row-' + id)).toBeVisible({ timeout: 15_000 });
++  await expect.poll(() => xAt(peer, id), { timeout: 15_000 }).toBe(0);
++
++  const sendPreview = (dx: number) => page.evaluate(dx => {
++    const engine = (window as Probe).engine;
++    engine.setLocalTransformPreview({ dragId: 'local-inspector', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 0 });
++  }, dx);
++  await expect.poll(() => page.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
++  await sendPreview(5);
++  await expect.poll(() => xAt(peer, id)).toBe(5);
++
++  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
++  await expect.poll(() => peer.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(1);
++  await expect.poll(() => xAt(peer, id)).toBe(0);
++  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
++  await expect.poll(() => page.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
++  await sendPreview(9);
++  await expect.poll(() => xAt(peer, id)).toBe(9);
++  expect(await peer.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
++});
++
+ test('page cache restoration reconnects and keeps individual undo history', async ({ page }, info) => {
+   const { b } = await pair(page, info);
+   const id = 'e2e-deco-1';
+@@ -2046,6 +2212,34 @@ test('31. grouped and multi-selected keyboard and number changes preview before
+   await expect.poll(() => decorationTransforms(b, ids)).toEqual(initial);
+ });
+ 
++test('a pending inspector edit never applies to a replacement layer with the same id', async ({ page }, info) => {
++  const { b } = await pair(page, info);
++  const rotation = page.getByTestId('transform-rotate-number');
++  const committed = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].rotation);
++  await rotation.fill('25');
++  await expect.poll(() => decorationTransforms(page)).toEqual([[0, 0, 25, 1, 1]]);
++  expect(await committed(page)).toBe(0);
++  // A single update can contain both a deletion and recreation, so there is
++  // no intermediate render in which the old layer ID is absent.
++  await b.evaluate(() => {
++    const { engine } = window as Probe;
++    const layers = engine.doc.getMap<import('yjs').Map<unknown>>('decorations');
++    const id = 'e2e-deco-1';
++    const replacement = layers.get(id)!.clone();
++    replacement.set('rotation', 70);
++    engine.doc.transact(() => {
++      layers.delete(id);
++      layers.set(id, replacement);
++    });
++  });
++  await expect.poll(() => committed(page)).toBe(70);
++  await rotation.press('Tab');
++  for (const p of [page, b]) {
++    await expect.poll(() => committed(p)).toBe(70);
++  }
++  await expect.poll(() => decorationTransforms(page)).toEqual([[0, 0, 70, 1, 1]]);
++});
++
+ test('32. concurrent transforms prioritize local input, merge changed fields and clear on disconnect', async ({ page, context }, info) => {
+   const { b, url } = await pair(page, info);
+   const observer = await context.newPage();
+diff --git a/src/hooks/useCollabSession.ts b/src/hooks/useCollabSession.ts
+index a22e2ab..8b3b8db 100644
+--- a/src/hooks/useCollabSession.ts
++++ b/src/hooks/useCollabSession.ts
+@@ -159,6 +159,8 @@ export function useCollabSession({
+     cancelled?: boolean;
+     preview: DragPreview | null;
+     before: DecorationTransformTarget[];
++    sourceRole: RoleDocument;
++    discardedIds?: Set<string>;
+     draft: TransformDraft;
+   } | null>(null);
+   const engineRef = useRef<CollabSessionEngine | null>(null);
+@@ -189,7 +191,12 @@ export function useCollabSession({
+     if (!engine?.canEdit()) return false;
+     const before = engine.committedRole();
+     const shouldCommit = commit && !session.cancelled;
+-    const after = shouldCommit ? applyTransformDraft(before, session.draft) : before;
++    let draft = session.draft;
++    if (shouldCommit) {
++      const retained = engine.retainDecorationIds(session.sourceRole, [...draft.keys()]);
++      if (retained.length !== draft.size) draft = new Map(retained.map(id => [id, session.draft.get(id)!]));
++    }
++    const after = shouldCommit ? applyTransformDraft(before, draft) : before;
+     const changed = shouldCommit && engine.applyLocalDiff(before, after);
+     engine.setLocalTransformPreview(null);
+     setRoleDirect(after);
+@@ -203,11 +210,16 @@ export function useCollabSession({
+       isActive: () => engineRef.current?.canEdit() ?? false,
+       commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
+       previewTransform: (before, after) => {
+-        if (!engineRef.current?.canEdit() || activeTransform.current?.cancelled) return;
+-        const draft = createTransformDraft(before, after);
++        const engine = engineRef.current;
++        if (!engine?.canEdit() || activeTransform.current?.cancelled) return;
++        let draft = createTransformDraft(before, after);
+         if (!activeTransform.current && !draft.size) return;
+-        activeTransform.current ??= { preview: null, before, draft };
+-        activeTransform.current.draft = draft;
++        const session = activeTransform.current ??= { preview: null, before, draft, sourceRole: engine.committedRole() };
++        // Another input event from the same gesture must not re-add a target
++        // that was removed or replaced by a peer after the gesture began.
++        const discarded = session.discardedIds;
++        if (discarded) draft = new Map([...draft].filter(([id]) => !discarded.has(id)));
++        session.draft = draft;
+         sendTransformDraft(after);
+       },
+       finishTransformPreview,
+@@ -311,10 +323,15 @@ export function useCollabSession({
+               setRoleDirect(nextRole);
+               return;
+             }
+-            const baseline = captureDecorationTransforms(nextRole, session.before.map(item => item.id));
+-            if (baseline.length !== session.before.length) {
++            const targetIds = session.before.map(item => item.id);
++            const retained = engineRef.current?.retainDecorationIds(session.sourceRole, targetIds) ?? [];
++            const baseline = captureDecorationTransforms(nextRole, retained);
++            if (baseline.length !== targetIds.length) {
+               const remaining = new Set(baseline.map(item => item.id));
++              const discarded = session.discardedIds ??= new Set();
++              for (const id of targetIds) if (!remaining.has(id)) discarded.add(id);
+               session.draft = new Map([...session.draft].filter(([id]) => remaining.has(id)));
++              if (!remaining.size) session.cancelled = true;
+             }
+             const previous = session.preview;
+             const baselineChanges = createTransformDraft(session.before, baseline);
+diff --git a/src/lib/collab/collabSession.ts b/src/lib/collab/collabSession.ts
+index 3812f2a..29fbc43 100644
+--- a/src/lib/collab/collabSession.ts
++++ b/src/lib/collab/collabSession.ts
+@@ -20,11 +20,12 @@ import {
+   isYDocInitialized,
+   LOCAL_YJS_ORIGIN,
+   replaceYDocFromRole,
++  retainYjsDecorationIds,
+   createRoleProjection
+ } from './roleYjsSchema';
+ import { createRoleUndoManager } from './roleUndo';
+ import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
+-import { saveCollabRoomState } from './indexedDbStore';
++import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
+ 
+ const MSG_SYNC = 0;
+ const MSG_AWARENESS = 1;
+@@ -34,6 +35,7 @@ const REMOTE_ORIGIN = 'remote-sync';
+ const IDB_ORIGIN = 'idb-cache';
+ const PRESENCE_THROTTLE_MS = 33;
+ const IDB_SAVE_DEBOUNCE_MS = 450;
++const IDB_RETRY_MAX_MS = 30_000;
+ // Leaving a room starts a final asynchronous save. A new session in the
+ // same tab can read the preceding snapshot before that save or retry commits.
+ const pendingRoomWrites = new Map<string, Set<Uint8Array>>();
+@@ -145,15 +147,17 @@ export async function createCollabRoomOnServer(
+   if (options.transportMode === 'local') {
+     const roomId = generateLocalRoomId();
+     const passwordHash = password ? await sha256Hex(`${roomId}:${password}`) : null;
++    // Do not advertise a room that cannot load its initial document.
++    if (!await saveCollabRoomState(roomId, initialState)) throw new Error('Cannot save local room data');
+     try {
+       localStorage.setItem(
+         `${LOCAL_ROOM_META_PREFIX}${roomId}`,
+         JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash })
+       );
+     } catch {
++      await deleteCollabRoomState(roomId);
+       throw new Error('Cannot store local room access settings');
+     }
+-    await saveCollabRoomState(roomId, initialState);
+     return { roomId, hasPassword: Boolean(passwordHash) };
+   }
+ 
+@@ -310,6 +314,7 @@ export class CollabSessionEngine {
+   private lastPresenceSend = -Infinity;
+   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
+   private idbUpdates: Uint8Array[] = [];
++  private idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
+   private idbSaveTimer: ReturnType<typeof setTimeout> | null = null;
+   private destroyed = false;
+   private suspended = false;
+@@ -322,6 +327,10 @@ export class CollabSessionEngine {
+     return this.readRole();
+   }
+ 
++  retainDecorationIds(snapshot: RoleDocument, ids: readonly string[]): string[] {
++    return retainYjsDecorationIds(this.doc, snapshot, ids);
++  }
++
+   canEdit(): boolean {
+     return this.accessGranted && !this.destroyed && !this.suspended && isYDocInitialized(this.doc);
+   }
+@@ -427,6 +436,12 @@ export class CollabSessionEngine {
+   }
+ 
+   private connectBroadcastChannel(): void {
++    this.supportsLive = true;
++    this.live = [...this.awareness.getStates()].every(([id, state]) =>
++      id === this.doc.clientID || state.live === 1);
++    // Page-cache suspension clears advertised capabilities. Restore them
++    // before the new channel sends its initial presence handshake.
++    this.publishLocalAwareness();
+     if (typeof BroadcastChannel === 'undefined') {
+       this.synced = true;
+       this.callbacks.onStatusChange('connected', null, this.hasPassword);
+@@ -795,7 +810,10 @@ export class CollabSessionEngine {
+     this.peers = peers;
+     this.callbacks.onPeersChange(peers);
+     if (returning && this.authed) {
+-      this.broadcastLocalAwareness();
++      // A resumed local tab may remember our clock but have discarded our
++      // state. Advance the clock so it accepts this presence as new.
++      if (this.transportMode === 'local') this.publishLocalAwareness();
++      else this.broadcastLocalAwareness();
+       if (this.live && (this.cursor || this.dragPreview)) this.sendMotion(true);
+     }
+   };
+@@ -834,19 +852,29 @@ export class CollabSessionEngine {
+     // A write can finish after leaving the room. Retry the captured bytes
+     // once without reading the destroyed document or waiting for a new edit.
+     const save = () => writeCollabRoomUpdate(this.roomId, update).catch(() => false);
+-    if (await save()) return;
++    if (await save()) {
++      this.idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
++      return;
++    }
+     if (!this.destroyed) await new Promise(resolve => setTimeout(resolve, IDB_SAVE_DEBOUNCE_MS));
+-    if (await save()) return;
+-    if (!this.destroyed) this.idbUpdates.unshift(update);
++    if (await save()) {
++      this.idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
++      return;
++    }
++    if (this.destroyed) return;
++    this.idbUpdates.unshift(update);
++    // An idle editor will not otherwise schedule another attempt. Back off
++    // on persistent failures so disabled or full storage cannot spin.
++    this.idbRetryDelayMs = Math.min(this.idbRetryDelayMs * 2, IDB_RETRY_MAX_MS);
++    this.scheduleIndexedDbSave(this.idbRetryDelayMs);
+   }
+ 
+-  private scheduleIndexedDbSave(): void {
+-    // Bound write latency even if edits arrive continuously.
++  private scheduleIndexedDbSave(delayMs = IDB_SAVE_DEBOUNCE_MS): void {
+     if (this.idbSaveTimer) return;
+     this.idbSaveTimer = setTimeout(() => {
+       this.idbSaveTimer = null;
+       if (!this.destroyed) this.flushIndexedDbUpdates();
+-    }, IDB_SAVE_DEBOUNCE_MS);
++    }, delayMs);
+   }
+ 
+   isSynced(): boolean {
+diff --git a/src/lib/collab/indexedDbStore.ts b/src/lib/collab/indexedDbStore.ts
+index 8e29fdd..61de72d 100644
+--- a/src/lib/collab/indexedDbStore.ts
++++ b/src/lib/collab/indexedDbStore.ts
+@@ -78,10 +78,11 @@ export async function loadCollabRoomState(
+   return merge(updates);
+ }
+ 
+-export function saveCollabRoomState(roomId: string, state: Uint8Array): Promise<void> {
+-  return accessRoom<void>('readwrite', undefined, store => {
++export function saveCollabRoomState(roomId: string, state: Uint8Array): Promise<boolean> {
++  return accessRoom('readwrite', false, (store, setResult) => {
+     store.put(state, roomId);
+     store.delete(journal(roomId));
++    setResult(true);
+   });
+ }
+ 
+diff --git a/src/lib/collab/roleUndo.test.ts b/src/lib/collab/roleUndo.test.ts
+index f539295..b8e1976 100644
+--- a/src/lib/collab/roleUndo.test.ts
++++ b/src/lib/collab/roleUndo.test.ts
+@@ -281,6 +281,39 @@ it('consumes one history slot when a remote edit supersedes a local change', ()
+   b.destroy();
+ });
+ 
++it('keeps a superseded edit as a no-op between two redo actions', () => {
++  const { a, b, read, manager } = pair();
++  try {
++    const move = (doc: Y.Doc, dx: number, dy: number) => {
++      const before = yDocToRoleDocument(doc);
++      applyRoleDiffToYDoc(doc, before, applyTranslateDelta(before, ['shared'], dx, dy));
++    };
++    move(a, 1, 0);
++    move(a, 0, 1);
++    const before = read();
++    applyRoleDiffToYDoc(a, before, { ...before, name: 'later local edit' });
++    sync(a, b);
++    move(b, 0, 2);
++    sync(b, a);
++    const remoteY = read().decorations[0].y;
++
++    manager.undo();
++    manager.undo();
++    manager.undo();
++    expect(read().decorations[0]).toMatchObject({ x: 42, y: remoteY });
++    manager.redo();
++    expect(read().decorations[0].x).toBe(43);
++    manager.redo();
++    expect(read().name).toBe('seed');
++    expect(read().decorations[0].y).toBe(remoteY);
++    manager.redo();
++    expect(read().name).toBe('later local edit');
++  } finally {
++    a.destroy();
++    b.destroy();
++  }
++});
++
+ it('keeps the original coordinate when a relay has garbage-collected the competing write', () => {
+   const { a, b, read, manager } = pair();
+   const relay = new Y.Doc();
+diff --git a/src/lib/collab/roleYjsSchema.test.ts b/src/lib/collab/roleYjsSchema.test.ts
+index 969f285..cc6d0cb 100644
+--- a/src/lib/collab/roleYjsSchema.test.ts
++++ b/src/lib/collab/roleYjsSchema.test.ts
+@@ -9,6 +9,7 @@ import {
+   getRoleYRoots,
+   LOCAL_YJS_ORIGIN,
+   replaceYDocFromRole,
++  retainYjsDecorationIds,
+   yDocToRoleDocument
+ } from './roleYjsSchema';
+ 
+@@ -355,3 +356,62 @@ describe('incremental collaboration transforms', () => {
+     right.destroy();
+   });
+ });
++
++it('projects a remote group rename without rebuilding layers or changing membership', () => {
++  const sender = new Y.Doc();
++  const receiver = new Y.Doc();
++  try {
++    replaceYDocFromRole(sender, makeRoleDocument({
++      decorations: ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id)),
++      groups: [
++        makeDecorationGroup('inner', { members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] }),
++        makeDecorationGroup('outer', { members: [{ type: 'group', id: 'inner' }, { type: 'layer', id: 'c' }] })
++      ]
++    }));
++    Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender));
++    const project = createRoleProjection(receiver);
++    const before = project();
++    const local = yDocToRoleDocument(sender);
++    const vector = Y.encodeStateVector(receiver);
++
++    expect(applyRoleDiffToYDoc(sender, local, {
++      ...local, groups: local.groups!.map(group => group.id === 'inner' ? { ...group, name: 'Renamed' } : group)
++    })).toBe(true);
++    Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender, vector), 'remote');
++    const after = project();
++    expect(after).toEqual(yDocToRoleDocument(receiver));
++    expect(after.decorations).toBe(before.decorations);
++    expect(after.layerOrder).toBe(before.layerOrder);
++    expect(after.groups!.find(group => group.id === 'inner')!.members)
++      .toBe(before.groups!.find(group => group.id === 'inner')!.members);
++    expect(after.groups!.find(group => group.id === 'outer'))
++      .toBe(before.groups!.find(group => group.id === 'outer'));
++  } finally {
++    sender.destroy();
++    receiver.destroy();
++  }
++});
++
++it('retains the live identities of a multi-layer preview, not IDs reused by a peer', () => {
++  const a = new Y.Doc(), b = new Y.Doc();
++  try {
++    const role = makeRoleDocument({ decorations: ['edited', 'replaced', 'deleted'].map(id => makeDecorationLayer(id)) });
++    replaceYDocFromRole(a, role);
++    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
++    const snapshot = createRoleProjection(a)();
++    const layers = getRoleYRoots(b).decorations;
++    b.transact(() => {
++      layers.get('edited')!.set('rotation', 35);
++      layers.set('replaced', layers.get('replaced')!.clone());
++      layers.delete('deleted');
++    });
++    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
++    const ids = ['edited', 'replaced', 'deleted', 'never-present'];
++    expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual(['edited']);
++    replaceYDocFromRole(a, role);
++    expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual([]);
++  } finally {
++    a.destroy();
++    b.destroy();
++  }
++});
+diff --git a/src/lib/collab/roleYjsSchema.ts b/src/lib/collab/roleYjsSchema.ts
+index 1460311..095469f 100644
+--- a/src/lib/collab/roleYjsSchema.ts
++++ b/src/lib/collab/roleYjsSchema.ts
+@@ -93,6 +93,13 @@ export function getRoleYRoots(doc: Y.Doc): RoleRoots {
+   };
+ }
+ 
++export function retainYjsDecorationIds(doc: Y.Doc, snapshot: RoleDocument, ids: readonly string[]): string[] {
++  const source = sources.get(doc)?.get(snapshot);
++  const { meta, decorations } = getRoleYRoots(doc);
++  if (!source || source.meta !== meta) return [];
++  return ids.filter(id => source.layers.has(id) && source.layers.get(id) === decorations.get(id));
++}
++
+ export function isYDocInitialized(doc: Y.Doc): boolean {
+   return getRoleYRoots(doc).meta.has('schemaVersion');
+ }
+@@ -338,10 +345,12 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
+ // Keep the last canonical projection separate from transient UI state.
+ // Only structural changes invalidate the layer index.
+ export function createRoleProjection(doc: Y.Doc) {
+-  let { meta, decorations } = getRoleYRoots(doc);
++  let { meta, decorations, groups } = getRoleYRoots(doc);
+   let current: RoleDocument | undefined;
+   let positions = new WeakMap<object, number>();
+   const pending = new Set<number>();
++  let groupPositions = new WeakMap<object, number>();
++  const pendingGroupNames = new Set<number>();
+   let onlyTransforms = true;
+   let metadataDirty = false;
+   let nameDirty = false;
+@@ -360,10 +369,16 @@ export function createRoleProjection(doc: Y.Doc) {
+         metadataDirty = true;
+         continue;
+       }
++      const groupIndex = groupPositions.get(type);
++      if (groupIndex !== undefined && keys.size === 1 && keys.has('name')) {
++        pendingGroupNames.add(groupIndex);
++        continue;
++      }
+       const index = positions.get(type);
+       if (index === undefined || keys.has('orderKey')) {
+         current = undefined;
+         pending.clear();
++        pendingGroupNames.clear();
+         onlyTransforms = true;
+         return;
+       }
+@@ -375,13 +390,18 @@ export function createRoleProjection(doc: Y.Doc) {
+   function read(): RoleDocument {
+     if (!current) {
+       nameDirty = metadataDirty = false;
+-      ({ meta, decorations } = getRoleYRoots(doc));
++      ({ meta, decorations, groups } = getRoleYRoots(doc));
+       current = yDocToRoleDocument(doc);
+       positions = new WeakMap();
+       current.decorations.forEach((layer, i) => {
+         const entry = decorations.get(layer.id);
+         if (entry) positions.set(entry, i);
+       });
++      groupPositions = new WeakMap();
++      current.groups?.forEach((group, i) => {
++        const entry = groups.get(group.id);
++        if (entry) groupPositions.set(entry, i);
++      });
+       return current;
+     }
+     const source = sources.get(doc)?.get(current);
+@@ -400,7 +420,16 @@ export function createRoleProjection(doc: Y.Doc) {
+     if (onlyTransforms && pending.size) rememberDecorationTransforms(current.decorations, items, [...pending]);
+     pending.clear();
+     onlyTransforms = true;
+-    current = { ...current, decorations: items, updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT) };
++    let projectedGroups = current.groups;
++    if (pendingGroupNames.size && projectedGroups) {
++      projectedGroups = projectedGroups.slice();
++      for (const i of pendingGroupNames) {
++        const group = projectedGroups[i];
++        projectedGroups[i] = { ...group, name: asString(groups.get(group.id)?.get('name'), group.id) };
++      }
++    }
++    pendingGroupNames.clear();
++    current = { ...current, decorations: items, groups: projectedGroups, updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT) };
+     return rememberSource(doc, meta, current, source);
+   }
+ 
+@@ -749,11 +778,15 @@ export function applyRoleDiffToYDoc(
+ 
+     // Discard losing claims in the SAME undoable transaction as the membership
+     // edit. Otherwise removing the winner would suddenly expose a hidden owner.
+-    const beforeDecoById = new Map(before.decorations.map((item) => [item.id, item] as const));
++    const decorationsChanged = before.decorations !== after.decorations;
++    const layerStructureChanged = decorationsChanged || before.layerOrder !== after.layerOrder;
++    const beforeDecoById = decorationsChanged
++      ? new Map(before.decorations.map((item) => [item.id, item] as const))
++      : undefined;
+     // A concurrent layer deletion can leave its member key in a group.
+     // Remove it before inserting a different layer with the same ID.
+     const addedKeys = new Set<string>();
+-    if (groupMap.size) {
++    if (beforeDecoById && groupMap.size) {
+       for (const layer of after.decorations) {
+         if (!beforeDecoById.has(layer.id) && !decoMap.has(layer.id)) {
+           addedKeys.add(memberKey({ type: 'layer', id: layer.id }));
+@@ -790,71 +823,75 @@ export function applyRoleDiffToYDoc(
+       if (entry) nextSource[kind].set(id, entry);
+       else nextSource[kind].delete(id);
+     }
+-    const afterDecoById = new Map(after.decorations.map((item) => [item.id, item] as const));
+-
+-    for (const id of beforeDecoById.keys()) {
+-      if (!afterDecoById.has(id)) recordEntry('layers', id);
+-      if (!afterDecoById.has(id) && decoMap.has(id) && !staleLayer(id)) {
+-        decoMap.delete(id);
+-        mutated = true;
+-      }
+-    }
++    if (layerStructureChanged) {
++      const afterDecoById = beforeDecoById
++        ? new Map(after.decorations.map((item) => [item.id, item] as const))
++        : undefined;
+ 
+-    // Collect existing orderKeys from Y.Doc (including HEAD_LAYER_ID)
+-    const currentLayerKeys = new Map<string, string>();
+-    const currentHeadKey = headMap.get('orderKey');
+-    if (typeof currentHeadKey === 'string') currentLayerKeys.set(HEAD_LAYER_ID, currentHeadKey);
+-    decoMap.forEach((entry, id) => {
+-      if (entry instanceof Y.Map && typeof entry.get('orderKey') === 'string') {
+-        currentLayerKeys.set(id, entry.get('orderKey') as string);
++      for (const id of beforeDecoById?.keys() ?? []) {
++        if (!afterDecoById?.has(id)) recordEntry('layers', id);
++        if (!afterDecoById?.has(id) && decoMap.has(id) && !staleLayer(id)) {
++          decoMap.delete(id);
++          mutated = true;
++        }
+       }
+-    });
+ 
+-    const targetOrder = normalizeLayerOrder(after.layerOrder, after.decorations);
+-    const orderUpdates = localOrderUpdates(
+-      normalizeLayerOrder(before.layerOrder, before.decorations).filter(id => !staleLayer(id)),
+-      targetOrder.filter(id => !staleLayer(id)), currentLayerKeys
+-    );
++      // Collect existing orderKeys from Y.Doc (including HEAD_LAYER_ID)
++      const currentLayerKeys = new Map<string, string>();
++      const currentHeadKey = headMap.get('orderKey');
++      if (typeof currentHeadKey === 'string') currentLayerKeys.set(HEAD_LAYER_ID, currentHeadKey);
++      decoMap.forEach((entry, id) => {
++        if (entry instanceof Y.Map && typeof entry.get('orderKey') === 'string') {
++          currentLayerKeys.set(id, entry.get('orderKey') as string);
++        }
++      });
+ 
+-    for (const [id, afterDeco] of afterDecoById) {
+-      if (staleLayer(id)) continue;
+-      const beforeDeco = beforeDecoById.get(id);
+-      let entry = decoMap.get(id);
+-      if (!beforeDeco) {
+-        if (entry) continue;
+-        entry = new Y.Map<unknown>();
+-        writeDecorationMap(entry, afterDeco, orderUpdates.get(id) ?? currentLayerKeys.get(id) ?? generateKeyBetween(null, null));
+-        decoMap.set(id, entry);
+-        recordEntry('layers', id, entry);
+-        orderUpdates.delete(id);
+-        mutated = true;
+-        continue;
+-      }
++      const targetOrder = normalizeLayerOrder(after.layerOrder, after.decorations);
++      const orderUpdates = localOrderUpdates(
++        normalizeLayerOrder(before.layerOrder, before.decorations).filter(id => !staleLayer(id)),
++        targetOrder.filter(id => !staleLayer(id)), currentLayerKeys
++      );
++
++      for (const [id, afterDeco] of afterDecoById ?? []) {
++        if (staleLayer(id)) continue;
++        const beforeDeco = beforeDecoById?.get(id);
++        let entry = decoMap.get(id);
++        if (!beforeDeco) {
++          if (entry) continue;
++          entry = new Y.Map<unknown>();
++          writeDecorationMap(entry, afterDeco, orderUpdates.get(id) ?? currentLayerKeys.get(id) ?? generateKeyBetween(null, null));
++          decoMap.set(id, entry);
++          recordEntry('layers', id, entry);
++          orderUpdates.delete(id);
++          mutated = true;
++          continue;
++        }
+ 
+-      if (!(entry instanceof Y.Map)) continue;
+-      if (beforeDeco !== afterDeco) {
+-        for (const key of DECO_SCALAR_KEYS) {
+-          if (beforeDeco[key] !== afterDeco[key]) {
+-            write(entry, key, afterDeco[key]);
++        if (!(entry instanceof Y.Map)) continue;
++        if (beforeDeco !== afterDeco) {
++          for (const key of DECO_SCALAR_KEYS) {
++            if (beforeDeco[key] !== afterDeco[key]) {
++              write(entry, key, afterDeco[key]);
++            }
+           }
+         }
+       }
+-    }
+ 
+-    orderUpdates.forEach((newKey, id) => {
+-      if (id === HEAD_LAYER_ID) {
+-        if (headMap.get('orderKey') !== newKey) {
+-          headMap.set('orderKey', newKey);
++      orderUpdates.forEach((newKey, id) => {
++        if (id === HEAD_LAYER_ID) {
++          if (headMap.get('orderKey') !== newKey) {
++            headMap.set('orderKey', newKey);
++            mutated = true;
++          }
++          return;
++        }
++        const entry = decoMap.get(id);
++        if (entry instanceof Y.Map && entry.get('orderKey') !== newKey) {
++          entry.set('orderKey', newKey);
+           mutated = true;
+         }
+-        return;
+-      }
+-      const entry = decoMap.get(id);
+-      if (entry instanceof Y.Map && entry.get('orderKey') !== newKey) {
+-        entry.set('orderKey', newKey);
+-        mutated = true;
+-      }
+-    });
++      });
++    }
+ 
+     for (const id of beforeGroupById.keys()) {
+       if (!afterGroupById.has(id)) recordEntry('groups', id);
+diff --git a/src/lib/collab/sessionSync.test.ts b/src/lib/collab/sessionSync.test.ts
+index b8d28d9..6e78a75 100644
+--- a/src/lib/collab/sessionSync.test.ts
++++ b/src/lib/collab/sessionSync.test.ts
+@@ -47,6 +47,43 @@ it.each(['idle', 'closed'])('retries a failed cache write when the session is %s
+   }
+ });
+ 
++it('reschedules an idle cache after both initial write attempts fail', async () => {
++  vi.useFakeTimers();
++  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
++  vi.stubGlobal('indexedDB', {});
++  vi.stubGlobal('BroadcastChannel', undefined);
++  const seed = new Y.Doc();
++  replaceYDocFromRole(seed, makeRoleDocument({ name: 'before' }));
++  const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(Y.encodeStateAsUpdate(seed));
++  const write = vi.spyOn(cache, 'writeCollabRoomUpdate')
++    .mockResolvedValueOnce(false)
++    .mockResolvedValueOnce(false)
++    .mockResolvedValue(true);
++  const engine = new CollabSessionEngine({
++    roomId: 'idle-cache-recovery', transportMode: 'local',
++    profile: { name: 'Alice', color: '#ff0000' },
++    callbacks: { onStatusChange: vi.fn(), onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
++  });
++  try {
++    await vi.advanceTimersByTimeAsync(0);
++    const before = engine.committedRole();
++    expect(engine.applyLocalDiff(before, { ...before, name: 'saved while idle' })).toBe(true);
++    await vi.advanceTimersByTimeAsync(900);
++    expect(write).toHaveBeenCalledTimes(2);
++    await vi.advanceTimersByTimeAsync(5000);
++    expect(write).toHaveBeenCalledTimes(3);
++    Y.applyUpdate(seed, write.mock.calls[2][1]);
++    expect(seed.getMap('meta').get('name')).toBe('saved while idle');
++  } finally {
++    engine.destroy();
++    seed.destroy();
++    restore.mockRestore();
++    write.mockRestore();
++    vi.unstubAllGlobals();
++    vi.useRealTimers();
++  }
++});
++
+ it('restores in-flight edits on immediate rejoin without leaking them to another room', async () => {
+   vi.useFakeTimers();
+   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
+@@ -244,3 +281,53 @@ it('waits for initial state, accepts one handshake per socket and preserves offl
+     vi.useRealTimers();
+   }
+ });
++
++it('restores live transform previews after a local room returns from page cache', async () => {
++  vi.useFakeTimers();
++  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
++  const channels: Channel[] = [];
++  class Channel {
++    postMessage = vi.fn();
++    close = vi.fn();
++    constructor() { channels.push(this); }
++  }
++  vi.stubGlobal('BroadcastChannel', Channel);
++  const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
++  const engine = new CollabSessionEngine({
++    roomId: 'local-page-cache-motion', transportMode: 'local', fallbackRole: makeRoleDocument(),
++    profile: { name: 'Alice', color: '#ff0000' },
++    callbacks: { onStatusChange: vi.fn(), onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
++  });
++  try {
++    await vi.advanceTimersByTimeAsync(0);
++    expect(engine.awareness.getLocalState()?.live).toBe(1);
++    engine.suspendForPageCache();
++    engine.resumeFromPageCache();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(engine.isSynced()).toBe(true);
++    expect(engine.awareness.getLocalState()?.live).toBe(1);
++    engine.setLocalTransformPreview({ dragId: 'inspector', dx: 2, dy: 0, items: [{ id: 'd1', x: 0, y: 0 }] });
++    expect(channels[1].postMessage.mock.calls.some(([frame]) => frame[0] === 3)).toBe(true);
++  } finally {
++    engine.destroy();
++    restore.mockRestore();
++    vi.unstubAllGlobals();
++    vi.useRealTimers();
++  }
++});
++
++it('does not advertise a local room when its initial snapshot cannot be saved', async () => {
++  const setItem = vi.fn();
++  vi.stubGlobal('localStorage', { setItem });
++  vi.stubGlobal('indexedDB', {
++    open() { throw new DOMException('Storage unavailable', 'QuotaExceededError'); }
++  });
++  try {
++    const { createCollabRoomOnServer } = await import('./collabSession');
++    await expect(createCollabRoomOnServer(makeRoleDocument(), { transportMode: 'local' }))
++      .rejects.toThrow('Cannot save local room data');
++    expect(setItem).not.toHaveBeenCalled();
++  } finally {
++    vi.unstubAllGlobals();
++  }
++});

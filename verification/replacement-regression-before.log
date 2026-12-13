@@ -1,0 +1,72 @@
+[WebServer] (node:20) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+[WebServer] (node:33) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 1 test using 1 worker
+
+(node:68) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:68) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] 11:39:41 AM [vite] (client) [console.warn]     at set color (http://127.0.0.1:5174/node_modules/.vite/deps/@pixi_filter-glow.js?v=38209bd7:109:3)
+[WebServer]     at Object.assign (<anonymous>)
+[WebServer]     at new e (http://127.0.0.1:5174/node_modules/.vite/deps/@pixi_filter-glow.js?v=38209bd7:96:39)
+[WebServer]     at createDecoSelectionGlowFilter (http://127.0.0.1:5174/src/lib/stage/decoSelectionFilter.ts:8:9)
+[WebServer]     at getCachedControllerGlowFilter (http://127.0.0.1:5174/src/components/character-stage/stageOverlayVisuals.ts:8:64)
+[WebServer]     at syncSelectionDragController (http://127.0.0.1:5174/src/components/character-stage/selectionControllerSync.ts:102:24)
+[WebServer]     at syncSelectionControllerForIds (http://127.0.0.1:5174/src/components/character-stage/sceneSync.ts:166:2)
+[WebServer]     at http://127.0.0.1:5174/src/components/character-stage/stageDisplaySync.ts:132:3
+[WebServer] 11:39:41 AM [vite] (client) [console.warn]     at set color (http://127.0.0.1:5174/node_modules/.vite/deps/@pixi_filter-glow.js?v=38209bd7:109:3)
+[WebServer]     at Object.assign (<anonymous>)
+[WebServer]     at new e (http://127.0.0.1:5174/node_modules/.vite/deps/@pixi_filter-glow.js?v=38209bd7:96:39)
+[WebServer]     at createDecoSelectionGlowFilter (http://127.0.0.1:5174/src/lib/stage/decoSelectionFilter.ts:8:9)
+[WebServer]     at syncPeerGlows (http://127.0.0.1:5174/src/components/character-stage/peerSelectionGlow.ts:108:19)
+[WebServer]     at http://127.0.0.1:5174/src/components/character-stage/stageDisplaySync.ts:204:3
+[WebServer]     at commitHookEffectListMount (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom-DZQ9hRBr.js?v=38209bd7:13818:24)
+[WebServer]     at commitPassiveMountOnFiber (http://127.0.0.1:5174/node_modules/.vite/deps/react-dom-DZQ9hRBr.js?v=38209bd7:14757:8)
+  ✘  1 [chromium] › e2e/editorCollab.e2e.ts:2215:1 › a pending inspector edit never applies to a replacement layer with the same id (13.6s)
+
+
+  1) [chromium] › e2e/editorCollab.e2e.ts:2215:1 › a pending inspector edit never applies to a replacement layer with the same id 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 70
+    Received: 25
+
+    Call Log:
+    - Timeout 5000ms exceeded while waiting on the predicate
+
+      2236 |   await rotation.press('Tab');
+      2237 |   for (const p of [page, b]) {
+    > 2238 |     await expect.poll(() => committed(p)).toBe(70);
+           |                                           ^
+      2239 |   }
+      2240 |   await expect.poll(() => decorationTransforms(page)).toEqual([[0, 0, 70, 1, 1]]);
+      2241 | });
+        at e2e/editorCollab.e2e.ts:2238:43
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/error-context.md
+
+    Error Context: test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/playwright/editorCollab.e2e.ts-a-pend-9d31e-ment-layer-with-the-same-id-chromium/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [chromium] › e2e/editorCollab.e2e.ts:2215:1 › a pending inspector edit never applies to a replacement layer with the same id 

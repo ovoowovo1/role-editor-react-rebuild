@@ -1,0 +1,28 @@
+  1) [chromium] › e2e/editorCollab.e2e.ts:700:1 › undo after concurrent offline nudges keeps a valid coordinate on both peers 
+
+    Error: expect(locator).toHaveClass(expected) failed
+
+    Locator: getByTestId('collab-status-chip')
+    Expected pattern: /collab-status-connected/
+    Received string:  "collab-status-chip collab-status-reconnecting"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toHaveClass" with timeout 15000ms
+      - waiting for getByTestId('collab-status-chip')
+        34 × locator resolved to <button type="button" title="重連中... (6qSR54C4U67n)" data-testid="collab-status-chip" class="collab-status-chip collab-status-reconnecting">…</button>
+           - unexpected value "collab-status-chip collab-status-reconnecting"
+
+
+      716 |   collabServer.setAcceptingWs(true);
+      717 |   for (const peer of [page, b]) {
+    > 718 |     await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15000 });
+          |                                                          ^
+      719 |   }
+      720 |   await expect.poll(async () => (await read(page)) === (await read(b))).toBe(true);
+      721 |   const winner = await read(page);
+        at e2e/editorCollab.e2e.ts:718:58
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/playwright/editorCollab.e2e.ts-undo-a-8aee9-id-coordinate-on-both-peers-chromium/test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────

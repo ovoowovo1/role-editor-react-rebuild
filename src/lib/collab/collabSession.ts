@@ -20,11 +20,12 @@ import {
   isYDocInitialized,
   LOCAL_YJS_ORIGIN,
   replaceYDocFromRole,
+  retainYjsDecorationIds,
   createRoleProjection
 } from './roleYjsSchema';
 import { createRoleUndoManager } from './roleUndo';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
-import { saveCollabRoomState } from './indexedDbStore';
+import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -34,6 +35,7 @@ const REMOTE_ORIGIN = 'remote-sync';
 const IDB_ORIGIN = 'idb-cache';
 const PRESENCE_THROTTLE_MS = 33;
 const IDB_SAVE_DEBOUNCE_MS = 450;
+const IDB_RETRY_MAX_MS = 30_000;
 // Leaving a room starts a final asynchronous save. A new session in the
 // same tab can read the preceding snapshot before that save or retry commits.
 const pendingRoomWrites = new Map<string, Set<Uint8Array>>();
@@ -145,15 +147,17 @@ export async function createCollabRoomOnServer(
   if (options.transportMode === 'local') {
     const roomId = generateLocalRoomId();
     const passwordHash = password ? await sha256Hex(`${roomId}:${password}`) : null;
+    // Do not advertise a room that cannot load its initial document.
+    if (!await saveCollabRoomState(roomId, initialState)) throw new Error('Cannot save local room data');
     try {
       localStorage.setItem(
         `${LOCAL_ROOM_META_PREFIX}${roomId}`,
         JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash })
       );
     } catch {
+      await deleteCollabRoomState(roomId);
       throw new Error('Cannot store local room access settings');
     }
-    await saveCollabRoomState(roomId, initialState);
     return { roomId, hasPassword: Boolean(passwordHash) };
   }
 
@@ -310,6 +314,7 @@ export class CollabSessionEngine {
   private lastPresenceSend = -Infinity;
   private presenceTimer: ReturnType<typeof setTimeout> | null = null;
   private idbUpdates: Uint8Array[] = [];
+  private idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
   private idbSaveTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
   private suspended = false;
@@ -320,6 +325,10 @@ export class CollabSessionEngine {
 
   committedRole(): RoleDocument {
     return this.readRole();
+  }
+
+  retainDecorationIds(snapshot: RoleDocument, ids: readonly string[]): string[] {
+    return retainYjsDecorationIds(this.doc, snapshot, ids);
   }
 
   canEdit(): boolean {
@@ -427,6 +436,12 @@ export class CollabSessionEngine {
   }
 
   private connectBroadcastChannel(): void {
+    this.supportsLive = true;
+    this.live = [...this.awareness.getStates()].every(([id, state]) =>
+      id === this.doc.clientID || state.live === 1);
+    // Page-cache suspension clears advertised capabilities. Restore them
+    // before the new channel sends its initial presence handshake.
+    this.publishLocalAwareness();
     if (typeof BroadcastChannel === 'undefined') {
       this.synced = true;
       this.callbacks.onStatusChange('connected', null, this.hasPassword);
@@ -795,7 +810,10 @@ export class CollabSessionEngine {
     this.peers = peers;
     this.callbacks.onPeersChange(peers);
     if (returning && this.authed) {
-      this.broadcastLocalAwareness();
+      // A resumed local tab may remember our clock but have discarded our
+      // state. Advance the clock so it accepts this presence as new.
+      if (this.transportMode === 'local') this.publishLocalAwareness();
+      else this.broadcastLocalAwareness();
       if (this.live && (this.cursor || this.dragPreview)) this.sendMotion(true);
     }
   };
@@ -834,19 +852,29 @@ export class CollabSessionEngine {
     // A write can finish after leaving the room. Retry the captured bytes
     // once without reading the destroyed document or waiting for a new edit.
     const save = () => writeCollabRoomUpdate(this.roomId, update).catch(() => false);
-    if (await save()) return;
+    if (await save()) {
+      this.idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
+      return;
+    }
     if (!this.destroyed) await new Promise(resolve => setTimeout(resolve, IDB_SAVE_DEBOUNCE_MS));
-    if (await save()) return;
-    if (!this.destroyed) this.idbUpdates.unshift(update);
+    if (await save()) {
+      this.idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;
+      return;
+    }
+    if (this.destroyed) return;
+    this.idbUpdates.unshift(update);
+    // An idle editor will not otherwise schedule another attempt. Back off
+    // on persistent failures so disabled or full storage cannot spin.
+    this.idbRetryDelayMs = Math.min(this.idbRetryDelayMs * 2, IDB_RETRY_MAX_MS);
+    this.scheduleIndexedDbSave(this.idbRetryDelayMs);
   }
 
-  private scheduleIndexedDbSave(): void {
-    // Bound write latency even if edits arrive continuously.
+  private scheduleIndexedDbSave(delayMs = IDB_SAVE_DEBOUNCE_MS): void {
     if (this.idbSaveTimer) return;
     this.idbSaveTimer = setTimeout(() => {
       this.idbSaveTimer = null;
       if (!this.destroyed) this.flushIndexedDbUpdates();
-    }, IDB_SAVE_DEBOUNCE_MS);
+    }, delayMs);
   }
 
   isSynced(): boolean {

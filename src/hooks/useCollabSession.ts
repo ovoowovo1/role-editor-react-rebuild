@@ -159,6 +159,8 @@ export function useCollabSession({
     cancelled?: boolean;
     preview: DragPreview | null;
     before: DecorationTransformTarget[];
+    sourceRole: RoleDocument;
+    discardedIds?: Set<string>;
     draft: TransformDraft;
   } | null>(null);
   const engineRef = useRef<CollabSessionEngine | null>(null);
@@ -189,7 +191,12 @@ export function useCollabSession({
     if (!engine?.canEdit()) return false;
     const before = engine.committedRole();
     const shouldCommit = commit && !session.cancelled;
-    const after = shouldCommit ? applyTransformDraft(before, session.draft) : before;
+    let draft = session.draft;
+    if (shouldCommit) {
+      const retained = engine.retainDecorationIds(session.sourceRole, [...draft.keys()]);
+      if (retained.length !== draft.size) draft = new Map(retained.map(id => [id, session.draft.get(id)!]));
+    }
+    const after = shouldCommit ? applyTransformDraft(before, draft) : before;
     const changed = shouldCommit && engine.applyLocalDiff(before, after);
     engine.setLocalTransformPreview(null);
     setRoleDirect(after);
@@ -203,11 +210,16 @@ export function useCollabSession({
       isActive: () => engineRef.current?.canEdit() ?? false,
       commitDiff: (before, after) => engineRef.current?.applyLocalDiff(before, after) ?? false,
       previewTransform: (before, after) => {
-        if (!engineRef.current?.canEdit() || activeTransform.current?.cancelled) return;
-        const draft = createTransformDraft(before, after);
+        const engine = engineRef.current;
+        if (!engine?.canEdit() || activeTransform.current?.cancelled) return;
+        let draft = createTransformDraft(before, after);
         if (!activeTransform.current && !draft.size) return;
-        activeTransform.current ??= { preview: null, before, draft };
-        activeTransform.current.draft = draft;
+        const session = activeTransform.current ??= { preview: null, before, draft, sourceRole: engine.committedRole() };
+        // Another input event from the same gesture must not re-add a target
+        // that was removed or replaced by a peer after the gesture began.
+        const discarded = session.discardedIds;
+        if (discarded) draft = new Map([...draft].filter(([id]) => !discarded.has(id)));
+        session.draft = draft;
         sendTransformDraft(after);
       },
       finishTransformPreview,
@@ -311,10 +323,15 @@ export function useCollabSession({
               setRoleDirect(nextRole);
               return;
             }
-            const baseline = captureDecorationTransforms(nextRole, session.before.map(item => item.id));
-            if (baseline.length !== session.before.length) {
+            const targetIds = session.before.map(item => item.id);
+            const retained = engineRef.current?.retainDecorationIds(session.sourceRole, targetIds) ?? [];
+            const baseline = captureDecorationTransforms(nextRole, retained);
+            if (baseline.length !== targetIds.length) {
               const remaining = new Set(baseline.map(item => item.id));
+              const discarded = session.discardedIds ??= new Set();
+              for (const id of targetIds) if (!remaining.has(id)) discarded.add(id);
               session.draft = new Map([...session.draft].filter(([id]) => remaining.has(id)));
+              if (!remaining.size) session.cancelled = true;
             }
             const previous = session.preview;
             const baselineChanges = createTransformDraft(session.before, baseline);

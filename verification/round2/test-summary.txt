@@ -1,0 +1,7 @@
+14 Chromium E2E executions passed (7 selected tests, each run twice; no retries).
+69 related tests passed in 7 Vitest suites.
+Frontend build, bundle-boundary checks, Worker typecheck, renderer build all passed.
+Selected Biome correctness rules and git diff --check passed.
+The new storage regression failed before the patch in both unit and browser tests.
+The full browser suite and the deployed Worker were not tested.
+Environment: Chromium 158.0.8127.0, Node v24.24.0.

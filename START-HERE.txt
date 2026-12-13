@@ -1,0 +1,30 @@
+Role Editor CRDT repair, round 3 (cumulative)
+Base: a802364755a87ecb387a8b5833186a45754fd31d
+This is the complete already-patched source. Do not apply the included
+cumulative patch on top of the archive. No push, PR, or deployment was made.
+
+New fix: a pending inspector transform used to update a replacement layer
+when a peer deleted and recreated a layer with the same ID in one update.
+The preview now tracks the identity of the original CRDT entry. Stale targets
+are dropped; transforms on surviving targets are kept. A final check at
+commit prevents writing a pending transform to a different entry.
+
+New regression tests:
+- Two browsers: the user types 25 degrees but has not committed. The peer
+  replaces the layer using the same ID with 70 degrees. Blurring the inspector
+  must preserve 70 degrees on both peers.
+- Undo/Redo across a WebSocket reconnect: a remote edit supersedes one local
+  edit without disrupting the order of earlier and later local redo actions.
+- Unit tests check same-ID replacement vs. edits on the original entry.
+
+Previous fixes included: local presence on resume, initial IndexedDB
+failure handling, idle IndexedDB retries, and incremental group rename.
+
+Reproduce with Node 22/npm 10 (project targets):
+  npm ci
+  npm run check
+  npx playwright install chromium
+  npm run test:e2e -- e2e/editorCollab.e2e.ts -g 'pending inspector edit|redo does not skip'
+
+Verification used local Chromium and a test WebSocket server, not production.
+See the verification folder for scope and logs.

@@ -1,0 +1,14 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> tw-role-editor-react-rebuild@1.0.0 test:run
+> vitest run src/lib/collab src/lib/editor/transformPreviewDraft.test.ts worker/src/collabRoom.test.ts
+
+
+ RUN  v4.1.10 /workspace/scratch/0a82c1b46c83/role-editor-crdt-review
+
+
+ Test Files  7 passed (7)
+      Tests  71 passed (71)
+   Start at  11:40:07
+   Duration  1.48s (transform 2.19s, setup 0ms, import 4.20s, tests 1.12s, environment 1ms)
+

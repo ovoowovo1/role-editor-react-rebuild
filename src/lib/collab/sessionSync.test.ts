@@ -47,6 +47,43 @@ it.each(['idle', 'closed'])('retries a failed cache write when the session is %s
   }
 });
 
+it('reschedules an idle cache after both initial write attempts fail', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
+  vi.stubGlobal('indexedDB', {});
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const seed = new Y.Doc();
+  replaceYDocFromRole(seed, makeRoleDocument({ name: 'before' }));
+  const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(Y.encodeStateAsUpdate(seed));
+  const write = vi.spyOn(cache, 'writeCollabRoomUpdate')
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValue(true);
+  const engine = new CollabSessionEngine({
+    roomId: 'idle-cache-recovery', transportMode: 'local',
+    profile: { name: 'Alice', color: '#ff0000' },
+    callbacks: { onStatusChange: vi.fn(), onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    const before = engine.committedRole();
+    expect(engine.applyLocalDiff(before, { ...before, name: 'saved while idle' })).toBe(true);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(write).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(write).toHaveBeenCalledTimes(3);
+    Y.applyUpdate(seed, write.mock.calls[2][1]);
+    expect(seed.getMap('meta').get('name')).toBe('saved while idle');
+  } finally {
+    engine.destroy();
+    seed.destroy();
+    restore.mockRestore();
+    write.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 it('restores in-flight edits on immediate rejoin without leaking them to another room', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
@@ -242,5 +279,55 @@ it('waits for initial state, accepts one handshake per socket and preserves offl
     server.destroy();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+it('restores live transform previews after a local room returns from page cache', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
+  const channels: Channel[] = [];
+  class Channel {
+    postMessage = vi.fn();
+    close = vi.fn();
+    constructor() { channels.push(this); }
+  }
+  vi.stubGlobal('BroadcastChannel', Channel);
+  const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
+  const engine = new CollabSessionEngine({
+    roomId: 'local-page-cache-motion', transportMode: 'local', fallbackRole: makeRoleDocument(),
+    profile: { name: 'Alice', color: '#ff0000' },
+    callbacks: { onStatusChange: vi.fn(), onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.awareness.getLocalState()?.live).toBe(1);
+    engine.suspendForPageCache();
+    engine.resumeFromPageCache();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.isSynced()).toBe(true);
+    expect(engine.awareness.getLocalState()?.live).toBe(1);
+    engine.setLocalTransformPreview({ dragId: 'inspector', dx: 2, dy: 0, items: [{ id: 'd1', x: 0, y: 0 }] });
+    expect(channels[1].postMessage.mock.calls.some(([frame]) => frame[0] === 3)).toBe(true);
+  } finally {
+    engine.destroy();
+    restore.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
+it('does not advertise a local room when its initial snapshot cannot be saved', async () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage', { setItem });
+  vi.stubGlobal('indexedDB', {
+    open() { throw new DOMException('Storage unavailable', 'QuotaExceededError'); }
+  });
+  try {
+    const { createCollabRoomOnServer } = await import('./collabSession');
+    await expect(createCollabRoomOnServer(makeRoleDocument(), { transportMode: 'local' }))
+      .rejects.toThrow('Cannot save local room data');
+    expect(setItem).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

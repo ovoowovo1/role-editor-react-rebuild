@@ -281,6 +281,39 @@ it('consumes one history slot when a remote edit supersedes a local change', () 
   b.destroy();
 });
 
+it('keeps a superseded edit as a no-op between two redo actions', () => {
+  const { a, b, read, manager } = pair();
+  try {
+    const move = (doc: Y.Doc, dx: number, dy: number) => {
+      const before = yDocToRoleDocument(doc);
+      applyRoleDiffToYDoc(doc, before, applyTranslateDelta(before, ['shared'], dx, dy));
+    };
+    move(a, 1, 0);
+    move(a, 0, 1);
+    const before = read();
+    applyRoleDiffToYDoc(a, before, { ...before, name: 'later local edit' });
+    sync(a, b);
+    move(b, 0, 2);
+    sync(b, a);
+    const remoteY = read().decorations[0].y;
+
+    manager.undo();
+    manager.undo();
+    manager.undo();
+    expect(read().decorations[0]).toMatchObject({ x: 42, y: remoteY });
+    manager.redo();
+    expect(read().decorations[0].x).toBe(43);
+    manager.redo();
+    expect(read().name).toBe('seed');
+    expect(read().decorations[0].y).toBe(remoteY);
+    manager.redo();
+    expect(read().name).toBe('later local edit');
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
+});
+
 it('keeps the original coordinate when a relay has garbage-collected the competing write', () => {
   const { a, b, read, manager } = pair();
   const relay = new Y.Doc();

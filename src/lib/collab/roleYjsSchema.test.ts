@@ -9,6 +9,7 @@ import {
   getRoleYRoots,
   LOCAL_YJS_ORIGIN,
   replaceYDocFromRole,
+  retainYjsDecorationIds,
   yDocToRoleDocument
 } from './roleYjsSchema';
 
@@ -354,4 +355,63 @@ describe('incremental collaboration transforms', () => {
     left.destroy();
     right.destroy();
   });
+});
+
+it('projects a remote group rename without rebuilding layers or changing membership', () => {
+  const sender = new Y.Doc();
+  const receiver = new Y.Doc();
+  try {
+    replaceYDocFromRole(sender, makeRoleDocument({
+      decorations: ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id)),
+      groups: [
+        makeDecorationGroup('inner', { members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] }),
+        makeDecorationGroup('outer', { members: [{ type: 'group', id: 'inner' }, { type: 'layer', id: 'c' }] })
+      ]
+    }));
+    Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender));
+    const project = createRoleProjection(receiver);
+    const before = project();
+    const local = yDocToRoleDocument(sender);
+    const vector = Y.encodeStateVector(receiver);
+
+    expect(applyRoleDiffToYDoc(sender, local, {
+      ...local, groups: local.groups!.map(group => group.id === 'inner' ? { ...group, name: 'Renamed' } : group)
+    })).toBe(true);
+    Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender, vector), 'remote');
+    const after = project();
+    expect(after).toEqual(yDocToRoleDocument(receiver));
+    expect(after.decorations).toBe(before.decorations);
+    expect(after.layerOrder).toBe(before.layerOrder);
+    expect(after.groups!.find(group => group.id === 'inner')!.members)
+      .toBe(before.groups!.find(group => group.id === 'inner')!.members);
+    expect(after.groups!.find(group => group.id === 'outer'))
+      .toBe(before.groups!.find(group => group.id === 'outer'));
+  } finally {
+    sender.destroy();
+    receiver.destroy();
+  }
+});
+
+it('retains the live identities of a multi-layer preview, not IDs reused by a peer', () => {
+  const a = new Y.Doc(), b = new Y.Doc();
+  try {
+    const role = makeRoleDocument({ decorations: ['edited', 'replaced', 'deleted'].map(id => makeDecorationLayer(id)) });
+    replaceYDocFromRole(a, role);
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    const snapshot = createRoleProjection(a)();
+    const layers = getRoleYRoots(b).decorations;
+    b.transact(() => {
+      layers.get('edited')!.set('rotation', 35);
+      layers.set('replaced', layers.get('replaced')!.clone());
+      layers.delete('deleted');
+    });
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    const ids = ['edited', 'replaced', 'deleted', 'never-present'];
+    expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual(['edited']);
+    replaceYDocFromRole(a, role);
+    expect(retainYjsDecorationIds(a, snapshot, ids)).toEqual([]);
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
 });

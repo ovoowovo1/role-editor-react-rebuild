@@ -276,6 +276,43 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
   expect(monitorB.errors.filter((msg) => !msg.includes('401'))).toEqual([]);
 });
 
+test('offline drop into a concurrently removed group keeps every layer through reconnect and reload', async ({ page, context }, info) => {
+  const guest = await context.newPage();
+  const peers = [page, guest];
+  const role = makeEditorSmokeRole(3, { grouped: true });
+  await importRoleFile(page, await writeRoleFixture(info, 'offline-drop-removed-group', role), 3);
+  const groupId = await firstGroupId(page);
+  const url = await createWsRoom(page);
+  await guest.goto(url);
+  for (const p of peers) {
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect(p.getByTestId('group-row-' + groupId)).toBeVisible();
+  }
+
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const p of peers) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+
+  await page.getByTestId('group-ungroup-' + groupId).click();
+  await expect(page.getByTestId('group-row-' + groupId)).toHaveCount(0);
+  await pointerDrag(guest, guest.getByTestId('layer-drag-e2e-deco-3'), guest.getByTestId('group-row-' + groupId), 0.5);
+  await expect(guest.getByTestId('layer-row-e2e-deco-3')).toHaveClass(/group-child/);
+
+  collabServer.setAcceptingWs(true);
+  const assertLayers = async (p: Page) => {
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect(p.locator('[data-testid^="group-row-"]')).toHaveCount(0);
+    await expect.poll(async () => [...await visibleLayerIds(p)].sort())
+      .toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
+  };
+  await Promise.all(peers.map(assertLayers));
+  const mergedOrder = await visibleLayerIds(guest);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(mergedOrder);
+  await guest.reload();
+  await assertLayers(guest);
+  await expect.poll(() => visibleLayerIds(guest)).toEqual(mergedOrder);
+});
+
 test('offline overlapping groups keep one parent through ungroup, undo, redo and reload', async ({ page, context }, info) => {
   const guest = await context.newPage();
   const peers = [page, guest];
@@ -580,6 +617,46 @@ test('7. full page reload restores room state from IndexedDB offline cache with 
   expectNoPageErrors(monitor);
 });
 
+test('an idle local room persists a pending edit after two IndexedDB write failures', async ({ page, context }) => {
+  await page.goto('/');
+  const url = await createWsRoom(page, { nickname: 'CacheRetry', local: true });
+  const room = new URL(url).searchParams.get('room')!;
+  await page.evaluate(() => {
+    const original = IDBDatabase.prototype.transaction;
+    let failures = 2;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && failures > 0) {
+        failures -= 1;
+        throw new DOMException('Simulated temporary storage error', 'UnknownError');
+      }
+      return original.apply(this, args);
+    };
+  });
+  await page.locator('.choice-block').nth(0).click();
+  await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
+  const order = await visibleLayerIds(page);
+
+  // Check the journal before closing, reloading or making another edit: those
+  // actions could flush the queue and mask the missing idle retry.
+  await expect.poll(() => page.evaluate(roomId => new Promise<number>((resolve, reject) => {
+    const request = indexedDB.open('tw-role-editor-collab-v1', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('rooms', 'readonly');
+      const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
+      tx.oncomplete = () => { db.close(); resolve(count.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), room), { timeout: 7000 }).toBeGreaterThan(0);
+
+  await page.close();
+  const restored = await context.newPage();
+  await restored.goto(url);
+  await expect(restored.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect.poll(() => visibleLayerIds(restored)).toEqual(order);
+});
+
 function makeLargeCollabRole(decoCount: number): RoleDocument {
   const manifestPath = path.resolve(process.cwd(), 'src/generated/gafManifest.json');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { decorationGafSymbols?: string[] };
@@ -649,6 +726,41 @@ test('undo after concurrent offline nudges keeps a valid coordinate on both peer
     await expect.poll(async () => [2, 4 - winner].includes(await read(peer))).toBe(true);
   }
   expect(await read(page)).toBe(await read(b));
+});
+
+test('redo does not skip a superseded edit after a WebSocket reconnect', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const read = (p: Page) => p.evaluate(() => {
+    const [first] = (window as Probe).engine.committedRole().decorations;
+    return [first.x, first.y, Number(first.visible)];
+  });
+  const peers = [page, b];
+  const expectState = async (state: number[]) => {
+    for (const peer of peers) await expect.poll(() => read(peer)).toEqual(state);
+  };
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await page.getByTestId('layer-visibility-e2e-deco-1').click();
+  await expectState([1, 1, 0]);
+
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const peer of peers) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  await b.keyboard.press('ArrowDown');
+  await expect.poll(() => read(b)).toEqual([1, 2, 0]);
+  collabServer.setAcceptingWs(true);
+  for (const peer of peers) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expectState([1, 2, 0]);
+
+  for (const state of [[1, 2, 1], [1, 2, 1], [0, 2, 1]]) {
+    await page.getByTestId('undo-button').click();
+    await expectState(state);
+  }
+  for (const state of [[1, 2, 1], [1, 2, 1], [1, 2, 0]]) {
+    await page.getByTestId('redo-button').click();
+    await expectState(state);
+  }
 });
 
 test('consecutive keyboard edits reach Yjs before the next key and survive undo on both peers', async ({ page }, info) => {
@@ -1430,7 +1542,8 @@ const preview = (p: Page, dx: number | null) => p.evaluate(dx => {
 async function pair(p: Page, info: import('@playwright/test').TestInfo, large = false, legacy = false) {
   await observeStage(p);
   const role = large ? makeLargeCollabRole(600) : makeEditorSmokeRole(1);
-  await importRoleFile(p, await writeRoleFixture(info, 'presence', role));
+  await importRoleFile(p, await writeRoleFixture(info, 'presence', role), role.decorations.length);
+  await expect(p.getByTestId('layer-row-' + role.decorations[0].id)).toBeVisible();
   const url = await createWsRoom(p);
   const b = await p.context().newPage();
   await observeStage(b, legacy);
@@ -1470,6 +1583,59 @@ test('local page cache restoration immediately shows stationary peers', async ({
     await expect(others(peer)).toHaveCount(1);
     await expect(others(page)).toHaveCount(1);
   }
+});
+
+test('local room creation reports a failed snapshot write and can be retried', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('collab-open-button').click();
+  await page.getByTestId('collab-local-mode-checkbox').check();
+
+  // A failed IndexedDB open means a room cannot be recovered on reload.
+  await page.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    Object.defineProperty(window, 'restoreCollabTestDb', { value: () => { indexedDB.open = open; } });
+    indexedDB.open = (name, version) => {
+      if (name === 'tw-role-editor-collab-v1') throw new DOMException('Storage unavailable', 'QuotaExceededError');
+      return open(name, version);
+    };
+  });
+  await page.getByTestId('collab-create-submit').click();
+  await expect(page.getByTestId('collab-error-message')).toHaveText('Cannot save local room data');
+  await expect(page.getByTestId('collab-connected-summary')).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('tw-collab-local-meta:')))).toBe(false);
+
+  await page.evaluate(() => (window as Window & { restoreCollabTestDb(): void }).restoreCollabTestDb());
+  await page.getByTestId('collab-create-submit').click();
+  await expect(page.getByTestId('collab-connected-summary')).toBeVisible();
+});
+
+test('local inspector previews still reach the other tab after page-cache restore', async ({ page, context }, info) => {
+  await observeStage(page);
+  await importRoleFile(page, await writeRoleFixture(info, 'local-page-cache-motion', makeEditorSmokeRole(1)), 1);
+  const url = await createWsRoom(page, { local: true });
+  const peer = await context.newPage();
+  await observeStage(peer);
+  await peer.goto(url);
+  const id = 'e2e-deco-1';
+  await expect(peer.getByTestId('layer-row-' + id)).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => xAt(peer, id), { timeout: 15_000 }).toBe(0);
+
+  const sendPreview = (dx: number) => page.evaluate(dx => {
+    const engine = (window as Probe).engine;
+    engine.setLocalTransformPreview({ dragId: 'local-inspector', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 0 });
+  }, dx);
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
+  await sendPreview(5);
+  await expect.poll(() => xAt(peer, id)).toBe(5);
+
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect.poll(() => peer.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(1);
+  await expect.poll(() => xAt(peer, id)).toBe(0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
+  await sendPreview(9);
+  await expect.poll(() => xAt(peer, id)).toBe(9);
+  expect(await peer.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
 });
 
 test('page cache restoration reconnects and keeps individual undo history', async ({ page }, info) => {
@@ -2044,6 +2210,34 @@ test('31. grouped and multi-selected keyboard and number changes preview before 
   await expect.poll(() => decorationTransforms(page, ids)).toEqual(scaled);
   await page.keyboard.press('Control+z');
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(initial);
+});
+
+test('a pending inspector edit never applies to a replacement layer with the same id', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const rotation = page.getByTestId('transform-rotate-number');
+  const committed = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].rotation);
+  await rotation.fill('25');
+  await expect.poll(() => decorationTransforms(page)).toEqual([[0, 0, 25, 1, 1]]);
+  expect(await committed(page)).toBe(0);
+  // A single update can contain both a deletion and recreation, so there is
+  // no intermediate render in which the old layer ID is absent.
+  await b.evaluate(() => {
+    const { engine } = window as Probe;
+    const layers = engine.doc.getMap<import('yjs').Map<unknown>>('decorations');
+    const id = 'e2e-deco-1';
+    const replacement = layers.get(id)!.clone();
+    replacement.set('rotation', 70);
+    engine.doc.transact(() => {
+      layers.delete(id);
+      layers.set(id, replacement);
+    });
+  });
+  await expect.poll(() => committed(page)).toBe(70);
+  await rotation.press('Tab');
+  for (const p of [page, b]) {
+    await expect.poll(() => committed(p)).toBe(70);
+  }
+  await expect.poll(() => decorationTransforms(page)).toEqual([[0, 0, 70, 1, 1]]);
 });
 
 test('32. concurrent transforms prioritize local input, merge changed fields and clear on disconnect', async ({ page, context }, info) => {
