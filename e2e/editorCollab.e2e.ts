@@ -1542,9 +1542,11 @@ const preview = (p: Page, dx: number | null) => p.evaluate(dx => {
 async function pair(p: Page, info: import('@playwright/test').TestInfo, large = false, legacy = false) {
   await observeStage(p);
   const role = large ? makeLargeCollabRole(600) : makeEditorSmokeRole(1);
-  await importRoleFile(p, await writeRoleFixture(info, 'presence', role), role.decorations.length);
+  await importRoleFile(p, await writeRoleFixture(info, 'presence', role));
   await expect(p.getByTestId('layer-row-' + role.decorations[0].id)).toBeVisible();
   const url = await createWsRoom(p);
+  await expect.poll(() => p.evaluate(() => (window as Probe).engine.committedRole().decorations.length))
+    .toBe(role.decorations.length);
   const b = await p.context().newPage();
   await observeStage(b, legacy);
   await b.goto(url);
