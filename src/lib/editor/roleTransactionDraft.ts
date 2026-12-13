@@ -5,7 +5,7 @@ import type {
   HeadLayerTransform,
   RoleDocument
 } from '../../types/role';
-import { editDecorations, layerIndex } from './decorationEdits';
+import { applyPartialDecorationPatch, editDecorations, layerIndex } from './decorationEdits';
 import {
   roleWithSelectedVisibility,
   roleWithToggledDecorationVisibility
@@ -99,18 +99,6 @@ function samePartNumbers(
   return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
 }
 
-function applyPartialLayer(
-  layer: DecorationLayer,
-  fields: Partial<Omit<DecorationLayer, 'id'>>
-): DecorationLayer {
-  for (const key of Object.keys(fields) as (keyof Omit<DecorationLayer, 'id'>)[]) {
-    if (layer[key] !== fields[key]) {
-      return { ...layer, ...fields };
-    }
-  }
-  return layer;
-}
-
 export function createRoleTransactionDraft(
   base: RoleDocument,
   idPool: HistoryIdPool = createHistoryIdPool()
@@ -138,7 +126,7 @@ export function createRoleTransactionDraft(
     },
 
     patchDecorationFields(id, fields) {
-      const next = editDecorations(current, [id], (layer) => applyPartialLayer(layer, fields));
+      const next = editDecorations(current, [id], (layer) => applyPartialDecorationPatch(layer, fields));
       if (next === current) return false;
       current = next;
       markDecorations([id]);

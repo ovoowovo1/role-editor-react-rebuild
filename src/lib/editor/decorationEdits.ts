@@ -1,4 +1,5 @@
 import type { DecorationLayer, RoleDocument } from '../../types/role';
+import { updateDecorationArray } from './persistentDecorationArray';
 
 // Role arrays are immutable. Only point edits share this ID index, never
 // structural operations such as layer reorder, insertion or deletion.
@@ -28,26 +29,73 @@ export function layerIndex(items: DecorationLayer[]) {
   return index;
 }
 
+export function applyPartialDecorationPatch(
+  layer: DecorationLayer,
+  patch: Partial<DecorationLayer>
+): DecorationLayer {
+  for (const key of Object.keys(patch) as (keyof DecorationLayer)[]) {
+    if (layer[key] !== patch[key]) {
+      return { ...layer, ...patch };
+    }
+  }
+  return layer;
+}
+
+function finalizeDecorationUpdates(
+  items: DecorationLayer[],
+  updates: Map<number, DecorationLayer>,
+  changed: number[]
+): DecorationLayer[] {
+  if (updates.size === 0) return items;
+  const next = updateDecorationArray(items, updates);
+  rememberDecorationTransforms(items, next, changed);
+  return next;
+}
+
+export function editDecorationArray(
+  items: DecorationLayer[],
+  ids: Iterable<string>,
+  change: (item: DecorationLayer) => DecorationLayer
+): DecorationLayer[] {
+  const index = layerIndex(items);
+  const updates = new Map<number, DecorationLayer>();
+  const changed: number[] = [];
+  for (const id of ids) {
+    const i = index.get(id);
+    if (i === undefined || updates.has(i)) continue;
+    const previous = items[i];
+    const next = change(previous);
+    if (next === previous) continue;
+    updates.set(i, next);
+    changed.push(i);
+  }
+  return finalizeDecorationUpdates(items, updates, changed);
+}
+
+export function editDecorationArrayByPredicate(
+  items: DecorationLayer[],
+  change: (item: DecorationLayer) => DecorationLayer
+): DecorationLayer[] {
+  const updates = new Map<number, DecorationLayer>();
+  const changed: number[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const previous = items[i];
+    const next = change(previous);
+    if (next === previous) continue;
+    updates.set(i, next);
+    changed.push(i);
+  }
+  return finalizeDecorationUpdates(items, updates, changed);
+}
+
 export function editDecorations(
   role: RoleDocument,
   ids: Iterable<string>,
   change: (item: DecorationLayer) => DecorationLayer
 ): RoleDocument {
-  const index = layerIndex(role.decorations);
-  const changed: number[] = [];
-  let decorations: DecorationLayer[] | undefined;
-  for (const id of ids) {
-    const i = index.get(id);
-    if (i === undefined) continue;
-    const previous = role.decorations[i];
-    const next = change(previous);
-    if (next === previous) continue;
-    decorations ??= role.decorations.slice();
-    decorations[i] = next;
-    changed.push(i);
-  }
-  if (!decorations) return role;
-  rememberDecorationTransforms(role.decorations, decorations, changed);
+  const decorations = editDecorationArray(role.decorations, ids, change);
+  if (decorations === role.decorations) return role;
+  const changed = decorationTransformsBetween(role.decorations, decorations) ?? [];
   const next = { ...role, decorations, updatedAt: new Date().toISOString() };
   roleEdits.set(next, new WeakMap([[role, changed]]));
   return next;

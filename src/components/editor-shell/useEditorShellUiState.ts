@@ -5,7 +5,6 @@ import type { PartTab } from '../../types/role';
 import type { TopBarMode } from '../../constants/tabs';
 import { useGlobalHistory, type GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import { usePlaybackUiState } from './usePlaybackUiState';
-import { useShellDialogs } from './useShellDialogs';
 import { useBlackAreaFillDraftState, usePinOutlineDraftState } from './useShellDraftStates';
 
 export function useEditorShellUiState(
@@ -16,7 +15,9 @@ export function useEditorShellUiState(
   const fallbackHistory = useGlobalHistory();
   const globalHistory = history ?? fallbackHistory;
 
-  const dialogs = useShellDialogs();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [insertSettingsOpen, setInsertSettingsOpen] = useState(false);
+  const [weaponAnimationOpen, setWeaponAnimationOpen] = useState(false);
   const playback = usePlaybackUiState();
   const pinDraftState = usePinOutlineDraftState(globalHistory);
   const blackAreaFillState = useBlackAreaFillDraftState(globalHistory);
@@ -76,7 +77,12 @@ export function useEditorShellUiState(
 
   return useMemo(
     () => ({
-      ...dialogs,
+      shortcutsOpen,
+      setShortcutsOpen,
+      insertSettingsOpen,
+      setInsertSettingsOpen,
+      weaponAnimationOpen,
+      setWeaponAnimationOpen,
       ...playback,
       ...pinDraftState,
       ...blackAreaFillState,
@@ -101,15 +107,17 @@ export function useEditorShellUiState(
       brushFillBrushSize,
       brushFillMask,
       clearBrushFillMask,
-      dialogs,
       handleTopBarChange,
+      insertSettingsOpen,
       pinDraftState,
       pinOutlineMode,
       playback,
       setBlackAreaFillMode,
       setBrushFillActive,
       setPinOutlineMode,
-      topBarMode
+      shortcutsOpen,
+      topBarMode,
+      weaponAnimationOpen
     ]
   );
 }

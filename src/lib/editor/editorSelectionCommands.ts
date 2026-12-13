@@ -1,6 +1,6 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
-import { editDecorations, layerIndex } from './decorationEdits';
+import { applyPartialDecorationPatch, editDecorations, layerIndex } from './decorationEdits';
 import { descendantLayerIdsForGroup } from './groupTree';
 import { layerIdsForRole } from './layerOrdering';
 import { roundPosition } from './editorTransformUtils';
@@ -15,17 +15,8 @@ export function selectedLayerIdsForGroup(role: RoleDocument, groupId: string): s
   return layerIdsForRole(role).filter((id) => groupIds.has(id));
 }
 
-function applyPartialPatch(item: DecorationLayer, patch: Partial<DecorationLayer>): DecorationLayer {
-  for (const key of Object.keys(patch) as (keyof DecorationLayer)[]) {
-    if (item[key] !== patch[key]) {
-      return { ...item, ...patch };
-    }
-  }
-  return item;
-}
-
 function patchDecoration(current: RoleDocument, id: string, patch: Partial<DecorationLayer>): RoleDocument {
-  return editDecorations(current, [id], (item) => applyPartialPatch(item, patch));
+  return editDecorations(current, [id], (item) => applyPartialDecorationPatch(item, patch));
 }
 
 export function patchDecorationForSelectionDrag(
@@ -53,11 +44,11 @@ export function patchDecorationForSelectionDrag(
   const hasDy = Math.abs(dy) > Number.EPSILON;
 
   return editDecorations(current, selectedDecoIdSet, (item) => {
-    if (item.id === id) return applyPartialPatch(item, patch);
+    if (item.id === id) return applyPartialDecorationPatch(item, patch);
     if (!hasDx && !hasDy) return item;
     const nextPatch: Partial<DecorationLayer> = {};
     if (hasDx) nextPatch.x = roundPosition(item.x + dx);
     if (hasDy) nextPatch.y = roundPosition(item.y + dy);
-    return applyPartialPatch(item, nextPatch);
+    return applyPartialDecorationPatch(item, nextPatch);
   });
 }

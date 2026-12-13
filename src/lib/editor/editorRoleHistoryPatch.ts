@@ -7,7 +7,7 @@ import type {
   RolePartFrames,
   RolePartScales
 } from '../../types/role';
-import { layerIndex, rememberDecorationTransforms } from './decorationEdits';
+import { editDecorationArray, editDecorationArrayByPredicate, layerIndex } from './decorationEdits';
 import { cloneGroup } from './groupTree';
 import {
   type HistoryIdPool,
@@ -366,34 +366,15 @@ function applyDecorationFieldOnlyChanges<C>(
   const indexMap = layerIndex(items);
   // Fall back to linear scan if malformed legacy input has duplicate IDs.
   if (indexMap.size === items.length) {
-    let next: DecorationLayer[] | undefined;
-    const changedIndices: number[] = [];
-    for (const [id, change] of changes) {
-      const idx = indexMap.get(id);
-      if (idx === undefined) continue;
-      next ??= items.slice();
-      next[idx] = update(items[idx], change);
-      changedIndices.push(idx);
-    }
-    if (!next) return items;
-    rememberDecorationTransforms(items, next, changedIndices);
-    return next;
+    return editDecorationArray(items, changes.keys(), (item) => {
+      const change = changes.get(item.id);
+      return change === undefined ? item : update(item, change);
+    });
   }
-
-  let next: DecorationLayer[] | undefined;
-  const changedIndices: number[] = [];
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
+  return editDecorationArrayByPredicate(items, (item) => {
     const change = changes.get(item.id);
-    if (change !== undefined) {
-      next ??= items.slice();
-      next[index] = update(item, change);
-      changedIndices.push(index);
-    }
-  }
-  if (!next) return items;
-  rememberDecorationTransforms(items, next, changedIndices);
-  return next;
+    return change === undefined ? item : update(item, change);
+  });
 }
 
 /** Lazily copy only the changed collection; unrelated item references remain stable. */

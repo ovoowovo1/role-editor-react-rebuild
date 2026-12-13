@@ -204,12 +204,36 @@ export function makePoseForAnchor(
   };
 }
 
+export function insertTopCandidateSeed(
+  seeds: PlacedCandidate[],
+  cand: PlacedCandidate,
+  limit: number
+): void {
+  if (cand.newBlack <= 0) return;
+  if (seeds.length < limit) {
+    seeds.push(cand);
+    seeds.sort((a, b) => b.newBlack - a.newBlack);
+  } else if (cand.newBlack > seeds[seeds.length - 1].newBlack) {
+    seeds[seeds.length - 1] = cand;
+    seeds.sort((a, b) => b.newBlack - a.newBlack);
+  }
+}
+
+export interface RefineCandidateOptions {
+  scaleMults?: readonly number[];
+  posSteps?: readonly number[];
+  rotSteps?: readonly number[];
+  growPasses?: boolean;
+  blackTransmittance?: Float32Array;
+}
+
 export function refineCandidateWithMasks(
   candidate: PlacedCandidate,
   grid: FillGrid,
   safeMask: Uint8Array,
   scoreMask: Uint8Array,
-  positionRange: number
+  positionRange: number,
+  options?: RefineCandidateOptions
 ): PlacedCandidate {
   const { material } = candidate;
   let bestPose = { ...candidate.pose };
@@ -224,7 +248,8 @@ export function refineCandidateWithMasks(
       scoreMask,
       positionRange,
       bestScore,
-      true
+      true,
+      options?.blackTransmittance
     );
     if (score > bestScore) {
       bestScore = score;
@@ -234,13 +259,14 @@ export function refineCandidateWithMasks(
     return false;
   };
 
-  const scaleMults = [1.75, 1.38, 1.18, 1.08, 1.03];
-  const posSteps = [
+  const scaleMults = options?.scaleMults ?? [1.75, 1.38, 1.18, 1.08, 1.03];
+  const posSteps = options?.posSteps ?? [
     Math.max(grid.step * 4, 4.0),
     Math.max(grid.step * 2, 1.5),
     grid.step
   ];
-  const rotSteps = [(12 * Math.PI) / 180, (5 * Math.PI) / 180, (2 * Math.PI) / 180];
+  const rotSteps = options?.rotSteps ?? [(12 * Math.PI) / 180, (5 * Math.PI) / 180, (2 * Math.PI) / 180];
+  const growPasses = options?.growPasses !== false;
   const dirs: readonly [number, number][] = [
     [1, 0], [-1, 0], [0, 1], [0, -1],
     [0.707, 0.707], [-0.707, 0.707], [0.707, -0.707], [-0.707, -0.707]
@@ -250,16 +276,18 @@ export function refineCandidateWithMasks(
     const dp = posSteps[pass];
     const dr = rotSteps[pass];
 
-    for (const mult of scaleMults) {
-      const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
-      const sxMag = Math.abs(bestPose.scaleX);
-      const syMag = Math.abs(bestPose.scaleY);
+    if (growPasses) {
+      for (const mult of scaleMults) {
+        const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
+        const sxMag = Math.abs(bestPose.scaleX);
+        const syMag = Math.abs(bestPose.scaleY);
 
-      if (tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult, scaleY: syMag * mult })) {
-        continue;
+        if (tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult, scaleY: syMag * mult })) {
+          continue;
+        }
+        tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult });
+        tryPose({ ...bestPose, scaleY: syMag * mult });
       }
-      tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult });
-      tryPose({ ...bestPose, scaleY: syMag * mult });
     }
 
     for (const [dx, dy] of dirs) {
@@ -269,15 +297,28 @@ export function refineCandidateWithMasks(
     tryPose({ ...bestPose, rotationRad: bestPose.rotationRad + dr });
     tryPose({ ...bestPose, rotationRad: bestPose.rotationRad - dr });
 
-    const grow = pass === 0 ? 1.15 : pass === 1 ? 1.07 : 1.03;
-    const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
-    tryPose({
-      ...bestPose,
-      scaleX: sxSign * Math.abs(bestPose.scaleX) * grow,
-      scaleY: Math.abs(bestPose.scaleY) * grow
-    });
-    tryPose({ ...bestPose, scaleX: sxSign * Math.abs(bestPose.scaleX) * grow });
-    tryPose({ ...bestPose, scaleY: Math.abs(bestPose.scaleY) * grow });
+    if (growPasses) {
+      const grow = pass === 0 ? 1.15 : pass === 1 ? 1.07 : 1.03;
+      const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
+      tryPose({
+        ...bestPose,
+        scaleX: sxSign * Math.abs(bestPose.scaleX) * grow,
+        scaleY: Math.abs(bestPose.scaleY) * grow
+      });
+      tryPose({ ...bestPose, scaleX: sxSign * Math.abs(bestPose.scaleX) * grow });
+      tryPose({ ...bestPose, scaleY: Math.abs(bestPose.scaleY) * grow });
+    } else {
+      for (const mult of scaleMults) {
+        const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
+        const sxMag = Math.abs(bestPose.scaleX);
+        const syMag = Math.abs(bestPose.scaleY);
+        if (tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult, scaleY: syMag * mult })) {
+          continue;
+        }
+        tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult });
+        tryPose({ ...bestPose, scaleY: syMag * mult });
+      }
+    }
   }
 
   return { material, pose: bestPose, newBlack: bestScore };
@@ -392,16 +433,8 @@ export function findBestWavefrontPlacement(
   if (!anchors.length) return null;
 
   const topSeeds: PlacedCandidate[] = [];
-  const insertSeed = (cand: PlacedCandidate) => {
-    if (cand.newBlack <= 0) return;
-    if (topSeeds.length < UNIFIED_CONFIG.refineTopK) {
-      topSeeds.push(cand);
-      topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-    } else if (cand.newBlack > topSeeds[topSeeds.length - 1].newBlack) {
-      topSeeds[topSeeds.length - 1] = cand;
-      topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-    }
-  };
+  const insertSeed = (cand: PlacedCandidate) =>
+    insertTopCandidateSeed(topSeeds, cand, UNIFIED_CONFIG.refineTopK);
 
   const safeRadius = Math.max(grid.step * 2, Math.sqrt(grid.safePixels / Math.PI) * grid.step);
   const safeSpan = safeRadius * 2.1;
@@ -657,60 +690,11 @@ export function refineMicroCandidateWithMasks(
   positionRange: number,
   blackTransmittance?: Float32Array
 ): PlacedCandidate {
-  const { material } = candidate;
-  let bestPose = { ...candidate.pose };
-  let bestScore = candidate.newBlack;
-
-  const tryPose = (pose: PlacementPose): boolean => {
-    const score = evaluatePlacementWithMasks(
-      material,
-      pose,
-      grid,
-      safeMask,
-      scoreMask,
-      positionRange,
-      bestScore,
-      true,
-      blackTransmittance
-    );
-    if (score > bestScore) {
-      bestScore = score;
-      bestPose = pose;
-      return true;
-    }
-    return false;
-  };
-
-  const scaleMults = [1.35, 1.15, 1.05, 0.88];
-  const posSteps = [Math.max(grid.step, 1.0), 0.3, 0.08];
-  const rotSteps = [(6 * Math.PI) / 180, (2 * Math.PI) / 180, (0.5 * Math.PI) / 180];
-  const dirs: readonly [number, number][] = [
-    [1, 0], [-1, 0], [0, 1], [0, -1],
-    [0.707, 0.707], [-0.707, 0.707], [0.707, -0.707], [-0.707, -0.707]
-  ];
-
-  for (let pass = 0; pass < 3; pass += 1) {
-    const dp = posSteps[pass];
-    const dr = rotSteps[pass];
-
-    for (const [dx, dy] of dirs) {
-      tryPose({ ...bestPose, x: bestPose.x + dx * dp, y: bestPose.y + dy * dp });
-    }
-
-    tryPose({ ...bestPose, rotationRad: bestPose.rotationRad + dr });
-    tryPose({ ...bestPose, rotationRad: bestPose.rotationRad - dr });
-
-    for (const mult of scaleMults) {
-      const sxSign = bestPose.scaleX >= 0 ? 1 : -1;
-      const sxMag = Math.abs(bestPose.scaleX);
-      const syMag = Math.abs(bestPose.scaleY);
-      if (tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult, scaleY: syMag * mult })) {
-        continue;
-      }
-      tryPose({ ...bestPose, scaleX: sxSign * sxMag * mult });
-      tryPose({ ...bestPose, scaleY: syMag * mult });
-    }
-  }
-
-  return { material, pose: bestPose, newBlack: bestScore };
+  return refineCandidateWithMasks(candidate, grid, safeMask, scoreMask, positionRange, {
+    scaleMults: [1.35, 1.15, 1.05, 0.88],
+    posSteps: [Math.max(grid.step, 1.0), 0.3, 0.08],
+    rotSteps: [(6 * Math.PI) / 180, (2 * Math.PI) / 180, (0.5 * Math.PI) / 180],
+    growPasses: false,
+    blackTransmittance
+  });
 }

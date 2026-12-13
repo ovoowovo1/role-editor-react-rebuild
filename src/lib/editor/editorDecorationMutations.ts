@@ -1,6 +1,6 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../../types/role';
-import { rememberDecorationTransforms } from './decorationEdits';
+import { editDecorationArrayByPredicate } from './decorationEdits';
 import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { createId } from '../math';
 import { membersForGroup, withGroupMembers } from './groupTree';
@@ -20,20 +20,12 @@ function updateDecorationVisibility(
   matches: (id: string) => boolean,
   visible?: boolean
 ): RoleDocument {
-  let decorations: DecorationLayer[] | undefined;
-  const changedIndices: number[] = [];
-  for (let index = 0; index < role.decorations.length; index++) {
-    const layer = role.decorations[index];
-    if (!matches(layer.id)) continue;
+  const decorations = editDecorationArrayByPredicate(role.decorations, (layer) => {
+    if (!matches(layer.id)) return layer;
     const nextVisible = visible ?? !layer.visible;
-    if (nextVisible === layer.visible) continue;
-    decorations ??= role.decorations.slice();
-    decorations[index] = { ...layer, visible: nextVisible };
-    changedIndices.push(index);
-  }
-  if (!decorations) return role;
-  rememberDecorationTransforms(role.decorations, decorations, changedIndices);
-  return { ...role, decorations };
+    return nextVisible === layer.visible ? layer : { ...layer, visible: nextVisible };
+  });
+  return decorations === role.decorations ? role : { ...role, decorations };
 }
 
 export function roleWithSelectedVisibility(

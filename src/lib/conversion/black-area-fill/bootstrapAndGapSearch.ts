@@ -19,6 +19,7 @@ import {
 import {
   collectFrontierAnchors,
   findNearestPolygonEdgeAndCorner,
+  insertTopCandidateSeed,
   makeFlushWallPose,
   makePoseForAnchor,
   refineCandidateWithMasks,
@@ -242,16 +243,7 @@ export function findSafeBootstrapPlacement(
 
   const searchWithMode = (transmittance?: Float32Array): PlacedCandidate | null => {
     const topSeeds: PlacedCandidate[] = [];
-    const insertSeed = (cand: PlacedCandidate) => {
-      if (cand.newBlack <= 0) return;
-      if (topSeeds.length < 3) {
-        topSeeds.push(cand);
-        topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-      } else if (cand.newBlack > topSeeds[topSeeds.length - 1].newBlack) {
-        topSeeds[topSeeds.length - 1] = cand;
-        topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-      }
-    };
+    const insertSeed = (cand: PlacedCandidate) => insertTopCandidateSeed(topSeeds, cand, 3);
 
     for (const seed of seeds) {
       const dirAngle = Math.atan2(seed.ny, seed.nx);
@@ -386,16 +378,7 @@ export function findBestEdgeCornerPlacement(
   if (!anchors.length) return null;
 
   const topSeeds: PlacedCandidate[] = [];
-  const insertSeed = (cand: PlacedCandidate) => {
-    if (cand.newBlack <= 0) return;
-    if (topSeeds.length < 3) {
-      topSeeds.push(cand);
-      topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-    } else if (cand.newBlack > topSeeds[topSeeds.length - 1].newBlack) {
-      topSeeds[topSeeds.length - 1] = cand;
-      topSeeds.sort((a, b) => b.newBlack - a.newBlack);
-    }
-  };
+  const insertSeed = (cand: PlacedCandidate) => insertTopCandidateSeed(topSeeds, cand, 3);
 
   const poolLimit = Math.min(materials.length, 4);
   const angleOffsets = [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI] as const;
@@ -724,13 +707,7 @@ export function findExhaustiveCellPlacement(
   const insertSeed = (cand: PlacedCandidate) => {
     if (cand.newBlack <= 0) return;
     if (cand.newBlack >= 256) {
-      if (topSolidSeeds.length < 3) {
-        topSolidSeeds.push(cand);
-        topSolidSeeds.sort((a, b) => b.newBlack - a.newBlack);
-      } else if (cand.newBlack > topSolidSeeds[topSolidSeeds.length - 1].newBlack) {
-        topSolidSeeds[topSolidSeeds.length - 1] = cand;
-        topSolidSeeds.sort((a, b) => b.newBlack - a.newBlack);
-      }
+      insertTopCandidateSeed(topSolidSeeds, cand, 3);
     } else if (!bestFringeSeed || cand.newBlack > bestFringeSeed.newBlack) {
       bestFringeSeed = cand;
     }

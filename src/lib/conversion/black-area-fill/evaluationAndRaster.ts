@@ -219,15 +219,27 @@ export function evaluatePlacementWithMasks(
   return newBlack;
 }
 
-export function paintCandidateBlackIntoMask(
+interface GridScanSetup {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  invDet: number;
+  clampedGx0: number;
+  clampedGx1: number;
+  clampedGy0: number;
+  clampedGy1: number;
+  dlxX: number;
+  dlxY: number;
+  dlyX: number;
+  dlyY: number;
+}
+
+function computeGridScanSetup(
   material: BlackFillMaterial,
   pose: PlacementPose,
-  grid: FillGrid,
-  safeMask: Uint8Array,
-  uncoveredMask?: Uint8Array,
-  blackTransmittance?: Float32Array,
-  subSafeTrans?: Uint8Array
-): number {
+  grid: FillGrid
+): GridScanSetup | null {
   const cos = Math.cos(pose.rotationRad);
   const sin = Math.sin(pose.rotationRad);
   const a = cos * pose.scaleX;
@@ -235,7 +247,7 @@ export function paintCandidateBlackIntoMask(
   const c = -sin * pose.scaleY;
   const d = cos * pose.scaleY;
   const det = a * d - b * c;
-  if (Math.abs(det) <= 1e-12) return 0;
+  if (Math.abs(det) <= 1e-12) return null;
 
   const ob = material.opaqueBox;
   const x0 = a * ob.minX + c * ob.minY + pose.x;
@@ -247,28 +259,28 @@ export function paintCandidateBlackIntoMask(
   const x3 = a * ob.maxX + c * ob.maxY + pose.x;
   const y3 = b * ob.maxX + d * ob.maxY + pose.y;
 
-  const clampedGx0 = Math.max(0, Math.floor((Math.min(x0, x1, x2, x3) - grid.originX) * grid.invStep));
-  const clampedGx1 = Math.min(grid.width - 1, Math.floor((Math.max(x0, x1, x2, x3) - grid.originX) * grid.invStep));
-  const clampedGy0 = Math.max(0, Math.floor((Math.min(y0, y1, y2, y3) - grid.originY) * grid.invStep));
-  const clampedGy1 = Math.min(grid.height - 1, Math.floor((Math.max(y0, y1, y2, y3) - grid.originY) * grid.invStep));
-
   const invDet = 1 / det;
-  const matW = material.width;
-  const matH = material.height;
-  const matOriginX = material.originX;
-  const matOriginY = material.originY;
-  const classes = material.classes;
-  const blackAlpha = material.blackAlpha;
-  const bilinearSafeBlack = material.bilinearSafeBlack;
-  const gridW = grid.width;
-  const step = grid.step;
-  const cornerOff = step * 0.35;
-  const dlxX = d * invDet * cornerOff;
-  const dlxY = -c * invDet * cornerOff;
-  const dlyX = -b * invDet * cornerOff;
-  const dlyY = a * invDet * cornerOff;
+  const cornerOff = grid.step * 0.35;
+  return {
+    a,
+    b,
+    c,
+    d,
+    invDet,
+    clampedGx0: Math.max(0, Math.floor((Math.min(x0, x1, x2, x3) - grid.originX) * grid.invStep)),
+    clampedGx1: Math.min(grid.width - 1, Math.floor((Math.max(x0, x1, x2, x3) - grid.originX) * grid.invStep)),
+    clampedGy0: Math.max(0, Math.floor((Math.min(y0, y1, y2, y3) - grid.originY) * grid.invStep)),
+    clampedGy1: Math.min(grid.height - 1, Math.floor((Math.max(y0, y1, y2, y3) - grid.originY) * grid.invStep)),
+    dlxX: d * invDet * cornerOff,
+    dlxY: -c * invDet * cornerOff,
+    dlyX: -b * invDet * cornerOff,
+    dlyY: a * invDet * cornerOff
+  };
+}
 
-  const sampleBilinearBlackAlpha = (cx: number, cy: number): number => {
+function createBilinearBlackSampler(material: BlackFillMaterial): (cx: number, cy: number) => number {
+  const { width: matW, height: matH, originX: matOriginX, originY: matOriginY, blackAlpha, bilinearSafeBlack } = material;
+  return (cx: number, cy: number): number => {
     const bx = cx - matOriginX - 0.5;
     const by = cy - matOriginY - 0.5;
     const tx0 = Math.floor(bx);
@@ -288,6 +300,51 @@ export function paintCandidateBlackIntoMask(
     if ((a00 | a10 | a01 | a11) === 0) return 0;
     return a00 * (1 - fx) * (1 - fy) + a10 * fx * (1 - fy) + a01 * (1 - fx) * fy + a11 * fx * fy;
   };
+}
+
+function updateSubSafeTransCell(
+  subSafeTrans: Uint8Array,
+  cellIdx: number,
+  lx: number,
+  ly: number,
+  setup: GridScanSetup,
+  sampleBilinearBlackAlpha: (cx: number, cy: number) => number
+): boolean {
+  const base = cellIdx * 5;
+  const { dlxX, dlxY, dlyX, dlyY } = setup;
+  let allSafe = true;
+  const sampleAt = (slot: number, sx: number, sy: number) => {
+    if (subSafeTrans[base + slot] > SAFE_SUB_TRANS_THRESHOLD) {
+      const sba = sampleBilinearBlackAlpha(sx, sy);
+      if (sba > 0) subSafeTrans[base + slot] = Math.ceil(subSafeTrans[base + slot] * (1 - sba / 255));
+      if (subSafeTrans[base + slot] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
+    }
+  };
+  sampleAt(0, lx, ly);
+  sampleAt(1, lx - dlxX - dlxY, ly - dlyX - dlyY);
+  sampleAt(2, lx + dlxX - dlxY, ly + dlyX - dlyY);
+  sampleAt(3, lx - dlxX + dlxY, ly - dlyX + dlyY);
+  sampleAt(4, lx + dlxX + dlxY, ly + dlyX + dlyY);
+  return allSafe;
+}
+
+export function paintCandidateBlackIntoMask(
+  material: BlackFillMaterial,
+  pose: PlacementPose,
+  grid: FillGrid,
+  safeMask: Uint8Array,
+  uncoveredMask?: Uint8Array,
+  blackTransmittance?: Float32Array,
+  subSafeTrans?: Uint8Array
+): number {
+  const setup = computeGridScanSetup(material, pose, grid);
+  if (!setup) return 0;
+
+  const { a, b, c, d, invDet, clampedGx0, clampedGx1, clampedGy0, clampedGy1 } = setup;
+  const { width: matW, height: matH, originX: matOriginX, originY: matOriginY, classes, blackAlpha } = material;
+  const gridW = grid.width;
+  const step = grid.step;
+  const sampleBilinearBlackAlpha = subSafeTrans ? createBilinearBlackSampler(material) : null;
 
   let covered = 0;
   for (let gy = clampedGy0; gy <= clampedGy1; gy += 1) {
@@ -323,35 +380,8 @@ export function paintCandidateBlackIntoMask(
       }
 
       if (safeMask[cellIdx] === 0) {
-        if (subSafeTrans) {
-          const base = cellIdx * 5;
-          let allSafe = true;
-          if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) {
-            const sba = sampleBilinearBlackAlpha(lx, ly);
-            if (sba > 0) subSafeTrans[base] = Math.ceil(subSafeTrans[base] * (1 - sba / 255));
-            if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-          }
-          if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) {
-            const sba = sampleBilinearBlackAlpha(lx - dlxX - dlxY, ly - dlyX - dlyY);
-            if (sba > 0) subSafeTrans[base + 1] = Math.ceil(subSafeTrans[base + 1] * (1 - sba / 255));
-            if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-          }
-          if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) {
-            const sba = sampleBilinearBlackAlpha(lx + dlxX - dlxY, ly + dlyX - dlyY);
-            if (sba > 0) subSafeTrans[base + 2] = Math.ceil(subSafeTrans[base + 2] * (1 - sba / 255));
-            if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-          }
-          if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) {
-            const sba = sampleBilinearBlackAlpha(lx - dlxX + dlxY, ly - dlyX + dlyY);
-            if (sba > 0) subSafeTrans[base + 3] = Math.ceil(subSafeTrans[base + 3] * (1 - sba / 255));
-            if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-          }
-          if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) {
-            const sba = sampleBilinearBlackAlpha(lx + dlxX + dlxY, ly + dlyX + dlyY);
-            if (sba > 0) subSafeTrans[base + 4] = Math.ceil(subSafeTrans[base + 4] * (1 - sba / 255));
-            if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-          }
-          if (allSafe) {
+        if (subSafeTrans && sampleBilinearBlackAlpha) {
+          if (updateSubSafeTransCell(subSafeTrans, cellIdx, lx, ly, setup, sampleBilinearBlackAlpha)) {
             safeMask[cellIdx] = 1;
           }
         } else if (isSolidBlack) {
@@ -368,71 +398,14 @@ export function paintCandidateBlackIntoMask(
 }
 
 export function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPose, grid: FillGrid): number {
+  const setup = computeGridScanSetup(material, pose, grid);
+  if (!setup) return 0;
+
   const beforeSafe = grid.safePixels;
-  const cos = Math.cos(pose.rotationRad);
-  const sin = Math.sin(pose.rotationRad);
-  const a = cos * pose.scaleX;
-  const b = sin * pose.scaleX;
-  const c = -sin * pose.scaleY;
-  const d = cos * pose.scaleY;
-  const det = a * d - b * c;
-  if (Math.abs(det) <= 1e-12) return 0;
-
-  const ob = material.opaqueBox;
-  const x0 = a * ob.minX + c * ob.minY + pose.x;
-  const y0 = b * ob.minX + d * ob.minY + pose.y;
-  const x1 = a * ob.maxX + c * ob.minY + pose.x;
-  const y1 = b * ob.maxX + d * ob.minY + pose.y;
-  const x2 = a * ob.minX + c * ob.maxY + pose.x;
-  const y2 = b * ob.minX + d * ob.maxY + pose.y;
-  const x3 = a * ob.maxX + c * ob.maxY + pose.x;
-  const y3 = b * ob.maxX + d * ob.maxY + pose.y;
-
-  const clampedGx0 = Math.max(0, Math.floor((Math.min(x0, x1, x2, x3) - grid.originX) * grid.invStep));
-  const clampedGx1 = Math.min(grid.width - 1, Math.floor((Math.max(x0, x1, x2, x3) - grid.originX) * grid.invStep));
-  const clampedGy0 = Math.max(0, Math.floor((Math.min(y0, y1, y2, y3) - grid.originY) * grid.invStep));
-  const clampedGy1 = Math.min(grid.height - 1, Math.floor((Math.max(y0, y1, y2, y3) - grid.originY) * grid.invStep));
-
-  const invDet = 1 / det;
-  const matW = material.width;
-  const matH = material.height;
-  const matOriginX = material.originX;
-  const matOriginY = material.originY;
-  const classes = material.classes;
-  const blackAlpha = material.blackAlpha;
-  const bilinearSafeBlack = material.bilinearSafeBlack;
-  const maskSafe = grid.maskSafe;
-  const subSafeTrans = grid.subSafeTrans;
-  const maskUncovered = grid.maskUncovered;
-  const blackTransmittance = grid.blackTransmittance;
-  const gridW = grid.width;
-  const step = grid.step;
-  const cornerOff = step * 0.35;
-  const dlxX = d * invDet * cornerOff;
-  const dlxY = -c * invDet * cornerOff;
-  const dlyX = -b * invDet * cornerOff;
-  const dlyY = a * invDet * cornerOff;
-
-  const sampleBilinearBlackAlpha = (cx: number, cy: number): number => {
-    const bx = cx - matOriginX - 0.5;
-    const by = cy - matOriginY - 0.5;
-    const tx0 = Math.floor(bx);
-    const ty0 = Math.floor(by);
-    if (tx0 < -1 || tx0 >= matW || ty0 < -1 || ty0 >= matH) return 0;
-    if (tx0 >= 0 && tx0 < matW && ty0 >= 0 && ty0 < matH && bilinearSafeBlack[ty0 * matW + tx0] === 1) {
-      return 255;
-    }
-    const fx = bx - tx0;
-    const fy = by - ty0;
-    const row0 = ty0 * matW;
-    const row1 = row0 + matW;
-    const a00 = tx0 >= 0 && ty0 >= 0 ? blackAlpha[row0 + tx0] : 0;
-    const a10 = tx0 + 1 < matW && ty0 >= 0 ? blackAlpha[row0 + tx0 + 1] : 0;
-    const a01 = tx0 >= 0 && ty0 + 1 < matH ? blackAlpha[row1 + tx0] : 0;
-    const a11 = tx0 + 1 < matW && ty0 + 1 < matH ? blackAlpha[row1 + tx0 + 1] : 0;
-    if ((a00 | a10 | a01 | a11) === 0) return 0;
-    return a00 * (1 - fx) * (1 - fy) + a10 * fx * (1 - fy) + a01 * (1 - fx) * fy + a11 * fx * fy;
-  };
+  const { a, b, c, d, invDet, clampedGx0, clampedGx1, clampedGy0, clampedGy1 } = setup;
+  const { width: matW, height: matH, originX: matOriginX, originY: matOriginY, classes, blackAlpha } = material;
+  const { maskSafe, subSafeTrans, maskUncovered, blackTransmittance, width: gridW, step } = grid;
+  const sampleBilinearBlackAlpha = createBilinearBlackSampler(material);
 
   let covered = 0;
   let addedSafe = 0;
@@ -449,38 +422,12 @@ export function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPo
       const py = Math.floor(ly - matOriginY);
       const cellIdx = row + gx;
 
-      if (maskSafe[cellIdx] === 0) {
-        const base = cellIdx * 5;
-        let allSafe = true;
-        if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) {
-          const sba = sampleBilinearBlackAlpha(lx, ly);
-          if (sba > 0) subSafeTrans[base] = Math.ceil(subSafeTrans[base] * (1 - sba / 255));
-          if (subSafeTrans[base] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-        }
-        if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) {
-          const sba = sampleBilinearBlackAlpha(lx - dlxX - dlxY, ly - dlyX - dlyY);
-          if (sba > 0) subSafeTrans[base + 1] = Math.ceil(subSafeTrans[base + 1] * (1 - sba / 255));
-          if (subSafeTrans[base + 1] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-        }
-        if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) {
-          const sba = sampleBilinearBlackAlpha(lx + dlxX - dlxY, ly + dlyX - dlyY);
-          if (sba > 0) subSafeTrans[base + 2] = Math.ceil(subSafeTrans[base + 2] * (1 - sba / 255));
-          if (subSafeTrans[base + 2] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-        }
-        if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) {
-          const sba = sampleBilinearBlackAlpha(lx - dlxX + dlxY, ly - dlyX + dlyY);
-          if (sba > 0) subSafeTrans[base + 3] = Math.ceil(subSafeTrans[base + 3] * (1 - sba / 255));
-          if (subSafeTrans[base + 3] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-        }
-        if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) {
-          const sba = sampleBilinearBlackAlpha(lx + dlxX + dlxY, ly + dlyX + dlyY);
-          if (sba > 0) subSafeTrans[base + 4] = Math.ceil(subSafeTrans[base + 4] * (1 - sba / 255));
-          if (subSafeTrans[base + 4] > SAFE_SUB_TRANS_THRESHOLD) allSafe = false;
-        }
-        if (allSafe) {
-          maskSafe[cellIdx] = 1;
-          addedSafe += 1;
-        }
+      if (
+        maskSafe[cellIdx] === 0 &&
+        updateSubSafeTransCell(subSafeTrans, cellIdx, lx, ly, setup, sampleBilinearBlackAlpha)
+      ) {
+        maskSafe[cellIdx] = 1;
+        addedSafe += 1;
       }
 
       if (px < 0 || px >= matW || py < 0 || py >= matH) continue;
