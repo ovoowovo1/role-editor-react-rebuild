@@ -46,6 +46,12 @@ describe('fractional indexing', () => {
     const maxLen = Math.max(...keys.map((k) => k.length));
     expect(maxLen).toBeLessThan(16);
 
+    const largeKeys = generateNKeysBetween(null, null, 5001);
+    expect(largeKeys).toHaveLength(5001);
+    for (let i = 1; i < largeKeys.length; i += 1) {
+      expect(compareOrderKeys(largeKeys[i - 1], largeKeys[i])).toBeLessThan(0);
+    }
+
     const inserted = generateNKeysBetween(keys[10], keys[11], 25);
     expect(inserted).toHaveLength(25);
     expect(compareOrderKeys(keys[10], inserted[0])).toBeLessThan(0);

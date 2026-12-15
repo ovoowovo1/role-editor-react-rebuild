@@ -484,3 +484,65 @@ it('rebalances local orderKeys when inserting at unsplittable zero-prefix bounds
     b.destroy();
   }
 });
+
+it('keeps incremental projection identical to yDocToRoleDocument across randomized inserts, deletes, reorders, and edits', () => {
+  const doc = new Y.Doc();
+  try {
+    const initial = makeRoleDocument({
+      decorations: Array.from({ length: 12 }, (_, i) => makeDecorationLayer(`d-${i}`, { x: i }))
+    });
+    replaceYDocFromRole(doc, initial, 'seed');
+    const project = createRoleProjection(doc);
+    let current = project();
+
+    let seed = 0x9e3779b9;
+    const rand = (max: number) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % max;
+    };
+
+    let nextId = 100;
+    for (let step = 0; step < 60; step += 1) {
+      const op = rand(4);
+      let next = current;
+      if (op === 0 || current.decorations.length < 3) {
+        const id = `d-${nextId++}`;
+        const deco = makeDecorationLayer(id, { x: step });
+        const orderPos = rand(current.layerOrder.length + 1);
+        const nextOrder = current.layerOrder.slice();
+        nextOrder.splice(orderPos, 0, id);
+        const headIdx = nextOrder.indexOf('__head_layer__');
+        const decoPos = orderPos > headIdx ? orderPos - 1 : orderPos;
+        const nextDecos = current.decorations.slice();
+        nextDecos.splice(decoPos, 0, deco);
+        next = { ...current, decorations: nextDecos, layerOrder: nextOrder, updatedAt: `t-${step}` };
+      } else if (op === 1) {
+        const idx = rand(current.decorations.length);
+        const removedId = current.decorations[idx].id;
+        next = {
+          ...current,
+          decorations: current.decorations.filter((d) => d.id !== removedId),
+          layerOrder: current.layerOrder.filter((id) => id !== removedId),
+          updatedAt: `t-${step}`
+        };
+      } else if (op === 2) {
+        const idx = rand(current.decorations.length);
+        const nextDecos = current.decorations.slice();
+        nextDecos[idx] = { ...nextDecos[idx], x: nextDecos[idx].x + 3, rotation: step };
+        next = { ...current, decorations: nextDecos, updatedAt: `t-${step}` };
+      } else {
+        const from = rand(current.layerOrder.length);
+        const to = rand(current.layerOrder.length);
+        const nextOrder = current.layerOrder.slice();
+        const [moved] = nextOrder.splice(from, 1);
+        nextOrder.splice(to, 0, moved);
+        next = { ...current, layerOrder: nextOrder, updatedAt: `t-${step}` };
+      }
+      applyRoleDiffToYDoc(doc, current, next, LOCAL_YJS_ORIGIN);
+      current = project();
+      expect(current).toEqual(yDocToRoleDocument(doc));
+    }
+  } finally {
+    doc.destroy();
+  }
+});

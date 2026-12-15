@@ -284,7 +284,10 @@ function readMetadata(meta: Y.Map<unknown>) {
   };
 }
 
-export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
+export function yDocToRoleDocument(
+  doc: Y.Doc,
+  decoCache?: WeakMap<object, DecorationLayer>
+): RoleDocument {
   const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
   const headMap = meta.get('headLayer') as Y.Map<unknown> | undefined;
   const headOrderKey = headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
@@ -298,14 +301,21 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
   decoMap.forEach((entry, id) => {
     if (!(entry instanceof Y.Map) || id === HEAD_LAYER_ID) return;
     const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
+    let deco = decoCache?.get(entry);
+    if (!deco) {
+      deco = readDecoration(id, entry);
+      decoCache?.set(entry, deco);
+    }
     sortableLayers.push({
       id,
       orderKey,
-      deco: readDecoration(id, entry)
+      deco
     });
   });
 
-  sortableLayers.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
+  sortableLayers.sort((a, b) =>
+    a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  );
 
   const layerOrder: string[] = [];
   const decorations: DecorationLayer[] = [];
@@ -315,23 +325,27 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
     if (entry.deco) decorations.push(entry.deco);
   }
 
-  const sortableGroups: Array<{ id: string; orderKey: string; group: DecorationGroup }> = [];
-  groupMap.forEach((entry, id) => {
-    if (!(entry instanceof Y.Map)) return;
-    const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
-    sortableGroups.push({
-      id,
-      orderKey,
-      group: readGroup(id, entry)
+  let groups: DecorationGroup[] = [];
+  if (groupMap.size) {
+    const sortableGroups: Array<{ id: string; orderKey: string; group: DecorationGroup }> = [];
+    groupMap.forEach((entry, id) => {
+      if (!(entry instanceof Y.Map)) return;
+      const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
+      sortableGroups.push({
+        id,
+        orderKey,
+        group: readGroup(id, entry)
+      });
     });
-  });
-  sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
-  const conflicts = conflictingMemberships(groupMap, decoMap);
-  if (conflicts.size) {
-    for (const { group } of sortableGroups) {
-      const keys = conflicts.get(group.id);
-      if (keys) group.members = group.members.filter(member => !keys.has(memberKey(member)));
+    sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
+    const conflicts = conflictingMemberships(groupMap, decoMap);
+    if (conflicts.size) {
+      for (const { group } of sortableGroups) {
+        const keys = conflicts.get(group.id);
+        if (keys) group.members = group.members.filter(member => !keys.has(memberKey(member)));
+      }
     }
+    groups = sortableGroups.map((entry) => entry.group);
   }
 
   const roleDraft: RoleDocument = {
@@ -339,14 +353,105 @@ export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
     ...readMetadata(meta),
     layerOrder,
     decorations,
-    groups: sortableGroups.map((entry) => entry.group),
+    groups,
     updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)
   };
 
-  return rememberSource(doc, meta, {
+  return rememberSource(doc, meta, groupMap.size ? {
     ...roleDraft,
     groups: normalizeGroupsForRole(roleDraft)
-  });
+  } : roleDraft);
+}
+
+function layerOrderKey(
+  id: string,
+  meta: Y.Map<unknown>,
+  decorations: Y.Map<Y.Map<unknown>>
+): string {
+  if (id === HEAD_LAYER_ID) {
+    const headMap = meta.get('headLayer');
+    return headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
+      ? (headMap.get('orderKey') as string)
+      : 'V';
+  }
+  const entry = decorations.get(id);
+  return entry instanceof Y.Map && typeof entry.get('orderKey') === 'string'
+    ? (entry.get('orderKey') as string)
+    : 'V';
+}
+
+function applyIncrementalLayerMutations(
+  current: RoleDocument,
+  meta: Y.Map<unknown>,
+  decorations: Y.Map<Y.Map<unknown>>,
+  structIds: ReadonlySet<string>,
+  positions: WeakMap<object, number>,
+  decoCache: WeakMap<object, DecorationLayer>
+): { layerOrder: string[]; decorations: DecorationLayer[] } | null {
+  const deleted = new Set<string>();
+  const added: string[] = [];
+  for (const id of structIds) {
+    if (decorations.has(id)) added.push(id);
+    else deleted.add(id);
+  }
+
+  let nextOrder = current.layerOrder;
+  let nextDecos = current.decorations;
+  let minShiftIdx = nextDecos.length;
+
+  if (deleted.size || added.some((id) => nextOrder.includes(id))) {
+    const removed = new Set([...deleted, ...added]);
+    const filteredOrder: string[] = [];
+    for (let i = 0; i < nextOrder.length; i += 1) {
+      if (!removed.has(nextOrder[i])) filteredOrder.push(nextOrder[i]);
+    }
+    const filteredDecos: DecorationLayer[] = [];
+    for (let i = 0; i < nextDecos.length; i += 1) {
+      if (removed.has(nextDecos[i].id)) {
+        if (i < minShiftIdx) minShiftIdx = i;
+      } else {
+        filteredDecos.push(nextDecos[i]);
+      }
+    }
+    nextOrder = filteredOrder;
+    nextDecos = filteredDecos;
+  } else if (added.length) {
+    nextOrder = nextOrder.slice();
+    nextDecos = nextDecos.slice();
+  }
+
+  let headIndex = nextOrder.indexOf(HEAD_LAYER_ID);
+  if (headIndex < 0) return null;
+
+  for (const id of added) {
+    const entry = decorations.get(id);
+    if (!(entry instanceof Y.Map)) return null;
+    const key = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
+    const deco = decoCache.get(entry) ?? readDecoration(id, entry);
+    decoCache.set(entry, deco);
+
+    let lo = 0;
+    let hi = nextOrder.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const midId = nextOrder[mid];
+      const midKey = layerOrderKey(midId, meta, decorations);
+      const cmp = midKey < key ? -1 : midKey > key ? 1 : midId < id ? -1 : midId > id ? 1 : 0;
+      if (cmp < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    nextOrder.splice(lo, 0, id);
+    if (lo <= headIndex) headIndex += 1;
+    const decoIdx = lo > headIndex ? lo - 1 : lo;
+    nextDecos.splice(decoIdx, 0, deco);
+    if (decoIdx < minShiftIdx) minShiftIdx = decoIdx;
+  }
+
+  for (let i = minShiftIdx; i < nextDecos.length; i += 1) {
+    const entry = decorations.get(nextDecos[i].id);
+    if (entry) positions.set(entry, i);
+  }
+  return { layerOrder: nextOrder, decorations: nextDecos };
 }
 
 // Keep the last canonical projection separate from transient UI state.
@@ -355,16 +460,50 @@ export function createRoleProjection(doc: Y.Doc) {
   let { meta, decorations, groups } = getRoleYRoots(doc);
   let current: RoleDocument | undefined;
   let positions = new WeakMap<object, number>();
+  const decoCache = new WeakMap<object, DecorationLayer>();
   const pending = new Set<number>();
+  const pendingStructIds = new Set<string>();
   let groupPositions = new WeakMap<object, number>();
   const pendingGroupNames = new Set<number>();
   let onlyTransforms = true;
   let metadataDirty = false;
   let nameDirty = false;
 
+  function invalidateAll() {
+    current = undefined;
+    pending.clear();
+    pendingStructIds.clear();
+    pendingGroupNames.clear();
+    onlyTransforms = true;
+  }
+
   function observe(transaction: Y.Transaction) {
+    for (const [type] of transaction.changed) {
+      decoCache.delete(type);
+    }
     if (!current) return;
+
+    const decoChangedKeys = (transaction.changed as Map<object, Set<string | null>>).get(decorations);
+    let newEntries: Set<object> | undefined;
+    if (decoChangedKeys) {
+      if (groups.size > 0 || pendingStructIds.size + decoChangedKeys.size > 16) {
+        invalidateAll();
+        return;
+      }
+      newEntries = new Set();
+      for (const key of decoChangedKeys) {
+        if (typeof key !== 'string' || key === HEAD_LAYER_ID) {
+          invalidateAll();
+          return;
+        }
+        pendingStructIds.add(key);
+        const entry = decorations.get(key);
+        if (entry instanceof Y.Map && !positions.has(entry)) newEntries.add(entry);
+      }
+    }
+
     for (const [type, keys] of transaction.changed) {
+      if (Object.is(type, decorations) || newEntries?.has(type)) continue;
       if (Object.is(type, meta) && !keys.has('headLayer')) {
         for (const key of keys) {
           if (key === 'name') nameDirty = true;
@@ -382,11 +521,16 @@ export function createRoleProjection(doc: Y.Doc) {
         continue;
       }
       const index = positions.get(type);
-      if (index === undefined || keys.has('orderKey')) {
-        current = undefined;
-        pending.clear();
-        pendingGroupNames.clear();
-        onlyTransforms = true;
+      if (index === undefined) {
+        invalidateAll();
+        return;
+      }
+      if (keys.has('orderKey')) {
+        if (groups.size === 0 && pendingStructIds.size === 0 && keys.size === 1 && current.decorations[index]) {
+          pendingStructIds.add(current.decorations[index].id);
+          continue;
+        }
+        invalidateAll();
         return;
       }
       pending.add(index);
@@ -398,7 +542,7 @@ export function createRoleProjection(doc: Y.Doc) {
     if (!current) {
       nameDirty = metadataDirty = false;
       ({ meta, decorations, groups } = getRoleYRoots(doc));
-      current = yDocToRoleDocument(doc);
+      current = yDocToRoleDocument(doc, decoCache);
       positions = new WeakMap();
       current.decorations.forEach((layer, i) => {
         const entry = decorations.get(layer.id);
@@ -422,11 +566,37 @@ export function createRoleProjection(doc: Y.Doc) {
     const items = pending.size ? current.decorations.slice() : current.decorations;
     for (const i of pending) {
       const id = items[i].id;
-      items[i] = readDecoration(id, decorations.get(id)!);
+      const entry = decorations.get(id);
+      if (!(entry instanceof Y.Map)) continue;
+      const updated = readDecoration(id, entry);
+      decoCache.set(entry, updated);
+      items[i] = updated;
     }
     if (onlyTransforms && pending.size) rememberDecorationTransforms(current.decorations, items, [...pending]);
     pending.clear();
     onlyTransforms = true;
+
+    let nextLayerOrder = current.layerOrder;
+    let nextDecos = items;
+    if (pendingStructIds.size) {
+      const structIds = new Set(pendingStructIds);
+      pendingStructIds.clear();
+      const applied = applyIncrementalLayerMutations(
+        { ...current, decorations: items },
+        meta,
+        decorations,
+        structIds,
+        positions,
+        decoCache
+      );
+      if (!applied) {
+        current = undefined;
+        return read();
+      }
+      nextLayerOrder = applied.layerOrder;
+      nextDecos = applied.decorations;
+    }
+
     let projectedGroups = current.groups;
     if (pendingGroupNames.size && projectedGroups) {
       projectedGroups = projectedGroups.slice();
@@ -436,7 +606,13 @@ export function createRoleProjection(doc: Y.Doc) {
       }
     }
     pendingGroupNames.clear();
-    current = { ...current, decorations: items, groups: projectedGroups, updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT) };
+    current = {
+      ...current,
+      layerOrder: nextLayerOrder,
+      decorations: nextDecos,
+      groups: projectedGroups,
+      updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)
+    };
     return rememberSource(doc, meta, current, source);
   }
 
@@ -765,6 +941,189 @@ function beginYDocWriteContext(
   };
 }
 
+function findSameOrderChangedDecorationIndices(
+  before: RoleDocument,
+  after: RoleDocument
+): number[] | undefined {
+  if (
+    before.name !== after.name ||
+    before.camp !== after.camp ||
+    before.gender !== after.gender ||
+    before.positionRange !== after.positionRange ||
+    before.parts !== after.parts ||
+    before.partFrames !== after.partFrames ||
+    before.partScales !== after.partScales ||
+    before.headLayer !== after.headLayer ||
+    before.layerOrder !== after.layerOrder ||
+    before.groups !== after.groups ||
+    before.decorations.length !== after.decorations.length
+  ) {
+    return undefined;
+  }
+  const indices: number[] = [];
+  for (let i = 0; i < before.decorations.length; i += 1) {
+    const prev = before.decorations[i];
+    const next = after.decorations[i];
+    if (prev !== next) {
+      if (prev.id !== next.id) return undefined;
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
+function tryApplySimpleLayerDiff(
+  doc: Y.Doc,
+  ctx: {
+    meta: Y.Map<unknown>;
+    decoMap: Y.Map<Y.Map<unknown>>;
+    groupMap: Y.Map<Y.Map<unknown>>;
+    source: SnapshotSource | undefined;
+    staleLayer: (id: string) => boolean | undefined;
+    markMutated: () => void;
+    isMutated: () => boolean;
+    commitUpdatedAt: () => void;
+  },
+  before: RoleDocument,
+  after: RoleDocument,
+  origin: unknown
+): boolean | null {
+  const { meta, decoMap, groupMap, source, staleLayer } = ctx;
+  if (
+    before.name !== after.name ||
+    before.camp !== after.camp ||
+    before.gender !== after.gender ||
+    before.positionRange !== after.positionRange ||
+    before.parts !== after.parts ||
+    before.partFrames !== after.partFrames ||
+    before.partScales !== after.partScales ||
+    before.headLayer !== after.headLayer ||
+    before.groups !== after.groups ||
+    groupMap.size > 0 ||
+    decoMap.size !== before.decorations.length
+  ) {
+    return null;
+  }
+
+  const bDecos = before.decorations;
+  const aDecos = after.decorations;
+  let p = 0;
+  while (p < bDecos.length && p < aDecos.length && bDecos[p] === aDecos[p]) p += 1;
+  let s = 0;
+  while (p + s < bDecos.length && p + s < aDecos.length && bDecos[bDecos.length - 1 - s] === aDecos[aDecos.length - 1 - s]) {
+    s += 1;
+  }
+  const bMidCount = bDecos.length - p - s;
+  const aMidCount = aDecos.length - p - s;
+  if (bMidCount > 16 || aMidCount > 16 || (bMidCount > 0 && aMidCount > 0)) return null;
+
+  const bOrder = before.layerOrder;
+  const aOrder = after.layerOrder;
+  if (bOrder.length !== bDecos.length + 1 || aOrder.length !== aDecos.length + 1) return null;
+  let op = 0;
+  while (op < bOrder.length && op < aOrder.length && bOrder[op] === aOrder[op]) op += 1;
+  let os = 0;
+  while (op + os < bOrder.length && op + os < aOrder.length && bOrder[bOrder.length - 1 - os] === aOrder[aOrder.length - 1 - os]) {
+    os += 1;
+  }
+  if (bMidCount === 0 && aMidCount === 0) {
+    const midLen = bOrder.length - op - os;
+    if (midLen < 2) return null;
+    const endIdx = bOrder.length - 1 - os;
+    let movedId: string | null = null;
+    let targetIdx = -1;
+    if (bOrder[op] === aOrder[endIdx]) {
+      let ok = true;
+      for (let k = 1; k < midLen; k += 1) {
+        if (bOrder[op + k] !== aOrder[op + k - 1]) { ok = false; break; }
+      }
+      if (ok) { movedId = bOrder[op]; targetIdx = endIdx; }
+    } else if (bOrder[endIdx] === aOrder[op]) {
+      let ok = true;
+      for (let k = 1; k < midLen; k += 1) {
+        if (bOrder[op + k - 1] !== aOrder[op + k]) { ok = false; break; }
+      }
+      if (ok) { movedId = bOrder[endIdx]; targetIdx = op; }
+    }
+    if (!movedId || movedId === HEAD_LAYER_ID || staleLayer(movedId)) return null;
+    const entry = decoMap.get(movedId);
+    if (!(entry instanceof Y.Map)) return null;
+    const leftId = targetIdx > 0 ? aOrder[targetIdx - 1] : null;
+    const rightId = targetIdx + 1 < aOrder.length ? aOrder[targetIdx + 1] : null;
+    const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
+    const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
+    if (leftKey !== null && leftKey === rightKey) return null;
+    let newKey: string;
+    try {
+      newKey = generateKeyBetween(leftKey, rightKey);
+    } catch {
+      return null;
+    }
+    doc.transact(() => {
+      if (entry.get('orderKey') !== newKey) {
+        entry.set('orderKey', newKey);
+        ctx.markMutated();
+      }
+      rememberSource(doc, meta, after, source);
+      ctx.commitUpdatedAt();
+    }, origin);
+    return ctx.isMutated();
+  }
+  if (bOrder.length - op - os !== bMidCount || aOrder.length - op - os !== aMidCount) return null;
+
+  for (let i = p; i < bDecos.length - s; i += 1) {
+    const id = bDecos[i].id;
+    if (staleLayer(id) || !decoMap.has(id)) return null;
+  }
+  let keys: string[] = [];
+  if (aMidCount > 0) {
+    for (let i = p; i < aDecos.length - s; i += 1) {
+      if (staleLayer(aDecos[i].id) || decoMap.has(aDecos[i].id)) return null;
+    }
+    const leftId = op > 0 ? aOrder[op - 1] : null;
+    const rightId = os > 0 ? aOrder[aOrder.length - os] : null;
+    const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
+    const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
+    if (leftKey !== null && leftKey === rightKey) return null;
+    try {
+      keys = generateNKeysBetween(leftKey, rightKey, aMidCount);
+    } catch {
+      return null;
+    }
+  }
+
+  const keyById = new Map<string, string>();
+  if (aMidCount > 0) {
+    for (let i = 0; i < aMidCount; i += 1) keyById.set(aOrder[op + i], keys[i]);
+    for (let i = p; i < aDecos.length - s; i += 1) {
+      const id = aDecos[i].id;
+      if (staleLayer(id) || decoMap.has(id) || !keyById.has(id)) return null;
+    }
+  }
+
+  const nextSource = source && { ...source, layers: new Map(source.layers) };
+  doc.transact(() => {
+    for (let i = p; i < bDecos.length - s; i += 1) {
+      const id = bDecos[i].id;
+      decoMap.delete(id);
+      nextSource?.layers.delete(id);
+      ctx.markMutated();
+    }
+    for (let i = p; i < aDecos.length - s; i += 1) {
+      const deco = aDecos[i];
+      const orderKey = keyById.get(deco.id)!;
+      const entry = new Y.Map<unknown>();
+      writeDecorationMap(entry, deco, orderKey);
+      decoMap.set(deco.id, entry);
+      nextSource?.layers.set(deco.id, entry);
+      ctx.markMutated();
+    }
+    rememberSource(doc, meta, after, nextSource);
+    ctx.commitUpdatedAt();
+  }, origin);
+  return true;
+}
+
 export function applyRoleDiffToYDoc(
   doc: Y.Doc,
   before: RoleDocument,
@@ -775,7 +1134,7 @@ export function applyRoleDiffToYDoc(
   if (!ctx.ready) return ctx.mutated;
   const { meta, decoMap, groupMap, source, staleLayer, staleGroup, write, writePositionRange } = ctx;
 
-  const indices = changedDecorationIndices(before, after);
+  const indices = changedDecorationIndices(before, after) ?? findSameOrderChangedDecorationIndices(before, after);
   if (indices) {
     doc.transact(() => {
       for (const index of indices) {
@@ -793,6 +1152,9 @@ export function applyRoleDiffToYDoc(
     }, origin);
     return ctx.isMutated();
   }
+
+  const simpleResult = tryApplySimpleLayerDiff(doc, ctx, before, after, origin);
+  if (simpleResult !== null) return simpleResult;
 
   doc.transact(() => {
     if (before.name !== after.name) write(meta, 'name', after.name);

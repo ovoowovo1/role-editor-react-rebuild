@@ -59,7 +59,8 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
 
     if (low === high) {
       prefix += DIGITS[low];
-      if (isValidBetween(a, prefix, b) && (a !== null || !/^0+$/.test(prefix) || (b !== null && /^0+$/.test(b)))) {
+      const canTerminateWithZero = b !== null && /^0+$/.test(b.slice(prefix.length));
+      if (isValidBetween(a, prefix, b) && (!prefix.endsWith(FIRST_CHAR) || canTerminateWithZero)) {
         return prefix;
       }
       continue;
