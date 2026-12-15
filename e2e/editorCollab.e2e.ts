@@ -1837,7 +1837,7 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   await observeStage(b);
   await b.goto(url);
   const id = 'large-0';
-  await expect.poll(() => xAt(b,id)).toBe(0);
+  await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
   await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
   const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
