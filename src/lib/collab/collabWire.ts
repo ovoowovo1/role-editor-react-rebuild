@@ -1,72 +1,18 @@
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
+import { bytesToBase64, bytesToBase64Url } from './collabFrameProtocol';
 import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
 import { replaceYDocFromRole } from './roleYjsSchema';
-
-export const MSG_SYNC = 0;
-export const MSG_AWARENESS = 1;
-export const MSG_CONTROL = 2;
 
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
 
 const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-
-export type ControlMessage =
-  | { type: 'auth'; token?: string; password?: string }
-  | { type: 'live-batch-ready' }
-  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; hasPassword: boolean }
-  | { type: 'auth-required' }
-  | { type: 'auth-error'; message: string }
-  | { type: 'error'; message: string };
-
-export function encodePrefixedFrame(type: number, payload: Uint8Array): Uint8Array {
-  const frame = new Uint8Array(payload.length + 1);
-  frame[0] = type;
-  frame.set(payload, 1);
-  return frame;
-}
-
-export function encodeControlFrame(message: ControlMessage): Uint8Array {
-  return encodePrefixedFrame(MSG_CONTROL, textEncoder.encode(JSON.stringify(message)));
-}
-
-export function decodeControlFrame(payload: Uint8Array): ControlMessage | null {
-  try {
-    const parsed = JSON.parse(textDecoder.decode(payload)) as Partial<ControlMessage>;
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return null;
-    return parsed as ControlMessage;
-  } catch {
-    return null;
-  }
-}
-
-export function encodeTextBytes(text: string): Uint8Array {
-  return textEncoder.encode(text);
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  }
-  return btoa(binary);
-}
-
-export function fromBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
 
 function generateLocalRoomId(): string {
   const bytes = new Uint8Array(9);
   crypto.getRandomValues(bytes);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return bytesToBase64Url(bytes);
 }
 
 export function getCollabApiBase(): string {

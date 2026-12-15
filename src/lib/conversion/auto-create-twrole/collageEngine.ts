@@ -31,7 +31,8 @@ import {
   bboxIntersects,
   pixelOffset
 } from './numericCore';
-import { canvasToDataUrl, clamp, createCanvas, get2d } from './platform';
+import { clamp } from '../../math';
+import { canvasToDataUrl, createCanvas, get2d } from './platform';
 import { premultToStraightImageData, sourceSignatureForTiles } from './sourcePipeline';
 import { ExperienceMemory } from './experienceMemory';
 import { VariantCache, variantGeometry } from './variantCache';

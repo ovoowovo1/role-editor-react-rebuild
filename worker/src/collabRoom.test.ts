@@ -21,14 +21,16 @@ import {
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
+  MSG_LIVE,
+  MSG_AWARENESS,
+  MSG_CONTROL,
+  MSG_SYNC
+} from '../../src/lib/collab/collabFrameProtocol';
+import {
   generateRoomId,
   generateSaltHex,
   hashRoomPassword,
   isValidRoomId,
-  MSG_LIVE,
-  MSG_AWARENESS,
-  MSG_CONTROL,
-  MSG_SYNC,
   verifyRoomPassword
 } from './collabProtocol';
 import { CollabRoomDurableObject } from './collabRoom';

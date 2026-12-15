@@ -138,8 +138,8 @@ export function useRoleHistoryController({
     [collabBridge, globalHistory]
   );
 
-  const commitRole = useCallback(
-    (nextRole: RoleDocument, afterSelectionIds = selectedIdsRef.current) => {
+  const commitNextRole = useCallback(
+    (nextRole: RoleDocument, selectionAfter?: string[]) => {
       const before = roleRef.current;
       const patch = createRoleHistoryPatch(before, nextRole, historyIdPoolRef.current);
       if (!patch) return;
@@ -149,28 +149,26 @@ export function useRoleHistoryController({
         patch,
         directYjsEligible: isDirectYjsPatch(patch)
       };
-      if (!commitDraftResult(committed, selectedIdsRef.current, afterSelectionIds)) return;
+      const selectionBefore = selectionAfter === undefined ? undefined : selectedIdsRef.current;
+      if (!commitDraftResult(committed, selectionBefore, selectionAfter)) return;
       setRoleDirect(nextRole);
-      restoreHistorySelection(afterSelectionIds);
+      if (selectionAfter !== undefined) restoreHistorySelection(selectionAfter);
     },
     [commitDraftResult, restoreHistorySelection, roleRef, selectedIdsRef, setRoleDirect]
   );
 
+  const commitRole = useCallback(
+    (nextRole: RoleDocument, afterSelectionIds = selectedIdsRef.current) => {
+      commitNextRole(nextRole, afterSelectionIds);
+    },
+    [commitNextRole, selectedIdsRef]
+  );
+
   const commitRolePreservingSelection = useCallback(
     (nextRole: RoleDocument) => {
-      const before = roleRef.current;
-      const patch = createRoleHistoryPatch(before, nextRole, historyIdPoolRef.current);
-      if (!patch) return;
-      const committed: RoleDraftCommit = {
-        before,
-        after: nextRole,
-        patch,
-        directYjsEligible: isDirectYjsPatch(patch)
-      };
-      if (!commitDraftResult(committed, undefined, undefined)) return;
-      setRoleDirect(nextRole);
+      commitNextRole(nextRole);
     },
-    [commitDraftResult, roleRef, setRoleDirect]
+    [commitNextRole]
   );
 
   const commitDirectTranslate = useCallback(

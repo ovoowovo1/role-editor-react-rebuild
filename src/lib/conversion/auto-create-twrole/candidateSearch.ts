@@ -8,7 +8,7 @@ import {
 import type { BBox, Candidate, DecoDraft, SourceTile, Vec3 } from './internalTypes';
 import { AutoCreateDiagnosticsCollector } from './diagnostics';
 import { SeededRandom } from './numericCore';
-import { clamp } from './platform';
+import { clamp } from '../../math';
 import { ExperienceMemory } from './experienceMemory';
 import { VariantCache, variantGeometry } from './variantCache';
 

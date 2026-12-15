@@ -9,7 +9,7 @@ import {
   partitionAtlasTextureUrls
 } from '../../lib/runtime/atlasTextureAvailability';
 import type { RoleDocument } from '../../types/role';
-import { applyHeadLayerDisplayTransform } from './actorVisuals';
+import { applyHeadLayerDisplayTransform } from '../../lib/stage/actorVisuals';
 import {
   setDecorationInteractionEnabled,
   syncDecorationDisplayRecords,

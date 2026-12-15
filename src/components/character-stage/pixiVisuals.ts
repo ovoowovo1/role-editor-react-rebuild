@@ -1,12 +1,10 @@
 import { Container } from 'pixi.js';
 import type { DecorationLayer } from '../../types/role';
 import { createDecorationVisual } from '../../lib/stage/decorationVisual';
-import {
-  displayTransformPatchForDecoration,
-  type DisplayTransformPatch
-} from '../../lib/stage/characterStageHelpers';
+import { applyDisplayTransform } from '../../lib/stage/actorVisuals';
+import { displayTransformPatchForDecoration } from '../../lib/stage/characterStageHelpers';
 
-export { createDecorationVisual };
+export { applyDisplayTransform, createDecorationVisual };
 
 export function createDisguiseEntryDisplay(
   deco: DecorationLayer,
@@ -19,14 +17,6 @@ export function createDisguiseEntryDisplay(
   // O(N) Pixi EventSystem traversal on pointermove.
   wrapper.eventMode = 'none';
   return wrapper;
-}
-
-export function applyDisplayTransform(wrapper: Container, patch: DisplayTransformPatch): void {
-  wrapper.position.set(patch.x, patch.y);
-  wrapper.rotation = patch.rotationRadians;
-  wrapper.scale.set(patch.scaleX, patch.scaleY);
-  wrapper.alpha = patch.alpha;
-  wrapper.visible = patch.visible;
 }
 
 export function applyDecorationDisplayTransform(wrapper: Container, deco: DecorationLayer): void {

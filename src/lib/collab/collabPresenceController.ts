@@ -7,7 +7,7 @@ import type {
   DragPreview,
   RemotePeerPresence
 } from '../../types/collab';
-import { encodePrefixedFrame, MSG_AWARENESS } from './collabWire';
+import { encodePrefixedFrame, MSG_AWARENESS } from './collabFrameProtocol';
 import { isQueueableMotion, QUEUED_LIVE } from './liveBatch';
 import { decodeMotion, encodeMotion, type Motion } from './livePresence';
 

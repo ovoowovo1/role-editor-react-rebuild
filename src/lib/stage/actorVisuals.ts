@@ -1,17 +1,16 @@
 import { Container } from 'pixi.js';
 import type { BodyPartTab, PartOption, RoleDocument } from '../../types/role';
 import { getBodyPartOption } from '../../mock/options';
+import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
+import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
+import { ActorClip } from '../runtime/actorClip';
+import { createActorGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
+import { actorRuntimeManifest } from '../runtime/gafRuntimeManifest';
+import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import {
-  actorAtlasFrames,
-  gafSources
-} from '../../mock/gafManifest';
-import { ACTOR_BODY_SCALE } from '../../lib/runtime/actorClipAdapter';
-import { ActorClip } from '../../lib/runtime/actorClip';
-import { createActorGafClip, type GafMovieClip } from '../../lib/runtime/gafMovieClip';
-import { actorRuntimeManifest } from '../../lib/runtime/gafRuntimeManifest';
-import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../../lib/runtime/twlibPartRuntime';
-import { displayTransformPatchForHeadLayer } from '../../lib/stage/characterStageHelpers';
-import { applyDisplayTransform } from './pixiVisuals';
+  displayTransformPatchForHeadLayer,
+  type DisplayTransformPatch
+} from './characterStageHelpers';
 
 function getRolePartFrame(role: RoleDocument, category: BodyPartTab, option: PartOption | undefined): number {
   return role.partFrames?.[category] ?? getPartFrame(option) ?? actorPartRuntime[category].defaultFrame;
@@ -31,6 +30,14 @@ function headLayerForRole(role: RoleDocument) {
     visible: true,
     opacity: 1
   };
+}
+
+export function applyDisplayTransform(wrapper: Container, patch: DisplayTransformPatch): void {
+  wrapper.position.set(patch.x, patch.y);
+  wrapper.rotation = patch.rotationRadians;
+  wrapper.scale.set(patch.scaleX, patch.scaleY);
+  wrapper.alpha = patch.alpha;
+  wrapper.visible = patch.visible;
 }
 
 /** Build the persisted head layer or an identical visual clone for overlays. */

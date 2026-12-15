@@ -10,13 +10,15 @@ import {
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
+  MSG_AWARENESS,
+  MSG_CONTROL,
+  MSG_LIVE,
+  MSG_SYNC
+} from '../../src/lib/collab/collabFrameProtocol';
+import {
   generateSaltHex,
   generateSecureToken,
   hashRoomPassword,
-  MSG_LIVE,
-  MSG_AWARENESS,
-  MSG_CONTROL,
-  MSG_SYNC,
   verifyRoomPassword
 } from './collabProtocol';
 

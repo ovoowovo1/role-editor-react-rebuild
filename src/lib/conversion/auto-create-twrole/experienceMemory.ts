@@ -1,6 +1,7 @@
 import { MEMORY_VERSION } from './contracts';
 import type { MemoryPayload, MemoryStat, SourceTile, Vec3 } from './internalTypes';
-import { clamp, getLocalStorage } from './platform';
+import { clamp } from '../../math';
+import { getLocalStorage } from './platform';
 
 export class ExperienceMemory {
   private payload: MemoryPayload;

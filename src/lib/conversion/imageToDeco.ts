@@ -1,6 +1,16 @@
 import type { DecorationLayer, PartOption } from '../../types/role';
 import { createId, round } from '../math';
 import { averageOpaqueColorAtThreshold, buildAlphaPaletteTotals, minimumPaletteAlpha } from './alphaPaletteStats';
+import {
+  canvasToDataUrl,
+  createCanvas,
+  get2d,
+  imagePixelHeight,
+  imagePixelWidth,
+  loadImage,
+  loadImageFromFile,
+  nextFrame
+} from './auto-create-twrole/platform';
 
 export type ColorMatchAlgorithm =
   | 'cielab'
@@ -108,7 +118,6 @@ export const IMAGE_TO_DECO_PRESETS: Record<Exclude<ImageToDecoQuality, 'custom'>
   }
 };
 
-const imageCache = new Map<string, Promise<HTMLImageElement>>();
 // Retain the original readback for one threshold, then retain only compact
 // alpha totals for repeatedly edited options. Both identities and bytes are
 // bounded independently of the number of alpha-slider positions.
@@ -158,10 +167,6 @@ function keepRecent<K, V>(cache: Map<K, V>, key: K, value: V, limit: number): vo
   }
 }
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
 const FRAME_WORK_BUDGET_MS = 8;
 
 /** Yield after doing budgeted work, rather than for every progress sample. */
@@ -174,49 +179,6 @@ function createFrameYieldBudget(): () => Promise<void> | undefined {
       startedAt = performance.now();
     });
   };
-}
-
-function createCanvas(width: number, height: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
-  return canvas;
-}
-
-function get2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Canvas 2D context is not available.');
-  return context;
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  const cached = imageCache.get(src);
-  if (cached) return cached;
-
-  const request = new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    if (!src.startsWith('data:') && !src.startsWith('blob:')) {
-      image.crossOrigin = 'anonymous';
-    }
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error(`Failed to load image: ${src}`));
-    image.src = src;
-  });
-  imageCache.set(src, request);
-  void request.catch(() => {
-    if (imageCache.get(src) === request) imageCache.delete(src);
-  });
-  return request;
-}
-
-async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(file);
-  try {
-    return await loadImage(url);
-  } finally {
-    URL.revokeObjectURL(url);
-    imageCache.delete(url);
-  }
 }
 
 function rgbToLab(r: number, g: number, b: number): LabColor {
@@ -299,8 +261,8 @@ export function visualWidthForOption(option: PartOption): number {
 async function readPaletteOptionPixels(option: PartOption): Promise<Uint8ClampedArray> {
   const atlas = option.atlas;
   const image = await loadImage(atlas?.texture ?? option.icon);
-  const width = Math.max(1, Math.round(atlas?.width ?? image.naturalWidth ?? 50));
-  const height = Math.max(1, Math.round(atlas?.height ?? image.naturalHeight ?? 50));
+  const width = Math.max(1, Math.round(atlas?.width ?? imagePixelWidth(image)));
+  const height = Math.max(1, Math.round(atlas?.height ?? imagePixelHeight(image)));
   const canvas = createCanvas(width, height);
   const context = get2d(canvas);
 
@@ -543,8 +505,8 @@ export async function convertImageFileToDecos(
   }
 
   const image = await loadImageFromFile(file);
-  const sourceWidth = image.naturalWidth || image.width;
-  const sourceHeight = image.naturalHeight || image.height;
+  const sourceWidth = imagePixelWidth(image);
+  const sourceHeight = imagePixelHeight(image);
   const maxSize = Math.max(1, conversionOptions.maxSize);
   const scale = Math.min(1, maxSize / Math.max(sourceWidth, sourceHeight));
   const outputWidth = Math.max(1, Math.round(sourceWidth * scale));
@@ -638,7 +600,7 @@ export async function convertImageFileToDecos(
     skippedPixels,
     paletteSize: palette.length,
     truncated,
-    previewDataUrl: canvas.toDataURL('image/png'),
+    previewDataUrl: await canvasToDataUrl(canvas),
     warnings
   };
 }

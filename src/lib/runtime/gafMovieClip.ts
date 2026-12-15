@@ -1,4 +1,5 @@
 import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture } from 'pixi.js';
+import { clamp01 } from '../math';
 import type {
   ActorGafRuntimeManifest,
   GafRuntimeManifest,
@@ -66,11 +67,6 @@ export interface CreateGafClipOptions {
   nestedTimelineFrame?: NestedTimelineFrameMode;
   timelineScale?: number;
   frameOneDisplayList?: boolean;
-}
-
-function clamp01(a: number): number {
-  if (!Number.isFinite(a)) return 1;
-  return Math.min(Math.max(a, 0), 1);
 }
 
 function createAlphaMaskColorFilter(): ColorMatrixFilter {
@@ -386,7 +382,7 @@ export class GafMovieClip extends Container {
 
         const sprite = this._makeTextureSprite(el);
         if (!sprite) continue;
-        sprite.alpha = clamp01(inst.alpha);
+        sprite.alpha = clamp01(inst.alpha, 1);
         if (this._alphaMask) {
           sprite.filters = [getAlphaMaskColorFilter()];
         }
@@ -419,7 +415,7 @@ export class GafMovieClip extends Container {
           timelineScale: this._timelineScale
         });
         nested.gotoAndStop(this._nestedFrameForChild());
-        nested.alpha = clamp01(inst.alpha);
+        nested.alpha = clamp01(inst.alpha, 1);
         applyMatrixToDisplayObject(nested, instanceMatrix(inst.matrix));
         this.addChild(nested);
         this._assignNamedChild(inst.objectId, nested);

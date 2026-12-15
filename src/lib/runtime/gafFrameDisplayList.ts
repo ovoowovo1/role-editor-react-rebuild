@@ -1,3 +1,4 @@
+import { clamp01 } from '../math';
 import type {
   GafElementSerialized,
   GafFrameInstanceSerialized,
@@ -48,11 +49,6 @@ export interface ResolveGafFrameOneDisplayListOptions {
 
 function finiteOr(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
-}
-
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) return 1;
-  return Math.min(1, Math.max(0, value));
 }
 
 /** Returns the affine transform which applies `right`, followed by `left`. */
@@ -152,7 +148,7 @@ export function resolveGafFrameOneDisplayList(
 
       const nextZIndexPath = [...zIndexPath, instance.zIndex];
       const nextObjectIdPath = [...objectIdPath, instance.objectId];
-      const alpha = parentAlpha * clamp01(instance.alpha);
+      const alpha = parentAlpha * clamp01(instance.alpha, 1);
 
       if (animationObject.type === TYPE_TEXTURE) {
         const element = manifest.elements[animationObject.regionId];

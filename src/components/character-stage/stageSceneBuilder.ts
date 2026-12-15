@@ -11,7 +11,7 @@ import {
   buildActorClipForRole,
   createHeadLayerClip,
   prepareDisguiseRoot
-} from './actorVisuals';
+} from '../../lib/stage/actorVisuals';
 import { createPeerCursors } from './collabPresenceOverlay';
 import type { StageSceneState } from './types';
 

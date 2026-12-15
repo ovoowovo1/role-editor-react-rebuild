@@ -1,22 +1,17 @@
 import { Application, Assets, Container, Graphics, Sprite } from 'pixi.js';
-import type { BodyPartTab, PartOption, RoleDocument } from '../../types/role';
-import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
-import { ActorClip } from '../runtime/actorClip';
-import { createActorGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
-import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
+import type { BodyPartTab, RoleDocument } from '../../types/role';
+import type { ActorClip } from '../runtime/actorClip';
 import { normalizeImportedRole } from '../serialization/roleSerializationImport';
 import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../runtime/atlasTextureAvailability';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { layerIdsForRole } from '../editor/layerOrdering';
 import {
-  displayTransformPatchForHeadLayer,
-  type DisplayTransformPatch
-} from './characterStageHelpers';
+  ACTOR_BODY_SCALE,
+  buildActorClipForRole as buildBaseActorClipForRole,
+  prepareDisguiseRoot as prepareBaseDisguiseRoot
+} from './actorVisuals';
 import { createDecorationVisual } from './decorationVisual';
 import { scanAlphaCoverage } from './renderMetrics';
-import { getBodyPartOption } from '../../mock/options';
-import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
-import { actorRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
 import { prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../runtime/weaponAtlasAvailability';
 
@@ -116,103 +111,27 @@ function parseBackground(background: RenderBackground): BackgroundSpec {
   return { color: 0x000000, alpha: 0 };
 }
 
-function getRolePartFrame(role: RoleDocument, category: BodyPartTab, option: PartOption | undefined): number {
-  return role.partFrames?.[category] ?? getPartFrame(option) ?? actorPartRuntime[category].defaultFrame;
-}
-
-function getRolePartScale(role: RoleDocument, category: BodyPartTab): number {
-  return sanitizePartScale(role.partScales?.[category], 1);
-}
-
-function applyDisplayTransform(wrapper: Container, patch: DisplayTransformPatch): void {
-  wrapper.position.set(patch.x, patch.y);
-  wrapper.rotation = patch.rotationRadians;
-  wrapper.scale.set(patch.scaleX, patch.scaleY);
-  wrapper.alpha = patch.alpha;
-  wrapper.visible = patch.visible;
-}
-
-function prepareDisguiseRoot(
-  role: RoleDocument,
-  headFrame: number,
-  failedTextures: Set<string>,
-  debug: Required<FullRoleRenderDebugOptions>
-): { disguiseRoot: Container; headLayerClip: GafMovieClip } {
-  const disguiseRoot = new Container();
-
-  const headLibrary = actorPartRuntime.head.library;
-  const headLayerClip = createActorGafClip(
-    failedTextures,
-    headLibrary,
-    actorRuntimeManifest,
-    gafSources.actorTexture,
-    actorAtlasFrames[headLibrary] ?? []
-  );
-  headLayerClip.gotoAndStop(headFrame);
-
-  const headLayer = role.headLayer ?? {
-    x: 0,
-    y: 0,
-    scaleX: getRolePartScale(role, 'head'),
-    scaleY: getRolePartScale(role, 'head'),
-    rotation: 0,
-    visible: true,
-    opacity: 1
-  };
-  applyDisplayTransform(headLayerClip, displayTransformPatchForHeadLayer(headLayer, isRuntimeEmptyFrame('head', headFrame)));
-  headLayerClip.visible = headLayerClip.visible && !debug.hideHeadLayer && !debug.hideParts.includes('head');
-
-  return { disguiseRoot, headLayerClip };
-}
-
-function buildActorClipForRole(
-  role: RoleDocument,
-  failedTextures: Set<string>,
-  bodyAnimationLabel: string,
+function applyDebugActorVisibility(
+  actorClip: ActorClip,
   debug: Required<FullRoleRenderDebugOptions>
 ): ActorClip {
-  const actorClip = new ActorClip(failedTextures, bodyAnimationLabel);
-
-  const headOption = getBodyPartOption('head', role.parts.head);
-  const handOption = getBodyPartOption('hand', role.parts.hand);
-  const footOption = getBodyPartOption('foot', role.parts.foot);
-  const capeOption = getBodyPartOption('cape', role.parts.cape);
-
-  const headFrame = getRolePartFrame(role, 'head', headOption);
-  const handFrame = getRolePartFrame(role, 'hand', handOption);
-  const footFrame = getRolePartFrame(role, 'foot', footOption);
-  const capeFrame = getRolePartFrame(role, 'cape', capeOption);
-
-  actorClip.footContainer.scale.set(getRolePartScale(role, 'foot'));
-  actorClip.rightFoot.setFrame(footFrame);
-  actorClip.leftFoot.setFrame(footFrame);
-  if (isRuntimeEmptyFrame('foot', footFrame) || debug.hideParts.includes('foot') || debug.onlyHead || debug.onlyDecorations) {
+  if (debug.hideParts.includes('foot') || debug.onlyHead || debug.onlyDecorations) {
     actorClip.rightFoot.clip.visible = false;
     actorClip.leftFoot.clip.visible = false;
   }
-
-  const handScale = getRolePartScale(role, 'hand');
-  actorClip.rightHand.setFrame(handFrame, handScale);
-  actorClip.leftHand.setFrame(handFrame, handScale);
-  if (isRuntimeEmptyFrame('hand', handFrame) || debug.hideParts.includes('hand') || debug.onlyHead || debug.onlyDecorations) {
+  if (debug.hideParts.includes('hand') || debug.onlyHead || debug.onlyDecorations) {
     actorClip.rightHand.clip.visible = false;
     actorClip.leftHand.clip.visible = false;
   }
-
-  actorClip.capeClip.setFrame(capeFrame, getRolePartScale(role, 'cape'));
-  if (isRuntimeEmptyFrame('cape', capeFrame) || debug.hideParts.includes('cape') || debug.onlyHead || debug.onlyDecorations) {
+  if (debug.hideParts.includes('cape') || debug.onlyHead || debug.onlyDecorations) {
     actorClip.capeClip.clip.visible = false;
   }
-
-  actorClip.headClip.setFrame(headFrame, getRolePartScale(role, 'head'));
   if (debug.hideParts.includes('head') || debug.onlyDecorations) {
     actorClip.headClip.clip.visible = false;
   }
-
   if (debug.onlyDecorations || debug.onlyHead) {
     hideRenderableLeaves(actorClip.body);
   }
-
   return actorClip;
 }
 
@@ -243,12 +162,15 @@ export function addRoleDisplay(
   actorClipRoot.scale.set(ACTOR_BODY_SCALE);
   actorStage.addChild(actorClipRoot);
 
-  const actorClip = buildActorClipForRole(role, failedTextures, options.bodyAnimationLabel, options.debug);
+  const actorClip = applyDebugActorVisibility(
+    buildBaseActorClipForRole(role, failedTextures, options.bodyAnimationLabel),
+    options.debug
+  );
   actorClipRoot.addChild(actorClip);
 
-  const headOption = getBodyPartOption('head', role.parts.head);
-  const headFrame = getRolePartFrame(role, 'head', headOption);
-  const { disguiseRoot, headLayerClip } = prepareDisguiseRoot(role, headFrame, failedTextures, options.debug);
+  const { disguiseRoot, headLayerClip } = prepareBaseDisguiseRoot(role, failedTextures);
+  headLayerClip.visible =
+    headLayerClip.visible && !options.debug.hideHeadLayer && !options.debug.hideParts.includes('head');
   actorClip.headClip.setDisguise(disguiseRoot);
 
   const topFirstChildren: Container[] = [];

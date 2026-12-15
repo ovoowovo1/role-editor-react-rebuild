@@ -2,6 +2,11 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+export function clamp01(value: number, nonFiniteFallback = 0): number {
+  if (!Number.isFinite(value)) return nonFiniteFallback;
+  return clamp(value, 0, 1);
+}
+
 /** Clamp (x,y) to a disc of given radius (matches original DecoController.overBorder). */
 export function clampToDisc(x: number, y: number, radius: number): { x: number; y: number } {
   const r = Math.max(0.001, radius);

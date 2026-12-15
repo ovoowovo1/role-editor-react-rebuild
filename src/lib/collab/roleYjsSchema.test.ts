@@ -449,3 +449,38 @@ it('writes direct bidirectional patches to Y.Doc with staleLayer protection and 
     b.destroy();
   }
 });
+
+it('rebalances local orderKeys when inserting at unsplittable zero-prefix bounds', () => {
+  const a = new Y.Doc();
+  const b = new Y.Doc();
+  try {
+    const initial = makeRoleDocument({
+      decorations: [makeDecorationLayer('layer-a'), makeDecorationLayer('layer-b')],
+      layerOrder: ['__head_layer__', 'layer-a', 'layer-b']
+    });
+    replaceYDocFromRole(a, initial, 'seed');
+    a.transact(() => {
+      const { meta, decorations } = getRoleYRoots(a);
+      (meta.get('headLayer') as Y.Map<unknown>).set('orderKey', '0');
+      decorations.get('layer-a')!.set('orderKey', '00');
+      decorations.get('layer-b')!.set('orderKey', 'V');
+    }, 'seed');
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+
+    const before = yDocToRoleDocument(a);
+    const added = makeDecorationLayer('layer-new');
+    const after = makeRoleDocument({
+      ...before,
+      decorations: [...before.decorations, added],
+      layerOrder: ['layer-new', '__head_layer__', 'layer-a', 'layer-b']
+    });
+
+    expect(applyRoleDiffToYDoc(a, before, after, LOCAL_YJS_ORIGIN)).toBe(true);
+    Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    expect(yDocToRoleDocument(a).layerOrder).toEqual(['layer-new', '__head_layer__', 'layer-a', 'layer-b']);
+    expect(yDocToRoleDocument(b).layerOrder).toEqual(['layer-new', '__head_layer__', 'layer-a', 'layer-b']);
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
+});

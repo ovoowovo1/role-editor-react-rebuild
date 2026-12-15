@@ -9,6 +9,18 @@ import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { descendantLayerIdsForGroup } from './groupTree';
 import { clamp } from '../math';
 
+export type LayerDragTarget =
+  | { kind: 'head' }
+  | { kind: 'group'; id: string }
+  | { kind: 'item'; id: string };
+
+export function parseLayerDragTarget(rawId: string): LayerDragTarget {
+  if (rawId === HEAD_ROW_ID) return { kind: 'head' };
+  if (rawId.startsWith(GROUP_ROW_PREFIX)) return { kind: 'group', id: rawId.slice(GROUP_ROW_PREFIX.length) };
+  if (rawId.startsWith(ITEM_ROW_PREFIX)) return { kind: 'item', id: rawId.slice(ITEM_ROW_PREFIX.length) };
+  return { kind: 'item', id: rawId };
+}
+
 export function buildLayerOrder(
   decorations: readonly Pick<DecorationLayer, 'id'>[],
   headIndex = decorations.length

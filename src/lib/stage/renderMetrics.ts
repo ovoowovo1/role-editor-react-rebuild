@@ -1,3 +1,5 @@
+import { clamp01 } from '../math';
+
 export type RenderMetricName =
   | 'full_role_rgba_mse_alpha_weighted'
   | 'full_role_alpha_iou'
@@ -77,11 +79,6 @@ function assertSameSize(a: ImageDataLike, b: ImageDataLike): void {
   if (a.width !== b.width || a.height !== b.height) {
     throw new Error(`Image sizes differ: ${a.width}x${a.height} vs ${b.width}x${b.height}`);
   }
-}
-
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
 }
 
 function boundsUnion(a: AlphaBounds | null, b: AlphaBounds | null): AlphaBounds | null {

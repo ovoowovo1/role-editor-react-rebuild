@@ -9,7 +9,7 @@ import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
-import { applyHeadLayerDisplayTransform } from './actorVisuals';
+import { applyHeadLayerDisplayTransform } from '../../lib/stage/actorVisuals';
 import { syncRemoteDrags } from './remoteDrag';
 import {
   setDecorationInteractionEnabled,

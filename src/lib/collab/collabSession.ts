@@ -19,18 +19,20 @@ import type { RoleDocument } from '../../types/role';
 import { LIVE_BATCH, unpackLiveBatch } from './liveBatch';
 import { MSG_LIVE } from './livePresence';
 import {
-  authenticateRemoteRoom,
-  createCollabRoomOnServer,
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
   encodeTextBytes,
+  MSG_AWARENESS,
+  MSG_CONTROL,
+  MSG_SYNC
+} from './collabFrameProtocol';
+import {
+  authenticateRemoteRoom,
+  createCollabRoomOnServer,
   fetchRemoteRoomInfo,
   getCollabApiBase,
   localAccess,
-  MSG_AWARENESS,
-  MSG_CONTROL,
-  MSG_SYNC,
   toWebSocketUrl,
   verifyLocalRoomPassword,
   type CreateRemoteRoomResult

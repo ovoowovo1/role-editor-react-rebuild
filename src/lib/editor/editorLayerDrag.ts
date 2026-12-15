@@ -1,8 +1,7 @@
-import { GROUP_ROW_PREFIX, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { groupForItem } from './editorGroupMutations';
 import { syncGroups, touch } from './editorRoleUtils';
-import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
+import { normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
 import {
   descendantLayerIdsForGroup,
   isGroupDescendant,
@@ -20,16 +19,6 @@ export interface LayerReorderOptions {
   parentGroupId?: string;
   anchorGroupId?: string;
   collapsedGroupIds?: ReadonlySet<string>;
-}
-
-type LayerDragTarget =
-  | { kind: 'group'; id: string }
-  | { kind: 'item'; id: string };
-
-function parseLayerDragTarget(rawId: string): LayerDragTarget {
-  if (rawId.startsWith(GROUP_ROW_PREFIX)) return { kind: 'group', id: rawId.slice(GROUP_ROW_PREFIX.length) };
-  if (rawId.startsWith(ITEM_ROW_PREFIX)) return { kind: 'item', id: rawId.slice(ITEM_ROW_PREFIX.length) };
-  return { kind: 'item', id: rawId };
 }
 
 function orderedIds(role: RoleDocument, ids: string[]): string[] {
@@ -220,7 +209,7 @@ export function reorderBaseEditorLayers(
     } else if (over.kind === 'item') {
       overIds = originalOverIds;
     }
-  } else {
+  } else if (active.kind === 'item') {
     const activeItemExists = current.decorations.some((item) => item.id === active.id);
     if (!activeItemExists) return;
 

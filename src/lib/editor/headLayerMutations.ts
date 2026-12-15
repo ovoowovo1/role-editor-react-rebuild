@@ -1,13 +1,18 @@
 import {
-  GROUP_ROW_PREFIX,
   HEAD_ATOM,
-  HEAD_LAYER_ID,
-  HEAD_ROW_ID,
-  ITEM_ROW_PREFIX
+  HEAD_LAYER_ID
 } from '../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import type { LayerReorderOptions } from './editorLayerDrag';
-import { atomToLayerId, atomsForRole, deriveRoleFromAtoms, layerIdToAtom, orderedLayerIds } from './layerOrdering';
+import {
+  atomToLayerId,
+  atomsForRole,
+  deriveRoleFromAtoms,
+  layerIdToAtom,
+  orderedLayerIds,
+  parseLayerDragTarget,
+  type LayerDragTarget
+} from './layerOrdering';
 import { applyGroupVisibilityToDraft, groupForItem } from './editorGroupMutations';
 import { syncGroups } from './editorRoleUtils';
 import {
@@ -19,18 +24,6 @@ import {
   removeMembersFromAllGroups,
   withGroupMembers
 } from './groupTree';
-
-type LayerDragTarget =
-  | { kind: 'head' }
-  | { kind: 'group'; id: string }
-  | { kind: 'item'; id: string };
-
-function parseLayerDragTarget(rawId: string): LayerDragTarget {
-  if (rawId === HEAD_ROW_ID) return { kind: 'head' };
-  if (rawId.startsWith(GROUP_ROW_PREFIX)) return { kind: 'group', id: rawId.slice(GROUP_ROW_PREFIX.length) };
-  if (rawId.startsWith(ITEM_ROW_PREFIX)) return { kind: 'item', id: rawId.slice(ITEM_ROW_PREFIX.length) };
-  return { kind: 'item', id: rawId };
-}
 
 function atomsForTarget(role: RoleDocument, target: LayerDragTarget, options: LayerReorderOptions = {}): string[] {
   if (options.intent !== 'join-group') {

@@ -9,9 +9,23 @@ const BASE = DIGITS.length;
 const FIRST_CHAR = DIGITS[0];
 const MID_CHAR = DIGITS[Math.floor(BASE / 2)];
 
+export class UnsplittableFractionalBoundsError extends Error {
+  constructor(a: string | null, b: string | null) {
+    super(`Cannot generate fractional index between "${a}" and "${b}"`);
+    this.name = 'UnsplittableFractionalBoundsError';
+  }
+}
+
 export function compareOrderKeys(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
+}
+
+function isValidBetween(a: string | null, candidate: string, b: string | null): boolean {
+  if (candidate.length === 0) return false;
+  if (a !== null && compareOrderKeys(a, candidate) >= 0) return false;
+  if (b !== null && compareOrderKeys(candidate, b) >= 0) return false;
+  return true;
 }
 
 function digitAt(key: string | null, index: number, fallback: number): number {
@@ -45,13 +59,16 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
 
     if (low === high) {
       prefix += DIGITS[low];
+      if (isValidBetween(a, prefix, b) && (a !== null || !/^0+$/.test(prefix) || (b !== null && /^0+$/.test(b)))) {
+        return prefix;
+      }
       continue;
     }
 
     if (high - low > 1) {
       const mid = low + Math.floor((high - low) / 2);
       const candidate = prefix + DIGITS[mid];
-      if ((a === null || compareOrderKeys(a, candidate) < 0) && (b === null || compareOrderKeys(candidate, b) < 0)) {
+      if (isValidBetween(a, candidate, b)) {
         return candidate;
       }
     }
@@ -62,12 +79,12 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
       // b starts with prefix + DIGITS[high]...; any non-empty suffix under `low` is < b,
       // and picking MID_CHAR leaves ample room before and after.
       const candidate = prefix + MID_CHAR;
-      if (b === null || compareOrderKeys(candidate, b) < 0) {
+      if (isValidBetween(a, candidate, b)) {
         return candidate;
       }
     } else if (index + 1 >= a.length) {
       const candidate = prefix + MID_CHAR;
-      if (compareOrderKeys(a, candidate) < 0 && (b === null || compareOrderKeys(candidate, b) < 0)) {
+      if (isValidBetween(a, candidate, b)) {
         return candidate;
       }
     } else {
@@ -77,17 +94,24 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
         if (aDigit < BASE - 1) {
           const mid = aDigit + Math.ceil((BASE - aDigit) / 2);
           const candidate = prefix + DIGITS[Math.min(BASE - 1, mid)];
-          if (compareOrderKeys(a, candidate) < 0 && (b === null || compareOrderKeys(candidate, b) < 0)) {
+          if (isValidBetween(a, candidate, b)) {
             return candidate;
           }
         }
         prefix += DIGITS[aDigit];
       }
-      return prefix + MID_CHAR;
+      const tailCandidate = prefix + MID_CHAR;
+      if (isValidBetween(a, tailCandidate, b)) {
+        return tailCandidate;
+      }
     }
   }
 
-  return `${prefix}${FIRST_CHAR}${MID_CHAR}`;
+  const fallback = `${prefix}${FIRST_CHAR}${MID_CHAR}`;
+  if (isValidBetween(a, fallback, b)) {
+    return fallback;
+  }
+  throw new UnsplittableFractionalBoundsError(a, b);
 }
 
 /**

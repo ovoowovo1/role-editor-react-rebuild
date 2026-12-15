@@ -1,3 +1,4 @@
+import { round } from '../math';
 import { editDecorations, layerIndex } from './decorationEdits';
 import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { HEAD_LAYER_ID } from '../../constants/layers';
@@ -11,21 +12,16 @@ import type {
 export type { DecorationTransformTarget, RoleHistoryEntry, LocalHistoryEntry } from './editorHistoryTypes';
 export { HISTORY_LIMIT } from './editorHistoryTypes';
 export function roundPosition(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function roundValue(value: number, digits = 3): number {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
+  return round(value, 2);
 }
 
 export function transformValuesFromSingleDeco(deco: DecorationLayer): TransformValues {
   return {
-    rotate: roundValue(deco.rotation, 3),
-    scale: roundValue(Math.abs(deco.scaleX), 3),
-    ratio: roundValue(Math.abs(deco.scaleY / (deco.scaleX || 1)), 3),
-    posX: roundValue(deco.x, 2),
-    posY: roundValue(deco.y, 2)
+    rotate: round(deco.rotation, 3),
+    scale: round(Math.abs(deco.scaleX), 3),
+    ratio: round(Math.abs(deco.scaleY / (deco.scaleX || 1)), 3),
+    posX: round(deco.x, 2),
+    posY: round(deco.y, 2)
   };
 }
 

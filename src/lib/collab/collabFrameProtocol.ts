@@ -1,0 +1,63 @@
+export const MSG_SYNC = 0;
+export const MSG_AWARENESS = 1;
+export const MSG_CONTROL = 2;
+export const MSG_LIVE = 3;
+
+export type CollabControlMessage =
+  | { type: 'auth'; token?: string; password?: string }
+  | { type: 'live-batch-ready' }
+  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; hasPassword: boolean }
+  | { type: 'auth-required' }
+  | { type: 'auth-error'; message: string }
+  | { type: 'error'; message: string };
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export function encodePrefixedFrame(type: number, payload: Uint8Array): Uint8Array {
+  const frame = new Uint8Array(payload.length + 1);
+  frame[0] = type;
+  frame.set(payload, 1);
+  return frame;
+}
+
+export function encodeControlFrame(message: CollabControlMessage): Uint8Array {
+  return encodePrefixedFrame(MSG_CONTROL, textEncoder.encode(JSON.stringify(message)));
+}
+
+export function decodeControlFrame(payload: Uint8Array): CollabControlMessage | null {
+  try {
+    const parsed = JSON.parse(textDecoder.decode(payload)) as Partial<CollabControlMessage>;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return null;
+    return parsed as CollabControlMessage;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeTextBytes(text: string): Uint8Array {
+  return textEncoder.encode(text);
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
+
+export function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+  const normalized = base64.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}

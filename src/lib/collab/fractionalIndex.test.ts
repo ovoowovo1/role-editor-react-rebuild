@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { compareOrderKeys, generateKeyBetween, generateNKeysBetween } from './fractionalIndex';
+import {
+  compareOrderKeys,
+  generateKeyBetween,
+  generateNKeysBetween,
+  UnsplittableFractionalBoundsError
+} from './fractionalIndex';
 
 describe('fractional indexing', () => {
   it('generates strictly ascending keys for append, prepend, and repeated midpoint inserts', () => {
@@ -53,5 +58,43 @@ describe('fractional indexing', () => {
   it('rejects inverted bounds', () => {
     expect(() => generateKeyBetween('b', 'a')).toThrow();
     expect(() => generateKeyBetween('a', 'a')).toThrow();
+  });
+
+  it('handles lower-bound zero prefixes and throws explicitly when mathematically unsplittable', () => {
+    expect(() => generateKeyBetween(null, '0')).toThrow(UnsplittableFractionalBoundsError);
+    expect(() => generateKeyBetween('0', '00')).toThrow(UnsplittableFractionalBoundsError);
+
+    const beforeDoubleZero = generateKeyBetween(null, '00');
+    expect(compareOrderKeys(beforeDoubleZero, '00')).toBeLessThan(0);
+
+    const betweenZeroAndTripleZero = generateKeyBetween('0', '000');
+    expect(compareOrderKeys('0', betweenZeroAndTripleZero)).toBeLessThan(0);
+    expect(compareOrderKeys(betweenZeroAndTripleZero, '000')).toBeLessThan(0);
+
+    const betweenZeroAndZeroOne = generateKeyBetween('0', '01');
+    expect(compareOrderKeys('0', betweenZeroAndZeroOne)).toBeLessThan(0);
+    expect(compareOrderKeys(betweenZeroAndZeroOne, '01')).toBeLessThan(0);
+  });
+
+  it('maintains strict ordering under randomized midpoint/prepend/append stress', () => {
+    let seed = 0x12345678;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+
+    const keys = generateNKeysBetween(null, null, 10);
+    for (let step = 0; step < 300; step += 1) {
+      const pos = Math.floor(nextRand() * (keys.length + 1));
+      const left = pos > 0 ? keys[pos - 1] : null;
+      const right = pos < keys.length ? keys[pos] : null;
+      const key = generateKeyBetween(left, right);
+      if (left !== null) expect(compareOrderKeys(left, key)).toBeLessThan(0);
+      if (right !== null) expect(compareOrderKeys(key, right)).toBeLessThan(0);
+      keys.splice(pos, 0, key);
+    }
+    for (let i = 1; i < keys.length; i += 1) {
+      expect(compareOrderKeys(keys[i - 1], keys[i])).toBeLessThan(0);
+    }
   });
 });

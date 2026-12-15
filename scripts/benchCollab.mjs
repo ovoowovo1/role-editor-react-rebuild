@@ -2,7 +2,7 @@ import { build, preview } from 'vite';
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { relative } from 'node:path';
+import { dirname, posix, relative, resolve } from 'node:path';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
 import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers.ts';
 
@@ -12,7 +12,20 @@ const folder = process.env.COLLAB_BENCH_DIR ?? (process.argv.includes('--after')
 mkdirSync(folder, { recursive: true });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 << 20 });
 const changed = new Set(git('diff', '--name-only', base, '--', 'src').trim().split(/\r?\n/));
+const baseFiles = new Set(git('ls-tree', '-r', '--name-only', base, '--', 'src').trim().split(/\r?\n/));
 const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+
+function resolveBaseImport(source, importer) {
+  if (!importer || !source.startsWith('.')) return null;
+  const importerPath = relative(process.cwd(), importer).replaceAll('\\', '/');
+  if (!importerPath.startsWith('src/')) return null;
+  const basePath = posix.normalize(posix.join(dirname(importerPath), source));
+  const candidates = /\.[a-z0-9]+$/i.test(basePath)
+    ? [basePath]
+    : [`${basePath}.ts`, `${basePath}.tsx`, `${basePath}/index.ts`, `${basePath}/index.tsx`];
+  const matched = candidates.find((candidate) => baseFiles.has(candidate));
+  return matched && !existsSync(matched) ? resolve(process.cwd(), matched) : null;
+}
 
 // Instrument only the two isolated production builds, never dist or the dev server.
 async function compile(version) {
@@ -28,12 +41,26 @@ async function compile(version) {
   const seen = new Set();
   await build({ logLevel: 'error', build: { outDir }, plugins: [{
     name: 'collab-bench', enforce: 'pre',
+    resolveId(source, importer) {
+      if (version === 'before') return resolveBaseImport(source, importer);
+    },
+    load(id) {
+      if (version !== 'before') return null;
+      const path = relative(process.cwd(), id).replaceAll('\\', '/');
+      if (path.startsWith('src/') && !existsSync(id) && baseFiles.has(path)) {
+        return git('show', base + ':' + path);
+      }
+    },
     transform(code, id) {
       const path = relative(process.cwd(), id).replaceAll('\\', '/');
       if (!path.startsWith('src/') || !/\.tsx?$/.test(path)) return;
-      if (version === 'before' && changed.has(path)) code = git('show', base + ':' + path);
+      if (version === 'before' && changed.has(path) && existsSync(id)) {
+        code = git('show', base + ':' + path);
+      }
       for (const [file, anchor, name] of hooks) {
-        if (!path.endsWith('/' + file) || !code.includes(anchor)) continue;
+        const matchesFile = path.endsWith('/' + file) ||
+          (version === 'before' && file === 'LayerList.tsx' && path.endsWith('/LayerListFixed.tsx'));
+        if (!matchesFile || !code.includes(anchor)) continue;
         seen.add(name);
         code = code.replace(anchor, anchor + ' window.probe.' + name + '++;'
           + (name === 'renders' ? ' window.painted();' : ''));

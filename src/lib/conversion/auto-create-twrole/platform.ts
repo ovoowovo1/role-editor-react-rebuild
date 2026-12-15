@@ -1,8 +1,5 @@
+import { clamp } from '../../math';
 import type { AutoCreateCanvas, AutoCreateCanvas2D, AutoCreateImage } from './internalTypes';
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
 
 export function clamp255(value: number): number {
   return clamp(Math.round(value), 0, 255);
@@ -122,6 +119,9 @@ export function loadImage(src: string): Promise<AutoCreateImage> {
 
   const request = typeof Image !== 'undefined' ? loadImageElement(src) : loadImageBitmapFromUrl(src);
   imageCache.set(src, request);
+  void request.catch(() => {
+    if (imageCache.get(src) === request) imageCache.delete(src);
+  });
   return request;
 }
 

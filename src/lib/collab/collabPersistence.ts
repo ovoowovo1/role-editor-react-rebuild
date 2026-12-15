@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { bytesToBase64, fromBase64 } from './collabWire';
+import { base64ToBytes, bytesToBase64 } from './collabFrameProtocol';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
 
 export const IDB_ORIGIN = 'idb-cache';
@@ -42,7 +42,7 @@ export class CollabPersistenceManager {
     if (cached?.length) Y.applyUpdate(doc, cached, IDB_ORIGIN);
     const checkpoint = readReloadUpdate(this.roomId);
     if (!checkpoint) return;
-    const update = fromBase64(checkpoint);
+    const update = base64ToBytes(checkpoint);
     Y.applyUpdate(doc, update, IDB_ORIGIN);
     void writeCollabRoomUpdate(this.roomId, update)
       .then((saved) => {
@@ -80,7 +80,7 @@ export class CollabPersistenceManager {
     if (!updates.length) return;
     try {
       const prior = readReloadUpdate(this.roomId);
-      if (prior) updates.push(fromBase64(prior));
+      if (prior) updates.push(base64ToBytes(prior));
       sessionStorage.setItem(reloadKey(this.roomId), bytesToBase64(Y.mergeUpdates(updates)));
     } catch {
       // Storage may be unavailable or full. Still attempt the normal IDB flush.

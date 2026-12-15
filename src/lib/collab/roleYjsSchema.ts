@@ -15,7 +15,12 @@ import type {
 } from '../../types/role';
 import { normalizeGroupsForRole } from '../editor/groupTree';
 import { normalizeLayerOrder } from '../editor/layerOrdering';
-import { compareOrderKeys, generateKeyBetween, generateNKeysBetween } from './fractionalIndex';
+import {
+  compareOrderKeys,
+  generateKeyBetween,
+  generateNKeysBetween,
+  UnsplittableFractionalBoundsError
+} from './fractionalIndex';
 
 export const Y_ROOT_META = 'meta';
 export const Y_ROOT_DECOS = 'decorations';
@@ -572,15 +577,18 @@ function computeMinimalOrderKeyUpdates(
   const updates = new Map<string, string>();
   if (!targetOrder.length) return updates;
 
+  const resolvedKey = (id: string | undefined): string | null =>
+    id === undefined ? null : (updates.get(id) ?? currentKeyById.get(id) ?? null);
+
   let index = 0;
   while (index < targetOrder.length) {
     if (currentKeyById.has(targetOrder[index])) {
       index++;
       continue;
     }
-    const start = index;
+    let start = index;
     while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
-    const left = start ? currentKeyById.get(targetOrder[start - 1])! : null;
+    let left = start ? resolvedKey(targetOrder[start - 1]) : null;
     let right = currentKeyById.get(targetOrder[index]) ?? null;
     // Concurrent inserts can share a key. Split only the tied run on the
     // right, leaving unrelated anchors (and their undo history) untouched.
@@ -589,8 +597,30 @@ function computeMinimalOrderKeyUpdates(
       while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
       right = currentKeyById.get(targetOrder[index]) ?? null;
     }
-    const keys = generateNKeysBetween(left, right, index - start);
-    keys.forEach((key, i) => updates.set(targetOrder[start + i], key));
+
+    while (true) {
+      try {
+        const keys = generateNKeysBetween(left, right, index - start);
+        keys.forEach((key, i) => updates.set(targetOrder[start + i], key));
+        break;
+      } catch (error) {
+        if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;
+        // Expand the local window so adjacent `'0'`/`'00'` bounds rebalance cleanly.
+        if (start > 0) {
+          start -= 1;
+          left = start ? resolvedKey(targetOrder[start - 1]) : null;
+        } else if (index < targetOrder.length) {
+          index += 1;
+          right = currentKeyById.get(targetOrder[index]) ?? null;
+        } else {
+          throw error;
+        }
+        while (left !== null && right === left) {
+          index += 1;
+          right = currentKeyById.get(targetOrder[index]) ?? null;
+        }
+      }
+    }
   }
   return updates;
 }
@@ -681,24 +711,25 @@ function syncGroupMembersMap(membersMap: Y.Map<string>, previousMembers: readonl
   return removed || updates.size > 0;
 }
 
-export function applyRoleDiffToYDoc(
+function beginYDocWriteContext(
   doc: Y.Doc,
   before: RoleDocument,
   after: RoleDocument,
-  origin: unknown = LOCAL_YJS_ORIGIN
-): boolean {
+  origin: unknown
+) {
   if (!isYDocInitialized(doc)) {
     replaceYDocFromRole(doc, after, origin);
-    return true;
+    return { ready: false as const, mutated: true };
   }
 
   const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
   const source = sources.get(doc)?.get(before);
-  if (source && source.meta !== meta) return false;
+  if (source && source.meta !== meta) return { ready: false as const, mutated: false };
   // IDs can be reused after deletion. Only edit the map the author saw.
   const staleLayer = (id: string) => source?.layers.has(id) && source.layers.get(id) !== decoMap.get(id);
   const staleGroup = (id: string) => source?.groups.has(id) && source.groups.get(id) !== groupMap.get(id);
   rememberSource(doc, meta, after, source);
+
   let mutated = false;
   // Even an identical Y.Map write clears the user's redo stack.
   function write(map: Y.Map<unknown>, key: string, value: unknown) {
@@ -706,6 +737,43 @@ export function applyRoleDiffToYDoc(
     map.set(key, value);
     mutated = true;
   }
+
+  function writePositionRange(nextRange: number | undefined) {
+    if (meta.get('positionRange') === nextRange) return;
+    if (nextRange !== undefined) meta.set('positionRange', nextRange);
+    else meta.delete('positionRange');
+    mutated = true;
+  }
+
+  return {
+    ready: true as const,
+    meta,
+    decoMap,
+    groupMap,
+    source,
+    staleLayer,
+    staleGroup,
+    write,
+    writePositionRange,
+    markMutated: () => {
+      mutated = true;
+    },
+    isMutated: () => mutated,
+    commitUpdatedAt: () => {
+      if (mutated) meta.set('updatedAt', after.updatedAt);
+    }
+  };
+}
+
+export function applyRoleDiffToYDoc(
+  doc: Y.Doc,
+  before: RoleDocument,
+  after: RoleDocument,
+  origin: unknown = LOCAL_YJS_ORIGIN
+): boolean {
+  const ctx = beginYDocWriteContext(doc, before, after, origin);
+  if (!ctx.ready) return ctx.mutated;
+  const { meta, decoMap, groupMap, source, staleLayer, staleGroup, write, writePositionRange } = ctx;
 
   const indices = changedDecorationIndices(before, after);
   if (indices) {
@@ -721,20 +789,16 @@ export function applyRoleDiffToYDoc(
           write(entry, key, next[key]);
         }
       }
-      if (mutated) meta.set('updatedAt', after.updatedAt);
+      ctx.commitUpdatedAt();
     }, origin);
-    return mutated;
+    return ctx.isMutated();
   }
 
   doc.transact(() => {
     if (before.name !== after.name) write(meta, 'name', after.name);
     if (before.camp !== after.camp) write(meta, 'camp', after.camp);
     if (before.gender !== after.gender) write(meta, 'gender', after.gender);
-    if (before.positionRange !== after.positionRange && meta.get('positionRange') !== after.positionRange) {
-      if (after.positionRange !== undefined) meta.set('positionRange', after.positionRange);
-      else meta.delete('positionRange');
-      mutated = true;
-    }
+    if (before.positionRange !== after.positionRange) writePositionRange(after.positionRange);
 
     for (const part of BODY_PARTS) {
       if (before.parts[part] !== after.parts[part]) {
@@ -757,7 +821,7 @@ export function applyRoleDiffToYDoc(
 
     if (before.decorations === after.decorations && before.layerOrder === after.layerOrder &&
         before.groups === after.groups) {
-      if (mutated) meta.set('updatedAt', after.updatedAt);
+      ctx.commitUpdatedAt();
       return;
     }
 
@@ -809,7 +873,7 @@ export function applyRoleDiffToYDoc(
           for (const key of keys) {
             if (!editingMembership && !addedKeys.has(key)) continue;
             members.delete(key);
-            mutated = true;
+            ctx.markMutated();
           }
         }
       }
@@ -834,7 +898,7 @@ export function applyRoleDiffToYDoc(
         if (!afterDecoById?.has(id)) recordEntry('layers', id);
         if (!afterDecoById?.has(id) && decoMap.has(id) && !staleLayer(id)) {
           decoMap.delete(id);
-          mutated = true;
+          ctx.markMutated();
         }
       }
 
@@ -865,7 +929,7 @@ export function applyRoleDiffToYDoc(
           decoMap.set(id, entry);
           recordEntry('layers', id, entry);
           orderUpdates.delete(id);
-          mutated = true;
+          ctx.markMutated();
           continue;
         }
 
@@ -883,14 +947,14 @@ export function applyRoleDiffToYDoc(
         if (id === HEAD_LAYER_ID) {
           if (headMap.get('orderKey') !== newKey) {
             headMap.set('orderKey', newKey);
-            mutated = true;
+            ctx.markMutated();
           }
           return;
         }
         const entry = decoMap.get(id);
         if (entry instanceof Y.Map && entry.get('orderKey') !== newKey) {
           entry.set('orderKey', newKey);
-          mutated = true;
+          ctx.markMutated();
         }
       });
     }
@@ -899,7 +963,7 @@ export function applyRoleDiffToYDoc(
       if (!afterGroupById.has(id)) recordEntry('groups', id);
       if (!afterGroupById.has(id) && groupMap.has(id) && !staleGroup(id)) {
         groupMap.delete(id);
-        mutated = true;
+        ctx.markMutated();
       }
     }
 
@@ -926,7 +990,7 @@ export function applyRoleDiffToYDoc(
         groupMap.set(afterGroup.id, entry);
         recordEntry('groups', afterGroup.id, entry);
         groupOrderUpdates.delete(afterGroup.id);
-        mutated = true;
+        ctx.markMutated();
         continue;
       }
 
@@ -944,9 +1008,9 @@ export function applyRoleDiffToYDoc(
         if (!(membersMap instanceof Y.Map)) {
           membersMap = new Y.Map<string>();
           entry.set('members', membersMap);
-          mutated = true;
+          ctx.markMutated();
         }
-        if (syncGroupMembersMap(membersMap as Y.Map<string>, previousMembers, nextMembers)) mutated = true;
+        if (syncGroupMembersMap(membersMap as Y.Map<string>, previousMembers, nextMembers)) ctx.markMutated();
       }
     }
 
@@ -954,17 +1018,15 @@ export function applyRoleDiffToYDoc(
       const entry = groupMap.get(id);
       if (entry instanceof Y.Map && entry.get('orderKey') !== newKey) {
         entry.set('orderKey', newKey);
-        mutated = true;
+        ctx.markMutated();
       }
     });
 
     rememberSource(doc, meta, after, nextSource);
-    if (mutated) {
-      meta.set('updatedAt', after.updatedAt);
-    }
+    ctx.commitUpdatedAt();
   }, origin);
 
-  return mutated;
+  return ctx.isMutated();
 }
 
 /**
@@ -986,29 +1048,15 @@ export function applyRolePatchToYDoc(
     return applyRoleDiffToYDoc(doc, before, after, origin);
   }
 
-  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
-  const source = sources.get(doc)?.get(before);
-  if (source && source.meta !== meta) return false;
-  const staleLayer = (id: string) => source?.layers.has(id) && source.layers.get(id) !== decoMap.get(id);
-  const staleGroup = (id: string) => source?.groups.has(id) && source.groups.get(id) !== groupMap.get(id);
-  rememberSource(doc, meta, after, source);
-
-  let mutated = false;
-  function write(map: Y.Map<unknown>, key: string, value: unknown) {
-    if (map.get(key) === value) return;
-    map.set(key, value);
-    mutated = true;
-  }
+  const ctx = beginYDocWriteContext(doc, before, after, origin);
+  if (!ctx.ready) return ctx.mutated;
+  const { meta, decoMap, groupMap, staleLayer, staleGroup, write, writePositionRange } = ctx;
 
   doc.transact(() => {
     if (patch.name) write(meta, 'name', patch.name.after);
     if (patch.camp) write(meta, 'camp', patch.camp.after);
     if (patch.gender) write(meta, 'gender', patch.gender.after);
-    if (patch.positionRange && meta.get('positionRange') !== patch.positionRange.after) {
-      if (patch.positionRange.after !== undefined) meta.set('positionRange', patch.positionRange.after);
-      else meta.delete('positionRange');
-      mutated = true;
-    }
+    if (patch.positionRange) writePositionRange(patch.positionRange.after);
 
     if (patch.parts) {
       for (const part of BODY_PARTS) {
@@ -1068,10 +1116,8 @@ export function applyRolePatchToYDoc(
       if (change.after.visible !== undefined) write(entry, 'visible', change.after.visible);
     }
 
-    if (mutated) {
-      meta.set('updatedAt', after.updatedAt);
-    }
+    ctx.commitUpdatedAt();
   }, origin);
 
-  return mutated;
+  return ctx.isMutated();
 }
