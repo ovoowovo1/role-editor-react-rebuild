@@ -1,4 +1,4 @@
-import { round } from '../../math';
+import { normalizeRotationDegrees } from '../../math';
 import type { BlackFillMaterial } from '../blackAreaFillMaterials';
 import {
   buildEdgeBboxes,
@@ -36,10 +36,7 @@ export function createMulberry32(seed: number): () => number {
   };
 }
 
-export function normalizeRotationDegrees(radians: number): number {
-  const deg = (radians * 180) / Math.PI;
-  return round(((deg % 360) + 360) % 360, 3);
-}
+export { normalizeRotationDegrees };
 
 export function isValidPose(pose: PlacementPose, positionRange: number): boolean {
   const absX = Math.abs(pose.scaleX);
