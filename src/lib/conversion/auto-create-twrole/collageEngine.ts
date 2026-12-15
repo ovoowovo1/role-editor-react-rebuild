@@ -56,6 +56,7 @@ import {
   exportCollageDecorations,
   exportCollageLegacyDeco,
   exportCollageResultTiles,
+  serializeActiveSnapshotTiles,
   validateAndBuildRestoredTiles
 } from './collageSnapshot';
 
@@ -156,10 +157,9 @@ export class ColorLearningCollage {
     const restored = validateAndBuildRestoredTiles(
       snapshot,
       this.sources,
-      this.cache,
-      this.placementMask,
       this.width,
-      this.height
+      this.height,
+      { cache: this.cache, placementMask: this.placementMask }
     );
     if (!restored) return false;
 
@@ -194,11 +194,13 @@ export class ColorLearningCollage {
     warnings: string[],
     signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>
   ): AutoCreateTwroleSnapshot {
+    const rngSnap = this.rng.snapshot();
     return buildCollageSnapshot({
-      tiles: this.tiles,
+      tiles: serializeActiveSnapshotTiles(this.tiles),
       sources: this.sources,
       settings: this.settings,
-      rng: this.rng,
+      rngState: rngSnap.state,
+      rngSpareNormal: rngSnap.spareNormal,
       experienceState: this.memory.snapshotState(),
       step,
       totalSteps,

@@ -10,24 +10,29 @@ import type {
   BBox,
   SourceTile,
   TargetImageData,
-  TileRecord
+  TileRecord,
+  TransformedImage
 } from './internalTypes';
-import type { SeededRandom } from './numericCore';
 import { sourceSignatureForTiles } from './sourcePipeline';
-import type { VariantCache } from './variantCache';
+import { variantGeometry, type VariantCache } from './variantCache';
 import { candidateFitsContainment } from './containment';
 import { buildDecoDraft, canonicalCandidateTransform } from './candidateSearch';
-import { variantGeometry } from './variantCache';
+
+export interface RestoreTileValidationOptions {
+  cache?: VariantCache;
+  placementMask?: Uint8Array;
+}
 
 export function validateAndBuildRestoredTiles(
   snapshot: AutoCreateTwroleSnapshot,
   sources: readonly SourceTile[],
-  cache: VariantCache,
-  placementMask: Uint8Array,
   width: number,
-  height: number
+  height: number,
+  options?: RestoreTileValidationOptions
 ): TileRecord[] | null {
   const restored: TileRecord[] = [];
+  const cache = options?.cache;
+  const placementMask = options?.placementMask;
 
   for (const tile of snapshot.tiles) {
     if (
@@ -86,15 +91,25 @@ export function validateAndBuildRestoredTiles(
       return null;
     }
 
-    const rgba = cache.get(source, tile.sxInternal, tile.syInternal, tile.rDeg);
-    const left = Math.round(tile.centerX - rgba.width / 2);
-    const top = Math.round(tile.centerY - rgba.height / 2);
-    const right = left + rgba.width;
-    const bottom = top + rgba.height;
-    if (tile.centerX !== left + rgba.width / 2 || tile.centerY !== top + rgba.height / 2) return null;
+    let rgba: TransformedImage | undefined;
+    let extentW = geometry.width;
+    let extentH = geometry.height;
+    if (cache) {
+      rgba = cache.get(source, tile.sxInternal, tile.syInternal, tile.rDeg);
+      extentW = rgba.width;
+      extentH = rgba.height;
+    }
+
+    const left = Math.round(tile.centerX - extentW / 2);
+    const top = Math.round(tile.centerY - extentH / 2);
+    const right = left + extentW;
+    const bottom = top + extentH;
+    if (tile.centerX !== left + extentW / 2 || tile.centerY !== top + extentH / 2) return null;
     const bbox: BBox = [left, top, right, bottom];
     if (bbox.some((value, index) => value !== tile.bbox[index])) return null;
-    if (!candidateFitsContainment(rgba, bbox, placementMask, width, height)) return null;
+    if (rgba && placementMask && !candidateFitsContainment(rgba, bbox, placementMask, width, height)) {
+      return null;
+    }
 
     const draft = buildDecoDraft(
       source,
@@ -146,11 +161,33 @@ export function validateAndBuildRestoredTiles(
   return restored;
 }
 
+export function serializeActiveSnapshotTiles(tiles: readonly TileRecord[]): AutoCreateTwroleSnapshot['tiles'] {
+  const out: AutoCreateTwroleSnapshot['tiles'] = [];
+  for (const tile of tiles) {
+    if (!tile.active) continue;
+    out.push({
+      active: true,
+      sourceId: tile.sourceId,
+      sxInternal: tile.sxInternal,
+      syInternal: tile.syInternal,
+      rDeg: tile.rDeg,
+      centerX: tile.centerX,
+      centerY: tile.centerY,
+      bbox: [...tile.bbox],
+      decoration: { ...tile.decoration },
+      legacy: { ...tile.legacy },
+      gainMse: tile.gainMse
+    });
+  }
+  return out;
+}
+
 export function buildCollageSnapshot(params: {
-  tiles: readonly TileRecord[];
+  tiles: AutoCreateTwroleSnapshot['tiles'];
   sources: readonly SourceTile[];
   settings: AutoCreateTwroleSettings;
-  rng: SeededRandom;
+  rngState: number;
+  rngSpareNormal: number | null;
   experienceState: AutoCreateTwroleSnapshot['experienceState'];
   step: number;
   totalSteps: number;
@@ -166,24 +203,6 @@ export function buildCollageSnapshot(params: {
   mse: number;
   signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>;
 }): AutoCreateTwroleSnapshot {
-  const rngSnap = params.rng.snapshot();
-  const tiles: AutoCreateTwroleSnapshot['tiles'] = [];
-  for (const tile of params.tiles) {
-    if (!tile.active) continue;
-    tiles.push({
-      active: true,
-      sourceId: tile.sourceId,
-      sxInternal: tile.sxInternal,
-      syInternal: tile.syInternal,
-      rDeg: tile.rDeg,
-      centerX: tile.centerX,
-      centerY: tile.centerY,
-      bbox: [...tile.bbox],
-      decoration: { ...tile.decoration },
-      legacy: { ...tile.legacy },
-      gainMse: tile.gainMse
-    });
-  }
   return {
     version: AUTO_CREATE_SNAPSHOT_VERSION,
     targetWidth: params.target.width,
@@ -199,14 +218,14 @@ export function buildCollageSnapshot(params: {
     totalSteps: Math.max(1, Math.round(params.totalSteps)),
     finalPruneStep: Math.max(0, Math.round(params.finalPruneStep)),
     seed: params.seed,
-    rngState: rngSnap.state,
-    rngSpareNormal: rngSnap.spareNormal,
+    rngState: params.rngState,
+    rngSpareNormal: params.rngSpareNormal,
     accepted: params.accepted,
     rejected: params.rejected,
     pruned: params.pruned,
     replaced: params.replaced,
     mse: params.mse,
-    tiles,
+    tiles: params.tiles,
     warnings: [...params.warnings]
   };
 }
