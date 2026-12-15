@@ -28,6 +28,11 @@ export function normalizeDegrees(value: number): number {
   return round(out, 3);
 }
 
+export function normalizeRotationDegrees(radians: number): number {
+  const deg = (radians * 180) / Math.PI;
+  return round(((deg % 360) + 360) % 360, 3);
+}
+
 export function createId(prefix = 'id'): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return `${prefix}_${uuid}`;

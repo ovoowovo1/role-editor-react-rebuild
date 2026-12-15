@@ -23,14 +23,16 @@ import {
   startBlackAreaFillPortfolioSession,
   type BlackAreaFillPortfolioHandle
 } from '../../lib/conversion/blackAreaFillWorkerClient';
-import {
-  defaultCurveControlPoint,
-  getEdgeConfig
-} from '../../lib/conversion/pinOutlineGeometry';
-import { clamp, round } from '../../lib/math';
+import { clamp } from '../../lib/math';
 import { BlackAreaFillPreviewGrid } from './BlackAreaFillPreviewGrid';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
+import {
+  PinEdgeModeButtons,
+  PinStageModeButtons,
+  canReplaceExistingGroup,
+  usePinEdgeSelection
+} from './PinDraftControls';
 
 export interface BlackAreaFillPanelProps {
   decoOptions: PartOption[];
@@ -54,7 +56,6 @@ export interface BlackAreaFillPanelProps {
   onStatus(message: string): void;
 }
 
-const INTERACTION_MODES: readonly PinOutlineInteractionMode[] = ['add', 'edit', 'off'];
 const EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve'];
 
 export function BlackAreaFillPanel({
@@ -143,27 +144,7 @@ export function BlackAreaFillPanel({
     decoOptions.length > 0 &&
     containment.isContained
   );
-  const canReplaceExisting = Boolean(
-    lastGroupId && (role.groups ?? []).some((group) => group.id === lastGroupId)
-  );
-
-  const edgeCount = activeDraft.pins.length >= 3
-    ? activeDraft.pins.length
-    : activeDraft.pins.length === 2
-      ? 1
-      : 0;
-  const activeEdgeIndex = useMemo(() => {
-    if (edgeCount === 0) return -1;
-    if (activeDraft.selectedEdgePinId) {
-      const idx = activeDraft.pins.findIndex((pin) => pin.id === activeDraft.selectedEdgePinId);
-      if (idx >= 0 && idx < edgeCount) return idx;
-    }
-    return 0;
-  }, [activeDraft.pins, activeDraft.selectedEdgePinId, edgeCount]);
-
-  const activeEdgeStartPin = activeEdgeIndex >= 0 ? activeDraft.pins[activeEdgeIndex] : null;
-  const activeEdgeEndPin = activeEdgeIndex >= 0 ? activeDraft.pins[(activeEdgeIndex + 1) % activeDraft.pins.length] : null;
-  const activeEdgeConfig = activeEdgeStartPin ? getEdgeConfig(activeDraft, activeEdgeStartPin.id) : null;
+  const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
 
   const patchActiveZoneDraft = (nextZoneDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => {
     const nextDraft: BlackAreaFillDraft = activeZone === 'target'
@@ -172,26 +153,12 @@ export function BlackAreaFillPanel({
     onDraftChange(nextDraft, options);
   };
 
-  const setActiveEdgeMode = (nextMode: PinEdgeMode) => {
-    if (!activeEdgeStartPin || !activeEdgeEndPin || !activeEdgeConfig) return;
-    const nextConfig = { ...activeEdgeConfig, mode: nextMode };
-    if (nextMode === 'curve' && (!Number.isFinite(nextConfig.controlX) || !Number.isFinite(nextConfig.controlY))) {
-      const mid = defaultCurveControlPoint(activeEdgeStartPin, activeEdgeEndPin);
-      nextConfig.controlX = round(mid.x, 2);
-      nextConfig.controlY = round(mid.y, 2);
-    }
-    patchActiveZoneDraft(
-      {
-        ...activeDraft,
-        edgesByPinId: {
-          ...activeDraft.edgesByPinId,
-          [activeEdgeStartPin.id]: nextConfig
-        },
-        selectedEdgePinId: activeEdgeStartPin.id
-      },
-      { recordHistory: true }
-    );
-  };
+  const {
+    activeEdgeIndex,
+    activeEdgeStartPin,
+    activeEdgeConfig,
+    updateActiveEdge
+  } = usePinEdgeSelection(activeDraft, patchActiveZoneDraft);
 
   const handleSkipToOptimize = () => {
     portfolioRef.current?.skipToOptimize();
@@ -352,20 +319,12 @@ export function BlackAreaFillPanel({
           <strong>{t('extra.pinOutline.stageModeLabel')}</strong>
           <span>{t('extra.pinOutline.pinCount', { count: activeDraft.pins.length })}</span>
         </div>
-        <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.stageModeLabel')}>
-          {INTERACTION_MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={mode === m ? 'selected' : ''}
-              data-testid={`black-fill-mode-${m}`}
-              disabled={running}
-              onClick={() => onModeChange(m)}
-            >
-              {t(`extra.pinOutline.mode.${m}` as never)}
-            </button>
-          ))}
-        </div>
+        <PinStageModeButtons
+          mode={mode}
+          testIdPrefix="black-fill-mode"
+          disabled={running}
+          onModeChange={onModeChange}
+        />
         <div className="extra-actions" style={{ marginTop: 6 }}>
           <button
             type="button"
@@ -402,19 +361,12 @@ export function BlackAreaFillPanel({
               #{activeEdgeIndex + 1} → #{((activeEdgeIndex + 1) % activeDraft.pins.length) + 1}
             </span>
           </div>
-          <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.edgeModeLabel')}>
-            {EDGE_MODES.map((em) => (
-              <button
-                key={em}
-                type="button"
-                className={activeEdgeConfig.mode === em ? 'selected' : ''}
-                disabled={running}
-                onClick={() => setActiveEdgeMode(em)}
-              >
-                {t(`extra.pinOutline.edgeMode.${em}` as never)}
-              </button>
-            ))}
-          </div>
+          <PinEdgeModeButtons
+            edgeModes={EDGE_MODES}
+            activeMode={activeEdgeConfig.mode}
+            disabled={running}
+            onSelectMode={(em) => updateActiveEdge({ mode: em })}
+          />
         </div>
       ) : null}
 

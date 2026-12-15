@@ -13,7 +13,6 @@ import {
   PIN_OUTLINE_FORMULA_PRESETS
 } from '../../lib/conversion/pinOutlineFormula';
 import {
-  defaultCurveControlPoint,
   getEdgeConfig,
   samplePinOutlineBoundary
 } from '../../lib/conversion/pinOutlineGeometry';
@@ -30,6 +29,12 @@ import { clamp, round } from '../../lib/math';
 import { AssetPreview } from '../AssetPreview';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
+import {
+  PinEdgeModeButtons,
+  PinStageModeButtons,
+  canReplaceExistingGroup,
+  usePinEdgeSelection
+} from './PinDraftControls';
 
 export interface PinOutlinePanelProps {
   decoOptions: PartOption[];
@@ -50,7 +55,6 @@ export interface PinOutlinePanelProps {
   onStatus(message: string): void;
 }
 
-const INTERACTION_MODES: readonly PinOutlineInteractionMode[] = ['add', 'edit', 'off'];
 const EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve', 'formula'];
 const PRECISIONS: readonly PinOutlinePrecision[] = ['coarse', 'balanced', 'fine'];
 
@@ -91,69 +95,20 @@ export function PinOutlinePanel({
 
   const sampled = useMemo(() => samplePinOutlineBoundary(draft, 0.8), [draft]);
   const hasFormulaError = Object.keys(sampled.edgeErrors).length > 0;
-  const canReplaceExisting = Boolean(
-    lastGroupId && (role.groups ?? []).some((group) => group.id === lastGroupId)
-  );
+  const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
 
-  const edgeCount = draft.pins.length >= 3 ? draft.pins.length : draft.pins.length === 2 ? 1 : 0;
-  const activeEdgeIndex = useMemo(() => {
-    if (edgeCount === 0) return -1;
-    if (draft.selectedEdgePinId) {
-      const idx = draft.pins.findIndex((pin) => pin.id === draft.selectedEdgePinId);
-      if (idx >= 0 && idx < edgeCount) return idx;
-    }
-    return 0;
-  }, [draft.pins, draft.selectedEdgePinId, edgeCount]);
+  const {
+    edgeCount,
+    activeEdgeIndex,
+    activeEdgeStartPin,
+    activeEdgeEndPin,
+    activeEdgeConfig,
+    selectEdgeByIndex,
+    updateActiveEdge,
+    resetActiveCurveControl
+  } = usePinEdgeSelection(draft, onDraftChange, { defaultFormula: DEFAULT_PIN_FORMULA });
 
-  const activeEdgeStartPin = activeEdgeIndex >= 0 ? draft.pins[activeEdgeIndex] : null;
-  const activeEdgeEndPin = activeEdgeIndex >= 0 ? draft.pins[(activeEdgeIndex + 1) % draft.pins.length] : null;
-  const activeEdgeConfig = activeEdgeStartPin ? getEdgeConfig(draft, activeEdgeStartPin.id) : null;
   const activeEdgeError = activeEdgeStartPin ? sampled.edgeErrors[activeEdgeStartPin.id] : undefined;
-
-  const selectEdgeByIndex = (nextIdx: number) => {
-    if (edgeCount <= 0) return;
-    const wrapped = ((nextIdx % edgeCount) + edgeCount) % edgeCount;
-    const pin = draft.pins[wrapped];
-    if (!pin) return;
-    onDraftChange(
-      {
-        ...draft,
-        selectedPinId: pin.id,
-        selectedEdgePinId: pin.id
-      },
-      { recordHistory: false }
-    );
-  };
-
-  const updateActiveEdge = (patch: Partial<NonNullable<typeof activeEdgeConfig>>) => {
-    if (!activeEdgeStartPin || !activeEdgeEndPin || !activeEdgeConfig) return;
-    const nextConfig = { ...activeEdgeConfig, ...patch };
-    if (nextConfig.mode === 'curve' && (!Number.isFinite(nextConfig.controlX) || !Number.isFinite(nextConfig.controlY))) {
-      const mid = defaultCurveControlPoint(activeEdgeStartPin, activeEdgeEndPin);
-      nextConfig.controlX = round(mid.x, 2);
-      nextConfig.controlY = round(mid.y, 2);
-    }
-    if (nextConfig.mode === 'formula' && !nextConfig.formula) {
-      nextConfig.formula = DEFAULT_PIN_FORMULA;
-    }
-    onDraftChange(
-      {
-        ...draft,
-        selectedEdgePinId: activeEdgeStartPin.id,
-        edgesByPinId: {
-          ...draft.edgesByPinId,
-          [activeEdgeStartPin.id]: nextConfig
-        }
-      },
-      { recordHistory: true }
-    );
-  };
-
-  const resetActiveCurveControl = () => {
-    if (!activeEdgeStartPin || !activeEdgeEndPin) return;
-    const mid = defaultCurveControlPoint(activeEdgeStartPin, activeEdgeEndPin);
-    updateActiveEdge({ mode: 'curve', controlX: round(mid.x, 2), controlY: round(mid.y, 2) });
-  };
 
   const handleClearPins = () => {
     onClearDraft();
@@ -231,20 +186,12 @@ export function PinOutlinePanel({
           <span className="pin-outline-badge">{t('extra.pinOutline.pinCount', { count: draft.pins.length })}</span>
         </div>
 
-        <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.stageModeLabel')}>
-          {INTERACTION_MODES.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={mode === item ? 'selected' : ''}
-              aria-pressed={mode === item}
-              data-testid={`pin-outline-mode-${item}`}
-              onClick={() => onModeChange(item)}
-            >
-              {t(`extra.pinOutline.mode.${item}`)}
-            </button>
-          ))}
-        </div>
+        <PinStageModeButtons
+          mode={mode}
+          testIdPrefix="pin-outline-mode"
+          includeAriaPressed
+          onModeChange={onModeChange}
+        />
 
         <div className="pin-outline-mini-actions">
           <button
@@ -302,19 +249,12 @@ export function PinOutlinePanel({
             </select>
           </div>
 
-          <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.edgeModeLabel')}>
-            {EDGE_MODES.map((edgeMode) => (
-              <button
-                key={edgeMode}
-                type="button"
-                className={activeEdgeConfig.mode === edgeMode ? 'selected' : ''}
-                aria-pressed={activeEdgeConfig.mode === edgeMode}
-                onClick={() => updateActiveEdge({ mode: edgeMode })}
-              >
-                {t(`extra.pinOutline.edgeMode.${edgeMode}`)}
-              </button>
-            ))}
-          </div>
+          <PinEdgeModeButtons
+            edgeModes={EDGE_MODES}
+            activeMode={activeEdgeConfig.mode}
+            includeAriaPressed
+            onSelectMode={(edgeMode) => updateActiveEdge({ mode: edgeMode })}
+          />
 
           {activeEdgeConfig.mode === 'curve' ? (
             <div className="pin-outline-curve-controls">
