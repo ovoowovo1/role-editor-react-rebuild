@@ -3,7 +3,6 @@ import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type {
   DecorationGroup,
   DecorationGroupMember,
-  DecorationLayer,
   HeadLayerTransform,
   RoleDocument
 } from '../../../types/role';
@@ -11,113 +10,32 @@ import { changedDecorationIndices } from '../../editor/decorationEdits';
 import type { RoleHistoryPatch } from '../../editor/editorHistoryTypes';
 import { isDirectYjsPatch } from '../../editor/editorRoleHistoryPatch';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
-import { generateKeyBetween, generateNKeysBetween } from '../fractionalIndex';
+import { generateKeyBetween } from '../fractionalIndex';
 import { localOrderUpdates } from './orderKeys';
-import { conflictingMemberships, layerOrderKey } from './read';
+import { conflictingMemberships } from './read';
 import {
   BODY_PARTS,
   DECO_SCALAR_KEYS,
   HEAD_LAYER_SCALAR_KEYS,
   LOCAL_YJS_ORIGIN,
-  Y_ROOT_DECOS,
-  Y_ROOT_GROUPS,
-  Y_ROOT_META,
   ensureHeadLayerMap,
-  getRoleYRoots,
-  getSnapshotSource,
-  imports,
   isYDocInitialized,
   memberKey,
   rememberSource
 } from './roots';
+import {
+  findSameOrderChangedDecorationIndices,
+  tryApplySimpleLayerDiff
+} from './simpleDiff';
+import {
+  beginYDocWriteContext,
+  replaceYDocFromRole,
+  writeDecorationMap,
+  writeGroupMap,
+  type ReadyWriteContext
+} from './writeContext';
 
-function writeDecorationMap(target: Y.Map<unknown>, deco: DecorationLayer, orderKey: string): void {
-  for (const key of DECO_SCALAR_KEYS) {
-    target.set(key, deco[key]);
-  }
-  target.set('orderKey', orderKey);
-}
-
-function writeGroupMap(target: Y.Map<unknown>, group: DecorationGroup, orderKey: string): void {
-  target.set('name', group.name);
-  target.set('visible', group.visible);
-  target.set('orderKey', orderKey);
-  const membersMap = new Y.Map<string>();
-  const memberKeys = generateNKeysBetween(null, null, group.members.length);
-  for (let i = 0; i < group.members.length; i += 1) {
-    membersMap.set(memberKey(group.members[i]), memberKeys[i]);
-  }
-  target.set('members', membersMap);
-}
-
-export function replaceYDocFromRole(doc: Y.Doc, role: RoleDocument, origin: unknown = LOCAL_YJS_ORIGIN): void {
-  const canonicalOrder = normalizeLayerOrder(role.layerOrder, role.decorations);
-  const layerKeys = generateNKeysBetween(null, null, canonicalOrder.length);
-  const orderKeyById = new Map<string, string>();
-  for (let i = 0; i < canonicalOrder.length; i += 1) {
-    orderKeyById.set(canonicalOrder[i], layerKeys[i]);
-  }
-
-  doc.transact(() => {
-    const versions = imports(doc);
-    if (isYDocInitialized(doc)) {
-      const version = new Y.Map<unknown>();
-      // Two peers undoing concurrent replacements can independently restore
-      // the same predecessor. Only its author's undo removes this marker.
-      const id = doc.clientID + ':' + Y.getState(doc.store, doc.clientID);
-      doc.getMap('roleImportAuthors').set(id, true);
-      version.set('importId', id);
-      for (const key of [Y_ROOT_META, Y_ROOT_DECOS, Y_ROOT_GROUPS]) version.set(key, new Y.Map());
-      const previous = versions.length;
-      versions.push([version]);
-      // Remove only versions observed locally, never a concurrent replacement.
-      if (previous) versions.delete(0, previous);
-    }
-    const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
-    meta.set('schemaVersion', role.schemaVersion);
-    meta.set('name', role.name);
-    meta.set('camp', role.camp);
-    meta.set('gender', role.gender);
-    if (role.positionRange !== undefined) meta.set('positionRange', role.positionRange);
-    else meta.delete('positionRange');
-    meta.set('updatedAt', role.updatedAt);
-
-    for (const part of BODY_PARTS) {
-      meta.set(`part.${part}`, role.parts[part]);
-      meta.set(`partFrame.${part}`, role.partFrames[part]);
-      meta.set(`partScale.${part}`, role.partScales[part]);
-    }
-
-    const headMap = ensureHeadLayerMap(meta);
-    for (const key of HEAD_LAYER_SCALAR_KEYS) {
-      headMap.set(key, role.headLayer[key]);
-    }
-    headMap.set('orderKey', orderKeyById.get(HEAD_LAYER_ID) ?? generateKeyBetween(null, null));
-
-    const nextDecoIds = new Set(role.decorations.map((item) => item.id));
-    for (const existingId of Array.from(decoMap.keys())) {
-      if (!nextDecoIds.has(existingId)) decoMap.delete(existingId);
-    }
-    for (const deco of role.decorations) {
-      const entry = new Y.Map<unknown>();
-      writeDecorationMap(entry, deco, orderKeyById.get(deco.id) ?? generateKeyBetween(null, null));
-      decoMap.set(deco.id, entry);
-    }
-
-    const groups = role.groups ?? [];
-    const nextGroupIds = new Set(groups.map((item) => item.id));
-    for (const existingId of Array.from(groupMap.keys())) {
-      if (!nextGroupIds.has(existingId)) groupMap.delete(existingId);
-    }
-    const groupKeys = generateNKeysBetween(null, null, groups.length);
-    for (let i = 0; i < groups.length; i += 1) {
-      const entry = new Y.Map<unknown>();
-      writeGroupMap(entry, groups[i], groupKeys[i]);
-      groupMap.set(groups[i].id, entry);
-    }
-    rememberSource(doc, meta, role);
-  }, origin);
-}
+export { replaceYDocFromRole };
 
 function sameMembers(a: readonly DecorationGroupMember[], b: readonly DecorationGroupMember[]): boolean {
   if (a === b) return true;
@@ -153,236 +71,6 @@ function syncGroupMembersMap(
     membersMap.set(key, orderKey);
   });
   return removed || updates.size > 0;
-}
-
-function beginYDocWriteContext(
-  doc: Y.Doc,
-  before: RoleDocument,
-  after: RoleDocument,
-  origin: unknown
-) {
-  if (!isYDocInitialized(doc)) {
-    replaceYDocFromRole(doc, after, origin);
-    return { ready: false as const, mutated: true };
-  }
-
-  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
-  const source = getSnapshotSource(doc, before);
-  if (source && source.meta !== meta) return { ready: false as const, mutated: false };
-  // IDs can be reused after deletion. Only edit the map the author saw.
-  const staleLayer = (id: string) => source?.layers.has(id) && source.layers.get(id) !== decoMap.get(id);
-  const staleGroup = (id: string) => source?.groups.has(id) && source.groups.get(id) !== groupMap.get(id);
-  rememberSource(doc, meta, after, source);
-
-  let mutated = false;
-  // Even an identical Y.Map write clears the user's redo stack.
-  function write(map: Y.Map<unknown>, key: string, value: unknown) {
-    if (map.get(key) === value) return;
-    map.set(key, value);
-    mutated = true;
-  }
-
-  function writePositionRange(nextRange: number | undefined) {
-    if (meta.get('positionRange') === nextRange) return;
-    if (nextRange !== undefined) meta.set('positionRange', nextRange);
-    else meta.delete('positionRange');
-    mutated = true;
-  }
-
-  return {
-    ready: true as const,
-    meta,
-    decoMap,
-    groupMap,
-    source,
-    staleLayer,
-    staleGroup,
-    write,
-    writePositionRange,
-    markMutated: () => {
-      mutated = true;
-    },
-    isMutated: () => mutated,
-    commitUpdatedAt: () => {
-      if (mutated) meta.set('updatedAt', after.updatedAt);
-    }
-  };
-}
-
-type ReadyWriteContext = Extract<ReturnType<typeof beginYDocWriteContext>, { ready: true }>;
-
-function findSameOrderChangedDecorationIndices(
-  before: RoleDocument,
-  after: RoleDocument
-): number[] | undefined {
-  if (
-    before.name !== after.name ||
-    before.camp !== after.camp ||
-    before.gender !== after.gender ||
-    before.positionRange !== after.positionRange ||
-    before.parts !== after.parts ||
-    before.partFrames !== after.partFrames ||
-    before.partScales !== after.partScales ||
-    before.headLayer !== after.headLayer ||
-    before.layerOrder !== after.layerOrder ||
-    before.groups !== after.groups ||
-    before.decorations.length !== after.decorations.length
-  ) {
-    return undefined;
-  }
-  const indices: number[] = [];
-  for (let i = 0; i < before.decorations.length; i += 1) {
-    const prev = before.decorations[i];
-    const next = after.decorations[i];
-    if (prev !== next) {
-      if (prev.id !== next.id) return undefined;
-      indices.push(i);
-    }
-  }
-  return indices;
-}
-
-function tryApplySimpleLayerDiff(
-  doc: Y.Doc,
-  ctx: ReadyWriteContext,
-  before: RoleDocument,
-  after: RoleDocument,
-  origin: unknown
-): boolean | null {
-  const { meta, decoMap, groupMap, source, staleLayer } = ctx;
-  if (
-    before.name !== after.name ||
-    before.camp !== after.camp ||
-    before.gender !== after.gender ||
-    before.positionRange !== after.positionRange ||
-    before.parts !== after.parts ||
-    before.partFrames !== after.partFrames ||
-    before.partScales !== after.partScales ||
-    before.headLayer !== after.headLayer ||
-    before.groups !== after.groups ||
-    groupMap.size > 0 ||
-    decoMap.size !== before.decorations.length
-  ) {
-    return null;
-  }
-
-  const bDecos = before.decorations;
-  const aDecos = after.decorations;
-  let p = 0;
-  while (p < bDecos.length && p < aDecos.length && bDecos[p] === aDecos[p]) p += 1;
-  let s = 0;
-  while (p + s < bDecos.length && p + s < aDecos.length && bDecos[bDecos.length - 1 - s] === aDecos[aDecos.length - 1 - s]) {
-    s += 1;
-  }
-  const bMidCount = bDecos.length - p - s;
-  const aMidCount = aDecos.length - p - s;
-  if (bMidCount > 16 || aMidCount > 16 || (bMidCount > 0 && aMidCount > 0)) return null;
-
-  const bOrder = before.layerOrder;
-  const aOrder = after.layerOrder;
-  if (bOrder.length !== bDecos.length + 1 || aOrder.length !== aDecos.length + 1) return null;
-  let op = 0;
-  while (op < bOrder.length && op < aOrder.length && bOrder[op] === aOrder[op]) op += 1;
-  let os = 0;
-  while (op + os < bOrder.length && op + os < aOrder.length && bOrder[bOrder.length - 1 - os] === aOrder[aOrder.length - 1 - os]) {
-    os += 1;
-  }
-  if (bMidCount === 0 && aMidCount === 0) {
-    const midLen = bOrder.length - op - os;
-    if (midLen < 2) return null;
-    const endIdx = bOrder.length - 1 - os;
-    let movedId: string | null = null;
-    let targetIdx = -1;
-    if (bOrder[op] === aOrder[endIdx]) {
-      let ok = true;
-      for (let k = 1; k < midLen; k += 1) {
-        if (bOrder[op + k] !== aOrder[op + k - 1]) { ok = false; break; }
-      }
-      if (ok) { movedId = bOrder[op]; targetIdx = endIdx; }
-    } else if (bOrder[endIdx] === aOrder[op]) {
-      let ok = true;
-      for (let k = 1; k < midLen; k += 1) {
-        if (bOrder[op + k - 1] !== aOrder[op + k]) { ok = false; break; }
-      }
-      if (ok) { movedId = bOrder[endIdx]; targetIdx = op; }
-    }
-    if (!movedId || movedId === HEAD_LAYER_ID || staleLayer(movedId)) return null;
-    const entry = decoMap.get(movedId);
-    if (!(entry instanceof Y.Map)) return null;
-    const leftId = targetIdx > 0 ? aOrder[targetIdx - 1] : null;
-    const rightId = targetIdx + 1 < aOrder.length ? aOrder[targetIdx + 1] : null;
-    const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
-    const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
-    if (leftKey !== null && leftKey === rightKey) return null;
-    let newKey: string;
-    try {
-      newKey = generateKeyBetween(leftKey, rightKey);
-    } catch {
-      return null;
-    }
-    doc.transact(() => {
-      if (entry.get('orderKey') !== newKey) {
-        entry.set('orderKey', newKey);
-        ctx.markMutated();
-      }
-      rememberSource(doc, meta, after, source);
-      ctx.commitUpdatedAt();
-    }, origin);
-    return ctx.isMutated();
-  }
-  if (bOrder.length - op - os !== bMidCount || aOrder.length - op - os !== aMidCount) return null;
-
-  for (let i = p; i < bDecos.length - s; i += 1) {
-    const id = bDecos[i].id;
-    if (staleLayer(id) || !decoMap.has(id)) return null;
-  }
-  let keys: string[] = [];
-  if (aMidCount > 0) {
-    for (let i = p; i < aDecos.length - s; i += 1) {
-      if (staleLayer(aDecos[i].id) || decoMap.has(aDecos[i].id)) return null;
-    }
-    const leftId = op > 0 ? aOrder[op - 1] : null;
-    const rightId = os > 0 ? aOrder[aOrder.length - os] : null;
-    const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
-    const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
-    if (leftKey !== null && leftKey === rightKey) return null;
-    try {
-      keys = generateNKeysBetween(leftKey, rightKey, aMidCount);
-    } catch {
-      return null;
-    }
-  }
-
-  const keyById = new Map<string, string>();
-  if (aMidCount > 0) {
-    for (let i = 0; i < aMidCount; i += 1) keyById.set(aOrder[op + i], keys[i]);
-    for (let i = p; i < aDecos.length - s; i += 1) {
-      const id = aDecos[i].id;
-      if (staleLayer(id) || decoMap.has(id) || !keyById.has(id)) return null;
-    }
-  }
-
-  const nextSource = source && { ...source, layers: new Map(source.layers) };
-  doc.transact(() => {
-    for (let i = p; i < bDecos.length - s; i += 1) {
-      const id = bDecos[i].id;
-      decoMap.delete(id);
-      nextSource?.layers.delete(id);
-      ctx.markMutated();
-    }
-    for (let i = p; i < aDecos.length - s; i += 1) {
-      const deco = aDecos[i];
-      const orderKey = keyById.get(deco.id)!;
-      const entry = new Y.Map<unknown>();
-      writeDecorationMap(entry, deco, orderKey);
-      decoMap.set(deco.id, entry);
-      nextSource?.layers.set(deco.id, entry);
-      ctx.markMutated();
-    }
-    rememberSource(doc, meta, after, nextSource);
-    ctx.commitUpdatedAt();
-  }, origin);
-  return true;
 }
 
 function applyMetadataAndHeadDiff(ctx: ReadyWriteContext, before: RoleDocument, after: RoleDocument): Y.Map<unknown> {

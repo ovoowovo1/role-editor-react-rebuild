@@ -1840,24 +1840,14 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
   await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
-  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x,y);
-  await page.mouse.down();
-  await page.mouse.move(x+25,y);
-  await expect.poll(() => xAt(b,id)).toBeGreaterThan(0);
-  const first = await xAt(b,id);
-  await page.mouse.move(x+36,y);
-  await expect.poll(() => xAt(b,id)).toBeGreaterThan(first!);
-  expect(await b.evaluate(() => Boolean((window as Probe).scene.dragBatch))).toBe(false);
-  // Hold the receiving idle pass so the test does not depend on CPU speed.
+  // Hold the receiving idle pass before dragging so CI CPU speed never stalls drag sync.
   await b.evaluate(() => {
     const w = window as Probe;
     const original = window.requestIdleCallback;
     const cancel = window.cancelIdleCallback;
     const pending = new Map<number, IdleRequestCallback>();
     let count = 0;
-    window.requestIdleCallback = fn => { pending.set(++count,fn); return count; };
+    window.requestIdleCallback = fn => { pending.set(++count, fn); return count; };
     window.cancelIdleCallback = key => { pending.delete(key); };
     w.saved = {
       count: () => count,
@@ -1868,8 +1858,19 @@ test('26. release and undo update a single layer without waiting for the 3000-la
       }
     };
   });
-  await page.mouse.up();
+  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+25,y);
+  await expect.poll(() => xAt(b,id)).toBeGreaterThan(0);
+  const first = await xAt(b,id);
+  await page.mouse.move(x+36,y);
+  await expect.poll(() => xAt(b,id)).toBeGreaterThan(first!);
+  expect(await b.evaluate(() => Boolean((window as Probe).scene.dragBatch))).toBe(false);
   const count = () => b.evaluate(() => ((window as Probe).saved as {count(): number}).count());
+  const beforeReleaseCount = await count();
+  await page.mouse.up();
   const committed = () => b.evaluate(id => (window as Probe).scene.decorationsById.get(id)?.x, id);
   await expect.poll(committed).toBeGreaterThan(0);
   await expect.poll(() => b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size)).toBe(0);
@@ -1877,7 +1878,7 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   await page.keyboard.press('Control+z');
   await expect.poll(committed).toBe(0);
   await expect.poll(() => xAt(b,id)).toBe(0);
-  expect(await count()).toBe(0);
+  expect(await count()).toBe(beforeReleaseCount);
   await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
 });
 
