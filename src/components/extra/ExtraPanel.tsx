@@ -210,6 +210,7 @@ export function ExtraPanel({
               {t('extra.entry.back')}
             </button>
             <BlackAreaFillPanel
+              insertDraftSettings={insertDraftSettings}
               decoOptions={decoOptions}
               role={role}
               mode={blackAreaFillMode}

@@ -47,6 +47,7 @@ export interface BlackAreaFillProgress {
   phase1Saturated: boolean;
   bestLayerCount: number;
   coveredRatio: number;
+  visibleGaps: number;
   targetCoverage: number;
   outsideSpillPixels: number;
   nonBlackLeakPixels: number;
@@ -62,6 +63,7 @@ export interface BlackAreaFillResult {
   /** Ordered top-to-bottom (`decorations[0]` is topmost layer). */
   decorations: DecorationLayer[];
   coveredRatio: number;
+  visibleGaps: number;
   targetPixels: number;
   coveredPixels: number;
   outsideSpillPixels: number;

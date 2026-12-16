@@ -1,6 +1,9 @@
+import { searchRims, selectRims } from './rimSearch';
+import { visibleGaps } from './visibleGaps';
 import { PIXEL_NON_BLACK, type BlackFillMaterial } from '../blackAreaFillMaterials';
 import {
   buildOuterShellCandidates,
+  computeUniqueContributions,
   findBestEdgeCornerPlacement,
   findExhaustiveCellPlacement,
   findSafeBootstrapPlacement
@@ -8,6 +11,8 @@ import {
 import {
   applyWinnerToGrid,
   buildPreviewFrame,
+  buildSafeMaskPrefix,
+  verifyStackLegalityFrom,
   evaluatePlacementWithMasks
 } from './evaluationAndRaster';
 import {
@@ -25,6 +30,7 @@ import {
 } from './types';
 import {
   findBestWavefrontPlacement,
+  refineCandidateWithMasks,
   type WavefrontSearchOptions
 } from './wavefrontSearch';
 import type { BlackAreaFillPhase, BlackAreaFillStrategyId } from '../../../types/blackAreaFill';
@@ -34,6 +40,7 @@ export interface BlackAreaFillRunContext {
   startMs: number;
   strategy: BlackAreaFillStrategyId;
   targetCoverage: number;
+  preferredLayerCount: number;
   effectivePositionRange: number;
   shouldYield: boolean;
   maxOptimizeRounds: number;
@@ -62,6 +69,7 @@ export function createEmptyFillResult(ctx: BlackAreaFillRunContext, cancelled = 
     strategy: ctx.strategy,
     decorations: [],
     coveredRatio: 0,
+    visibleGaps: 0,
     targetPixels: 0,
     coveredPixels: 0,
     outsideSpillPixels: 0,
@@ -97,6 +105,7 @@ export function emitFillProgress(
     bestLayerCount: bestStack.length,
     coveredRatio: ctx.grid.targetPixels > 0 ? coveredPixels / ctx.grid.targetPixels : 0,
     targetCoverage: ctx.targetCoverage,
+    visibleGaps: visibleGaps(ctx.grid, composite).length,
     outsideSpillPixels: 0,
     nonBlackLeakPixels: 0,
     elapsedMs: Math.round(now - ctx.startMs),
@@ -153,11 +162,46 @@ function rebuildShellScoreMask(
   }
 }
 
+// Check one redundant layer or expand a neighbour without introducing new
+// holes. Rebuild all mutable masks on success, including sub-cell opacity.
+function improveInPlace(ctx: BlackAreaFillRunContext, placed: PlacedCandidate[], overlay: Uint8Array): number {
+  const { grid, effectivePositionRange: range } = ctx;
+  const { counts } = computeUniqueContributions(placed, grid);
+  const trial = placed.slice();
+  const redundant = counts.lastIndexOf(0);
+  let start = redundant;
+  if (redundant >= 0) {
+    trial.splice(redundant, 1);
+  } else {
+    start = placed.length - 1;
+    const entry = placed[start];
+    const safe = new Uint8Array(overlay.length);
+    buildSafeMaskPrefix(placed, start, grid, safe);
+    const expanded = refineCandidateWithMasks({ ...entry, newBlack: 0 }, grid, safe, grid.maskUncovered, range);
+    if (expanded.newBlack < 1) return 0;
+    trial[start] = expanded;
+  }
+  const audit = verifyStackLegalityFrom(trial, start, grid, range);
+  if (!audit.legal) return 0;
+  let added = 0;
+  for (let i = 0; i < overlay.length; i++) {
+    if (overlay[i] && !audit.composite[i]) return 0;
+    if (!overlay[i] && audit.composite[i]) added++;
+  }
+  if (!added && trial.length === placed.length) return 0;
+  placed.splice(0, placed.length, ...trial);
+  buildSafeMaskPrefix(placed, placed.length, grid, grid.maskSafe, grid.blackTransmittance, grid.subSafeTrans);
+  grid.safePixels = grid.maskSafe.reduce((sum, bit) => sum + bit, 0);
+  for (let i = 0; i < overlay.length; i++) {
+    grid.maskUncovered[i] = grid.maskTarget[i] && !audit.composite[i] ? 1 : 0;
+  }
+  overlay.set(audit.composite);
+  return added;
+}
+
 export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
   aborted: boolean;
   placed: PlacedCandidate[];
-  uncoveredRemaining: number;
-  coveredOverlay: Uint8Array;
 }> {
   const { grid, strategy, materials, cornerMaterials, effectivePositionRange, dominantEdgeAngles } = ctx;
   const placed: PlacedCandidate[] = [];
@@ -197,18 +241,32 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
     }
   };
 
+  const perimeter = ctx.targetPoly.reduce((sum, p, i, poly) => {
+    const q = poly[(i + 1) % poly.length];
+    return sum + Math.hypot(q.x - p.x, q.y - p.y);
+  }, 0);
+  // Only trade away a thin outer fringe, never an interior hole. The allowance
+  // is a quarter of a stage unit along the contour, bounded on small shapes.
+  const fringeAllowance = Math.min(grid.targetPixels * 0.06, perimeter * 0.25 / grid.step ** 2);
+  const minBudgetGain = Math.max(2, grid.targetPixels * 0.06 / ctx.preferredLayerCount);
+  const rims = selectRims(materials);
   const edgeSwitchRatio = strategy === 'edge-flush' ? 0.90 : 0.94;
 
   for (let layer = 0; layer < INTERNAL_MAX_LAYERS; layer += 1) {
     if (ctx.isAborted()) {
-      return { aborted: true, placed, uncoveredRemaining, coveredOverlay };
+      return { aborted: true, placed };
     }
     if (ctx.isStopAndApply() || ctx.isSkipToOptimize()) {
       break;
     }
 
+    if (layer > 0 && layer % 8 === 0) {
+      uncoveredRemaining -= improveInPlace(ctx, placed, coveredOverlay);
+    }
     const coveredRatioSoFar = 1 - uncoveredRemaining / grid.targetPixels;
-    if (uncoveredRemaining <= 0 || coveredRatioSoFar >= ctx.targetCoverage) {
+    const gaps = visibleGaps(grid, coveredOverlay);
+    const budgetReached = ctx.targetCoverage < 1 && placed.length >= ctx.preferredLayerCount;
+    if (uncoveredRemaining <= 0 || (coveredRatioSoFar >= ctx.targetCoverage && (ctx.targetCoverage < 0.99 || !gaps.length))) {
       break;
     }
 
@@ -228,7 +286,7 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
           true,
           grid.blackTransmittance
         );
-        if (score > 0) {
+        if (score >= 1) {
           pendingShell.splice(sIdx, 1);
           placed.push({ ...cand, newBlack: score });
           const gain = applyWinnerToGrid(cand.material, cand.pose, grid);
@@ -256,7 +314,9 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
       const runOpts: WavefrontSearchOptions = shellScoreMask && pendingShell.length > 0
         ? { ...strategySearchOpts, scoreMask: shellScoreMask }
         : strategySearchOpts;
-      winner = findBestWavefrontPlacement(grid, materials, effectivePositionRange, tailMode, undefined, runOpts);
+      if (!tailMode) {
+        winner = findBestWavefrontPlacement(grid, materials, effectivePositionRange, false, undefined, runOpts);
+      }
       if (!winner && !tailMode) {
         winner = findBestWavefrontPlacement(grid, materials, effectivePositionRange, true, undefined, runOpts);
       }
@@ -271,6 +331,10 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
         if (boot && (!winner || boot.newBlack > winner.newBlack)) {
           winner = boot;
         }
+      }
+      winner = searchRims(grid, rims, effectivePositionRange, gaps, coveredRatioSoFar > 0.45, dominantEdgeAngles, winner);
+      if (tailMode && (!winner || winner.newBlack < 2)) {
+        winner = findBestWavefrontPlacement(grid, materials, effectivePositionRange, true, undefined, runOpts) ?? winner;
       }
       if (!winner && coveredRatioSoFar < edgeSwitchRatio) {
         winner = findSafeBootstrapPlacement(grid, materials, effectivePositionRange);
@@ -293,7 +357,7 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
 
     if (stage === 'edge' && !winner) {
       winner = findBestEdgeCornerPlacement(grid, cornerMaterials, effectivePositionRange);
-      if (!winner || winner.newBlack < 256) {
+      if (!winner || winner.newBlack < 1) {
         stage = 'exhaustive';
         winner = null;
         consecutiveNoSolidGain = 0;
@@ -318,6 +382,9 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
       }
       break;
     }
+
+    if (budgetReached && !gaps.length && uncoveredRemaining <= fringeAllowance &&
+        winner.newBlack < minBudgetGain) break;
 
     placed.push(winner);
     const newlyCovered = applyWinnerToGrid(winner.material, winner.pose, grid);
@@ -379,5 +446,5 @@ export async function runCoverPhase(ctx: BlackAreaFillRunContext): Promise<{
     }
   }
 
-  return { aborted: false, placed, uncoveredRemaining, coveredOverlay };
+  return { aborted: false, placed };
 }

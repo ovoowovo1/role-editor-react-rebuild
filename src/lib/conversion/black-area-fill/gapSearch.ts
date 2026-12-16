@@ -129,7 +129,7 @@ export function findExhaustiveCellPlacement(
   let bestFringeSeed: PlacedCandidate | null = null;
   const insertSeed = (cand: PlacedCandidate) => {
     if (cand.newBlack <= 0) return;
-    if (cand.newBlack >= 256) {
+    if (cand.newBlack >= 1) {
       insertTopCandidateSeed(topSolidSeeds, cand, 3);
     } else if (!bestFringeSeed || cand.newBlack > bestFringeSeed.newBlack) {
       bestFringeSeed = cand;
@@ -197,7 +197,7 @@ export function findExhaustiveCellPlacement(
               if (scoreW > 0) {
                 cellProducedSeed = true;
                 insertSeed({ material, pose: poseW, newBlack: scoreW });
-                if (scoreW >= 256) continue;
+                if (scoreW >= 1) continue;
               }
 
               const poseC = makeBlackCenteredPose(
@@ -232,7 +232,7 @@ export function findExhaustiveCellPlacement(
       }
     }
     cellsScanned += 1;
-    if (topSolidSeeds.length > 0 && topSolidSeeds[0].newBlack >= 256 * 4) break;
+    if (topSolidSeeds.length > 0 && topSolidSeeds[0].newBlack >= 4) break;
     if (topSolidSeeds.length > 0) {
       solidCellsChecked += 1;
       if (solidCellsChecked >= 3) break;
@@ -349,7 +349,8 @@ export function computeUniqueContributions(
 export function buildGapMaskForRemoval(
   placed: readonly PlacedCandidate[],
   removedIndices: ReadonlySet<number>,
-  grid: FillGrid
+  grid: FillGrid,
+  previousCoverage?: Uint8Array
 ): { gapMask: Uint8Array; gapCount: number; gapAabb: WorldAabb; centroidX: number; centroidY: number } {
   const total = grid.width * grid.height;
   const covered = new Uint8Array(total);
@@ -379,7 +380,7 @@ export function buildGapMaskForRemoval(
     const row = gy * gw;
     for (let gx = 0; gx < gw; gx += 1) {
       const idx = row + gx;
-      if (maskTarget[idx] === 1 && covered[idx] === 0 && trans[idx] > SOLID_TRANSMITTANCE_THRESHOLD) {
+      if (maskTarget[idx] === 1 && (!previousCoverage || previousCoverage[idx]) && covered[idx] === 0 && trans[idx] > SOLID_TRANSMITTANCE_THRESHOLD) {
         gapMask[idx] = 1;
         gapCount += 1;
         const wx = grid.originX + (gx + 0.5) * step;

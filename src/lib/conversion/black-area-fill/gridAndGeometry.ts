@@ -45,6 +45,7 @@ export function isValidPose(pose: PlacementPose, positionRange: number): boolean
     !Number.isFinite(pose.x) ||
     !Number.isFinite(pose.y) ||
     !Number.isFinite(pose.rotationRad) ||
+    !Number.isFinite(absX) || !Number.isFinite(absY) ||
     absX < MIN_SOLVER_SCALE ||
     absX > MAX_SOLVER_SCALE ||
     absY < MIN_SOLVER_SCALE ||
@@ -281,8 +282,8 @@ export function buildFillGrid(
 }
 
 export function compareBlackAreaFillCandidates(
-  a: { coveredRatio: number; bestLayerCount: number },
-  b: { coveredRatio: number; bestLayerCount: number },
+  a: { coveredRatio: number; bestLayerCount: number; visibleGaps?: number },
+  b: { coveredRatio: number; bestLayerCount: number; visibleGaps?: number },
   targetCoverage: number
 ): number {
   const aHas = a.bestLayerCount > 0;
@@ -295,6 +296,10 @@ export function compareBlackAreaFillCandidates(
   const bReached = requireExactFull ? b.coveredRatio >= 1 - 1e-6 : b.coveredRatio >= targetCoverage - 0.0005;
   if (aReached !== bReached) return aReached ? -1 : 1;
 
+  if (!requireExactFull && (aReached || Math.abs(a.coveredRatio - b.coveredRatio) <= 0.002)) {
+    const gapDiff = (a.visibleGaps ?? 0) - (b.visibleGaps ?? 0);
+    if (gapDiff) return gapDiff;
+  }
   const tieBand = requireExactFull ? 0 : 0.002;
   if ((aReached && bReached) || Math.abs(a.coveredRatio - b.coveredRatio) <= tieBand) {
     if (a.bestLayerCount !== b.bestLayerCount) {

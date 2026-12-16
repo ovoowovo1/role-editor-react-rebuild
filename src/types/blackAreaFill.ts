@@ -51,6 +51,7 @@ export interface BlackAreaFillStrategySnapshot {
   phase1Saturated: boolean;
   bestLayerCount: number;
   coveredRatio: number;
+  visibleGaps: number;
   targetCoverage: number;
   outsideSpillPixels: number;
   nonBlackLeakPixels: number;
@@ -77,6 +78,8 @@ export interface BlackAreaFillOptions {
   blackThreshold: number;
   /** Target coverage fraction in [0.90, 1.0] to reach before Phase 2 reduction (default 0.99). */
   targetCoverage: number;
+  /** Soft budget for visually complete fills; ignored when targeting exact 100%. */
+  preferredLayerCount?: number;
   positionRange?: number;
 }
 
@@ -86,7 +89,8 @@ export const EMPTY_BLACK_AREA_FILL_DRAFT: BlackAreaFillDraft = {
   activeZone: 'target'
 };
 
-export const DEFAULT_BLACK_AREA_FILL_OPTIONS: BlackAreaFillOptions = {
+export const DEFAULT_BLACK_AREA_FILL_OPTIONS = {
   blackThreshold: 32,
-  targetCoverage: 1.0
-};
+  preferredLayerCount: 40,
+  targetCoverage: 0.99
+} satisfies BlackAreaFillOptions;

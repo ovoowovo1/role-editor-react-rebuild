@@ -1,141 +1,27 @@
-import type {
-  BlackAreaFillDraft,
-  BlackAreaFillOptions,
-  BlackAreaFillStrategyId
-} from '../types/blackAreaFill';
-import type { PartOption } from '../types/role';
-import type { DecodedAtlasRgba } from '../lib/conversion/blackAreaFillMaterials';
-import {
-  generateBlackAreaFillDecos,
-  type BlackAreaFillProgress,
-  type BlackAreaFillResult
-} from '../lib/conversion/blackAreaFillToDeco';
+import { solveBlackFill } from '../lib/conversion/black-fill-v2/solver';
+import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from '../lib/conversion/black-fill-v2/types';
 
-export interface BlackAreaFillWorkerStartMessage {
-  type: 'start';
-  id: string;
-  draft: BlackAreaFillDraft;
-  decoOptions: PartOption[];
-  atlas: DecodedAtlasRgba;
-  options: BlackAreaFillOptions & {
-    strategy?: BlackAreaFillStrategyId;
-    maxOptimizeRounds?: number;
-    maxOptimizeMs?: number;
-  };
-}
-
-export interface BlackAreaFillWorkerControlMessage {
-  type: 'skipToOptimize' | 'stopAndApply' | 'cancel';
-  id: string;
-}
-
-export type BlackAreaFillWorkerRequest =
-  | BlackAreaFillWorkerStartMessage
-  | BlackAreaFillWorkerControlMessage;
-
-export type BlackAreaFillWorkerResponse =
-  | { type: 'progress'; id: string; progress: BlackAreaFillProgress }
-  | { type: 'done'; id: string; result: BlackAreaFillResult }
-  | { type: 'error'; id: string; message: string };
-
-interface ActiveRunControl {
-  controller: AbortController;
-  stopAndApply: boolean;
-  skipToOptimize: boolean;
-}
+export type FillResponse =
+  | { type: 'progress'; progress: BlackFillV2Progress }
+  | { type: 'done'; result: BlackFillV2Result | null }
+  | { type: 'error'; message: string };
 
 const scope = globalThis as unknown as {
-  addEventListener(
-    type: 'message',
-    listener: (event: MessageEvent<BlackAreaFillWorkerRequest>) => void
-  ): void;
-  postMessage(message: BlackAreaFillWorkerResponse, transfer?: Transferable[]): void;
+  onmessage: (event: MessageEvent<FillRequest>) => void;
+  postMessage(message: FillResponse, transfer?: Transferable[]): void;
 };
 
-const activeRuns = new Map<string, ActiveRunControl>();
-
-scope.addEventListener('message', (event) => {
-  const message = event.data;
-  if (!message?.id) return;
-
-  if (message.type === 'cancel') {
-    const run = activeRuns.get(message.id);
-    if (run) {
-      run.stopAndApply = false;
-      run.controller.abort();
+// One disposable worker per search. The UI holds the last validated result,
+// so applying or cancelling does not have to wait for an in-flight raster pass.
+scope.onmessage = ({ data }) => {
+  let previous: BlackFillV2Result | null = null;
+  void solveBlackFill(data, {
+    onProgress(progress) {
+      const best = progress.best === previous ? null : progress.best;
+      previous = progress.best;
+      const transfer = progress.diagnostic ? [progress.diagnostic.cells.buffer] : [];
+      scope.postMessage({ type: 'progress', progress: { ...progress, best } }, transfer);
     }
-    return;
-  }
-
-  if (message.type === 'stopAndApply') {
-    const run = activeRuns.get(message.id);
-    if (run) {
-      run.stopAndApply = true;
-    }
-    return;
-  }
-
-  if (message.type === 'skipToOptimize') {
-    const run = activeRuns.get(message.id);
-    if (run) {
-      run.skipToOptimize = true;
-    }
-    return;
-  }
-
-  if (message.type !== 'start') return;
-
-  const control: ActiveRunControl = {
-    controller: new AbortController(),
-    stopAndApply: false,
-    skipToOptimize: false
-  };
-  activeRuns.set(message.id, control);
-
-  void generateBlackAreaFillDecos(message.draft, message.decoOptions, message.atlas, {
-    ...message.options,
-    signal: control.controller.signal,
-    shouldStopAndApply: () => control.stopAndApply,
-    shouldSkipToOptimize: () => control.skipToOptimize,
-    asyncYield: true,
-    onProgress: (progress) => {
-      if (progress.preview) {
-        const cellsCopy = new Uint8Array(progress.preview.cells);
-        const payload: BlackAreaFillProgress = {
-          ...progress,
-          preview: {
-            width: progress.preview.width,
-            height: progress.preview.height,
-            cells: cellsCopy
-          }
-        };
-        scope.postMessage({ type: 'progress', id: message.id, progress: payload }, [cellsCopy.buffer]);
-      } else {
-        scope.postMessage({ type: 'progress', id: message.id, progress });
-      }
-    }
-  })
-    .then((result) => {
-      if (result.preview) {
-        const cellsCopy = new Uint8Array(result.preview.cells);
-        const payload: BlackAreaFillResult = {
-          ...result,
-          preview: {
-            width: result.preview.width,
-            height: result.preview.height,
-            cells: cellsCopy
-          }
-        };
-        scope.postMessage({ type: 'done', id: message.id, result: payload }, [cellsCopy.buffer]);
-      } else {
-        scope.postMessage({ type: 'done', id: message.id, result });
-      }
-    })
-    .catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      scope.postMessage({ type: 'error', id: message.id, message: msg });
-    })
-    .finally(() => {
-      activeRuns.delete(message.id);
-    });
-});
+  }).then(result => scope.postMessage({ type: 'done', result }))
+    .catch(error => scope.postMessage({ type: 'error', message: String(error) }));
+};

@@ -1,7 +1,9 @@
+import { visibleGaps } from './black-area-fill/visibleGaps';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
-import type {
-  BlackAreaFillDraft,
-  BlackAreaFillStrategyId
+import {
+  DEFAULT_BLACK_AREA_FILL_OPTIONS,
+  type BlackAreaFillDraft,
+  type BlackAreaFillStrategyId
 } from '../../types/blackAreaFill';
 import type { DecorationLayer, PartOption } from '../../types/role';
 import { clamp, createId, round } from '../math';
@@ -79,7 +81,7 @@ function selectStrategyMaterials(
     .slice(0, 4);
   const seenIds = new Set<string>();
   const selected: BlackFillMaterial[] = [];
-  for (const item of [...byRatio, ...byBlock]) {
+  for (const item of [...fullMaterials.slice(0, 2), ...byRatio, ...byBlock]) {
     if (seenIds.has(item.option.id)) continue;
     seenIds.add(item.option.id);
     selected.push(item);
@@ -98,7 +100,7 @@ export async function generateBlackAreaFillDecos(
   const strategy: BlackAreaFillStrategyId = options.strategy ?? 'edge-flush';
   const warnings: BlackAreaFillWarning[] = [];
   const targetCoverage = clamp(
-    Number.isFinite(options.targetCoverage) ? options.targetCoverage : 1.0,
+    Number.isFinite(options.targetCoverage) ? options.targetCoverage : DEFAULT_BLACK_AREA_FILL_OPTIONS.targetCoverage,
     0.5,
     1.0
   );
@@ -111,6 +113,7 @@ export async function generateBlackAreaFillDecos(
     strategy,
     decorations: [],
     coveredRatio: 0,
+    visibleGaps: 0,
     targetPixels: 0,
     coveredPixels: 0,
     outsideSpillPixels: 0,
@@ -162,6 +165,9 @@ export async function generateBlackAreaFillDecos(
     strategy,
     targetCoverage,
     effectivePositionRange,
+    preferredLayerCount: options.preferredLayerCount !== undefined && Number.isFinite(options.preferredLayerCount)
+      ? Math.max(1, Math.round(options.preferredLayerCount))
+      : DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount,
     shouldYield: options.asyncYield !== false,
     maxOptimizeRounds: options.maxOptimizeRounds ?? Infinity,
     optDeadlineMs: Infinity,
@@ -193,18 +199,11 @@ export async function generateBlackAreaFillDecos(
   }
 
   const initialAudit = verifyStackLegalityFrom(coverResult.placed, 0, grid, effectivePositionRange);
-  const best: BestSolutionState = {
-    stack: coverResult.placed.slice(),
-    audit: initialAudit.legal
-      ? initialAudit
-      : {
-          legal: true,
-          coveredPixels: grid.targetPixels - coverResult.uncoveredRemaining,
-          outsideSpillPixels: 0,
-          nonBlackLeakPixels: 0,
-          composite: coverResult.coveredOverlay.slice()
-        }
-  };
+  if (!initialAudit.legal) {
+    warnings.push({ key: 'extra.blackAreaFill.warning.invalidStack' });
+    return createEmptyFillResult(ctx, false);
+  }
+  const best: BestSolutionState = { stack: coverResult.placed.slice(), audit: initialAudit };
   ctx.phase1LayerCount = best.stack.length;
 
   const targetCoveredPixels = Math.min(
@@ -228,10 +227,10 @@ export async function generateBlackAreaFillDecos(
   }
 
   const coveredRatio = grid.targetPixels > 0 ? best.audit.coveredPixels / grid.targetPixels : 0;
-  if (best.stack.length > 0 && coveredRatio < targetCoverage - 0.005) {
+  if (best.stack.length > 0 && best.audit.coveredPixels < Math.ceil(targetCoverage * grid.targetPixels)) {
     warnings.push({
       key: 'extra.blackAreaFill.warning.partialCoverage',
-      params: { coverage: Math.round(coveredRatio * 100) }
+      params: { coverage: Math.floor(coveredRatio * 1000) / 10 }
     });
   }
 
@@ -239,6 +238,7 @@ export async function generateBlackAreaFillDecos(
     strategy,
     decorations: toDecorationLayers(best.stack),
     coveredRatio,
+    visibleGaps: visibleGaps(grid, best.audit.composite).length,
     targetPixels: grid.targetPixels,
     coveredPixels: best.audit.coveredPixels,
     outsideSpillPixels: best.audit.outsideSpillPixels,

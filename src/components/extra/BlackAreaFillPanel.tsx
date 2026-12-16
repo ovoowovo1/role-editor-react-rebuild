@@ -1,12 +1,12 @@
+import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
+import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { t } from '../../i18n';
 import {
-  BLACK_AREA_FILL_STRATEGIES,
   DEFAULT_BLACK_AREA_FILL_OPTIONS,
   type BlackAreaFillDraft,
   type BlackAreaFillStagePreview,
-  type BlackAreaFillStrategyId,
-  type BlackAreaFillStrategySnapshot,
   type BlackAreaFillZone
 } from '../../types/blackAreaFill';
 import type {
@@ -16,15 +16,12 @@ import type {
   PinOutlineInteractionMode
 } from '../../types/pinOutline';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
-import { loadDecorationsAtlasRgba } from '../../lib/conversion/blackAreaFillMaterials';
+import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
 import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
-import type { BlackAreaFillResult } from '../../lib/conversion/blackAreaFillToDeco';
-import {
-  startBlackAreaFillPortfolioSession,
-  type BlackAreaFillPortfolioHandle
-} from '../../lib/conversion/blackAreaFillWorkerClient';
+import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
+import { startBlackFillV2, type FillSession } from '../../lib/conversion/blackAreaFillWorkerClient';
 import { clamp } from '../../lib/math';
-import { BlackAreaFillPreviewGrid } from './BlackAreaFillPreviewGrid';
+import { BlackAreaFillPreview, FillStats } from './BlackAreaFillPreviewGrid';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
 import {
@@ -37,6 +34,7 @@ import {
 export interface BlackAreaFillPanelProps {
   decoOptions: PartOption[];
   role: RoleDocument;
+  insertDraftSettings: InsertDraftSettings;
   mode: PinOutlineInteractionMode;
   draft: BlackAreaFillDraft;
   lastGroupId: string | null;
@@ -61,6 +59,7 @@ const EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve'];
 export function BlackAreaFillPanel({
   decoOptions,
   role,
+  insertDraftSettings,
   mode,
   draft,
   lastGroupId,
@@ -80,51 +79,33 @@ export function BlackAreaFillPanel({
   const [targetCoveragePercent, setTargetCoveragePercent] = useState(
     Math.round(DEFAULT_BLACK_AREA_FILL_OPTIONS.targetCoverage * 100)
   );
+  const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
   const [groupName, setGroupName] = useState(() => t('extra.blackAreaFill.defaultGroupName'));
   const [running, setRunning] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [snapshots, setSnapshots] = useState<Record<BlackAreaFillStrategyId, BlackAreaFillStrategySnapshot> | null>(null);
-  const [championId, setChampionId] = useState<BlackAreaFillStrategyId | null>(null);
-  const [lockedStrategy, setLockedStrategy] = useState<BlackAreaFillStrategyId | null>(null);
-  const [lastResult, setLastResult] = useState<BlackAreaFillResult | null>(null);
+  const [progress, setProgress] = useState<BlackFillV2Progress | null>(null);
+  const [lastResult, setLastResult] = useState<BlackFillV2Result | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const portfolioRef = useRef<BlackAreaFillPortfolioHandle | null>(null);
+  const session = useRef<FillSession | null>(null);
+  const generation = useRef(0);
   const replaceExistingRef = useRef(false);
   const onPreviewChangeRef = useRef(onPreviewChange);
   onPreviewChangeRef.current = onPreviewChange;
 
-  const activeStrategyId: BlackAreaFillStrategyId =
-    lockedStrategy ?? championId ?? 'edge-flush';
-  const activeSnapshot = snapshots ? snapshots[activeStrategyId] : null;
-  const activeDecorations = activeSnapshot?.decorations ?? [];
-  const activeBestCount = running
-    ? (activeSnapshot?.bestLayerCount ?? 0)
-    : (lastResult?.decorations.length ?? 0);
-  const anyInCoverPhase = Boolean(
-    running &&
-    snapshots &&
-    BLACK_AREA_FILL_STRATEGIES.some((id) => snapshots[id].phase === 'cover' && !snapshots[id].done)
-  );
-
-  useEffect(() => {
-    return () => {
-      portfolioRef.current?.cancelAll();
-      portfolioRef.current = null;
-      onPreviewChangeRef.current?.(null);
-    };
+  const activeDecorations = progress?.best?.decorations;
+  const activeBestCount = activeDecorations?.length ?? 0;
+  useEffect(() => () => {
+    generation.current++;
+    session.current?.cancel();
+    session.current = null;
+    onPreviewChangeRef.current?.(null);
   }, []);
 
   useEffect(() => {
-    if (!running || !syncStagePreview || activeDecorations.length === 0) {
-      onPreviewChangeRef.current?.(null);
-      return;
-    }
-    onPreviewChangeRef.current?.({
+    onPreviewChangeRef.current?.(running && syncStagePreview && activeDecorations?.length ? {
       decorations: activeDecorations,
       hideGroupId: replaceExistingRef.current ? lastGroupId : null
-    });
+    } : null);
   }, [activeDecorations, lastGroupId, running, syncStagePreview]);
 
   const activeZone = draft.activeZone;
@@ -160,98 +141,74 @@ export function BlackAreaFillPanel({
     updateActiveEdge
   } = usePinEdgeSelection(activeDraft, patchActiveZoneDraft);
 
-  const handleSkipToOptimize = () => {
-    portfolioRef.current?.skipToOptimize();
-  };
-
-  const handleStopAndApply = async () => {
-    const handle = portfolioRef.current;
-    if (!handle || applying) return;
-    setApplying(true);
-    try {
-      const result = await handle.stopAndApply(activeStrategyId);
-      portfolioRef.current = null;
-      setRunning(false);
-      onPreviewChangeRef.current?.(null);
-
-      if (result.cancelled) {
-        onStatus(t('status.blackAreaFillCancelled'));
-        return;
-      }
-
-      setLastResult(result);
-      if (!result.decorations.length) {
-        onStatus(t('status.blackAreaFillEmpty'));
-        return;
-      }
-
-      const name = groupName.trim() || t('extra.blackAreaFill.defaultGroupName');
-      const { count, groupId } = onReplaceGroupBatch(
-        replaceExistingRef.current ? lastGroupId : null,
-        result.decorations,
-        name
-      );
-      if (groupId) onLastGroupIdChange(groupId);
-      onStatus(
-        t('status.blackAreaFillGenerated', {
-          count,
-          coverage: Math.round(result.coveredRatio * 100)
-        })
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setError(message);
-      onStatus(t('status.blackAreaFillFailed', { message }));
-    } finally {
-      portfolioRef.current = null;
-      setApplying(false);
-      setRunning(false);
-      onPreviewChangeRef.current?.(null);
-    }
+  const finish = () => {
+    generation.current++;
+    session.current?.cancel();
+    session.current = null;
+    setRunning(false);
+    setProgress(null);
+    onPreviewChangeRef.current?.(null);
   };
 
   const handleCancel = () => {
-    portfolioRef.current?.cancelAll();
-    portfolioRef.current = null;
-    setRunning(false);
-    setApplying(false);
-    onPreviewChangeRef.current?.(null);
+    finish();
     onStatus(t('status.blackAreaFillCancelled'));
+  };
+
+  const fail = (message: string | null) => {
+    finish();
+    const text = message ? t('status.blackAreaFillFailed', { message }) : t('status.blackAreaFillEmpty');
+    setError(text);
+    onStatus(text);
+  };
+
+  const handleStopAndApply = () => {
+    const result = session.current?.stopAndApply();
+    if (!result) return;
+    finish();
+    try {
+      const { count, groupId } = onReplaceGroupBatch(
+        replaceExistingRef.current ? lastGroupId : null,
+        result.decorations,
+        groupName.trim() || t('extra.blackAreaFill.defaultGroupName')
+      );
+      if (groupId) onLastGroupIdChange(groupId);
+      setLastResult(result);
+      onStatus(t('status.blackAreaFillGenerated', { count, coverage: Math.floor(result.coveredRatio * 1000) / 10 }));
+    } catch (err) {
+      fail(String(err));
+    }
   };
 
   const runGenerate = async (replaceExisting: boolean) => {
     if (!canGenerate) return;
-    const targetCoverage = clamp(targetCoveragePercent / 100, 0.9, 1.0);
+    const id = ++generation.current;
     replaceExistingRef.current = replaceExisting;
     setRunning(true);
-    setApplying(false);
+    setLastResult(null);
+    setProgress(null);
     setError(null);
-    setLockedStrategy(null);
-
     try {
       const atlas = await loadDecorationsAtlasRgba();
-      const handle = startBlackAreaFillPortfolioSession(draft, decoOptions, atlas, {
-        blackThreshold,
-        targetCoverage,
-        positionRange: role.positionRange,
-        onUpdate: (update) => {
-          setSnapshots(update.snapshots);
-          setChampionId(update.championId);
-        }
+      if (id !== generation.current) return;
+      session.current = startBlackFillV2({
+        draft, parts: decoOptions, atlas,
+        underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
+        options: { blackThreshold, targetCoverage: targetCoveragePercent / 100, preferredLayerCount,
+          positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE }
+      }, update => {
+        if (id === generation.current) setProgress(update);
+      }, message => {
+        if (id === generation.current) fail(message);
       });
-      portfolioRef.current = handle;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      setError(message);
-      setRunning(false);
-      onStatus(t('status.blackAreaFillFailed', { message }));
+      if (id === generation.current) fail(String(err));
     }
   };
 
-  const warningMessages = useMemo(
-    () => (lastResult?.warnings ?? []).map((w) => t(w.key as never, w.params)),
-    [lastResult]
-  );
+  const warningMessages = lastResult && lastResult.coveredRatio < targetCoveragePercent / 100
+    ? [t('extra.blackAreaFill.warning.partialCoverage', { coverage: Math.floor(lastResult.coveredRatio * 1000) / 10 })]
+    : [];
 
   return (
     <div className="pin-outline-panel" data-testid="black-area-fill-panel">
@@ -421,6 +378,24 @@ export function BlackAreaFillPanel({
           />
         </label>
 
+        <label className="extra-field" htmlFor={`${idPrefix}-preferred-layers`}>
+          <span>{t('extra.blackAreaFill.preferredLayerCount')}: {preferredLayerCount}</span>
+          <input
+            id={`${idPrefix}-preferred-layers`}
+            type="range"
+            data-testid="black-fill-preferred-layers"
+            min={10}
+            max={120}
+            step={5}
+            disabled={running || targetCoveragePercent === 100}
+            value={preferredLayerCount}
+            onChange={(event) => setPreferredLayerCount(Number(event.target.value))}
+          />
+          <small>{targetCoveragePercent === 100
+            ? t('extra.blackAreaFill.exactHint')
+            : t('extra.blackAreaFill.budgetHint')}</small>
+        </label>
+
         <label
           style={{
             display: 'flex',
@@ -459,34 +434,19 @@ export function BlackAreaFillPanel({
         <div className="extra-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
           {running ? (
             <>
-              {anyInCoverPhase ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  data-testid="black-fill-skip-optimize"
-                  disabled={applying || activeBestCount <= 0}
-                  onClick={handleSkipToOptimize}
-                >
-                  {t('extra.blackAreaFill.skipToOptimize')}
-                </button>
-              ) : null}
               <button
                 type="button"
                 className="primary-button"
                 data-testid="black-fill-stop-apply"
-                disabled={applying || activeBestCount <= 0}
-                onClick={() => void handleStopAndApply()}
+                disabled={activeBestCount <= 0}
+                onClick={handleStopAndApply}
               >
-                {t('extra.blackAreaFill.stopAndApplyStrategy', {
-                  strategy: t(`extra.blackAreaFill.strategy.${activeStrategyId}` as never),
-                  count: formatNumber(activeBestCount)
-                })}
+                {t('extra.blackAreaFill.stopAndApply', { count: formatNumber(activeBestCount) })}
               </button>
               <button
                 type="button"
                 className="secondary-button"
                 data-testid="black-fill-cancel"
-                disabled={applying}
                 onClick={handleCancel}
               >
                 {t('extra.blackAreaFill.cancel')}
@@ -525,42 +485,12 @@ export function BlackAreaFillPanel({
           )}
         </div>
 
-        {lastResult && !running ? (
-          <div className="extra-stats" data-testid="black-fill-stats" style={{ marginTop: 8 }}>
-            <div>
-              <span>{t('extra.blackAreaFill.statLayers')}</span>
-              <strong data-testid="black-fill-stat-layers">{formatNumber(lastResult.decorations.length)}</strong>
-            </div>
-            <div>
-              <span>{t('extra.blackAreaFill.statCoverage')}</span>
-              <strong data-testid="black-fill-stat-coverage">{Math.round(lastResult.coveredRatio * 100)}%</strong>
-            </div>
-            <div>
-              <span>{t('extra.blackAreaFill.statOutsideSpill')}</span>
-              <strong data-testid="black-fill-stat-spill">{lastResult.outsideSpillPixels} px</strong>
-            </div>
-            <div>
-              <span>{t('extra.blackAreaFill.statNonBlackLeak')}</span>
-              <strong data-testid="black-fill-stat-leak">{lastResult.nonBlackLeakPixels} px</strong>
-            </div>
-          </div>
-        ) : null}
-
+        {lastResult && !running && <FillStats result={lastResult} />}
         <ExtraWarnings warnings={warningMessages} />
         {error ? <div className="extra-message error">{error}</div> : null}
       </div>
 
-      {snapshots ? (
-        <BlackAreaFillPreviewGrid
-          snapshots={snapshots}
-          championId={championId}
-          activeStrategyId={activeStrategyId}
-          autoFollowChampion={lockedStrategy === null}
-          running={running}
-          onSelectStrategy={(strategy) => setLockedStrategy(strategy)}
-          onToggleAutoChampion={() => setLockedStrategy(null)}
-        />
-      ) : null}
+      {running && progress && <BlackAreaFillPreview progress={progress} />}
     </div>
   );
 }

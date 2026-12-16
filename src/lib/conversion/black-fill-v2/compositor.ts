@@ -1,0 +1,75 @@
+import { createId, normalizeRotationDegrees, round } from '../../math';
+import { ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
+import { isConvexHullStrictlyInsidePolygon, transformLocalHull, type Vec2 } from '../pinOutlineGeometry';
+import type { DecorationLayer } from '../../../types/role';
+import type { Grid, Pose, Shape, Sprite, Material } from './types';
+
+// Every proposal uses the actual editor precision from the start.
+export function place(m: Material, at: Vec2, sx: number, sy: number, rad: number, pivot = m.core): Pose {
+  const deg = normalizeRotationDegrees(rad);
+  const cos = Math.cos(deg * Math.PI / 180), sin = Math.sin(deg * Math.PI / 180);
+  sx = round(sx, 4); sy = round(sy, 4);
+  return { m, sx, sy, deg, cos, sin,
+    x:round(at.x - pivot.x*sx*cos + pivot.y*sy*sin, 3),
+    y:round(at.y - pivot.x*sx*sin - pivot.y*sy*cos, 3) };
+}
+export function toWorld(p: Pose<Sprite>, q: Vec2): Vec2 {
+  return {x:p.x + p.cos*p.sx*q.x - p.sin*p.sy*q.y, y:p.y + p.sin*p.sx*q.x + p.cos*p.sy*q.y};
+}
+export function contained(p: Pose, shape: Shape): boolean {
+  const a = Math.abs(p.sx), b = Math.abs(p.sy);
+  if (!(Math.min(a,b) >= ORIGINAL_DECO_MIN_SCALE && Math.max(a,b) <= ORIGINAL_DECO_MAX_SCALE &&
+      a <= 5*b && b <= 5*a && Math.hypot(p.x,p.y) <= shape.range)) return false;
+  return isConvexHullStrictlyInsidePolygon(transformLocalHull(p.m.hull,p.x,p.y,p.cos,p.sin,p.sx,p.sy),shape.polygon,shape.edges);
+}
+export function layer(p: Pose, index: number): DecorationLayer {
+  const { id, code, label } = p.m.part;
+  return { id:createId('black-v2'), assetId:id, code, name:`${label} #${index+1}`,
+    x:p.x,y:p.y,scaleX:p.sx,scaleY:p.sy,rotation:p.deg,visible:true,opacity:1 };
+}
+
+/** Sample straight RGBA as the editor atlas renderer does. Transparent taps beyond the frame are zero. */
+export function sample(m: Sprite, x: number, y: number, out: Float64Array) {
+  const { width:w, height:h, rgba } = m;
+  const ix = Math.floor(x), iy = Math.floor(y);
+  if (ix < -1 || iy < -1 || ix >= w || iy >= h) { out[3] = 0; return; }
+  const tx = x-ix, ty = y-iy;
+  const u = (1-tx)*(1-ty), v = tx*(1-ty), s = (1-tx)*ty, t = tx*ty;
+  const i = (iy*w+ix)*4, j = i+w*4;
+  for (let c=0;c<4;c++) {
+    out[c] = (ix>=0 && iy>=0 ? u*rgba[i+c] : 0) + (ix+1<w && iy>=0 ? v*rgba[i+4+c] : 0) +
+      (ix>=0 && iy+1<h ? s*rgba[j+c] : 0) + (ix+1<w && iy+1<h ? t*rgba[j+4+c] : 0);
+  }
+}
+
+export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Float64Array)=>void) {
+  const {m,sx,sy,cos,sin} = p;
+  const center = toWorld(p,{x:m.originX+m.width/2,y:m.originY+m.height/2});
+  const w = (m.width+1)*Math.abs(sx)/2, h = (m.height+1)*Math.abs(sy)/2;
+  const rx = Math.abs(cos)*w + Math.abs(sin)*h, ry = Math.abs(sin)*w + Math.abs(cos)*h;
+  const x0 = Math.max(0,Math.floor((center.x-rx-grid.x)/grid.step));
+  const x1 = Math.min(grid.width,Math.ceil((center.x+rx-grid.x)/grid.step));
+  const y0 = Math.max(0,Math.floor((center.y-ry-grid.y)/grid.step));
+  const y1 = Math.min(grid.height,Math.ceil((center.y+ry-grid.y)/grid.step));
+  const rgba = new Float64Array(4);
+  for (let y=y0; y<y1; y++) {
+    const dy = grid.y + (y+0.5)*grid.step - p.y;
+    for (let x=x0; x<x1; x++) {
+      const dx = grid.x+(x+0.5)*grid.step-p.x;
+      sample(m,(dx*cos+dy*sin)/sx-m.originX-0.5, (dy*cos-dx*sin)/sy-m.originY-0.5,rgba);
+      if (rgba[3] > 1.02) visit(y*grid.width+x,rgba);
+    }
+  }
+}
+
+/** The planner stores the base first. Reverse only when producing editor layers. */
+export function composite(stack: readonly Pose[], g: Grid, dst = new Uint8Array(g.zone.length*4)): Uint8Array {
+  for (const pose of stack) {
+    footprint(pose,g,(i,src)=>{
+      const off=i*4, a=src[3]/255, behind=dst[off+3]/255*(1-a), alpha=a+behind;
+      for (let c=0;c<3;c++) dst[off+c]=Math.round((src[c]*a+dst[off+c]*behind)/alpha);
+      dst[off+3]=Math.round(255*alpha);
+    });
+  }
+  return dst;
+}

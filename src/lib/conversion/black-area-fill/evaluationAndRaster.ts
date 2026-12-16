@@ -1,3 +1,4 @@
+import { normalizeRotationDegrees, round } from '../../math';
 import type { BlackAreaFillPreviewFrame } from '../../../types/blackAreaFill';
 import {
   PIXEL_BLACK,
@@ -24,10 +25,19 @@ import {
   type VerifiedStackAudit
 } from './types';
 
+// The editor stores rounded positions, scales and degrees. Audit and paint
+// those same transforms, including proposals generated during reductions.
+function outputPose(p: PlacementPose): PlacementPose {
+  return {
+    x: round(p.x, 3), y: round(p.y, 3), scaleX: round(p.scaleX, 4), scaleY: round(p.scaleY, 4),
+    rotationRad: normalizeRotationDegrees(p.rotationRad) * Math.PI / 180
+  };
+}
+
 /**
  * Evaluates a candidate placement against strict WebGL bilinear zero-spill and zero-color-bleed
  * constraints using the supplied `safeMask` and `scoreMask`.
- * Returns the count of `PIXEL_BLACK` cells hitting `scoreMask`, or `-1` if illegal.
+ * Returns newly solid cells plus a fractional fringe tie-break, or -1 if illegal.
  */
 export function evaluatePlacementWithMasks(
   material: BlackFillMaterial,
@@ -40,6 +50,7 @@ export function evaluatePlacementWithMasks(
   requirePositiveScore = true,
   blackTransmittance?: Float32Array
 ): number {
+  pose = outputPose(pose);
   if (!isValidPose(pose, positionRange)) return -1;
 
   const cos = Math.cos(pose.rotationRad);
@@ -115,7 +126,7 @@ export function evaluatePlacementWithMasks(
 
   if (minScoreToBeat > 0 && scoreMask) {
     const aabbCells = (clampedGx1 - clampedGx0 + 1) * (clampedGy1 - clampedGy0 + 1);
-    const maxPossibleScore = blackTransmittance ? aabbCells * 256 : aabbCells;
+    const maxPossibleScore = aabbCells;
     if (maxPossibleScore <= minScoreToBeat) return 0;
   }
 
@@ -125,12 +136,13 @@ export function evaluatePlacementWithMasks(
   const matOriginX = material.originX;
   const matOriginY = material.originY;
   const classes = material.classes;
-  const blackAlpha = material.blackAlpha;
+  const sampleAlpha = createBilinearBlackSampler(material);
   const maskUnion = grid.maskUnion;
   const gridW = grid.width;
   const step = grid.step;
 
   let newBlack = 0;
+  let fringeGain = 0;
 
   for (let gy = clampedGy0; gy <= clampedGy1; gy += 1) {
     const wy = grid.originY + (gy + 0.5) * step;
@@ -154,20 +166,10 @@ export function evaluatePlacementWithMasks(
       if (cls === PIXEL_NON_BLACK) {
         if (safeMask[cellIdx] === 0) return -1;
       } else if (scoreMask && scoreMask[cellIdx] === 1) {
-        if (blackTransmittance) {
-          const ba = blackAlpha[pIdx];
-          if (ba > 0) {
-            const oldT = blackTransmittance[cellIdx];
-            const newT = oldT * (1 - ba / 255);
-            if (newT <= SOLID_TRANSMITTANCE_THRESHOLD) {
-              newBlack += 256;
-            } else if (ba >= 64 && newT < oldT) {
-              newBlack += Math.round((1 - newT) * 180);
-            }
-          }
-        } else if (cls === PIXEL_BLACK) {
-          newBlack += 1;
-        }
+        const alpha = sampleAlpha(lx, ly) / 255;
+        const oldT = blackTransmittance?.[cellIdx] ?? 1;
+        if (oldT * (1 - alpha) <= SOLID_TRANSMITTANCE_THRESHOLD) newBlack++;
+        else if (blackTransmittance) fringeGain += oldT * alpha;
       }
     }
   }
@@ -194,6 +196,8 @@ export function evaluatePlacementWithMasks(
     }
   }
 
+  // A whole cell always outranks any number of partially darkened cells.
+  newBlack += 0.9 * fringeGain / (1 + fringeGain);
   if (requirePositiveScore && scoreMask && newBlack <= 0) return 0;
 
   // Stage 3: Exact continuous blue polygon containment check (scale-proportional rounding margin;
@@ -337,14 +341,14 @@ export function paintCandidateBlackIntoMask(
   blackTransmittance?: Float32Array,
   subSafeTrans?: Uint8Array
 ): number {
+  pose = outputPose(pose);
   const setup = computeGridScanSetup(material, pose, grid);
   if (!setup) return 0;
 
   const { a, b, c, d, invDet, clampedGx0, clampedGx1, clampedGy0, clampedGy1 } = setup;
-  const { width: matW, height: matH, originX: matOriginX, originY: matOriginY, classes, blackAlpha } = material;
   const gridW = grid.width;
   const step = grid.step;
-  const sampleBilinearBlackAlpha = subSafeTrans ? createBilinearBlackSampler(material) : null;
+  const sampleBilinearBlackAlpha = createBilinearBlackSampler(material);
 
   let covered = 0;
   for (let gy = clampedGy0; gy <= clampedGy1; gy += 1) {
@@ -356,33 +360,20 @@ export function paintCandidateBlackIntoMask(
       const dx = wx - pose.x;
       const lx = (d * dx - c * dy) * invDet;
       const ly = (-b * dx + a * dy) * invDet;
-      const px = Math.floor(lx - matOriginX);
-      const py = Math.floor(ly - matOriginY);
       const cellIdx = row + gx;
-      const inBounds = px >= 0 && px < matW && py >= 0 && py < matH;
-
-      let isSolidBlack = false;
-      let isCoveredNow = false;
-      if (inBounds) {
-        const pIdx = py * matW + px;
-        isSolidBlack = classes[pIdx] === PIXEL_BLACK;
-        isCoveredNow = isSolidBlack;
-        if (blackTransmittance) {
-          const ba = blackAlpha[pIdx];
-          if (ba > 0) {
-            const nextT = blackTransmittance[cellIdx] * (1 - ba / 255);
-            blackTransmittance[cellIdx] = nextT;
-            if (nextT <= SOLID_TRANSMITTANCE_THRESHOLD) {
-              isCoveredNow = true;
-            }
-          }
-        }
+      const ba = sampleBilinearBlackAlpha(lx, ly);
+      const isSolidBlack = ba / 255 >= 1 - SOLID_TRANSMITTANCE_THRESHOLD;
+      let isCoveredNow = isSolidBlack;
+      if (blackTransmittance) {
+        blackTransmittance[cellIdx] *= 1 - ba / 255;
+        isCoveredNow = blackTransmittance[cellIdx] <= SOLID_TRANSMITTANCE_THRESHOLD;
       }
 
       if (safeMask[cellIdx] === 0) {
-        if (subSafeTrans && sampleBilinearBlackAlpha) {
+        if (subSafeTrans) {
           if (updateSubSafeTransCell(subSafeTrans, cellIdx, lx, ly, setup, sampleBilinearBlackAlpha)) {
             safeMask[cellIdx] = 1;
+            if (safeMask === grid.maskSafe) grid.safePixels++;
           }
         } else if (isSolidBlack) {
           safeMask[cellIdx] = 1;
@@ -398,54 +389,8 @@ export function paintCandidateBlackIntoMask(
 }
 
 export function applyWinnerToGrid(material: BlackFillMaterial, pose: PlacementPose, grid: FillGrid): number {
-  const setup = computeGridScanSetup(material, pose, grid);
-  if (!setup) return 0;
-
-  const beforeSafe = grid.safePixels;
-  const { a, b, c, d, invDet, clampedGx0, clampedGx1, clampedGy0, clampedGy1 } = setup;
-  const { width: matW, height: matH, originX: matOriginX, originY: matOriginY, classes, blackAlpha } = material;
-  const { maskSafe, subSafeTrans, maskUncovered, blackTransmittance, width: gridW, step } = grid;
-  const sampleBilinearBlackAlpha = createBilinearBlackSampler(material);
-
-  let covered = 0;
-  let addedSafe = 0;
-  for (let gy = clampedGy0; gy <= clampedGy1; gy += 1) {
-    const wy = grid.originY + (gy + 0.5) * step;
-    const dy = wy - pose.y;
-    const row = gy * gridW;
-    for (let gx = clampedGx0; gx <= clampedGx1; gx += 1) {
-      const wx = grid.originX + (gx + 0.5) * step;
-      const dx = wx - pose.x;
-      const lx = (d * dx - c * dy) * invDet;
-      const ly = (-b * dx + a * dy) * invDet;
-      const px = Math.floor(lx - matOriginX);
-      const py = Math.floor(ly - matOriginY);
-      const cellIdx = row + gx;
-
-      if (
-        maskSafe[cellIdx] === 0 &&
-        updateSubSafeTransCell(subSafeTrans, cellIdx, lx, ly, setup, sampleBilinearBlackAlpha)
-      ) {
-        maskSafe[cellIdx] = 1;
-        addedSafe += 1;
-      }
-
-      if (px < 0 || px >= matW || py < 0 || py >= matH) continue;
-      const pIdx = py * matW + px;
-      const ba = blackAlpha[pIdx];
-      if (ba === 0) continue;
-
-      const nextT = blackTransmittance[cellIdx] * (1 - ba / 255);
-      blackTransmittance[cellIdx] = nextT;
-      const isSolidBlack = classes[pIdx] === PIXEL_BLACK;
-      if ((isSolidBlack || nextT <= SOLID_TRANSMITTANCE_THRESHOLD) && maskUncovered[cellIdx] === 1) {
-        maskUncovered[cellIdx] = 0;
-        covered += 1;
-      }
-    }
-  }
-  grid.safePixels = beforeSafe + addedSafe;
-  return covered;
+  return paintCandidateBlackIntoMask(material, pose, grid, grid.maskSafe,
+    grid.maskUncovered, grid.blackTransmittance, grid.subSafeTrans);
 }
 
 export function buildSafeMaskPrefix(
@@ -515,7 +460,7 @@ export function verifyStackLegalityFrom(
   const composite = new Uint8Array(total);
   const maskTarget = grid.maskTarget;
   for (let i = 0; i < total; i += 1) {
-    if (maskTarget[i] === 1 && (safeMask[i] === 1 || trans[i] <= SOLID_TRANSMITTANCE_THRESHOLD)) {
+    if (maskTarget[i] === 1 && trans[i] <= SOLID_TRANSMITTANCE_THRESHOLD) {
       composite[i] = PIXEL_BLACK;
       coveredPixels += 1;
     }

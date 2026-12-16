@@ -1,3 +1,4 @@
+import { visibleGaps } from './visibleGaps';
 import {
   buildGapMaskForRemoval,
   computeUniqueContributions,
@@ -36,6 +37,11 @@ import {
 export interface BestSolutionState {
   stack: PlacedCandidate[];
   audit: VerifiedStackAudit;
+}
+
+function preservesQuality(grid: FillGrid, previous: VerifiedStackAudit, audit: VerifiedStackAudit, minimum: number) {
+  return audit.legal && audit.coveredPixels >= minimum &&
+    !visibleGaps(grid, audit.composite, previous.composite).length;
 }
 
 export async function runDeterministicReduction(
@@ -92,7 +98,7 @@ export async function runDeterministicReduction(
       const trial = current.slice();
       trial.splice(removeIdx, 1);
       const audit = verifyStackLegalityFrom(trial, removeIdx, grid, effectivePositionRange);
-      if (audit.legal && audit.coveredPixels >= targetCoveredPixels) {
+      if (preservesQuality(grid, currentAudit, audit, targetCoveredPixels)) {
         commitImprovement(trial, audit);
         break;
       }
@@ -124,7 +130,7 @@ export async function runDeterministicReduction(
     for (const removeIdx of expandOrder) {
       if (ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp() || improved) break;
       const removedSet = new Set([removeIdx]);
-      const { gapMask, gapCount, gapAabb } = buildGapMaskForRemoval(current, removedSet, grid);
+      const { gapMask, gapCount, gapAabb } = buildGapMaskForRemoval(current, removedSet, grid, currentAudit.composite);
       if (gapCount <= 0) continue;
 
       const trialBase = current.slice();
@@ -175,7 +181,7 @@ export async function runDeterministicReduction(
         const trial = trialBase.slice();
         trial[j] = expanded;
         const audit = verifyStackLegalityFrom(trial, Math.min(removeIdx, j), grid, effectivePositionRange);
-        if (audit.legal && audit.coveredPixels >= targetCoveredPixels) {
+        if (preservesQuality(grid, currentAudit, audit, targetCoveredPixels)) {
           commitImprovement(trial, audit);
           break;
         }
@@ -198,69 +204,39 @@ export async function runDeterministicReduction(
     }
     if (improved || ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp()) continue;
 
-    // Pass 3: Pair consolidation (2 -> 1 replacement for spatially close layers).
-    const pairCandidates: Array<{ i: number; j: number; score: number }> = [];
-    for (let i = 0; i < current.length; i += 1) {
-      for (let j = i + 1; j < current.length; j += 1) {
-        if (!aabbsOverlap(aabbs[i], aabbs[j], 10)) continue;
-        pairCandidates.push({ i, j, score: uCounts2[i] + uCounts2[j] });
-      }
-    }
-    pairCandidates.sort((a, b) => a.score - b.score);
-
-    const maxPairs = Math.min(strategy === 'block-tiling' ? 12 : 8, pairCandidates.length);
-    for (let p = 0; p < maxPairs; p += 1) {
-      if (ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp() || improved) break;
-      const { i, j } = pairCandidates[p];
-      const removedSet = new Set([i, j]);
-      const { gapMask, gapCount, gapAabb, centroidX, centroidY } = buildGapMaskForRemoval(
-        current,
-        removedSet,
-        grid
-      );
-      if (gapCount <= 0) continue;
-
-      buildSafeMaskPrefix(current, i, grid, safeScratch);
-      const replacement = findSingleReplacementForGap(
-        gapMask,
-        gapCount,
-        gapAabb,
-        centroidX,
-        centroidY,
-        safeScratch,
-        grid,
-        materials,
-        effectivePositionRange
-      );
-      if (!replacement) continue;
-
-      const trial: PlacedCandidate[] = [];
-      for (let idx = 0; idx < current.length; idx += 1) {
-        if (idx === i) {
-          trial.push(replacement);
-        } else if (idx !== j) {
-          trial.push(current[idx]);
-        }
-      }
-      const audit = verifyStackLegalityFrom(trial, i, grid, effectivePositionRange);
-      if (audit.legal && audit.coveredPixels >= targetCoveredPixels) {
-        commitImprovement(trial, audit);
-        break;
-      }
-
-      if (shouldYield) {
-        if (nowMs() - ctx.lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
-          emitFillProgress(
-            ctx,
-            'optimize-deterministic',
-            current,
-            best.stack,
-            best.audit.coveredPixels,
-            best.audit.composite,
-            false
+    // Pass 3: replace nearby pairs/triples/quads by one or two decorations.
+    // Recompute the *remaining* lost pixels after the first replacement, not
+    // all pre-existing gaps elsewhere in the target.
+    const maxGroups = strategy === 'block-tiling' ? 12 : 8;
+    for (const seed of expandOrder.slice(0, maxGroups)) {
+      if (improved || ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp()) break;
+      const nearby = current.map((entry, idx) => ({ idx, distance:
+        Math.hypot(entry.pose.x - current[seed].pose.x, entry.pose.y - current[seed].pose.y)
+      })).filter(({ idx }) => idx !== seed && aabbsOverlap(aabbs[seed], aabbs[idx], 3))
+        .sort((a, b) => a.distance - b.distance).slice(0, 3);
+      const removed = new Set([seed]);
+      for (const { idx } of nearby) {
+        if (improved || isOptTimeUp() || ctx.isStopAndApply() || ctx.isAborted()) break;
+        removed.add(idx);
+        const first = Math.min(...removed);
+        const trial = current.filter((_, i) => !removed.has(i));
+        for (let insert = first; insert < first + Math.min(removed.size - 1, 2); insert++) {
+          const gap = buildGapMaskForRemoval(trial, new Set(), grid, currentAudit.composite);
+          if (!gap.gapCount) break;
+          buildSafeMaskPrefix(trial, insert, grid, safeScratch);
+          const replacement = findSingleReplacementForGap(
+            gap.gapMask, gap.gapCount, gap.gapAabb, gap.centroidX, gap.centroidY,
+            safeScratch, grid, materials, effectivePositionRange
           );
+          if (!replacement) break;
+          trial.splice(insert, 0, replacement);
+          const audit = verifyStackLegalityFrom(trial, first, grid, effectivePositionRange);
+          if (preservesQuality(grid, currentAudit, audit, targetCoveredPixels)) {
+            commitImprovement(trial, audit);
+            break;
+          }
         }
-        await yieldToUi();
+        if (shouldYield) await yieldToUi();
       }
     }
   }
@@ -308,7 +284,7 @@ export async function runContinuousOptimizePhase(
         const restartBudget = Math.min(INTERNAL_MAX_LAYERS, best.stack.length + 12);
 
         for (let stepIdx = 0; stepIdx < restartBudget; stepIdx += 1) {
-          if (ctx.isAborted() || ctx.isStopAndApply()) break;
+          if (ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp()) break;
           const covRatio = 1 - restartUncovered / restartGrid.targetPixels;
           if (restartUncovered <= 0 || covRatio >= ctx.targetCoverage) break;
           const tail = covRatio >= 0.80;
@@ -324,7 +300,7 @@ export async function runContinuousOptimizePhase(
 
         if (!ctx.isAborted() && !ctx.isStopAndApply() && restartPlaced.length > 0) {
           const audit = verifyStackLegalityFrom(restartPlaced, 0, grid, effectivePositionRange);
-          if (audit.legal && audit.coveredPixels >= targetCoveredPixels) {
+          if (preservesQuality(grid, best.audit, audit, targetCoveredPixels)) {
             const compressed = await runDeterministicReduction(
               ctx,
               restartPlaced,
@@ -424,7 +400,7 @@ export async function runContinuousOptimizePhase(
         const blackTransmittance = new Float32Array(tempTrans);
         for (let i = 0; i < total; i += 1) {
           if (maskSafe[i] === 1) safeCount += 1;
-          if (grid.maskTarget[i] === 1 && maskSafe[i] === 0 && blackTransmittance[i] > SOLID_TRANSMITTANCE_THRESHOLD) {
+          if (grid.maskTarget[i] === 1 && blackTransmittance[i] > SOLID_TRANSMITTANCE_THRESHOLD) {
             maskUncovered[i] = 1;
             uncoveredCount += 1;
           }
@@ -443,7 +419,7 @@ export async function runContinuousOptimizePhase(
         const maxAllowedUncovered = grid.targetPixels - targetCoveredPixels;
 
         for (let add = 0; add < refillBudget; add += 1) {
-          if (ctx.isAborted() || ctx.isStopAndApply() || uncoveredCount <= maxAllowedUncovered) break;
+          if (ctx.isAborted() || ctx.isStopAndApply() || isOptTimeUp() || uncoveredCount <= maxAllowedUncovered) break;
           const tail = uncoveredCount < Math.max(20, grid.targetPixels * 0.12);
           const w = findBestWavefrontPlacement(workGrid, materials, effectivePositionRange, tail, rng);
           if (!w) break;
@@ -459,7 +435,7 @@ export async function runContinuousOptimizePhase(
           recreated.length < best.stack.length
         ) {
           const audit = verifyStackLegalityFrom(recreated, 0, grid, effectivePositionRange);
-          if (audit.legal && audit.coveredPixels >= targetCoveredPixels) {
+          if (preservesQuality(grid, best.audit, audit, targetCoveredPixels)) {
             const compressed = await runDeterministicReduction(
               ctx,
               recreated,

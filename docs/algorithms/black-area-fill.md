@@ -19,14 +19,14 @@
 | `draft` | `BlackAreaFillDraft` | 包含 `target` 與 `dump` 兩個封閉多邊形，以及當前編輯區 `activeZone`。 |
 | `decoOptions` | `readonly PartOption[]` | 可用的裝飾零件清單。 |
 | `atlas` | `DecodedAtlasRgba` | 已解碼的裝飾圖集（`width`、`height`、`rgba: Uint8Array`）。 |
-| `options` | `GenerateBlackAreaFillRunOptions` / `StartBlackAreaFillPortfolioOptions` | 包含 `blackThreshold`（預設 `32`）、`targetCoverage`（`[0.5, 1.0]`，預設 `1.0`）、`positionRange`、策略 `strategy`（`edge-flush`、`block-tiling`、`outside-in`、`wavefront-lns`）、中斷與提早收斂控制（`signal`、`shouldStopAndApply`、`shouldSkipToOptimize`）及測試上限（`maxOptimizeRounds`、`maxOptimizeMs`）。 |
+| `options` | `GenerateBlackAreaFillRunOptions` / `StartBlackAreaFillPortfolioOptions` | 包含 `blackThreshold`（預設 `32`）、`targetCoverage`（`[0.5, 1.0]`，預設 `0.99`）、`preferredLayerCount`（預設 `40`，軟性目標）、`positionRange`、策略 `strategy`（`edge-flush`、`block-tiling`、`outside-in`、`wavefront-lns`）、中斷與提早收斂控制（`signal`、`shouldStopAndApply`、`shouldSkipToOptimize`）及測試上限（`maxOptimizeRounds`、`maxOptimizeMs`）。 |
 
 ### 主要輸出
 
 | 項目 | 型別 | 說明 |
 | --- | --- | --- |
-| `BlackAreaFillResult` | 物件 | 包含 `decorations: DecorationLayer[]`（**由上到下排序**，`decorations[0]` 為最上層）、`coveredRatio`、`targetPixels`、`coveredPixels`、`outsideSpillPixels`、`nonBlackLeakPixels`、`phase1LayerCount`、`phase1Saturated`、`trials`、`elapsedMs`、`preview: BlackAreaFillPreviewFrame | null`、`cancelled`、`warnings`。 |
-| `BlackAreaFillProgress` | 物件 | 即時回報 `phase`（`cover` / `optimize-deterministic` / `optimize-search`）、`layerCount`、`bestLayerCount`、`coveredRatio`、可選的 `decorations` 與 `preview`。 |
+| `BlackAreaFillResult` | 物件 | 包含 `decorations: DecorationLayer[]`（**由上到下排序**，`decorations[0]` 為最上層）、`coveredRatio`、`visibleGaps`、`targetPixels`、`coveredPixels`、`outsideSpillPixels`、`nonBlackLeakPixels`、`phase1LayerCount`、`phase1Saturated`、`trials`、`elapsedMs`、`preview: BlackAreaFillPreviewFrame | null`、`cancelled`、`warnings`。 |
+| `BlackAreaFillProgress` | 物件 | 即時回報 `phase`（`cover` / `optimize-deterministic` / `optimize-search`）、`layerCount`、`bestLayerCount`、`coveredRatio`、`visibleGaps`、可選的 `decorations` 與 `preview`。 |
 | `BlackAreaFillPortfolioUpdate` | 物件 | 平行執行 4 種策略時，回報各策略快照 `snapshots` 與目前最佳策略 `championId`。 |
 
 ---
@@ -39,9 +39,9 @@ flowchart TD
     B --> C["validateDumpInsideTarget() 驗證多邊形閉合與包含關係"]
     C --> D["analyzeBlackFillMaterials() 光柵化圖集與建立素材池"]
     D --> E["buildFillGrid() 建立網格遮罩與距離場"]
-    E --> F["Phase 1: cover（main 波前 -> edge 貼邊 -> exhaustive 補洞）"]
+    E --> F["Phase 1: cover（黑邊與波前搜尋 → 貼邊 → 補洞）"]
     F --> G["verifyStackLegalityFrom() 驗證初始堆疊合法性"]
-    G --> H["Phase 2A: optimize-deterministic（1->0 刪減 / 擴鄰 / 2->1 合併）"]
+    G --> H["Phase 2A: optimize-deterministic（刪減 / 擴鄰 / 局部 2–4 張改為 1–2 張）"]
     H --> I{"是否中止或達上限?"}
     I -- 否 --> J["Phase 2B: optimize-search（LNS 局部破壞重建 / 週期性隨機重啟）"]
     J --> I
@@ -59,8 +59,8 @@ flowchart TD
 - **純黑判定**（`buildBlackFillMaterial`）：
   - 不透明門檻：`a >= OPAQUE_ALPHA_THRESHOLD`（`4`）。
   - 純黑判定：`a >= SOLID_BLACK_ALPHA_THRESHOLD`（`245`）且 $\max(R,G,B) \le \text{blackThreshold}$ 且色度 $\max(R,G,B) - \min(R,G,B) \le 12$（`MAX_BLACK_CHROMA`）。
-  - **1 像素非黑膨脹**：任何鄰近 `PIXEL_NON_BLACK` 的黑像素或邊緣像素會被強制轉為 `PIXEL_NON_BLACK`，防止 WebGL 雙線性濾波產生彩色光暈。
-  - **雙線性安全純黑圖（`bilinearSafeBlack`）**：當 $2 \times 2$ 取樣點皆為 `PIXEL_BLACK` 時標記為 `1`。
+  - **非黑區安全距離**：`nonBlackHull` 在像素邊界向外延伸 0.65 個素材像素以保留雙線性取樣空間，不再重複膨脹一整圈。
+  - **雙線性安全純黑圖（`bilinearSafeBlack`）**：當 $2 \times 2$ 取樣點皆為 `PIXEL_BLACK` 且 alpha 為 255 時標記為 `1`。
 
 ### 2. 網格與多層透明度累積
 
@@ -69,11 +69,18 @@ flowchart TD
   （`UNIFIED_CONFIG.baseStep = 0.25`、`maxGridDim = 180`）。
 - **透光率累積**（`evaluatePlacementWithMasks` / `applyWinnerToGrid`）：
   $$T_{\text{new}} = T_{\text{old}} \cdot \left(1 - \frac{\text{blackAlpha}}{255}\right)$$
-  當 $T_{\text{new}} \le \frac{255 - 245}{255}$（`SOLID_TRANSMITTANCE_THRESHOLD`）或該點為 `PIXEL_BLACK` 時，視為實心純黑覆蓋。
+  當 $T_{\text{new}} \le \frac{255 - 245}{255}$（`SOLID_TRANSMITTANCE_THRESHOLD`）時，視為實心純黑覆蓋。
 - **子網格安全透光率（`subSafeTrans`）**：每個網格儲存 5 個子取樣點（中心與 4 角偏移 `step * 0.35`），當 5 點皆降至 `SAFE_SUB_TRANS_THRESHOLD`（`10`）以下時，該格解鎖加入 `maskSafe`。
-- **候選解比較**（`compareBlackAreaFillCandidates`）：優先比較是否達標 `targetCoverage`；若皆達標（或於容差帶 `0.002` 內，全覆蓋要求時容差為 `0`），則比較 `bestLayerCount` 較小者，其次比較 `coveredRatio` 較高者。
+- **候選解比較**（`compareBlackAreaFillCandidates`）：優先比較是否達標 `targetCoverage`；若皆達標（或於容差帶 `0.002` 內，全覆蓋要求時容差為 `0`），非精確模式先比較可見缺口數，再比較 `bestLayerCount` 較小者，其次比較 `coveredRatio` 較高者。
 
-### 3. 時間與空間複雜度
+### 3. 黑邊擴展及視覺減量
+
+- 用連續的全黑取樣區相對於非黑核心的面積挑選素材。從安全區中央及分散取樣點試算最大縮放，以素材外框的長邊對準輪廓切線。候選先以 64 個黑點估分，入圍後才進行完整驗證與下一步試算。實心新增一格的分數始終高於所有半透明收益之和。
+- 用四連通區找出缺口，依方向、跨度及深度選擇補洞位置。面積小於 0.25 平方舞台單位的碎點，以及只貼外緣、深度不超過 0.75 舞台單位或一格的細邊，不列入可見缺口，但仍計入未覆蓋面積。
+- 每增加 8 張檢查一次冗餘或擴展。超過參考張數後，若沒有可見缺口、剩餘面積不超過周長乘 0.25 舞台單位且不超過目標的 6%，新增收益過低便轉入減量。介面仍回報實際覆蓋率，未達標時顯示提示。100% 模式不採用此折衷，但仍受幾何限制。
+- 依編輯器輸出精度驗證變換。初始堆疊驗證失敗時不套用；每次減量須重新檢查下層遮蔽，且不得製造新的可見缺口。
+
+### 4. 時間與空間複雜度
 
 - **空間複雜度**：令網格尺寸為 $G = W \times H$（單邊上限約 $180 + 4$ 格），核心遮罩與距離場（`maskTarget`、`maskUnion`、`maskSafe`、`blackTransmittance`、`distToOutside`、`subSafeTrans`）佔用 $O(G)$ 空間（其中 `subSafeTrans` 為 $5G$ bytes）。每個素材佔用 $O(W_m H_m)$ 像素分類表與 $O(V_m \log V_m)$ 凸包計算。
 - **時間複雜度**：
@@ -85,12 +92,9 @@ flowchart TD
 
 ## 對應檔案
 
-- [blackAreaFillToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts)：核心求解器，包含網格建置 [buildFillGrid](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts#L259-L434)、合法性評估 [evaluatePlacementWithMasks](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts#L497-L685)、圖層套用 [applyWinnerToGrid](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts#L835-L967)、候選比較 [compareBlackAreaFillCandidates](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts#L436-L463) 與主流程 [generateBlackAreaFillDecos](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillToDeco.ts#L2911-L3830)。
-- [blackAreaFillMaterials.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillMaterials.ts)：裝飾光柵化 [rasterizeOptionToRgba](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillMaterials.ts#L141-L218)、單一素材特徵與凸包萃取 [buildBlackFillMaterial](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillMaterials.ts#L279-L510)、多樣性素材池篩選 [analyzeBlackFillMaterials](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillMaterials.ts#L516-L587) 及圖集解碼 [loadDecorationsAtlasRgba](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillMaterials.ts#L590-L628)。
-- [blackAreaFillWorkerClient.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillWorkerClient.ts)：單一工作階段封裝（含無 `Worker` 環境的主執行緒降級） [startBlackAreaFillSession](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillWorkerClient.ts#L91-L258) 與四策略平行組合管理 [startBlackAreaFillPortfolioSession](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/blackAreaFillWorkerClient.ts#L284-L440)。
-- [blackAreaFill.worker.ts](file:///d:/code/role-editor-react-rebuild/src/workers/blackAreaFill.worker.ts)：Web Worker 訊息調度（`start`、`skipToOptimize`、`stopAndApply`、`cancel`）與預覽緩衝區零拷貝轉移（[訊息監聽器](file:///d:/code/role-editor-react-rebuild/src/workers/blackAreaFill.worker.ts#L57-L141)）。
-
----
+- [主流程](../../src/lib/conversion/blackAreaFillToDeco.ts)、[素材分析](../../src/lib/conversion/blackAreaFillMaterials.ts)、[四策略工作階段](../../src/lib/conversion/blackAreaFillWorkerClient.ts)
+- [黑邊搜尋](../../src/lib/conversion/black-area-fill/rimSearch.ts)、[缺口分析](../../src/lib/conversion/black-area-fill/visibleGaps.ts)、[堆疊驗證](../../src/lib/conversion/black-area-fill/evaluationAndRaster.ts)
+- [鋪黑階段](../../src/lib/conversion/black-area-fill/coverPhase.ts)、[減量階段](../../src/lib/conversion/black-area-fill/optimizePhase.ts)、[獨立合成測試](../../src/lib/conversion/blackAreaFillToDeco.test.ts)
 
 ## 陣列與常見陷阱
 

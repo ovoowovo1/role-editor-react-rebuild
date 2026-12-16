@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 
-test('black area fill workflow: 4-strategy parallel race with 2x2 live left-panel preview and stop-and-apply', async ({
+test('black area fill workflow: V2 verified preview, cancel, apply and replace', async ({
   page
 }) => {
   const monitor = watchPageErrors(page);
@@ -15,8 +15,14 @@ test('black area fill workflow: 4-strategy parallel race with 2x2 live left-pane
   const panel = page.getByTestId('black-area-fill-panel');
   await expect(panel).toBeVisible();
 
-  // Verify targetCoverage slider defaults to 100% and old precision controls are absent
-  await expect(page.getByTestId('black-fill-target-coverage')).toHaveValue('100');
+  // Verify targetCoverage slider defaults to 99% and old precision controls are absent
+  await expect(page.getByTestId('black-fill-target-coverage')).toHaveValue('99');
+  const budget = page.getByTestId('black-fill-preferred-layers');
+  await expect(budget).toHaveValue('40');
+  await page.getByTestId('black-fill-target-coverage').press('End');
+  await expect(budget).toBeDisabled();
+  await page.getByTestId('black-fill-target-coverage').press('ArrowLeft');
+  await expect(budget).toBeEnabled();
   await expect(page.getByTestId('black-fill-precision-coarse')).toHaveCount(0);
 
   const canvas = page.locator('.pixi-host canvas');
@@ -58,15 +64,10 @@ test('black area fill workflow: 4-strategy parallel race with 2x2 live left-pane
   }
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
 
-  // 5. Start 4-strategy parallel fill
+  // Nothing should appear in the document until a verified layout is applied.
   await page.getByTestId('black-fill-generate-button').click();
-
-  // 6. Verify 2x2 live preview grid renders all 4 strategy cards and 4 canvases
-  await expect(page.getByTestId('black-fill-preview-grid')).toBeVisible({ timeout: 20_000 });
-  for (const id of ['edge-flush', 'block-tiling', 'outside-in', 'wavefront-lns']) {
-    await expect(page.getByTestId(`black-fill-strategy-card-${id}`)).toBeVisible();
-  }
-
+  await expect(page.getByTestId('black-fill-v2-preview')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('black-fill-preview-grid')).toHaveCount(0);
   const stopApplyBtn = page.getByTestId('black-fill-stop-apply');
   await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
 
@@ -74,22 +75,30 @@ test('black area fill workflow: 4-strategy parallel race with 2x2 live left-pane
   const layerRows = page.locator('[data-testid^="layer-row-"]');
   expect(await layerRows.count()).toBe(1);
 
-  // Clicking a strategy tile switches manual selection; clicking Auto Champion re-enables auto mode
-  await page.getByTestId('black-fill-strategy-card-block-tiling').click();
-  await expect(page.getByTestId('black-fill-strategy-card-block-tiling')).toHaveAttribute('data-selected', 'true');
-  await page.getByTestId('black-fill-auto-champion').click();
-
-  // 7. Stop & Apply current best result
+  await page.getByTestId('black-fill-highlight-gaps').uncheck();
+  await page.getByTestId('black-fill-cancel').click();
+  await expect(page.getByTestId('black-fill-v2-preview')).toHaveCount(0);
+  await expect(layerRows).toHaveCount(1);
+  await page.getByTestId('black-fill-generate-button').click();
+  await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
   await stopApplyBtn.click();
 
   await expect(page.getByTestId('black-fill-stats')).toBeVisible({ timeout: 20_000 });
   const layerCountText = await page.getByTestId('black-fill-stat-layers').textContent();
   expect(Number(layerCountText?.replace(/,/g, '') ?? 0)).toBeGreaterThan(0);
   await expect(page.getByTestId('black-fill-stat-spill')).toHaveText('0 px');
-  await expect(page.getByTestId('black-fill-stat-leak')).toHaveText('0 px');
+  const leak = await page.getByTestId('black-fill-stat-leak').textContent();
+  expect(parseFloat(leak!)).toBeLessThanOrEqual(0.5);
 
   // 8. Verify layers were inserted into the right-side LayerList
   expect(await layerRows.count()).toBeGreaterThan(1);
 
+  if (Number(layerCountText) > 1) {
+    await page.getByTestId('black-fill-generate-button').click();
+    await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
+    await stopApplyBtn.click();
+    const newCount = Number(await page.getByTestId('black-fill-stat-layers').textContent());
+    await expect(layerRows).toHaveCount(newCount + 1);
+  }
   expectNoPageErrors(monitor);
 });
