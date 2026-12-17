@@ -9,7 +9,7 @@
 1. **影像轉換與幾何演算法**（依序由底層索引到高階拼貼）：
    - [spatial-index.md](./spatial-index.md) — **空間索引與積分圖**：`TileSpatialIndex` 均勻網格、`BinaryMaskIndex` 二值遮罩積分圖、`TargetMomentIndex` 加權顏色矩統計。
    - [auto-create-collage.md](./auto-create-collage.md) — **自動拼貼演算法（Auto-Create Collage）**：貪婪拼貼、候選搜尋、Containment 檢查、Variant Cache 與 TS/Rust WASM 對照。
-   - [black-area-fill.md](./black-area-fill.md) — **黑色區域自動填補（Black Area Fill）**：Zero Outside Spill、Zero Color Bleed、Phase 1 覆蓋與 Phase 2A/2B 壓縮。
+   - [black-area-fill.md](./black-area-fill.md) — **黑色區域自動填補（Black Area Fill）** 涵蓋 V3 無損減層、V4 遮蓋圖搜尋及 V5 局部幾何精修的啟用條件。
    - [pin-outline.md](./pin-outline.md) — **Pin Outline 轉換**：公式解析、多邊形正規化、Douglas-Peucker 簡化、封閉包含與縫隙修補。
    - [image-brush-to-deco.md](./image-brush-to-deco.md) — **圖片與筆刷轉裝飾圖層**：歐氏距離配色、`BrushFillMask` 空間索引與網格取樣。
 

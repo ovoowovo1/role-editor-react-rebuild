@@ -5,7 +5,8 @@ import {weakestSlot} from './relocateStroke';
 import {slideAlongEdge} from './edgeContact';
 import {contained} from './compositor';
 import { budgets } from './globalSearch';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {startBlackFillV2} from '../blackAreaFillWorkerClient';
 import { filterPartOptionsByCamp } from '../../../mock/options';
 import { decodePngFile, renderDecorations } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
@@ -152,9 +153,17 @@ describe('V3 lossless reduction',()=>{
     const draft=fillCases.egg;
     const input={...request,draft,options:{...request.options,targetCoverage:0.99}};
     const history:BlackFillV2Result[]=[];
+    const phases=new Set<string>();
     const result=await solveBlackFill(input,{
-      onProgress:({best})=>{if(best && best!==history.at(-1))history.push(best);}
+      onProgress:({best,phase})=>{
+        if(phase==='contour'||phase==='patch'||phase==='compact'){
+          expect(history.length).toBeGreaterThan(0);
+          phases.add(phase);
+        }
+        if(best && best!==history.at(-1))history.push(best);
+      }
     });
+    expect([...phases]).toEqual(['contour','patch','compact']);
     expect(result).toBe(history.at(-1));
     const baseline=await solveBlackFill(input,{baselineV2:true});
     expect(result!.decorations.length).toBeLessThan(baseline!.decorations.length);
@@ -195,7 +204,8 @@ describe('V3 lossless reduction',()=>{
       expect(b.exposedSamples).toBeLessThanOrEqual(a.exposedSamples);
       expect(b.spillSamples).toBe(0);
     }
-  },90000);
+  // Includes the complete contour and patch passes plus both reduction replays.
+  },180000);
 
   it.each(Object.entries(fillCases))('has valid target and pocket geometry for %s',(_,draft)=>{
     expect(analyzeShape(draft,60)?.radius).toBeGreaterThan(0);
@@ -264,4 +274,57 @@ it('validates local patch edits before accepting them and supports interruption'
   expect(kept[0]).toBe(stack[0]);
   await expect(patchFit(stack,fine,32,()=>{throw Error('interrupted');},
     ()=>before.result,reject,345)).rejects.toThrow('interrupted');
+});
+
+it('keeps the full stack across batches and checks cancellation at the second batch',async()=>{
+  const check=await validator(shape,request,tick);
+  const stack=Array.from({length:33},()=>tile(0));
+  const before=(await check(stack))!;
+  let batches=0;
+  const kept=await patchFit(stack,{...shape,grid:before.grid},32,(phase,n)=>{
+    expect(phase).toBe('patch');
+    if(n===undefined)batches++;
+    return undefined;
+  },()=>before.result,async trial=>{expect(trial).toHaveLength(33);},345,1,1);
+  expect(batches).toBe(2);
+  expect(kept).toEqual(stack);
+  batches=0;
+  await expect(patchFit(stack,{...shape,grid:before.grid},32,(_,n)=>{
+    if(n===undefined && ++batches===2)throw Error('cancel second batch');
+    return undefined;
+  },()=>before.result,async()=>{},345,1,1)).rejects.toThrow('cancel second batch');
+});
+
+it('keeps the latest verified result through phase-only messages and isolates restarted sessions',async()=>{
+  const check=await validator(shape,request,tick);
+  const best=(await check([tile(0)]))!.result;
+  const workers:FakeWorker[]=[];
+  class FakeWorker {
+    constructor(){workers.push(this);}
+    terminate=vi.fn();
+    postMessage=vi.fn();
+    onmessage=vi.fn();
+    emit(phase:string,result:BlackFillV2Result|null){
+      this.onmessage({data:{type:'progress',progress:{phase,best:result,pass:1,layouts:1,elapsedMs:1}}});
+    }
+  }
+  vi.stubGlobal('Worker',FakeWorker);
+  try{
+    const preview=vi.fn(),failure=vi.fn();
+    const session=startBlackFillV2(request,preview,failure);
+    workers[0].emit('verify',best);
+    session.cancel();
+    const next=startBlackFillV2(request,preview,failure);
+    workers[0].emit('patch',best);
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(session.stopAndApply()).toBeNull();
+    expect(next.stopAndApply()).toBeNull();
+    workers[1].emit('contour',best);
+    workers[1].emit('patch',null);
+    expect(preview.mock.lastCall?.[0].best).toBe(best);
+    expect(next.stopAndApply()).toBe(best);
+    expect(next.stopAndApply()).toBeNull();
+    expect(workers.every(w=>w.terminate.mock.calls.length===1)).toBe(true);
+    expect(failure).not.toHaveBeenCalled();
+  }finally{vi.unstubAllGlobals();}
 });

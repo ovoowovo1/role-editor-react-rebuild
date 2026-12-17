@@ -49,9 +49,14 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
   let champion: {stack:Pose[];verified:Verified}|undefined;
   let bestValue=-Infinity;
   const stop=Symbol('stop');
+  let stage:Phase|undefined;
+  function enter(phase:Phase) {
+    stage=phase;
+    report(phase);
+  }
   function report(phase: Phase, preview?:BlackFillV2Progress['diagnostic']) {
     lastUpdate=performance.now();
-    control.onProgress?.({phase,layouts,pass,elapsedMs:Math.round(lastUpdate-start),best,diagnostic:preview});
+    control.onProgress?.({phase:stage??phase,layouts,pass,elapsedMs:Math.round(lastUpdate-start),best,diagnostic:preview});
   }
   const tick:Checkpoint=(phase, count=0)=>{
     layouts+=count;
@@ -334,13 +339,15 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         if(maxLayerCount!==undefined||control.disableModel||pass%2===0)await runGraph();
         if(!control.disableModel&&(maxLayerCount!==undefined||pass%2===1))await runGraph(trainedRanker);
       }
-      // Finish a full-budget layout in the background. Cap the prefix
-      // buffers used by contourFit for very large grids and layer counts.
-      if(champion&&!exact&&maxLayerCount!==undefined&&!control.variant&&!control.baselineV2&&preferred>=8){
+      // Refine the published layout without changing its layer count. Only
+      // contourFit needs prefix buffers for the entire stack.
+      if(champion&&!exact&&!control.variant&&!control.baselineV2){
+        enter('contour');
         const coarse=await refine(180);
         const g=champion.verified.grid;
+        const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick)};
         const fine=g.zone.length*(champion.stack.length+2)<=5_000_000
-          ? {...shape,grid:g,contrast:await backdrop(request,g,tick)} : coarse;
+          ? patchShape : coarse;
         const polish=async(stack:Pose[])=>{
           if(stack.length!==champion!.stack.length||stack.length>cap)return;
           const verified=await validate(stack);
@@ -352,9 +359,13 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           consider(stack,verified);
         };
         const seed=(pass-1)*101;
-        const draft=await contourFit(champion.stack,coarse,blackThreshold,tick,polish,3,85,41+seed);
-        await contourFit(draft,fine,blackThreshold,tick,polish,1,85,247+seed);
-        if(champion.stack.length===cap&&champion.verified.result.coveredRatio<targetCoverage){
+        // Give sparse layouts another independent start before spending a
+        // full pass on rebuilding edges. Keep the hard-limit search order.
+        const quick=maxLayerCount===undefined && pass%2===1 && champion.verified.result.coveredRatio<0.75;
+        const draft=await contourFit(champion.stack,coarse,blackThreshold,tick,polish,quick?1:3,85,41+seed);
+        if(!quick)await contourFit(draft,fine,blackThreshold,tick,polish,1,85,247+seed);
+        const rebuild=!quick && champion.verified.result.coveredRatio<targetCoverage && champion.stack.length>=8;
+        if(rebuild){
           const gaps=rimGaps(champion.stack,coarse,blackThreshold);
           const poses:Pose[]=[];
           for(let j=0;j<10&&gaps.length;j++){
@@ -367,14 +378,18 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           }
           const rebuilt=await rebuildRim(champion.stack,coarse,pool,blackThreshold,tick,polish,pass-1);
           await contourFit(rebuilt,fine,blackThreshold,tick,polish,1,90,seed+571);
-          if(fine.grid===g&&cap<=32){
-            await patchFit(champion.stack,fine,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed);
-          }
+        }
+        enter('patch');
+        await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,1,quick?16:80);
+        if(rebuild){
+          enter('contour');
           await relocateStroke(champion.stack,shape,coarse,fine,pool,blackThreshold,tick,polish,seed);
         }
+        stage=undefined;
       }
       // Coalesce interim beam updates. Recompute only after a new champion.
       if(control.baselineV2 || !champion || lastCompacted===champion.verified)continue;
+      enter('compact');
       const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
         champion=layout;
         best=layout.verified.result;
@@ -382,6 +397,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         report('optimize',diagnostic(layout.stack,shape.grid,blackThreshold));
       });
       lastCompacted=reduced.verified;
+      stage=undefined;
     }
   } catch(error) {
     if(error!==stop)throw error;

@@ -3,7 +3,7 @@ import type { BlackAreaFillDraft } from '../../../types/blackAreaFill';
 import type { Vec2, EdgeBbox } from '../pinOutlineGeometry';
 import type { DecodedAtlasRgba } from '../decorationRaster';
 
-export type Phase = 'analyze' | 'layout' | 'occlude' | 'verify' | 'optimize';
+export type Phase = 'analyze' | 'layout' | 'occlude' | 'verify' | 'optimize' | 'contour' | 'patch' | 'compact';
 export interface BlackFillV2Options {
   blackThreshold: number;
   targetCoverage: number;
