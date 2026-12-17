@@ -1,0 +1,78 @@
+import {fitRim,type RimFit} from './rimSearch';
+import {slideAlongEdge} from './edgeContact';
+import {contained, footprint, place, toWorld} from './compositor';
+import {paint} from './layoutOptimizer';
+import type {Pose,Shape,Checkpoint} from './types';
+
+// Approximate the validator with a ramp around its alpha cutoff. Contrast is
+// measured against the same underlay even when refining a smaller patch.
+function merit(r:number,g:number,b:number,a:number,limit:number,contrast:number,penalty:number) {
+  const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
+  const bad=Math.max(hi-(limit+12)*a,chroma-16*a);
+  if(a>0.365 && bad>0)return -penalty*Math.min(1,0.15+bad/9);
+  const solid=Math.min(1,Math.max(0,(a-0.918)/0.078));
+  return 0.12*a+0.88*solid-35*Math.max(0,contrast*(1-a)-0.045)**2;
+}
+
+export async function contourFit(input:Pose[],shape:Shape,threshold:number,tick:Checkpoint,
+    inspect:(stack:Pose[])=>Promise<unknown>,sweeps=3, penalty=16, contactSeed?:number,rim?:RimFit,active?:ReadonlySet<number>) {
+  const stack=input.slice(),g=shape.grid;
+  const base=new Float32Array(g.zone.length);
+  for(let round=0;round<sweeps;round++){
+    const under:Float32Array[]=[];
+    let buffer=new Float32Array(g.zone.length*4);
+    for(const p of stack){under.push(buffer);buffer=buffer.slice();paint(buffer,p,g,false);}
+    const upper=new Float32Array(buffer.length);
+    for(let k=stack.length-1;k>=0;k--){
+      if(active&&!active.has(k)){paint(upper,stack[k],g,true);continue;}
+      const below=under[k];
+      for(let i=0;i<base.length;i++)if(g.zone[i]===1){
+        const j=i*4,t=1-upper[j+3];
+        base[i]=merit(upper[j]+below[j]*t,upper[j+1]+below[j+1]*t,upper[j+2]+below[j+2]*t,
+          upper[j+3]+below[j+3]*t,threshold,shape.contrast?.[i]??0,penalty);
+      }
+      const score=(p:Pose)=>{
+        let gain=0;
+        footprint(p,g,(i,c)=>{
+          if(g.zone[i]!==1)return;
+          const j=i*4,t=1-upper[j+3],s=t*c[3]/255,u=t-s;
+          gain+=merit(upper[j]+s*c[0]+u*below[j],upper[j+1]+s*c[1]+u*below[j+1],
+            upper[j+2]+s*c[2]+u*below[j+2],upper[j+3]+s+u*below[j+3],threshold,shape.contrast?.[i]??0,penalty)-base[i];
+        },upper);
+        return gain;
+      };
+      const origin=rim ? await fitRim(stack[k],rim,k,score,tick) : stack[k];
+      let best=contactSeed===undefined ? origin :
+        await slideAlongEdge(origin,shape,score,tick,contactSeed+997*round+7*k);
+      let value=score(best);
+      for(const f of [0.12,0.06,0.03,0.015,0.007,0.003]){
+        for(let step=0;step<3;step++){
+          const p=best, center=toWorld(p,p.m.core);
+          const unit=Math.sqrt(p.m.area*Math.abs(p.sx*p.sy))*f;
+          const test=(x:number,y:number,a:number,w:number,h:number)=>{
+            const q=place(p.m,{x:center.x+x*unit,y:center.y+y*unit},p.sx*(1+w*f),p.sy*(1+h*f),p.deg*Math.PI/180+a*f);
+            if(!contained(q,shape))return;
+            const v=score(q);
+            if(v>value+0.001){value=v;best=q;}
+          };
+          for(const d of [-1,1]){
+            test(0,0,d,0,0);test(0,0,0,d,0);test(0,0,0,0,d);test(0,0,0,d,d);
+            test(0,d,0,0,0);
+            for(const e of [-1,0,1]){
+              test(d,e,0,0,0);
+              test(d/2,e/2,0,1,1);
+              test(e/2,d/2,d,0,0);
+              test(d/2,e/2,-d,0,0);
+            }
+          }
+          const pause=tick('optimize',34);if(pause)await pause;
+          if(best===p)break;
+        }
+      }
+      stack[k]=best;
+      paint(upper,best,g,true);
+    }
+    await inspect(stack.slice());
+  }
+  return stack;
+}

@@ -1,16 +1,32 @@
+import {patchFit} from './patchFit';
+import {rebuildRim} from './rebuildRim';
+import {rimGaps,rimPoses} from './rimSearch';
+import {relocateStroke} from './relocateStroke';
+import {trainedRanker} from './ranker';
+import {graphSearch,type Ranker} from './occlusionGraph';
+import {contourFit} from './contourFit';
+import { exploreLayouts, fitPrior } from './globalSearch';
 import { backdrop } from './backdrop';
 import { MAX_POSITION_RANGE } from '../../../constants/editor';
 import { searchLayouts } from './beamSearch';
 import { place } from './compositor';
 import { closingBases, layoutDictionary } from './layoutGenerator';
 import { optimizeLayout, repack, redistribute, sealBackdrop } from './layoutOptimizer';
+import { compactLayout } from './losslessOptimizer';
 import { materials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
-import { diagnostic, validator } from './qualityValidator';
+import { diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
 import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Phase, Pose } from './types';
 
 export interface SearchControl {
+  /** Offline comparison only. Not exposed by the worker protocol. */
+  baselineV2?: boolean;
+  /** Isolated ablations for the offline benchmark. */
+  graphOnly?: boolean;
+  disableModel?: boolean;
+  ranker?: Ranker;
+  variant?: 'v3'|'prior'|'global'|'full';
   signal?: AbortSignal;
   onProgress?: (p: BlackFillV2Progress) => void;
   stop?: () => boolean;
@@ -18,10 +34,19 @@ export interface SearchControl {
 
 /** A partial diagnostic is never a candidate for application. */
 export async function solveBlackFill(request: FillRequest, control:SearchControl = {}):Promise<BlackFillV2Result|null> {
+  return search(request,control);
+}
+
+async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0):Promise<BlackFillV2Result|null>{
+  const {maxLayerCount}=request.options;
+  if(maxLayerCount!==undefined && (!Number.isInteger(maxLayerCount)||maxLayerCount<1))return null;
+  const cap=Math.min(160,maxLayerCount??160);
+  const variant=control.baselineV2?'v3':control.variant??'full';
   const {blackThreshold,preferredLayerCount,targetCoverage,positionRange,passes=Infinity}=request.options;
   const start=performance.now();
   let last=start, lastUpdate=start, pass=0, layouts=0;
   let best:BlackFillV2Result|null=null;
+  let champion: {stack:Pose[];verified:Verified}|undefined;
   let bestValue=-Infinity;
   const stop=Symbol('stop');
   function report(phase: Phase, preview?:BlackFillV2Progress['diagnostic']) {
@@ -48,45 +73,96 @@ export async function solveBlackFill(request: FillRequest, control:SearchControl
     if(!shape || !shape.radius)return null;
     const pool=await materials(request,tick);
     if(!pool.length)return null;
-    const detail = request.underlay?.length ? makeGrid(shape.polygon,shape.dump,shape.extent/210) : undefined;
-    const fineShape=detail?{...shape,grid:detail,contrast:await backdrop(request,detail,tick),distance:new Float32Array(detail.zone.length)}:undefined;
-    if(fineShape && detail)fineShape.distance=Float32Array.from(detail.zone,(_,i)=>{
-      const p=cell(detail,i),g=shape.grid;
-      return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
-    });
+    const refine=async (resolution:number)=>{
+      const grid=makeGrid(shape.polygon,shape.dump,shape.extent/resolution);
+      const distance=Float32Array.from(grid.zone,(_,i)=>{
+        const p=cell(grid,i),g=shape.grid;
+        return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
+      });
+      return {...shape,grid,contrast:await backdrop(request,grid,tick),distance};
+    };
+    const fineShape=request.underlay?.length ? await refine(210) : undefined;
+    let polishShape:typeof fineShape;
     const validate=await validator(shape,request,tick);
     shape.contrast=await backdrop(request,shape.grid,tick);
-    const preferred=Math.max(1,Math.min(160,Math.round(preferredLayerCount)));
+    const preferred=Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
     const exact=targetCoverage===1;
+    const hasContrast=shape.contrast?.some(c=>c>0.045)??false;
+    const valueOf=(r:BlackFillV2Result)=>{
+      const count=r.decorations.length;
+      const cost=exact ? 0 : Math.max(0,count-preferred)*(shape.contrast?0.008:0.002);
+      return r.coveredRatio>=targetCoverage ? 2-count/1000+r.coveredRatio/1000 :
+        r.coveredRatio-170*r.backgroundLoss-330*r.backgroundLoss-cost;
+    };
+    let lastCompacted:Verified|undefined;
     for(pass=1;pass<=passes;pass++) {
       if(!best && pass>6)break;
       const dense=shape.contrast ? pass%2===1 : pass%2===0;
-      const budget=exact ? Math.min(160,40+12*(pass-1)) :
-        Math.min(160,preferred+(dense ? Math.round(preferred/5) : 0));
+      const searchBudget=exact ? Math.min(cap,40+12*(pass-1)) :
+        Math.min(cap,preferred+(dense ? Math.round(preferred/5) : 0));
       let passStack:Pose[]=[];
       let passCoverage=-Infinity;
-      async function assess(stack:Pose[]) {
-        const pause=tick('verify',1);if(pause)await pause;
-        const result=await validate(stack);
-        if (!result) {
-          if(!best && control.onProgress)report('occlude',diagnostic(stack,shape!.grid,blackThreshold));
-          return false;
-        }
-        const quality=result.coveredRatio-170*result.backgroundLoss;
-        if(quality>passCoverage){passCoverage=quality;passStack=stack;}
-        const reached=result.coveredRatio>=targetCoverage;
-        const cost=exact ? 0 : Math.max(0,stack.length-preferred)*(shape?.contrast?0.008:0.002);
-        const value=reached ? 2-stack.length/1000+result.coveredRatio/1000 : quality-330*result.backgroundLoss-cost;
-        if(value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1))) {
+      let finalist:{stack:Pose[];verified:Verified}|undefined;
+      let independent:BlackFillV2Result|undefined;
+      // Plan a smaller independent layout before publishing a full-budget
+      // solution. A published result can only be reduced by a lossless edit.
+      const adaptive=!control.baselineV2 && !exact && preferred>=8;
+      const initialSize=Math.ceil(preferred*(hasContrast ? 0.85 : 0.7));
+      const previewLimit=adaptive ? initialSize-1 : preferred-1;
+      let qualityFloor:BlackFillV2Result|undefined;
+      let bestFit:BlackFillV2Result|undefined;
+      function consider(stack:Pose[],verified:Verified) {
+        const result=verified.result;
+        if(stack.length>cap)return;
+        const value=valueOf(result);
+        const fewer=!!champion && stack.length<champion.stack.length;
+        const improves=value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
+        const accept=control.baselineV2 || !champion ? improves :
+          fewer ? lossless(champion.verified,verified) :
+          result.coveredRatio>=champion.verified.result.coveredRatio && improves;
+        if(accept) {
+          if(!control.baselineV2 && fewer && champion)
+            result.originalLayerCount=champion.verified.result.originalLayerCount;
+          champion={stack:stack.slice(),verified};
           best=result;bestValue=value;
           report('verify',diagnostic(stack,shape!.grid,blackThreshold));
         }
+      }
+      async function assess(stack:Pose[]) {
+        const pause=tick('verify',1);if(pause)await pause;
+        if(stack.length>cap)return false;
+        const verified=await validate(stack);
+        if (!verified) {
+          if(!best && control.onProgress)report('occlude',diagnostic(stack,shape!.grid,blackThreshold));
+          return false;
+        }
+        const result=verified.result;
+        const quality=result.coveredRatio-170*result.backgroundLoss;
+        if(quality>passCoverage){passCoverage=quality;passStack=stack;bestFit=result;}
+        // Compare full-budget drafts after local refinement. Publishing an
+        // intermediate oversampled stack can lock in excess layers or seams.
+        if(qualityFloor) {
+          if(result.coveredRatio>=qualityFloor.coveredRatio && noExtraArtifacts(qualityFloor,result)) {
+            if(stack.length<qualityFloor.decorations.length)
+              result.referenceLayerCount=qualityFloor.decorations.length;
+            consider(stack,verified);
+          }
+        } else if(!control.baselineV2 && !exact && champion && stack.length>previewLimit) {
+          // Background exposure contributes to the search score, but an
+          // improvement there cannot buy a loss in verified black coverage.
+          if(independent && (result.coveredRatio<independent.coveredRatio ||
+            !noExtraArtifacts(independent,result)))return true;
+          const prev=finalist?.verified.result;
+          if(!prev || valueOf(result)>valueOf(prev) ||
+            (valueOf(result)===valueOf(prev) && result.leakSamples<prev.leakSamples))
+            finalist={stack:stack.slice(),verified};
+        } else consider(stack,verified);
         return true;
       }
       report('layout');
       // Plan a terminal contraction from a large pose, including its still
       // coloured core. Try progressively longer seals if the short one leaks.
-      const layoutIndex=Math.floor((pass-1)/2)+(shape.contrast ? 1:0); const root=pool[layoutIndex%4===3 ? Math.floor((layoutIndex+1)/4)%Math.min(pool.length,4) : 0];
+      const layoutIndex=offset+Math.floor((pass-1)/2)+(shape.contrast ? 1:0); const root=pool[layoutIndex%4===3 ? Math.floor((layoutIndex+1)/4)%Math.min(pool.length,4) : 0];
       const bases=closingBases(shape,root,layoutIndex*0.119);
       let closing:Pose[]=[];
       for(const trim of [2,1,0]) {
@@ -112,15 +188,84 @@ export async function solveBlackFill(request: FillRequest, control:SearchControl
       }
       if(!closing.length)continue;
       const dictionary=await layoutDictionary(shape,pool.slice(0,5),layoutIndex,tick);
-      await searchLayouts(shape,dictionary,closing,blackThreshold,budget,tick,assess);
-      if(passStack.length) {
+      const runGraph=async(ranker?:Ranker)=>{
+        const prior=champion?.verified.result;
+        const limit=maxLayerCount===undefined&&prior
+          ?Math.min(preferred,prior.decorations.length):Math.min(cap,preferred);
+        let winner:Pose[]=[],highest=-1;
+        const inspect=async(stack:Pose[])=>{
+          if(stack.length>limit)return false;
+          const verified=await validate(stack);
+          if(!verified)return false;
+          const r=verified.result;
+          if(r.coveredRatio>highest){highest=r.coveredRatio;winner=stack;}
+          if(prior?.referenceLayerCount&&prior.referenceLayerCount>stack.length)
+            r.referenceLayerCount=prior.referenceLayerCount;
+          // A new layout may cover more of the target. Reductions still
+          // require the strict pixel-wise lossless check in consider().
+          if(control.graphOnly||!prior||(
+            r.leakSamples<=Math.max(32,prior.leakSamples)&&
+            r.exposedSamples<=prior.exposedSamples&&r.backgroundLoss<=prior.backgroundLoss
+          ))consider(stack,verified);
+          return true;
+        };
+        await graphSearch(shape,pool,dictionary,closing,blackThreshold,limit,pass,tick,inspect,ranker);
+        if(winner.length){
+          await optimizeLayout(winner,shape,blackThreshold,tick,inspect,3,80);
+          await contourFit(winner,shape,blackThreshold,tick,inspect,2,16);
+          if(!control.graphOnly&&highest>=(prior?.coveredRatio??0)-0.025){
+            const fine=await refine(224);
+            await contourFit(winner,fine,blackThreshold,tick,inspect,3,45);
+          }
+        }
+      };
+      if(control.graphOnly){await runGraph(control.ranker);continue;}
+      const initialStack=passStack,initialQuality=passCoverage;
+      let seed:Pose[]=[];
+      // Each size is fitted independently from the inside out. No stroke from
+      // the full-budget reference is removed to manufacture a smaller result.
+      const fitSize=async (limit:number)=>{
+        report('optimize');
+        const start=seed.slice(-limit);
+        passStack=start;passCoverage=-Infinity;
+        await assess(start);
+        await optimizeLayout(start,shape,blackThreshold,tick,assess,3);
+        await optimizeLayout(passStack,shape,blackThreshold,tick,assess,3,80);
+        if(qualityFloor && bestFit && !noExtraArtifacts(qualityFloor,bestFit) &&
+          passCoverage>=qualityFloor.coveredRatio-0.02 &&
+          (champion?.verified.result.coveredRatio??0)<qualityFloor.coveredRatio &&
+          passCoverage>(champion?.verified.result.coveredRatio??0)) {
+          polishShape??=fineShape??await refine(220);
+          await optimizeLayout(passStack,polishShape,blackThreshold,tick,assess,2,hasContrast?550:80);
+        }
+      };
+      if(adaptive && closing.length<initialSize) {
+        await searchLayouts(shape,dictionary,closing,blackThreshold,Math.ceil(preferred*0.95),
+          tick,assess,pool,true);
+        seed=passStack;
+        finalist=undefined;
+        passStack=initialStack;
+        passCoverage=initialQuality;
+      }
+      // Keep the original beam intact. Long runs must not evict all of its
+      // independent candidates merely because they buy more layers at once.
+      for(const enhanced of control.baselineV2 ? [false] : [false,true]) {
+        if(enhanced){
+          independent=finalist?.verified.result;
+          passStack=[];passCoverage=-Infinity;
+        }
+        const limit=finalist?.stack.length??champion?.stack.length??searchBudget;
+        const budget=enhanced ? Math.min(searchBudget,limit) : searchBudget;
+        await searchLayouts(shape,dictionary,closing,blackThreshold,budget,tick,assess,
+          enhanced ? pool : undefined);
+        if(!passStack.length)continue;
         report('optimize');
         await optimizeLayout(passStack,shape,blackThreshold,tick,assess);
         if(shape.contrast){
           const revised=await redistribute(passStack,dictionary,shape,blackThreshold,budget,tick,assess);
           await optimizeLayout(revised,shape,blackThreshold,tick,assess,2);
         }
-        if(fineShape)await optimizeLayout(passStack,fineShape,blackThreshold,tick,assess,3,550);
+        if(fineShape)await optimizeLayout(passStack,fineShape,blackThreshold,tick,assess,enhanced?1:3,550);
         const compact = !exact && passStack.length > preferred
           ? await repack(passStack,preferred,fineShape??shape,blackThreshold,tick,assess,fineShape?550:65)
           : passStack;
@@ -129,10 +274,118 @@ export async function solveBlackFill(request: FillRequest, control:SearchControl
           await sealBackdrop(compact,fineShape,pool.slice(0,7),blackThreshold,seamBudget,tick,assess);
         }
       }
+      if(finalist) {
+        const reference=finalist;
+        // Try smaller layouts first. Stop as soon as a verified one meets the
+        // coverage and artifact limits of the best full-budget alternative.
+        if(seed.length>=initialSize && champion) {
+          qualityFloor=reference.verified.result;
+          const upper=Math.min(seed.length,reference.stack.length-1);
+          let size=initialSize;
+          while(size<=upper && champion.verified.result.coveredRatio<qualityFloor.coveredRatio){
+            await fitSize(size);
+            if(size===upper)break;
+            // A large fraction of the remaining gap needs several strokes.
+            // Near the goal step one layer at a time to avoid overshooting.
+            const deficit=qualityFloor.coveredRatio-passCoverage;
+            const fraction=Number.isFinite(deficit) ? deficit/Math.max(0.08,1-passCoverage) : 1;
+            const jump=Math.max(hasContrast ? 2 : 1,
+              Math.min(Math.ceil(preferred/10),Math.floor(fraction*preferred*0.4)));
+            size=Math.min(upper,size+jump);
+          }
+        }
+        consider(reference.stack,reference.verified);
+      }
+      if(champion && !exact && preferred>=8 && variant!=='v3'){
+        const limit=maxLayerCount===undefined?preferred:cap;
+        const inspect=async(stack:Pose[])=>{
+          if(!stack.length||stack.length>limit)return;
+          const verified=await validate(stack);
+          if(!verified)return;
+          const r=verified.result,old=champion!.verified.result;
+          if(r.leakSamples>old.leakSamples||r.exposedSamples>old.exposedSamples||
+             r.backgroundLoss>old.backgroundLoss||r.largestLeakArea>old.largestLeakArea)return;
+          if(old.referenceLayerCount && old.referenceLayerCount>stack.length)r.referenceLayerCount=old.referenceLayerCount;
+          consider(stack,verified);
+        };
+        const original=champion.stack;
+        if(variant==='prior'||variant==='full')await fitPrior(original,shape,blackThreshold,tick,inspect);
+        if(variant!=='prior'){
+          let draft=original;
+          // A denser private V3 draft explores different placements. It has
+          // its own best and cannot publish a result to the live preview.
+          if(maxLayerCount!==undefined&&limit<100&&pass%2===1){
+            let lastDraftLayouts=0;
+            const {maxLayerCount:_,...options}=request.options;
+            await search({...request,options:{...options,preferredLayerCount:Math.round(limit*1.32),passes:1}},
+              {variant:'v3',signal:control.signal,stop:control.stop,onProgress:p=>{
+                layouts+=p.layouts-lastDraftLayouts;lastDraftLayouts=p.layouts;report('optimize');
+              }},stack=>{draft=stack;},pass-1);
+          }
+          const pause=tick('optimize');if(pause)await pause;
+          polishShape??=await refine(185);
+          await exploreLayouts(draft,limit,shape,polishShape,blackThreshold,dictionary,tick,inspect,variant==='full',pass);
+        }
+      }
+      // Offline V3.1 and private over-budget drafts never enter V4.
+      if(!control.variant&&!control.baselineV2&&!exact&&preferred>=8){
+        // With a soft budget alternate branches across live passes. Preserve
+        // any smaller fit already obtained by the independent planner.
+        if(maxLayerCount!==undefined||control.disableModel||pass%2===0)await runGraph();
+        if(!control.disableModel&&(maxLayerCount!==undefined||pass%2===1))await runGraph(trainedRanker);
+      }
+      // Finish a full-budget layout in the background. Cap the prefix
+      // buffers used by contourFit for very large grids and layer counts.
+      if(champion&&!exact&&maxLayerCount!==undefined&&!control.variant&&!control.baselineV2&&preferred>=8){
+        const coarse=await refine(180);
+        const g=champion.verified.grid;
+        const fine=g.zone.length*(champion.stack.length+2)<=5_000_000
+          ? {...shape,grid:g,contrast:await backdrop(request,g,tick)} : coarse;
+        const polish=async(stack:Pose[])=>{
+          if(stack.length!==champion!.stack.length||stack.length>cap)return;
+          const verified=await validate(stack);
+          if(!verified)return;
+          const prev=champion!.verified.result;
+          if(!noExtraArtifacts(prev,verified.result)||verified.result.coveredRatio<=prev.coveredRatio)return;
+          verified.result.referenceLayerCount=prev.referenceLayerCount;
+          verified.result.originalLayerCount=prev.originalLayerCount;
+          consider(stack,verified);
+        };
+        const seed=(pass-1)*101;
+        const draft=await contourFit(champion.stack,coarse,blackThreshold,tick,polish,3,85,41+seed);
+        await contourFit(draft,fine,blackThreshold,tick,polish,1,85,247+seed);
+        if(champion.stack.length===cap&&champion.verified.result.coveredRatio<targetCoverage){
+          const gaps=rimGaps(champion.stack,coarse,blackThreshold);
+          const poses:Pose[]=[];
+          for(let j=0;j<10&&gaps.length;j++){
+            poses.push(...rimPoses(coarse,gaps,pool.slice(0,10),3201+seed+j*137,1600));
+            const pause=tick('layout',1600);if(pause)await pause;
+          }
+          if(poses.length){
+            const aligned=await contourFit(champion.stack,coarse,blackThreshold,tick,polish,1,55,seed,{poses,seed});
+            await contourFit(aligned,fine,blackThreshold,tick,polish,1,90,seed+173);
+          }
+          const rebuilt=await rebuildRim(champion.stack,coarse,pool,blackThreshold,tick,polish,pass-1);
+          await contourFit(rebuilt,fine,blackThreshold,tick,polish,1,90,seed+571);
+          if(fine.grid===g&&cap<=32){
+            await patchFit(champion.stack,fine,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed);
+          }
+          await relocateStroke(champion.stack,shape,coarse,fine,pool,blackThreshold,tick,polish,seed);
+        }
+      }
+      // Coalesce interim beam updates. Recompute only after a new champion.
+      if(control.baselineV2 || !champion || lastCompacted===champion.verified)continue;
+      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+        champion=layout;
+        best=layout.verified.result;
+        bestValue=valueOf(best);
+        report('optimize',diagnostic(layout.stack,shape.grid,blackThreshold));
+      });
+      lastCompacted=reduced.verified;
     }
   } catch(error) {
     if(error!==stop)throw error;
   }
+  if(champion)capture?.(champion.stack);
   return control.signal?.aborted ? null : best;
 }
-

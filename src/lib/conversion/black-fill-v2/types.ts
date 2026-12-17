@@ -8,12 +8,18 @@ export interface BlackFillV2Options {
   blackThreshold: number;
   targetCoverage: number;
   preferredLayerCount: number;
+  /** Hard limit on the number of fill layers in any applicable result. */
+  maxLayerCount?: number;
   positionRange: number;
   /** Finite pass count for repeatable offline comparisons. Live search runs until stopped. */
   passes?: number;
 }
 export interface BlackFillV2Result {
   decorations: DecorationLayer[];
+  /** Verified size before lossless edits to this particular layout. */
+  originalLayerCount: number;
+  /** Size of a different, verified full-budget alternative, when outperformed. */
+  referenceLayerCount?: number;
   coveredRatio: number;
   leakRatio: number;
   leakSamples: number;
@@ -52,6 +58,8 @@ export interface Material extends Sprite {
   pivot: Vec2;
   ratio: number;
   quality: number;
+  blackArea: number;
+  rimLength: number;
   colorArea: number;
   area: number;
   tip: number;

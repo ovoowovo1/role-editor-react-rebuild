@@ -21,29 +21,32 @@ function envelope(points: Vec2[]): Vec2[] {
   const lower=half(); points.reverse(); return lower.concat(half());
 }
 
-function describe(part: FillRequest['parts'][number], request: FillRequest): Material | null {
+export function describe(part: FillRequest['parts'][number], request: FillRequest, minimumBlack=12): Material | null {
   const r=rasterizeOptionToRgba(part,request.atlas);
   if (!r) return null;
   const {width:w,height:h,rgba}=r;
-  let area=0,black=0,cx=0,cy=0,colorArea=0,blocks=0;
+  let area=0,black=0,cx=0,cy=0,colorArea=0,blocks=0,rimLength=0;
+  const vertical=new Uint32Array(w);
   const bounds: Vec2[]=[];
   for (let y=0;y<h;y++) {
-    let lo=w,hi=-1;
+    let lo=w,hi=-1,run=0;
     for(let x=0;x<w;x++) {
       const i=(y*w+x)*4, a=rgba[i+3];
-      if (!a) continue;
+      if (!a) {run=vertical[x]=0;continue;}
       lo=Math.min(lo,x);hi=x;area+=a/255;
       const max=Math.max(rgba[i],rgba[i+1],rgba[i+2]);
       if (max>request.options.blackThreshold || max-Math.min(rgba[i],rgba[i+1],rgba[i+2])>12) {
+        run=vertical[x]=0;
         if (a>32) { cx+=x; cy+=y; colorArea++; }
       } else if (a>=245) {
         black++;
+        rimLength=Math.max(rimLength,++run,++vertical[x]);
         if (x && y && rgba[i-1]>244 && rgba[i-w*4+3]>244 && rgba[i-w*4-1]>244) blocks++;
-      }
+      } else run=vertical[x]=0;
     }
     if (hi>=lo) for (const x of [lo-1,hi+1]) for (const v of [y-1,y+1]) bounds.push({x:r.originX+x+0.5,y:r.originY+v+0.5});
   }
-  if (black<12) return null;
+  if (black<minimumBlack) return null;
   const core={x:r.originX+(colorArea ? cx/colorArea+0.5 : w/2),y:r.originY+(colorArea ? cy/colorArea+0.5 : h/2)};
   const hull=envelope(bounds);
   let far=0,long=0,tip=0,tangent=0;
@@ -55,12 +58,24 @@ function describe(part: FillRequest['parts'][number], request: FillRequest): Mat
   }
   const density=area/(w*h);
   const quality=(black+blocks)/area * Math.sqrt(density)* Math.min(1,Math.sqrt(black/140));
-  return {...r,part,hull,core,pivot:core,area,colorArea,quality,ratio:1,tip,tangent};
+  return {...r,part,hull,core,pivot:core,area,colorArea,quality,blackArea:black,rimLength,ratio:1,tip,tangent};
+}
+
+/** Different jobs need different silhouettes, independent of camp or asset IDs. */
+export function materialRoles(pool: Material[]) {
+  function top(score:(m:Material)=>number) {
+    return pool.slice().sort((a,b)=>score(b)-score(a)).slice(0,3);
+  }
+  const efficiency=(m:Material)=>m.blackArea/(m.blackArea+m.colorArea);
+  const wide=top(m=>m.blackArea*efficiency(m)*m.quality);
+  const narrow=top(m=>m.rimLength/Math.sqrt(m.area)*efficiency(m)*m.quality);
+  const seal=top(m=>(1-m.ratio)*efficiency(m)*m.quality);
+  return {wide,narrow,seal};
 }
 
 // Fit the next (smaller) opaque silhouette over this material's chromatic core.
 // Search for a fixed point of the contraction; chaining it leaves only one terminal debt.
-function fitContraction(m: Material, threshold: number) {
+export function fitContraction(m: Material, threshold: number) {
   if (!m.colorArea) { m.ratio=0; return; }
   const color:Vec2[]=[];
   const pixel=new Float64Array(4);

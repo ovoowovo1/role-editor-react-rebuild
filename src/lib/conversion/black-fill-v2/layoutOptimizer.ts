@@ -4,7 +4,7 @@ import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 // Premultiplied preview caches. The layers above a changed interval stay fixed,
 // so each pose trial needs only its own footprint, not a full stack replay.
-function paint(dst: Float32Array, p: Pose, g: Grid, under: boolean) {
+export function paint(dst: Float32Array, p: Pose, g: Grid, under: boolean) {
   footprint(p,g,(i,c)=>{
     const j=4*i, a=c[3]/255;
     const src=under ? a*(1-dst[j+3]) : a, keep=under ? 1 : 1-a;
@@ -34,11 +34,11 @@ function objective(shape:Shape, above:Float32Array, below:Float32Array, threshol
     let gain=0;
     footprint(p,grid,(i,c)=>{
       const j=i*4;
-      if(!weight[i] || above[j+3]===1)return;
+      if(!weight[i])return;
       const a=c[3]/255,t=1-above[j+3],s=a*t,u=t-s;
       gain+=utility(above[j]+c[0]*s+below[j]*u,above[j+1]+c[1]*s+below[j+1]*u,
         above[j+2]+c[2]*s+below[j+2]*u,above[j+3]+s+below[j+3]*u,threshold,weight[i],shape.contrast?.[i]??0,penalty)-base[i];
-    });
+    },above);
     return gain;
   };
 }

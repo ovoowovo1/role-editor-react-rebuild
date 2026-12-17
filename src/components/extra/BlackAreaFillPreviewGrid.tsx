@@ -7,8 +7,16 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
   return (
     <div className="extra-stats" data-testid="black-fill-stats">
       <div>
+        <span>{t('extra.blackAreaFill.originalLayers')}</span>
+        <strong data-testid="black-fill-original-layers">{formatNumber(result.originalLayerCount)}</strong>
+      </div>
+      <div>
         <span>{t('extra.blackAreaFill.statLayers')}</span>
         <strong data-testid="black-fill-stat-layers">{formatNumber(result.decorations.length)}</strong>
+      </div>
+      <div>
+        <span>{t('extra.blackAreaFill.savedLayers')}</span>
+        <strong data-testid="black-fill-saved-layers">{formatNumber(result.originalLayerCount-result.decorations.length)}</strong>
       </div>
       <div>
         <span>{t('extra.blackAreaFill.statCoverage')}</span>
@@ -25,6 +33,10 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
       {result.exposedSamples > 0 && <div>
         <span>{t('extra.blackAreaFill.v2.exposure')}</span>
         <strong>{formatNumber(result.exposedSamples)}</strong>
+      </div>}
+      {result.referenceLayerCount!==undefined && <div>
+        <span>{t('extra.blackAreaFill.v3.comparison')}</span>
+        <strong data-testid="black-fill-comparison">{formatNumber(result.referenceLayerCount-result.decorations.length)}</strong>
       </div>}
     </div>
   );

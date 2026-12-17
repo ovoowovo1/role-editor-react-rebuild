@@ -30,7 +30,7 @@ for (const [id, file, hash, budgets] of [
   const draft=referenceDraft(id);
   for (const budget of budgets) {
     const result=await solveBlackFill({draft,atlas,parts,options:{preferredLayerCount:budget,blackThreshold:32,
-      positionRange:60,targetCoverage:0.99,passes:budget===budgets[0]?2:1}});
+      positionRange:60,targetCoverage:0.99,passes:budget===budgets[0]?2:1}},{baselineV2:true});
     if(!result)throw Error(`${id}: no result`);
     const test=render([...fixed.slice(0,split),...result.decorations,...fixed.slice(split)]);
     let intersection=0,union=0;

@@ -1,5 +1,6 @@
 import { cell } from './shapeAnalysis';
 import { contained, place, toWorld } from './compositor';
+import { materialRoles } from './materialGeometry';
 import type { Checkpoint, Material, Pose, Shape } from './types';
 import type { Vec2 } from '../pinOutlineGeometry';
 
@@ -85,6 +86,25 @@ export async function layoutDictionary(shape: Shape, materials: Material[], pass
 export function transformed(p: Pose, dx: number, dy: number, rotation: number, mult: number) {
   const center=toWorld(p,p.m.core);
   return place(p.m,{x:center.x+dx,y:center.y+dy},p.sx*mult,p.sy*mult,p.deg*Math.PI/180+rotation);
+}
+
+// Resample a spread of existing anchors with materials suited to local clearance.
+export function specializedPoses(shape:Shape,pool:Material[],poses:Pose[]) {
+  const {wide,narrow,seal}=materialRoles(pool);
+  const result:Pose[]=[];
+  const g=shape.grid;
+  for(let i=0;i<poses.length;i+=5) {
+    const p=poses[i],center=toWorld(p,p.m.core);
+    const index=Math.floor((center.x-g.x)/g.step)+g.width*Math.floor((center.y-g.y)/g.step);
+    const aspect=p.sx/p.sy;
+    const choices=shape.distance[index]<shape.extent*0.1 || Math.abs(Math.log(Math.abs(aspect)))>0.9
+      ? narrow : wide;
+    const m=i%4===0 ? seal[i%seal.length] : choices[i%choices.length];
+    if(m===p.m)continue;
+    const fitted=fit(shape,m,center,p.deg*Math.PI/180+p.m.tangent-m.tangent,aspect);
+    if(fitted)result.push(fitted);
+  }
+  return result;
 }
 // Find a compact set of strokes aimed at the most conspicuous thin seams.
 // Probe inward from a real uncovered sample rather than the polygon centroid.

@@ -1,4 +1,7 @@
-import type { Checkpoint, Pose, Shape } from './types';
+import type { Checkpoint, Material, Pose, Shape } from './types';
+import { specializedPoses, transformed } from './layoutGenerator';
+import { strokeRuns } from './strokeRuns';
+import { contained, footprint, place, toWorld } from './compositor';
 import { debtOf, edgeMask, flatten, groupDebt, innerMask, pop, stamp, type Stamp } from './occlusionPlanner';
 
 interface Layout { mask: Int32Array; stack: Pose[]; covered: number; score: number; hash:number }
@@ -14,7 +17,7 @@ function retain<T extends {score:number}>(items:T[], item:T, limit:number) {
 
 // Rank a future layer against the whole outstanding debt, not just a local
 // anchor. If the frontier branches, siblings can merge under one silhouette.
-function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array, priority?:Int32Array) {
+function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array, priority?:Int32Array, branches=2) {
   const direct:Proposal[]=[], deferred:Proposal[]=[];
   for(const s of pool) {
     let gain=0, tint=0, boundary=0, paid=0, primary=0;
@@ -31,7 +34,7 @@ function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array,
       0.15*(1-s.pose.m.ratio) + 0.10*s.inward + 0.05*gain/Math.max(gain,s.area);
     const utility=score*(debt ? paid-tint + 0.15*primary + 0.04*gain : (gain+boundary*0.45)/(1+tint/scale));
     const list=tint===0?direct:deferred;
-    const limit=debt ? 2 : 4;
+    const limit=debt ? branches : 4;
     if(list.length<limit || utility>list[limit-1].score)retain(list,{s,gain,debt:tint,score:utility},limit);
   }
   return {direct,deferred};
@@ -52,13 +55,73 @@ function route(initial:Proposal, layout:Layout, shape:Shape, edge:Int32Array, po
   return pending.some(Boolean) ? null : route;
 }
 
-/** Bounded beam of complete layout hypotheses. A branch buys a bottom stroke
- * together with up to three future occluders. Backtrack by dropping the entire
- * branch when its debt cannot be closed. The inner sequence is painted last. */
+// Keep three different ways to cover the outstanding colour. Prefer an
+// occluder that also covers smaller disconnected cores in the same stroke.
+export async function mixedRoute(initial:Stamp,mask:Int32Array,shape:Shape,edge:Int32Array,pool:Stamp[],
+  room:number,tick:Checkpoint) {
+  type Branch={path:Stamp[];pending:Int32Array;score:number};
+  let beam:Branch[]=[{path:[initial],pending:debtOf(initial,mask),score:0}];
+  for(let length=2;length<=Math.min(8,room);length++) {
+    const next:Branch[]=[];
+    for(const branch of beam) {
+      const groups=groupDebt(branch.pending,shape.grid);
+      if(!groups.length)return branch.path;
+      const choices=rank(pool,mask,edge,branch.pending,groups[0].bits,3);
+      const pause=tick('occlude',1);if(pause)await pause;
+      for(const {s,score} of [...choices.direct,...choices.deferred]) {
+        if(branch.path.includes(s))continue;
+        const pending=debtOf(s,mask,branch.pending);
+        const path=[...branch.path,s];
+        if(!pending.some(Boolean))return path;
+        const remaining=pending.reduce((sum,w)=>sum+pop(w),0);
+        retain(next,{path,pending,score:score-remaining},3);
+      }
+    }
+    if(!next.length)break;
+    beam=next;
+  }
+  return null;
+}
+
+/** Fit the next lower stroke before committing it. Moving it later can be
+ * impossible once its neighbours have started relying on its opaque core. */
+export function growStroke(p:Pose, mask:Int32Array, shape:Shape, threshold:number) {
+  let best=p,score=-Infinity;
+  function offer(trial:Pose) {
+    if(!contained(trial,shape))return;
+    let gain=0;
+    footprint(trial,shape.grid,(i,c)=>{
+      if(shape.grid.zone[i]!==1 || (mask[i>>>5]&(1<<(i&31))))return;
+      const hi=Math.max(c[0],c[1],c[2]);
+      if(c[3]>32 && (hi>threshold || hi-Math.min(c[0],c[1],c[2])>11))gain-=80;
+      else gain+=c[3]>=245 ? 1 : c[3]/510;
+    });
+    if(gain>score){score=gain;best=trial;}
+  }
+  offer(p);
+  for(const f of [0.2,0.1,0.05,0.025,0.012]) {
+    const anchor=best,c=toWorld(anchor,p.m.core);
+    const step=f*Math.sqrt(p.m.area*Math.abs(anchor.sx*anchor.sy));
+    for(const sign of [-1,1]){
+      offer(transformed(anchor,0,0,sign*f,1));
+      offer(transformed(anchor,0,0,0,1+sign*f));
+      offer(place(p.m,c,anchor.sx*(1+sign*f),anchor.sy,anchor.deg*Math.PI/180));
+      offer(place(p.m,c,anchor.sx,anchor.sy*(1+sign*f),anchor.deg*Math.PI/180));
+      for(const d of [-1,0,1])offer(transformed(anchor,step*sign,step*d,0,1));
+      offer(transformed(anchor,0,step*sign,0,1));
+      offer(transformed(anchor,step*sign/2,0,0,1+f));
+      offer(transformed(anchor,0,step*sign/2,0,1+f));
+    }
+  }
+  return stamp(best,shape,threshold);
+}
+
+/** Bounded beam of complete layouts, with the inner sequence painted last. */
 export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], threshold:number,
-  budget:number, tick:Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>) {
+  budget:number, tick:Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,materials?:Material[],compact=false) {
   const pool:Stamp[]=[];
-  for(const pose of poses){
+  const candidates=materials ? poses.concat(specializedPoses(shape,materials,poses)) : poses;
+  for(const pose of candidates){
     const s=stamp(pose,shape,threshold);
     if(s.area>=3)pool.push(s);
     const pause=tick('layout'); if(pause)await pause;
@@ -72,9 +135,23 @@ export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], t
       if(layout.stack.length>=budget) continue;
       const {direct,deferred}=rank(pool,layout.mask,edge);
       const routes=direct.map(p=>[p.s]);
+      const room=budget-layout.stack.length;
+      if(compact) {
+        for(const p of direct.slice(0,2)){
+          routes.push([growStroke(p.s.pose,layout.mask,shape,threshold)]);
+          const pause=tick('layout',101);if(pause)await pause;
+        }
+      }
+      if(materials && room>=2 && layout===beam[0]){
+        routes.push(...strokeRuns(layout.stack,layout.mask,shape,threshold,room));
+      }
       if(layout.stack.length+1<budget) for(const p of deferred) {
         const path=route(p,layout,shape,edge,pool);
         if(path)routes.push(path);
+        else if(materials && layout===beam[0] && p===deferred[0]){
+          const extended=await mixedRoute(p.s,layout.mask,shape,edge,pool,room,tick);
+          if(extended)routes.push(extended);
+        }
         const pause=tick('occlude',1);if(pause)await pause;
       }
       for(const path of routes) {
@@ -87,9 +164,9 @@ export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], t
         }
         if(next.some(n=>n.hash===hash))continue;
         const stack=[...path.map(s=>s.pose),...layout.stack];
-        const score=covered+0.4*outline-0.36*(covered-layout.covered)*(path.length-1)/path.length -
+        const score=covered+0.4*outline-(compact ? 1 : 0.36)*(covered-layout.covered)*(path.length-1)/path.length -
           stack.length*shape.grid.total*0.002;
-        retain(next,{stack,score,covered,hash,mask},12);
+        retain(next,{stack,score,covered,hash,mask},compact ? 2 : materials ? 4 : 12);
       }
       const pause=tick('occlude',routes.length);if(pause)await pause;
     }

@@ -81,6 +81,7 @@ export function BlackAreaFillPanel({
   );
   const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
+  const [strictLimit, setStrictLimit] = useState(false);
   const [groupName, setGroupName] = useState(() => t('extra.blackAreaFill.defaultGroupName'));
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BlackFillV2Progress | null>(null);
@@ -195,6 +196,7 @@ export function BlackAreaFillPanel({
         draft, parts: decoOptions, atlas,
         underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
         options: { blackThreshold, targetCoverage: targetCoveragePercent / 100, preferredLayerCount,
+          maxLayerCount: strictLimit && targetCoveragePercent !== 100 ? preferredLayerCount : undefined,
           positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE }
       }, update => {
         if (id === generation.current) setProgress(update);
@@ -393,8 +395,13 @@ export function BlackAreaFillPanel({
           />
           <small>{targetCoveragePercent === 100
             ? t('extra.blackAreaFill.exactHint')
-            : t('extra.blackAreaFill.budgetHint')}</small>
+            : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}</small>
         </label>
+        {targetCoveragePercent !== 100 && <label>
+          <input type="checkbox" data-testid="black-fill-strict-limit" checked={strictLimit}
+            disabled={running} onChange={event=>setStrictLimit(event.target.checked)} />
+          {t('extra.blackAreaFill.strictLimit')}
+        </label>}
 
         <label
           style={{

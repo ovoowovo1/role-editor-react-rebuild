@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 
-test('black area fill workflow: V2 verified preview, cancel, apply and replace', async ({
+test('black area fill workflow: V3 verified preview, cancel, apply and replace', async ({
   page
 }) => {
   const monitor = watchPageErrors(page);
@@ -70,6 +70,8 @@ test('black area fill workflow: V2 verified preview, cancel, apply and replace',
   await expect(page.getByTestId('black-fill-preview-grid')).toHaveCount(0);
   const stopApplyBtn = page.getByTestId('black-fill-stop-apply');
   await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
+  await expect(page.getByTestId('black-fill-original-layers')).toBeVisible();
+  await expect(page.getByTestId('black-fill-saved-layers')).toBeVisible();
 
   // Right-side LayerList stays unpolluted while running
   const layerRows = page.locator('[data-testid^="layer-row-"]');
@@ -79,6 +81,9 @@ test('black area fill workflow: V2 verified preview, cancel, apply and replace',
   await page.getByTestId('black-fill-cancel').click();
   await expect(page.getByTestId('black-fill-v2-preview')).toHaveCount(0);
   await expect(layerRows).toHaveCount(1);
+  // Apply the last verified result while exact-mode search is still running.
+  await page.getByTestId('black-fill-target-coverage').press('End');
+  await expect(budget).toBeDisabled();
   await page.getByTestId('black-fill-generate-button').click();
   await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
   await stopApplyBtn.click();
@@ -86,6 +91,10 @@ test('black area fill workflow: V2 verified preview, cancel, apply and replace',
   await expect(page.getByTestId('black-fill-stats')).toBeVisible({ timeout: 20_000 });
   const layerCountText = await page.getByTestId('black-fill-stat-layers').textContent();
   expect(Number(layerCountText?.replace(/,/g, '') ?? 0)).toBeGreaterThan(0);
+  const original = Number(await page.getByTestId('black-fill-original-layers').textContent());
+  const saved = Number(await page.getByTestId('black-fill-saved-layers').textContent());
+  expect(original - saved).toBe(Number(layerCountText));
+  expect(saved).toBeGreaterThanOrEqual(0);
   await expect(page.getByTestId('black-fill-stat-spill')).toHaveText('0 px');
   const leak = await page.getByTestId('black-fill-stat-leak').textContent();
   expect(parseFloat(leak!)).toBeLessThanOrEqual(0.5);
