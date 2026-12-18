@@ -2,6 +2,7 @@ import type { Checkpoint, Material, Pose, Shape } from './types';
 import { specializedPoses, transformed } from './layoutGenerator';
 import { strokeRuns } from './strokeRuns';
 import { contained, footprint, place, toWorld } from './compositor';
+import { getBlackFillWasmSync } from './wasmKernel';
 import { debtOf, edgeMask, flatten, groupDebt, innerMask, pop, stamp, type Stamp } from './occlusionPlanner';
 
 interface Layout { mask: Int32Array; stack: Pose[]; covered: number; score: number; hash:number }
@@ -86,6 +87,11 @@ export async function mixedRoute(initial:Stamp,mask:Int32Array,shape:Shape,edge:
 /** Fit the next lower stroke before committing it. Moving it later can be
  * impossible once its neighbours have started relying on its opaque core. */
 export function growStroke(p:Pose, mask:Int32Array, shape:Shape, threshold:number) {
+  const wasm = getBlackFillWasmSync();
+  if (wasm) {
+    const best = wasm.optGrowStroke(shape, p, mask, threshold);
+    return stamp(best, shape, threshold);
+  }
   let best=p,score=-Infinity;
   function offer(trial:Pose) {
     if(!contained(trial,shape))return;

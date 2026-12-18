@@ -1,4 +1,5 @@
 import { contained, footprint, place } from './compositor';
+import { getBlackFillWasmSync } from './wasmKernel';
 import type { Grid, Pose, Shape } from './types';
 
 /** A contraction is planned in the forward painter direction. All intermediate
@@ -34,6 +35,11 @@ export interface Stamp {
   inward: number;
 }
 export function stamp(pose: Pose, shape: Shape, threshold:number):Stamp {
+  const wasm = getBlackFillWasmSync();
+  if (wasm) {
+    const s = wasm.stamp(pose, shape, threshold);
+    return { pose, words: s.words, solid: s.solid, tint: s.tint, area: s.area, inward: s.inward };
+  }
   const grid=shape.grid;
   const size=Math.ceil(grid.zone.length/32);
   const solid=new Int32Array(size), tint=new Int32Array(size);

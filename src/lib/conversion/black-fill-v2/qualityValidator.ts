@@ -1,6 +1,7 @@
 import { backdropPixels } from './backdrop';
 import { composite, contained, layer } from './compositor';
 import { makeGrid } from './shapeAnalysis';
+import { getBlackFillWasmSync } from './wasmKernel';
 import type { BlackFillV2Result, Checkpoint, Grid, FillRequest, Pose, Shape } from './types';
 
 export const MAX_LEAK=0.0002;
@@ -109,7 +110,15 @@ export async function validator(shape: Shape, request: FillRequest, tick: Checkp
   const bg=await backdropPixels(request,fine,tick);
   const pixels = new Uint8Array(fine.zone.length*4);
   return async (stack: readonly Pose[]):Promise<Verified|null>=>{
-    if (!stack.length || !fine.total || !stack.every(p=>contained(p,shape)))return null;
+    const wasm = getBlackFillWasmSync();
+    if (!stack.length || !fine.total || !(wasm ? wasm.allContained(shape, stack) : stack.every(p=>contained(p,shape))))return null;
+    if (wasm) {
+      const pause = tick('verify'); if (pause) await pause;
+      const mask = new Uint8Array(fine.zone.length);
+      const res = wasm.validateStack(stack, fine, threshold, bg, mask);
+      if (!res) return null;
+      return { mask, grid: fine, result: { ...res, originalLayerCount: stack.length, decorations: stack.slice().reverse().map(layer) } };
+    }
     pixels.fill(0);
     for(const p of stack) {
       composite([p],fine,pixels);

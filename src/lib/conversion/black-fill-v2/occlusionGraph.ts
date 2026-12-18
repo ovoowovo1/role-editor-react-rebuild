@@ -92,21 +92,28 @@ export async function graphSearch(shape:Shape,pool:Material[],poses:Pose[],closi
     for(let step=0;step<remaining&&beam.length;step++){
       const next:Path[]=[],seen=new Set<number>();
       for(const path of beam){
-        // Retain a separate frontier per angular sector. A long arm
-        // cannot evict every route into a short arm of a concavity.
-        const sectors=new Map<number,{s:Stamp;score:number}>();
+        // Retain a separate frontier per angular sector (fixed 9-slot array instead of Map).
+        // sector index from Math.floor(4*atan2/PI) is in [-4, 4] -> offset by +4 => [0..8].
+        const sectorStamps: (Stamp | undefined)[] = [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+        const sectorScores: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
         const consider=(s:Stamp)=>{
           const l=link(s,path.mask,edge);
           if(l.debt||l.gain<2)return;
           const p=toWorld(s.pose,s.pose.m.core);
-          const sector=Math.floor(4*Math.atan2(p.y-shape.focus.y,p.x-shape.focus.x)/Math.PI);
+          const sector=Math.floor(4*Math.atan2(p.y-shape.focus.y,p.x-shape.focus.x)/Math.PI)+4;
           let score=l.gain+0.45*l.boundary;
           if(ranker)score*=ranker(features(s,l,remaining-step,shape.grid.total));
-          if(score>(sectors.get(sector)?.score??0))sectors.set(sector,{s,score});
+          if(score>sectorScores[sector]){sectorScores[sector]=score;sectorStamps[sector]=s;}
         };
         for(const s of candidates)consider(s);
         for(const s of bridges(path,shape,threshold,random))consider(s);
-        for(const {s} of [...sectors.values()].sort((a,b)=>b.score-a.score).slice(0,3)){
+        const ranked: Array<{s: Stamp; score: number}> = [];
+        for(let si=0;si<9;si++){
+          const st=sectorStamps[si];
+          if(st)ranked.push({s:st,score:sectorScores[si]});
+        }
+        ranked.sort((a,b)=>b.score-a.score);
+        for(const {s} of ranked.slice(0,3)){
           const grown=growStroke(s.pose,path.mask,shape,threshold);
           for(const q of [grown,s]){
             const l=link(q,path.mask,edge);

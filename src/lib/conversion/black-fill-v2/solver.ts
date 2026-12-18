@@ -20,6 +20,7 @@ import { describe, materials, rimSpecialistMaterials } from './materialGeometry'
 import { contract } from './occlusionPlanner';
 import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
+import { ensureBlackFillWasm } from './wasmKernel';
 import type { DecorationLayer } from '../../../types/role';
 import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose } from './types';
 
@@ -104,6 +105,7 @@ export async function repairBlackFill(
   };
   try {
     if(control.signal?.aborted)return null;
+    await ensureBlackFillWasm();
     const shape=analyzeShape(request.draft,Math.min(MAX_POSITION_RANGE,positionRange));
     if(!shape || !shape.radius)return null;
     const pool=await materials(request,tick);
@@ -251,6 +253,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
   try {
     if(control.signal?.aborted)return null;
     report('analyze');
+    await ensureBlackFillWasm();
     const shape=analyzeShape(request.draft,Math.min(MAX_POSITION_RANGE,positionRange));
     if(!shape || !shape.radius)return null;
     const pool=await materials(request,tick);

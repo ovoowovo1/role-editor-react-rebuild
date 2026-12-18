@@ -1,6 +1,7 @@
 import { contained, footprint, place, toWorld } from './compositor';
 import { transformed, seamPoses } from './layoutGenerator';
 import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD } from './qualityValidator';
+import { getBlackFillWasmSync } from './wasmKernel';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 // Premultiplied preview caches. The layers above a changed interval stay fixed,
@@ -50,44 +51,61 @@ export async function optimizeLayout(initial: Pose[],shape:Shape, threshold:numb
   inspect:(stack:Pose[])=>Promise<unknown>, sweeps=3, penalty=65) {
   let stack=initial.slice();
   const {grid}=shape;
+  const wasm = getBlackFillWasmSync();
   for(let pass=0;pass<sweeps;pass++) {
-    const buffers:Float32Array[]=[];
-    let lower=new Float32Array(grid.zone.length*4);
-    for(const pose of stack){
-      buffers.push(lower); lower=lower.slice();paint(lower,pose,grid,false);
+    let buffers:Float32Array[]=[];
+    let above:Float32Array=new Float32Array(0);
+    let gridId = -1;
+    if (wasm) {
+      gridId = wasm.ensureShapeGeom(shape);
+      wasm.optPrepareSweep(shape, stack);
+    } else {
+      let lower=new Float32Array(grid.zone.length*4);
+      for(const pose of stack){
+        buffers.push(lower); lower=lower.slice();paint(lower,pose,grid,false);
+      }
+      above=new Float32Array(lower.length);
     }
-    const above=new Float32Array(lower.length);
     const result:Pose[]=[];
     for(let i=stack.length-1;i>=0;i--) {
-      const evaluate=objective(shape,above,buffers[i],threshold,penalty);
-      let best=stack[i], score=evaluate(best);
-      for(const f of (penalty>65?[0.11,0.055,0.028,0.014,0.007,0.003]:[0.16,0.075,0.032,0.014])) {
-        const anchor=best;
-        const center=toWorld(anchor,anchor.m.core);
-        const step=Math.sqrt(anchor.m.area*Math.abs(anchor.sx*anchor.sy))*f;
-        const test=(p:Pose)=>{
-          if(!contained(p,shape))return;
-          const value=evaluate(p);
-          if(value>score+0.001){best=p;score=value;}
-        };
-        for(const sign of [-1,1]) {
-          test(transformed(anchor,0,0,f*sign,1));
-          test(transformed(anchor,0,0,0,1+f*sign));
-          test(place(anchor.m,center,anchor.sx*(1+f*sign),anchor.sy,anchor.deg*Math.PI/180));
-          test(place(anchor.m,center,anchor.sx,anchor.sy*(1+f*sign),anchor.deg*Math.PI/180));
-          for(const d of [-1,0,1]) test(transformed(anchor,step*sign,step*d,0,1));
-          test(transformed(anchor,0,step*sign,0,1));
-          if(penalty>65){
-            for(const dx of [-1,1]) {
-              test(transformed(anchor,step*dx/2,step*sign/2,0,1+f));
-              test(transformed(anchor,step*dx/2,step*sign/2,f*sign,1));
+      let best: Pose;
+      let score: number;
+      if (wasm) {
+        wasm.optSetLayer(gridId, i, threshold, penalty, 0);
+        const found = wasm.optSearchLayoutLayer(gridId, stack[i]);
+        best = found.pose;
+        score = found.score;
+      } else {
+        const evaluate=objective(shape,above,buffers[i],threshold,penalty);
+        best=stack[i]; score=evaluate(best);
+        for(const f of (penalty>65?[0.11,0.055,0.028,0.014,0.007,0.003]:[0.16,0.075,0.032,0.014])) {
+          const anchor=best;
+          const center=toWorld(anchor,anchor.m.core);
+          const step=Math.sqrt(anchor.m.area*Math.abs(anchor.sx*anchor.sy))*f;
+          const test=(p:Pose)=>{
+            if(!contained(p,shape))return;
+            const value=evaluate(p);
+            if(value>score+0.001){best=p;score=value;}
+          };
+          for(const sign of [-1,1]) {
+            test(transformed(anchor,0,0,f*sign,1));
+            test(transformed(anchor,0,0,0,1+f*sign));
+            test(place(anchor.m,center,anchor.sx*(1+f*sign),anchor.sy,anchor.deg*Math.PI/180));
+            test(place(anchor.m,center,anchor.sx,anchor.sy*(1+f*sign),anchor.deg*Math.PI/180));
+            for(const d of [-1,0,1]) test(transformed(anchor,step*sign,step*d,0,1));
+            test(transformed(anchor,0,step*sign,0,1));
+            if(penalty>65){
+              for(const dx of [-1,1]) {
+                test(transformed(anchor,step*dx/2,step*sign/2,0,1+f));
+                test(transformed(anchor,step*dx/2,step*sign/2,f*sign,1));
+              }
             }
           }
         }
       }
       // Discard a stroke only in this tentative layout. The complete revised
       // sequence still needs an independent fine-grid audit to become best.
-      if(score>0.025 || i===stack.length-1){result.push(best);paint(above,best,grid,true);}
+      if(score>0.025 || i===stack.length-1){result.push(best); if (wasm) wasm.optCommitLayer(gridId, best); else paint(above,best,grid,true);}
       const pause=tick('optimize',penalty>65?120:64); if(pause)await pause;
     }
     stack=result.reverse();
@@ -103,19 +121,26 @@ export async function repack(input: Pose[], limit: number, shape: Shape, thresho
   tick: Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,penalty=65) {
   const stack=input.slice();
   const { grid }=shape;
+  const wasm = getBlackFillWasmSync();
   while(stack.length>limit) {
-    const before:Float32Array[]=[];
-    let lower=new Float32Array(grid.zone.length*4);
-    for(const pose of stack){
-      before.push(lower);lower=lower.slice();paint(lower,pose,grid,false);
-    }
-    const above=new Float32Array(lower.length);
-    let least=Infinity, remove=-1;
-    for(let i=stack.length-1;i>=0;i--) {
-      const cost=objective(shape,above,before[i],threshold,penalty)(stack[i]);
-      if(cost<least){least=cost;remove=i;}
-      paint(above,stack[i],grid,true);
-      const pause=tick('optimize',1);if(pause)await pause;
+    let remove = -1;
+    if (wasm) {
+      remove = wasm.optRepackFindWorst(shape, stack, threshold, penalty);
+      const pause=tick('optimize', stack.length);if(pause)await pause;
+    } else {
+      const before:Float32Array[]=[];
+      let lower=new Float32Array(grid.zone.length*4);
+      for(const pose of stack){
+        before.push(lower);lower=lower.slice();paint(lower,pose,grid,false);
+      }
+      const above=new Float32Array(lower.length);
+      let least=Infinity;
+      for(let i=stack.length-1;i>=0;i--) {
+        const cost=objective(shape,above,before[i],threshold,penalty)(stack[i]);
+        if(cost<least){least=cost;remove=i;}
+        paint(above,stack[i],grid,true);
+        const pause=tick('optimize',1);if(pause)await pause;
+      }
     }
     if(remove<0)break;
     stack.splice(remove,1);
@@ -128,31 +153,56 @@ export async function repack(input: Pose[], limit: number, shape: Shape, thresho
 export async function redistribute(input:Pose[], dictionary:Pose[], shape:Shape,threshold:number,
   budget:number,tick:Checkpoint,inspect:(stack:Pose[])=>Promise<unknown>) {
   const {grid}=shape;
+  const wasm = getBlackFillWasmSync();
   let stack=input.slice();
-  const empty=new Float32Array(grid.zone.length*4);
+  const empty=wasm ? new Float32Array(0) : new Float32Array(grid.zone.length*4);
   for(let round=0;round<8;round++) {
     let least=0,remove=-1;
     if(stack.length>=budget){
-      const before:Float32Array[]=[];
-      let lower=empty;
-      for(const pose of stack){before.push(lower);lower=lower.slice();paint(lower,pose,grid,false);}
-      const above=empty.slice();
-      least=Infinity;
-      for(let i=stack.length-1;i>=0;i--){
-        const cost=objective(shape,above,before[i],threshold)(stack[i]);
-        if(cost<least){least=cost;remove=i;}
-        paint(above,stack[i],grid,true);
+      if (wasm) {
+        const gridId = wasm.optPrepareSweep(shape, stack);
+        least = Infinity;
+        for(let i=stack.length-1;i>=0;i--){
+          wasm.optSetLayer(gridId, i, threshold, 65, 0);
+          const cost = wasm.optEvalPose(gridId, stack[i]);
+          if(cost<least){least=cost;remove=i;}
+          wasm.optCommitLayer(gridId, stack[i]);
+        }
+      } else {
+        const before:Float32Array[]=[];
+        let lower=empty;
+        for(const pose of stack){before.push(lower);lower=lower.slice();paint(lower,pose,grid,false);}
+        const above=empty.slice();
+        least=Infinity;
+        for(let i=stack.length-1;i>=0;i--){
+          const cost=objective(shape,above,before[i],threshold)(stack[i]);
+          if(cost<least){least=cost;remove=i;}
+          paint(above,stack[i],grid,true);
+        }
       }
     }
     const rest=stack.filter((_,i)=>i!==remove);
-    const top=empty.slice();
-    for(const p of rest)paint(top,p,grid,false);
-    const evaluate=objective(shape,top,empty,threshold);
     let best:Pose|null=null,score=least;
-    for(const p of dictionary){
-      const value=evaluate(p);
-      if(value>score+0.05){best=p;score=value;}
-      const pause=tick('optimize',1); if(pause)await pause;
+    if (wasm) {
+      const gridId = wasm.optPrepareSweep(shape, [...rest, ...rest.slice(0, 0)]);
+      for (let i = rest.length - 1; i >= 0; i--) wasm.optCommitLayer(gridId, rest[i]);
+      // Note: buffers[0] is empty when rest.length > 0; for rest.length === 0 use a dummy 1-element sweep.
+      if (rest.length === 0 && dictionary.length > 0) wasm.optPrepareSweep(shape, [dictionary[0]]);
+      wasm.optSetLayer(gridId, 0, threshold, 65, 0);
+      for(const p of dictionary){
+        const value=wasm.optEvalPose(gridId, p);
+        if(value>score+0.05){best=p;score=value;}
+        const pause=tick('optimize',1); if(pause)await pause;
+      }
+    } else {
+      const top=empty.slice();
+      for(const p of rest)paint(top,p,grid,false);
+      const evaluate=objective(shape,top,empty,threshold);
+      for(const p of dictionary){
+        const value=evaluate(p);
+        if(value>score+0.05){best=p;score=value;}
+        const pause=tick('optimize',1); if(pause)await pause;
+      }
     }
     if(!best) break;
     stack=[best,...rest];
@@ -164,18 +214,30 @@ export async function sealBackdrop(input:Pose[], shape:Shape, pool: Material[], 
   tick: Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>) {
   let stack=input.slice();
   const {grid}=shape;
+  const wasm = getBlackFillWasmSync();
   const empty=new Float32Array(grid.zone.length*4);
   for(let round=0;round<5;round++) {
     const top=empty.slice();
     for(const p of stack)paint(top,p,grid,false);
     const options=await seamPoses(shape,pool,top,104729+round,tick);
     if(!options.length)break;
-    const evaluate=objective(shape,top,empty,threshold,4500);
     let best:Pose|null=null,gain=0;
-    for(const p of options){
-      const value=evaluate(p);
-      if(value>gain){best=p;gain=value;}
-      const pause=tick('optimize',1);if(pause)await pause;
+    if (wasm && stack.length > 0) {
+      const gridId = wasm.optPrepareSweep(shape, stack);
+      for (let i = stack.length - 1; i >= 0; i--) wasm.optCommitLayer(gridId, stack[i]);
+      wasm.optSetLayer(gridId, 0, threshold, 4500, 0);
+      for(const p of options){
+        const value=wasm.optEvalPose(gridId, p);
+        if(value>gain){best=p;gain=value;}
+        const pause=tick('optimize',1);if(pause)await pause;
+      }
+    } else {
+      const evaluate=objective(shape,top,empty,threshold,4500);
+      for(const p of options){
+        const value=evaluate(p);
+        if(value>gain){best=p;gain=value;}
+        const pause=tick('optimize',1);if(pause)await pause;
+      }
     }
     if(!best)break;
     stack.unshift(best);

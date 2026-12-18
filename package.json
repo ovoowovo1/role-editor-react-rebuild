@@ -10,7 +10,8 @@
   "type": "module",
   "scripts": {
     "generate:gaf": "node scripts/generateGafManifest.mjs",
-    "build:wasm": "cargo build --manifest-path crates/auto-create-wasm/Cargo.toml --target wasm32-unknown-unknown --release",
+    "build:wasm": "cargo build --manifest-path crates/auto-create-wasm/Cargo.toml --target wasm32-unknown-unknown --release && npm run build:black-fill-wasm",
+    "build:black-fill-wasm": "cargo build --manifest-path crates/black-fill-wasm/Cargo.toml --config crates/black-fill-wasm/.cargo/config.toml --target wasm32-unknown-unknown --release && node -e \"require('fs').mkdirSync('src/lib/conversion/black-fill-v2/wasm',{recursive:true});require('fs').copyFileSync('crates/black-fill-wasm/target/wasm32-unknown-unknown/release/black_fill_wasm.wasm','src/lib/conversion/black-fill-v2/wasm/black_fill_wasm.wasm')\"",
     "bench:collab": "node --import tsx scripts/benchCollab.mjs",
     "bench:collab:latency": "node --import tsx scripts/benchCollabLatency.mjs",
     "bench:auto-create": "node scripts/benchAutoCreate.mjs",

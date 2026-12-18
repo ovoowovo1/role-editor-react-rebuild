@@ -5,6 +5,7 @@ import {paint} from './layoutOptimizer';
 import {rimGaps,rimPoses} from './rimSearch';
 import {slideAlongEdge} from './edgeContact';
 import {composite,contained,place,toWorld,footprint} from './compositor';
+import {getBlackFillWasmSync} from './wasmKernel';
 import type {Checkpoint,Grid,Shape,Pose,BlackFillV2Result,Material} from './types';
 
 export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Checkpoint,
@@ -25,13 +26,22 @@ export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Che
     const best=current();
     const index=round%2?j:stack.length-1-j;
     const p=stack[index],c=toWorld(p,p.m.core);
-    const corners=p.m.hull.map(q=>toWorld(p,q));
-    const extent=Math.max(...corners.map(q=>Math.hypot(q.x-c.x,q.y-c.y)));
+    const hull=p.m.hull;
+    let extent=0, minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
+    for(let hi=0;hi<hull.length;hi++){
+     const q=toWorld(p,hull[hi]);
+     const dist=Math.hypot(q.x-c.x,q.y-c.y);
+     if(dist>extent)extent=dist;
+     if(q.x<minX)minX=q.x;
+     if(q.x>maxX)maxX=q.x;
+     if(q.y<minY)minY=q.y;
+     if(q.y>maxY)maxY=q.y;
+    }
     const pad=extent*.23+g.step;
-    const xl=Math.max(0,Math.floor((Math.min(...corners.map(q=>q.x))-pad-g.x)/g.step));
-    const yl=Math.max(0,Math.floor((Math.min(...corners.map(q=>q.y))-pad-g.y)/g.step));
-    const w=Math.min(g.width-xl,Math.ceil((Math.max(...corners.map(q=>q.x))+pad-g.x)/g.step)-xl);
-    const h=Math.min(g.height-yl,Math.ceil((Math.max(...corners.map(q=>q.y))+pad-g.y)/g.step)-yl);
+    const xl=Math.max(0,Math.floor((minX-pad-g.x)/g.step));
+    const yl=Math.max(0,Math.floor((minY-pad-g.y)/g.step));
+    const w=Math.min(g.width-xl,Math.ceil((maxX+pad-g.x)/g.step)-xl);
+    const h=Math.min(g.height-yl,Math.ceil((maxY+pad-g.y)/g.step)-yl);
     if(w<=0||h<=0||w*h>1_000_000)continue;
     const zone=new Uint8Array(w*h),bg=new Float32Array(w*h);
     for(let y=0;y<h;y++){
@@ -40,10 +50,12 @@ export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Che
      if(contrast)bg.set(contrast.subarray(k,k+w),y*w);
     }
     const sub={...g,x:g.x+xl*g.step,y:g.y+yl*g.step,width:w,height:h,zone};
-    const below=composite(stack.slice(0,index),sub);
+    const wasm = getBlackFillWasmSync();
+    const belowStack = stack.slice(0,index);
     const above=stack.slice(index+1);
+    const below = wasm ? (() => { const d = new Uint8Array(w*h*4); wasm.composite(belowStack, sub, d); return d; })() : composite(belowStack, sub);
     // A fully opaque foreground makes any change to the lower pixel immaterial.
-    const fixed=composite(above,sub);
+    const fixed = wasm ? (() => { const d = new Uint8Array(w*h*4); wasm.composite(above, sub, d); return d; })() : composite(above, sub);
     const mask=new Float32Array(w*h*4);
     for(let i=0;i<w*h;i++)if(fixed[i*4+3]===255)mask[4*i+3]=1;
     const buffer=below.slice();

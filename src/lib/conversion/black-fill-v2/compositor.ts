@@ -1,6 +1,6 @@
 import { createId, normalizeRotationDegrees, round } from '../../math';
 import { ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
-import { isConvexHullStrictlyInsidePolygon, transformLocalHull, type Vec2 } from '../pinOutlineGeometry';
+import { isConvexHullStrictlyInsidePolygon, pointInPolygon, type Vec2 } from '../pinOutlineGeometry';
 import type { DecorationLayer } from '../../../types/role';
 import type { Grid, Pose, Shape, Sprite, Material } from './types';
 
@@ -16,11 +16,27 @@ export function place(m: Material, at: Vec2, sx: number, sy: number, rad: number
 export function toWorld(p: Pose<Sprite>, q: Vec2): Vec2 {
   return {x:p.x + p.cos*p.sx*q.x - p.sin*p.sy*q.y, y:p.y + p.sin*p.sx*q.x + p.cos*p.sy*q.y};
 }
+const scratchHull: Vec2[] = [];
 export function contained(p: Pose, shape: Shape): boolean {
   const a = Math.abs(p.sx), b = Math.abs(p.sy);
   if (!(Math.min(a,b) >= ORIGINAL_DECO_MIN_SCALE && Math.max(a,b) <= ORIGINAL_DECO_MAX_SCALE &&
       a <= 5*b && b <= 5*a && Math.hypot(p.x,p.y) <= shape.range)) return false;
-  return isConvexHullStrictlyInsidePolygon(transformLocalHull(p.m.hull,p.x,p.y,p.cos,p.sin,p.sx,p.sy),shape.polygon,shape.edges);
+  const local = p.m.hull;
+  const n = local.length;
+  if (n < 3) return false;
+  while (scratchHull.length < n) scratchHull.push({ x: 0, y: 0 });
+  scratchHull.length = n;
+  const { x, y, cos, sin, sx, sy } = p;
+  for (let i = 0; i < n; i++) {
+    const lx = local[i].x * sx;
+    const ly = local[i].y * sy;
+    const vx = x + (cos * lx - sin * ly);
+    const vy = y + (sin * lx + cos * ly);
+    if (!Number.isFinite(vx) || !Number.isFinite(vy) || !pointInPolygon(vx, vy, shape.polygon)) return false;
+    scratchHull[i].x = vx;
+    scratchHull[i].y = vy;
+  }
+  return isConvexHullStrictlyInsidePolygon(scratchHull, shape.polygon, shape.edges);
 }
 export function layer(p: Pose, index: number): DecorationLayer {
   const { id, code, label } = p.m.part;
