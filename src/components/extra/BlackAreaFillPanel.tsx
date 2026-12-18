@@ -354,12 +354,12 @@ export function BlackAreaFillPanel({
           <input
             id={`${idPrefix}-threshold`}
             type="range"
-            min={16}
+            min={4}
             max={64}
             step={1}
             disabled={running}
             value={blackThreshold}
-            onChange={(e) => setBlackThreshold(clamp(Number(e.target.value), 16, 64))}
+            onChange={(e) => setBlackThreshold(clamp(Number(e.target.value), 4, 64))}
           />
         </label>
 

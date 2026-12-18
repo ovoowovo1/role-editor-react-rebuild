@@ -2,16 +2,17 @@ import {fitRim,type RimFit} from './rimSearch';
 import {slideAlongEdge} from './edgeContact';
 import {contained, footprint, place, toWorld} from './compositor';
 import {paint} from './layoutOptimizer';
+import {BLACK_CHROMA_LIMIT,LEAK_BRIGHTNESS_PAD,LEAK_CHROMA_LIMIT} from './qualityValidator';
 import type {Pose,Shape,Checkpoint} from './types';
 
 // Approximate the validator with a ramp around its alpha cutoff. Contrast is
 // measured against the same underlay even when refining a smaller patch.
 function merit(r:number,g:number,b:number,a:number,limit:number,contrast:number,penalty:number) {
   const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
-  const bad=Math.max(hi-(limit+12)*a,chroma-16*a);
-  if(a>0.365 && bad>0)return -penalty*Math.min(1,0.15+bad/9);
+  const bad=Math.max(hi-(limit+LEAK_BRIGHTNESS_PAD)*a,chroma-LEAK_CHROMA_LIMIT*a);
+  if(a>0.09 && bad>0)return -penalty*Math.min(1,0.15+bad/9);
   const solid=Math.min(1,Math.max(0,(a-0.918)/0.078));
-  return 0.12*a+0.88*solid-35*Math.max(0,contrast*(1-a)-0.045)**2;
+  return 0.12*a+0.88*solid-35*Math.max(0,contrast*(1-a))**2-0.02*Math.max(0,chroma-BLACK_CHROMA_LIMIT*a);
 }
 
 export async function contourFit(input:Pose[],shape:Shape,threshold:number,tick:Checkpoint,

@@ -28,12 +28,16 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
       </div>
       <div>
         <span>{t('extra.blackAreaFill.statNonBlackLeak')}</span>
-        <strong data-testid="black-fill-stat-leak">{(result.leakRatio * 100).toFixed(3)}%</strong>
+        <strong data-testid="black-fill-stat-leak">{result.leakSamples>0&&result.leakRatio<0.000005?'<0.001':(result.leakRatio * 100).toFixed(3)}% ({formatNumber(result.leakSamples)})</strong>
       </div>
-      {result.exposedSamples > 0 && <div>
+      <div>
+        <span>{t('extra.blackAreaFill.v2.visible')}</span>
+        <strong data-testid="black-fill-stat-visible">{formatNumber(result.visibleColorSamples??result.leakSamples)}</strong>
+      </div>
+      <div>
         <span>{t('extra.blackAreaFill.v2.exposure')}</span>
         <strong>{formatNumber(result.exposedSamples)}</strong>
-      </div>}
+      </div>
       {result.referenceLayerCount!==undefined && <div>
         <span>{t('extra.blackAreaFill.v3.comparison')}</span>
         <strong data-testid="black-fill-comparison">{formatNumber(result.referenceLayerCount-result.decorations.length)}</strong>
@@ -54,9 +58,9 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
     canvas.width = width;
     canvas.height = height;
     const frame = ctx.createImageData(width, height);
-    const palette = [[13, 27, 38], highlight ? [239, 68, 68] : [100, 116, 139], [0, 0, 0], [249, 115, 22], [217, 70, 239]];
+    const palette = [[13, 27, 38], highlight ? [239, 68, 68] : [100, 116, 139], [0, 0, 0], [249, 115, 22], [217, 70, 239], [250, 220, 36]];
     for (let i = 0; i < cells.length; i++) {
-      frame.data.set(palette[cells[i]], i * 4);
+      frame.data.set(palette[!highlight && cells[i]>=4 ? 1 : cells[i]], i * 4);
       frame.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(frame, 0, 0);

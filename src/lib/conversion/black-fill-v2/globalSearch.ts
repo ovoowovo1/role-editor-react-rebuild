@@ -3,6 +3,7 @@ import {contourFit} from './contourFit';
 import {randomSource, transformed} from './layoutGenerator';
 import {repack} from './layoutOptimizer';
 import {cell} from './shapeAnalysis';
+import {BLACK_CHROMA_LIMIT,isColorLeak} from './qualityValidator';
 import type {Checkpoint,Pose,Shape} from './types';
 
 // Median of 579 adjacent transitions from 191 runs (analyzeBlackStrokes.ts).
@@ -70,9 +71,9 @@ async function rank(trials:Pose[][],shape:Shape,threshold:number,tick:Checkpoint
     for(let i=0;i<weights.length;i++)if(weights[i]){
       const j=i*4,a=pixels[j+3],hi=Math.max(pixels[j],pixels[j+1],pixels[j+2]);
       const chroma=hi-Math.min(pixels[j],pixels[j+1],pixels[j+2]);
-      if(a>=100 && (hi>threshold+16||chroma>18))score-=20;
-      else if(hi<=threshold&&chroma<=12)score+=weights[i]*(a>=245?1:a/510);
-      score-=40*Math.max(0,(shape.contrast?.[i]??0)*(1-a/255)-0.045)**2;
+      if(isColorLeak(pixels[j],pixels[j+1],pixels[j+2],a,threshold))score-=20;
+      else if(hi<=threshold&&chroma<=BLACK_CHROMA_LIMIT)score+=weights[i]*(a>=245?1:a/510);
+      score-=40*Math.max(0,(shape.contrast?.[i]??0)*(1-a/255))**2;
     }
     out.push({score,key,stack});
     const pause=tick('optimize',1);if(pause)await pause;

@@ -1,5 +1,5 @@
 import { contained, footprint, place, sample, toWorld } from './compositor';
-import { BLACK, type Verified } from './qualityValidator';
+import { BLACK, isSolidBlack, type Verified } from './qualityValidator';
 import { cell } from './shapeAnalysis';
 import type { Checkpoint, Pose, Shape } from './types';
 import type { Vec2 } from '../pinOutlineGeometry';
@@ -26,8 +26,7 @@ function probe(threshold:number) {
       b=Math.round((src[2]*a+b*behind)/sum);
       alpha=Math.round(sum*255);
     }
-    const hi=Math.max(r,g,b);
-    return alpha>=245 && hi<=threshold && hi-Math.min(r,g,b)<=12;
+    return isSolidBlack(r,g,b,alpha,threshold);
   };
 }
 

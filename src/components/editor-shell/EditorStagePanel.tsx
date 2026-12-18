@@ -1,7 +1,10 @@
 import { Suspense, lazy, memo, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
-import { descendantLayerIdsForGroup } from '../../lib/editor/groupTree';
+import { replaceDecorationGroupBatchIntoRole } from '../../lib/editor/editorImportMerge';
+import { settingsForScope } from '../../lib/editor/editorInsertSettings';
+import { reconcileReferenceImageLayerOrder } from '../../lib/editor/referenceImageModel';
+import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import type { DragPreview, CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { EditControls } from '../EditControls';
@@ -63,17 +66,14 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
   const stageRole = useMemo(() => {
     const preview = shell.blackAreaFillPreview;
     if (!preview || preview.decorations.length === 0) return editor.role;
-    const hiddenIds = preview.hideGroupId
-      ? new Set(descendantLayerIdsForGroup(editor.role.groups ?? [], preview.hideGroupId))
-      : null;
-    const baseDecorations = hiddenIds && hiddenIds.size > 0
-      ? editor.role.decorations.filter((deco) => !hiddenIds.has(deco.id))
-      : editor.role.decorations;
-    return {
-      ...editor.role,
-      decorations: [...preview.decorations, ...baseDecorations]
-    };
-  }, [editor.role, shell.blackAreaFillPreview]);
+    const settings=editor.insertDraftSettings;
+    return replaceDecorationGroupBatchIntoRole(editor.role,preview.hideGroupId,preview.decorations,'',
+      settingsForScope(settings,settings.scopes.mergeBatch))?.role ?? editor.role;
+  }, [editor.role, editor.insertDraftSettings, shell.blackAreaFillPreview]);
+  const stageOrder=useMemo(()=>stageRole===editor.role?reference.layerOrder:
+    reconcileReferenceImageLayerOrder(reference.layerOrder,layerIdsForRole(stageRole).reverse(),
+      new Set(reference.images.map(image=>image.id))),
+    [stageRole,editor.role,reference.layerOrder,reference.images]);
 
   return (
     <section className="edit-block">
@@ -89,7 +89,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           facingQuarterTurns={shell.facingQuarterTurns}
           onCommitDrag={editor.commitDrag}
           referenceImages={reference.images}
-          layerOrder={reference.layerOrder}
+          layerOrder={stageOrder}
           onCommitReferenceImageDrag={onCommitReferenceImageDrag}
           onSelectDecoration={editor.selectDecoration}
           onSelectMultipleDecorations={editor.selectMultipleDecorations}

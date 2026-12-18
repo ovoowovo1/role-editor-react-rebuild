@@ -2,14 +2,13 @@ import { composite, contained, place, toWorld } from './compositor';
 import { criticalSamples, refits } from './criticalSamples';
 import { materialRoles } from './materialGeometry';
 import { contract } from './occlusionPlanner';
-import { lossless, type Verified } from './qualityValidator';
+import { isSolidBlack, lossless, type Verified } from './qualityValidator';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 interface Layout { stack: Pose[]; verified: Verified }
 
 function black(p:Uint8Array, j:number, threshold:number) {
-  const hi=Math.max(p[j],p[j+1],p[j+2]);
-  return p[j+3]>=245 && hi<=threshold && hi-Math.min(p[j],p[j+1],p[j+2])<=12;
+  return isSolidBlack(p[j],p[j+1],p[j+2],p[j+3],threshold);
 }
 
 // A prefix and a flattened suffix let us screen a changed interval without

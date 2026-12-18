@@ -12,7 +12,7 @@ export async function contributions(stack:Pose[],shape:Shape,threshold:number,ti
     const pixels=composite(poses,g,buf.fill(0)),stats=measure(pixels,g,threshold);
     let exposure=0;
     if(shape.contrast)for(let i=0;i<g.zone.length;i++)
-      exposure+=Math.max(0,shape.contrast[i]*(1-pixels[i*4+3]/255)-0.045)**2;
+      exposure+=Math.max(0,shape.contrast[i]*(1-pixels[i*4+3]/255))**2;
     return g.total*stats.coveredRatio-4*stats.leakSamples-50*exposure;
   }
   const baseline=value(stack),cost:number[]=[];

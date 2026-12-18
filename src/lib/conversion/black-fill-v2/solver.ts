@@ -6,7 +6,7 @@ import {trainedRanker} from './ranker';
 import {graphSearch,type Ranker} from './occlusionGraph';
 import {contourFit} from './contourFit';
 import { exploreLayouts, fitPrior } from './globalSearch';
-import { backdrop } from './backdrop';
+import { backdrop, backdropPixels } from './backdrop';
 import { MAX_POSITION_RANGE } from '../../../constants/editor';
 import { searchLayouts } from './beamSearch';
 import { place } from './compositor';
@@ -15,7 +15,7 @@ import { optimizeLayout, repack, redistribute, sealBackdrop } from './layoutOpti
 import { compactLayout } from './losslessOptimizer';
 import { materials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
-import { diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
+import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
 import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Phase, Pose } from './types';
 
@@ -92,12 +92,13 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     shape.contrast=await backdrop(request,shape.grid,tick);
     const preferred=Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
     const exact=targetCoverage===1;
-    const hasContrast=shape.contrast?.some(c=>c>0.045)??false;
+    const hasContrast=shape.contrast?.some(c=>c>0.01)??false;
     const valueOf=(r:BlackFillV2Result)=>{
       const count=r.decorations.length;
       const cost=exact ? 0 : Math.max(0,count-preferred)*(shape.contrast?0.008:0.002);
-      return r.coveredRatio>=targetCoverage ? 2-count/1000+r.coveredRatio/1000 :
-        r.coveredRatio-170*r.backgroundLoss-330*r.backgroundLoss-cost;
+      const artifactPenalty=500*r.leakRatio+0.02*visibleCount(r)/Math.max(1,shape.grid.total);
+      return r.coveredRatio>=targetCoverage ? 2-count/1000+r.coveredRatio/1000-artifactPenalty :
+        r.coveredRatio-170*r.backgroundLoss-330*r.backgroundLoss-artifactPenalty-cost;
     };
     let lastCompacted:Verified|undefined;
     for(pass=1;pass<=passes;pass++) {
@@ -121,16 +122,21 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         if(stack.length>cap)return;
         const value=valueOf(result);
         const fewer=!!champion && stack.length<champion.stack.length;
-        const improves=value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
+        const cleaner=!!champion&&stack.length===champion.stack.length&&noExtraArtifacts(champion.verified.result,result)&&
+          visibleCount(result)<=visibleCount(champion.verified.result)&&
+          (visibleCount(result)<visibleCount(champion.verified.result)||result.exposedSamples<champion.verified.result.exposedSamples);
+        const improves=cleaner||value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
         const accept=control.baselineV2 || !champion ? improves :
           fewer ? lossless(champion.verified,verified) :
-          result.coveredRatio>=champion.verified.result.coveredRatio && improves;
+          result.coveredRatio>=champion.verified.result.coveredRatio &&
+          noExtraArtifacts(champion.verified.result,result) &&
+          visibleCount(result)<=visibleCount(champion.verified.result) && improves;
         if(accept) {
           if(!control.baselineV2 && fewer && champion)
             result.originalLayerCount=champion.verified.result.originalLayerCount;
           champion={stack:stack.slice(),verified};
           best=result;bestValue=value;
-          report('verify',diagnostic(stack,shape!.grid,blackThreshold));
+          report('verify',verifiedDiagnostic(verified));
         }
       }
       async function assess(stack:Pose[]) {
@@ -345,7 +351,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         enter('contour');
         const coarse=await refine(180);
         const g=champion.verified.grid;
-        const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick)};
+        const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick),backdropRgba:await backdropPixels(request,g,tick)};
         const fine=g.zone.length*(champion.stack.length+2)<=5_000_000
           ? patchShape : coarse;
         const polish=async(stack:Pose[])=>{
@@ -353,7 +359,10 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           const verified=await validate(stack);
           if(!verified)return;
           const prev=champion!.verified.result;
-          if(!noExtraArtifacts(prev,verified.result)||verified.result.coveredRatio<=prev.coveredRatio)return;
+          if(!noExtraArtifacts(prev,verified.result)||verified.result.coveredRatio<prev.coveredRatio)return;
+          // A neutral edit must clean the image. Do not discard a coverage gain
+          // solely for moving a dark, sub-threshold fringe during exploration.
+          if(verified.result.coveredRatio===prev.coveredRatio&&visibleCount(verified.result)>visibleCount(prev))return;
           verified.result.referenceLayerCount=prev.referenceLayerCount;
           verified.result.originalLayerCount=prev.originalLayerCount;
           consider(stack,verified);
@@ -380,7 +389,8 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           await contourFit(rebuilt,fine,blackThreshold,tick,polish,1,90,seed+571);
         }
         enter('patch');
-        await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,1,quick?16:80);
+        const dirty=champion.verified.result.leakSamples>0||visibleCount(champion.verified.result)>0;
+        await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,!quick&&dirty?2:1,quick?16:80);
         if(rebuild){
           enter('contour');
           await relocateStroke(champion.stack,shape,coarse,fine,pool,blackThreshold,tick,polish,seed);
@@ -394,7 +404,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         champion=layout;
         best=layout.verified.result;
         bestValue=valueOf(best);
-        report('optimize',diagnostic(layout.stack,shape.grid,blackThreshold));
+        report('optimize',verifiedDiagnostic(layout.verified));
       });
       lastCompacted=reduced.verified;
       stage=undefined;

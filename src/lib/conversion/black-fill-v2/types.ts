@@ -25,6 +25,8 @@ export interface BlackFillV2Result {
   leakSamples: number;
   backgroundLoss: number;
   exposedSamples: number;
+  /** Visible non-black samples after compositing, excluding the pocket. */
+  visibleColorSamples?: number;
   spillSamples: number;
   largestLeakArea: number;
 }
@@ -97,5 +99,6 @@ export interface Shape {
   extent: number;
   range: number;
   contrast?: Float32Array;
+  backdropRgba?: Float32Array;
 }
 export type Checkpoint = (phase: Phase, count?: number) => Promise<void> | undefined;

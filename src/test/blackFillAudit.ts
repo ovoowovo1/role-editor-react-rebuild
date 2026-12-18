@@ -99,6 +99,7 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
   // Bottom-to-top painter order (`decorations[length - 1]` -> `decorations[0]`)
   for (let i = decorations.length - 1; i >= 0; i -= 1) {
     const deco = decorations[i];
+    if(!deco.visible || deco.opacity<=0)continue;
     const opt = optById.get(deco.assetId);
     if (!opt) throw Error('Unknown asset: ' + deco.code);
     let raster = rasters.get(opt.id);
@@ -147,7 +148,8 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
 
     const sampleChannel = (px: number, py: number, ch: number): number => {
       if (px < 0 || px >= rw || py < 0 || py >= rh) return 0;
-      return rgba[(py * rw + px) * 4 + ch];
+      const k=(py*rw+px)*4;
+      return ch===3 ? rgba[k+3] : rgba[k+ch]*rgba[k+3]/255;
     };
 
     for (let gy = gy0; gy <= gy1; gy += 1) {
@@ -169,7 +171,7 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
         const w01 = (1 - fx) * fy;
         const w11 = fx * fy;
 
-        const srcA =
+        const srcA = deco.opacity *
           (sampleChannel(x0, y0, 3) * w00 +
             sampleChannel(x0 + 1, y0, 3) * w10 +
             sampleChannel(x0, y0 + 1, 3) * w01 +
@@ -197,9 +199,9 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
         const outA = srcA + dstA * (1 - srcA);
         if (outA <= 0) continue;
         const invOutA = 1 / outA;
-        out[dstIdx] = Math.round((srcR * srcA + out[dstIdx] * dstA * (1 - srcA)) * invOutA);
-        out[dstIdx + 1] = Math.round((srcG * srcA + out[dstIdx + 1] * dstA * (1 - srcA)) * invOutA);
-        out[dstIdx + 2] = Math.round((srcB * srcA + out[dstIdx + 2] * dstA * (1 - srcA)) * invOutA);
+        out[dstIdx] = Math.round((srcR * deco.opacity + out[dstIdx] * dstA * (1 - srcA)) * invOutA);
+        out[dstIdx + 1] = Math.round((srcG * deco.opacity + out[dstIdx + 1] * dstA * (1 - srcA)) * invOutA);
+        out[dstIdx + 2] = Math.round((srcB * deco.opacity + out[dstIdx + 2] * dstA * (1 - srcA)) * invOutA);
         out[dstIdx + 3] = Math.round(outA * 255);
       }
     }

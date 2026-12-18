@@ -1,4 +1,5 @@
 // Exact discrete patch search, always commit with a full editor validation.
+import {visibleFlags,isExposed,isSolidBlack,isColorLeak} from './qualityValidator';
 import {randomSource} from './layoutGenerator';
 import {composite,contained,place,toWorld,footprint} from './compositor';
 import type {Checkpoint,Shape,Pose,BlackFillV2Result} from './types';
@@ -62,35 +63,54 @@ export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Che
      buffer[k+2]=Math.round((t*a+buffer[k+2]*back)/out);
      buffer[k+3]=Math.round(out*255);
     }
-    function score(q:Pose){
+    function score(q:Pose,locate=false){
      buffer.set(below);
      footprint(q,sub,(i,v)=>{if(zone[i]===1)blend(i,v[0],v[1],v[2],v[3])},mask);
      for(const a of over)for(let k=0;k<a.length;k+=5)blend(a[k],a[k+1],a[k+2],a[k+3],a[k+4]);
-     let cov=0,leak=0,loss=0,count=0;
+     let cov=0,leak=0,loss=0,count=0,visible=0,dx=0,dy=0;
      for(let i=0;i<w*h;i++){
       if(zone[i]!==1||mask[4*i+3]===1)continue;
-      const k=i*4,a=buffer[k+3],hi=Math.max(buffer[k],buffer[k+1],buffer[k+2]),ch=hi-Math.min(buffer[k],buffer[k+1],buffer[k+2]);
-      if(a>=245&&hi<=threshold&&ch<=12)cov++;
-      if(a>=100&&(hi>threshold+16||ch>18))leak++;
-      const e=bg[i]*(1-a/255);loss+=Math.max(0,e-.045)**2;if(e>30/255)count++;
+      const k=i*4,a=buffer[k+3];
+      if(isSolidBlack(buffer[k],buffer[k+1],buffer[k+2],a,threshold))cov++;
+      if(isColorLeak(buffer[k],buffer[k+1],buffer[k+2],a,threshold))leak++;
+      const e=bg[i]*(1-a/255);loss+=e**2;
+      const offset=4*((yl+Math.floor(i/w))*g.width+xl+i%w);
+      const flags=visibleFlags(buffer[k],buffer[k+1],buffer[k+2],a,threshold,shape.backdropRgba,offset);
+      if(flags){
+       visible++;
+       if(locate){
+        dx+=sub.x+(i%w+.5)*g.step-c.x;
+        dy+=sub.y+(Math.floor(i/w)+.5)*g.step-c.y;
+       }
+      }
+      if(isExposed(flags))count++;
      }
-     return {cov,leak,loss,count};
+     return {cov,leak,loss,count,visible,dx,dy};
     }
-    const before=score(p),choices=[];
+    const before=score(p,true),choices=[];
+    const angle=Math.atan2(before.dy,before.dx);
+    const ux=Math.cos(angle),uy=Math.sin(angle);
     for(let i=0;i<attempts;i++){
      if(i%8===0){const pause=tick("patch",8);if(pause)await pause;}
      const f=.0005+.042*rng()**3,dx=(rng()-.5)*f*extent,dy=(rng()-.5)*f*extent;
-     const q=place(p.m,{x:c.x+dx,y:c.y+dy},p.sx*(1+f*(rng()*2-1)),p.sy*(1+f*(rng()*2-1)),p.deg*Math.PI/180+f*(rng()*2-1));
+     // Probe both sides of the visible defect: translate black into it,
+     // or move a colored core behind the next stroke.
+     const shift=g.step*[.25,-.25,.5,-.5,1,-1][i%6];
+     const stretch=1+Math.abs(shift)/Math.max(extent,g.step);
+     const q=before.visible&&i<12
+      ?place(p.m,{x:c.x+ux*shift,y:c.y+uy*shift},p.sx*(i>=6?stretch:1),p.sy*(i>=6?stretch:1),p.deg*Math.PI/180)
+      :place(p.m,{x:c.x+dx,y:c.y+dy},p.sx*(1+f*(rng()*2-1)),p.sy*(1+f*(rng()*2-1)),p.deg*Math.PI/180+f*(rng()*2-1));
      if(!contained(q,shape))continue;
      if(q.m.hull.some(local=>{
       const pt=toWorld(q,local);
       return pt.x<sub.x||pt.y<sub.y||pt.x>sub.x+w*g.step||pt.y>sub.y+h*g.step;
      }))continue;
      const v=score(q);
-     if(v.cov<=before.cov||v.leak>before.leak+floor.leakSamples-best.leakSamples||
+     if(v.cov<before.cov||v.visible>before.visible||
+        (v.cov===before.cov&&v.visible===before.visible&&v.count>=before.count)||v.leak>before.leak+floor.leakSamples-best.leakSamples||
         v.count>before.count+floor.exposedSamples-best.exposedSamples||
         v.loss>before.loss+(floor.backgroundLoss-best.backgroundLoss)*g.total+1e-7)continue;
-     choices.push({q,gain:v.cov-before.cov});
+     choices.push({q,gain:v.cov-before.cov+4*(before.visible-v.visible)+2*(before.count-v.count)});
     }
     for(const {q} of choices.sort((a,b)=>b.gain-a.gain).slice(0,3)){
      const trial=stack.slice();trial[index]=q;

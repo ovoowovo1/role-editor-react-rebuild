@@ -1,6 +1,7 @@
 import { rasterizeOptionToRgba } from '../decorationRaster';
 import type { Vec2 } from '../pinOutlineGeometry';
 import { sample } from './compositor';
+import { BLACK_CHROMA_LIMIT } from './qualityValidator';
 import type { Checkpoint, FillRequest, Material } from './types';
 
 // Enclose the support of each nontransparent texel including both bilinear taps.
@@ -35,7 +36,7 @@ export function describe(part: FillRequest['parts'][number], request: FillReques
       if (!a) {run=vertical[x]=0;continue;}
       lo=Math.min(lo,x);hi=x;area+=a/255;
       const max=Math.max(rgba[i],rgba[i+1],rgba[i+2]);
-      if (max>request.options.blackThreshold || max-Math.min(rgba[i],rgba[i+1],rgba[i+2])>12) {
+      if (max>request.options.blackThreshold || max-Math.min(rgba[i],rgba[i+1],rgba[i+2])>BLACK_CHROMA_LIMIT) {
         run=vertical[x]=0;
         if (a>32) { cx+=x; cy+=y; colorArea++; }
       } else if (a>=245) {

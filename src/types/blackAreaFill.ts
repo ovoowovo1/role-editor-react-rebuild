@@ -90,7 +90,7 @@ export const EMPTY_BLACK_AREA_FILL_DRAFT: BlackAreaFillDraft = {
 };
 
 export const DEFAULT_BLACK_AREA_FILL_OPTIONS = {
-  blackThreshold: 32,
+  blackThreshold: 16,
   preferredLayerCount: 40,
   targetCoverage: 0.99
 } satisfies BlackAreaFillOptions;

@@ -36,10 +36,16 @@ export function sample(m: Sprite, x: number, y: number, out: Float64Array) {
   const tx = x-ix, ty = y-iy;
   const u = (1-tx)*(1-ty), v = tx*(1-ty), s = (1-tx)*ty, t = tx*ty;
   const i = (iy*w+ix)*4, j = i+w*4;
-  for (let c=0;c<4;c++) {
-    out[c] = (ix>=0 && iy>=0 ? u*rgba[i+c] : 0) + (ix+1<w && iy>=0 ? v*rgba[i+4+c] : 0) +
-      (ix>=0 && iy+1<h ? s*rgba[j+c] : 0) + (ix+1<w && iy+1<h ? t*rgba[j+4+c] : 0);
-  }
+  // Pixi uploads premultiplied textures. Interpolate RGB times alpha, then
+  // return straight RGB for the source-over compositor below.
+  const a=ix>=0&&iy>=0?u*rgba[i+3]:0;
+  const b=ix+1<w&&iy>=0?v*rgba[i+7]:0;
+  const c=ix>=0&&iy+1<h?s*rgba[j+3]:0;
+  const d=ix+1<w&&iy+1<h?t*rgba[j+7]:0;
+  const alpha=out[3]=a+b+c+d;
+  if(!alpha){out[0]=out[1]=out[2]=0;return;}
+  for(let k=0;k<3;k++)out[k]=((a?a*rgba[i+k]:0)+(b?b*rgba[i+4+k]:0)+
+    (c?c*rgba[j+k]:0)+(d?d*rgba[j+4+k]:0))/alpha;
 }
 
 export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Float64Array)=>void,

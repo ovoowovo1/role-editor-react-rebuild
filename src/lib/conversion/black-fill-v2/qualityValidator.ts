@@ -1,10 +1,25 @@
-import { backdrop } from './backdrop';
+import { backdropPixels } from './backdrop';
 import { composite, contained, layer } from './compositor';
 import { makeGrid } from './shapeAnalysis';
 import type { BlackFillV2Result, Checkpoint, Grid, FillRequest, Pose, Shape } from './types';
 
-export const MAX_LEAK=0.005;
-export const MAX_PATCH=0.25;
+export const MAX_LEAK=0.0002;
+export const MAX_PATCH=0.04;
+export const BLACK_CHROMA_LIMIT=8;
+export const LEAK_CHROMA_LIMIT=12;
+export const LEAK_BRIGHTNESS_PAD=8;
+export const LEAK_MIN_ALPHA=24;
+
+export function isSolidBlack(r:number,g:number,b:number,a:number,threshold:number){
+  const hi=Math.max(r,g,b);
+  return a>=245 && hi<=threshold && hi-Math.min(r,g,b)<=BLACK_CHROMA_LIMIT;
+}
+
+export function isColorLeak(r:number,g:number,b:number,a:number,threshold:number){
+  if(a<LEAK_MIN_ALPHA)return false;
+  const hi=Math.max(r,g,b);
+  return hi>threshold+LEAK_BRIGHTNESS_PAD || hi-Math.min(r,g,b)>LEAK_CHROMA_LIMIT;
+}
 
 // Worker-private: never transfer these fine masks to the preview.
 export interface Verified {
@@ -14,7 +29,25 @@ export interface Verified {
 }
 
 export const BLACK=1;
-const EXPOSED=2, LEAK=4;
+const EXPOSED=2, LEAK=4, VISIBLE=8;
+
+// The backdrop stores premultiplied RGBA in byte units. Measure visible
+// light, including very low-alpha foreground pixels, against black.
+export function visibleFlags(r:number,g:number,b:number,a:number,limit:number,bg?:Float32Array,k=0){
+  const opacity=a/255,remain=1-opacity;
+  const R=Math.round(r*opacity+(bg?.[k]??0)*remain);
+  const G=Math.round(g*opacity+(bg?.[k+1]??0)*remain);
+  const B=Math.round(b*opacity+(bg?.[k+2]??0)*remain);
+  const hi=Math.max(R,G,B);
+  if(hi<=limit && hi-Math.min(R,G,B)<=BLACK_CHROMA_LIMIT)return 0;
+  const fr=Math.round(r*opacity),fg=Math.round(g*opacity),fb=Math.round(b*opacity);
+  const fhi=Math.max(fr,fg,fb);
+  const intrinsic=fhi>limit||fhi-Math.min(fr,fg,fb)>BLACK_CHROMA_LIMIT;
+  const exposed=bg && (!intrinsic||Math.max(R-fr,G-fg,B-fb)>limit);
+  return VISIBLE|(exposed?EXPOSED:0);
+}
+export function isExposed(flags:number){return (flags&EXPOSED)!==0;}
+export function visibleCount(r:BlackFillV2Result){return r.visibleColorSamples??r.leakSamples;}
 
 export function noExtraArtifacts(a:BlackFillV2Result,b:BlackFillV2Result) {
   return !b.spillSamples && b.leakSamples<=a.leakSamples && b.largestLeakArea<=a.largestLeakArea &&
@@ -26,7 +59,7 @@ export function lossless(before: Verified, after: Verified) {
   if (b.coveredRatio<a.coveredRatio || !noExtraArtifacts(a,b) || before.mask.length!==after.mask.length) return false;
   for(let i=0;i<before.mask.length;i++) {
     const changed=before.mask[i]^after.mask[i];
-    if(changed & ((before.mask[i]&BLACK) | (after.mask[i]&(EXPOSED|LEAK)))) return false;
+    if(changed & ((before.mask[i]&BLACK) | (after.mask[i]&(EXPOSED|LEAK|VISIBLE)))) return false;
   }
   return true;
 }
@@ -38,11 +71,9 @@ export function measure(pixels: Uint8Array, grid: Grid, threshold: number, mask?
   for(let i=0;i<zone.length;i++) {
     const j=i*4, a=pixels[j+3];
     if(!zone[i]) { if(a>=8)spillSamples++; continue; }
-    if(zone[i]===2 || a<100) continue;
-    const hi=Math.max(pixels[j],pixels[j+1],pixels[j+2]);
-    const chroma=hi-Math.min(pixels[j],pixels[j+1],pixels[j+2]);
-    if(a>=245 && hi<=threshold && chroma<=12) { covered++; if(mask)mask[i]=BLACK; }
-    if(hi>threshold+16 || chroma>18){ patches[i]=1; leakSamples++; if(mask)mask[i]|=LEAK; }
+    if(zone[i]===2 || a<LEAK_MIN_ALPHA) continue;
+    if(isSolidBlack(pixels[j],pixels[j+1],pixels[j+2],a,threshold)) { covered++; if(mask)mask[i]=BLACK; }
+    if(isColorLeak(pixels[j],pixels[j+1],pixels[j+2],a,threshold)){ patches[i]=1; leakSamples++; if(mask)mask[i]|=LEAK; }
   }
   for(let i=0;i<patches.length && leakSamples;i++) if(patches[i]) {
     const queue=[i]; patches[i]=0;
@@ -63,7 +94,7 @@ export async function validator(shape: Shape, request: FillRequest, tick: Checkp
   // Keep the fine pass bounded for very large stage polygons; the outer hull
   // test remains continuous and independent of the sampling resolution.
   const fine=makeGrid(shape.polygon,shape.dump,Math.max(shape.extent/1280,Math.min(1/12,shape.extent/320)));
-  const contrast=await backdrop(request,fine,tick);
+  const bg=await backdropPixels(request,fine,tick);
   const pixels = new Uint8Array(fine.zone.length*4);
   return async (stack: readonly Pose[]):Promise<Verified|null>=>{
     if (!stack.length || !fine.total || !stack.every(p=>contained(p,shape)))return null;
@@ -75,13 +106,21 @@ export async function validator(shape: Shape, request: FillRequest, tick: Checkp
     const mask=new Uint8Array(fine.zone.length);
     const metrics=measure(pixels,fine,threshold,mask);
     if(metrics.spillSamples || metrics.leakRatio>MAX_LEAK || metrics.largestLeakArea>=MAX_PATCH || !metrics.coveredRatio)return null;
-    let backgroundLoss=0,exposedSamples=0;
-    if(contrast)for(let i=0;i<contrast.length;i++) {
-      const exposure=contrast[i]*(1-pixels[4*i+3]/255);
-      if(exposure>30/255){exposedSamples++;mask[i]|=EXPOSED;}
-      backgroundLoss+=Math.max(0,exposure-0.045)**2;
+    let backgroundLoss=0,exposedSamples=0,visibleColorSamples=0;
+    for(let i=0;i<mask.length;i++){
+      if(fine.zone[i]!==1)continue;
+      const k=i*4,a=pixels[k+3];
+      const flags=visibleFlags(pixels[k],pixels[k+1],pixels[k+2],a,threshold,bg,k);
+      mask[i]|=flags;
+      if(flags&VISIBLE)visibleColorSamples++;
+      if(flags&EXPOSED)exposedSamples++;
+      if(bg){
+        const hi=Math.max(bg[k],bg[k+1],bg[k+2]);
+        const strength=Math.max(hi-threshold,hi-Math.min(bg[k],bg[k+1],bg[k+2]))/255;
+        backgroundLoss+=Math.max(0,strength*(1-a/255))**2;
+      }
     }
-    return {mask,grid:fine,result:{...metrics,backgroundLoss:backgroundLoss/fine.total,exposedSamples,
+    return {mask,grid:fine,result:{...metrics,visibleColorSamples,backgroundLoss:backgroundLoss/fine.total,exposedSamples,
       originalLayerCount:stack.length,decorations:stack.slice().reverse().map(layer)}};
   };
 }
@@ -91,10 +130,24 @@ export function diagnostic(stack: readonly Pose[], grid: Grid, threshold: number
   const pixels=composite(stack,grid);
   const cells=grid.zone.map((z,i)=>{
     if(z!==1) return z===2 ? 3 : 0;
-    const j=4*i, hi=Math.max(pixels[j],pixels[j+1],pixels[j+2]);
-    const chroma=hi-Math.min(pixels[j],pixels[j+1],pixels[j+2]);
-    if(pixels[j+3]>=100 && (hi>threshold+16 || chroma>18))return 4;
-    return pixels[j+3]>=245 && hi<=threshold && chroma<=12 ? 2 : 1;
+    const j=4*i;
+    if(isColorLeak(pixels[j],pixels[j+1],pixels[j+2],pixels[j+3],threshold))return 4;
+    return isSolidBlack(pixels[j],pixels[j+1],pixels[j+2],pixels[j+3],threshold) ? 2 : 1;
   });
   return {width:grid.width,height:grid.height,cells};
+}
+
+// Downsample the accepted fine mask, keeping isolated defects visible.
+export function verifiedDiagnostic({grid,mask}:Verified){
+  const stride=Math.max(1,Math.ceil(Math.max(grid.width,grid.height)/420));
+  const width=Math.ceil(grid.width/stride),height=Math.ceil(grid.height/stride);
+  const cells=new Uint8Array(width*height);
+  const priority=[0,3,1,2,4,5];
+  for(let i=0;i<mask.length;i++){
+    if(!grid.zone[i])continue;
+    const j=Math.floor(i/grid.width/stride)*width+Math.floor(i%grid.width/stride);
+    const v=grid.zone[i]===2?3:mask[i]&EXPOSED?5:mask[i]&(VISIBLE|LEAK)?4:mask[i]&BLACK?2:1;
+    if(priority[v]>priority[cells[j]])cells[j]=v;
+  }
+  return {width,height,cells};
 }
