@@ -1,4 +1,5 @@
 import {patchFit} from './patchFit';
+import {LineHistory,repairLines} from './lineRepair';
 import {rebuildRim} from './rebuildRim';
 import {rimGaps,rimPoses} from './rimSearch';
 import {relocateStroke} from './relocateStroke';
@@ -20,6 +21,7 @@ import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
 import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Phase, Pose } from './types';
 
 export interface SearchControl {
+  experimentalLines?: boolean;
   /** Offline comparison only. Not exposed by the worker protocol. */
   baselineV2?: boolean;
   /** Isolated ablations for the offline benchmark. */
@@ -88,6 +90,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     };
     const fineShape=request.underlay?.length ? await refine(210) : undefined;
     let polishShape:typeof fineShape;
+    const history=control.experimentalLines?new LineHistory():undefined;
     const validate=await validator(shape,request,tick);
     shape.contrast=await backdrop(request,shape.grid,tick);
     const preferred=Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
@@ -125,7 +128,11 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         const cleaner=!!champion&&stack.length===champion.stack.length&&noExtraArtifacts(champion.verified.result,result)&&
           visibleCount(result)<=visibleCount(champion.verified.result)&&
           (visibleCount(result)<visibleCount(champion.verified.result)||result.exposedSamples<champion.verified.result.exposedSamples);
-        const improves=cleaner||value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
+        const shorter=history && champion && stack.length===champion.stack.length &&
+          result.coveredRatio>=champion.verified.result.coveredRatio &&
+          noExtraArtifacts(champion.verified.result,result) &&
+          history.allows(verified) && result.lineLength!<champion.verified.result.lineLength!;
+        const improves=shorter||cleaner||value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
         const prev=champion?.verified.result;
         const gainsCoverage=!!prev && prev.coveredRatio<targetCoverage && result.coveredRatio>prev.coveredRatio+0.002;
         const accept=control.baselineV2 || !champion ? improves :
@@ -133,7 +140,8 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           result.coveredRatio>=champion.verified.result.coveredRatio &&
           (gainsCoverage || (noExtraArtifacts(champion.verified.result,result) &&
           visibleCount(result)<=visibleCount(champion.verified.result))) && improves;
-        if(accept) {
+        if(accept && (!history||history.allows(verified))) {
+          history?.publish(verified);
           if(!control.baselineV2 && fewer && champion)
             result.originalLayerCount=champion.verified.result.originalLayerCount;
           champion={stack:stack.slice(),verified};
@@ -392,6 +400,16 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         }
         enter('patch');
         const dirty=champion.verified.result.leakSamples>0||visibleCount(champion.verified.result)>0;
+        if(history?.current.length)await repairLines(history.current,champion.stack,patchShape,tick,async stack=>{
+          const prev=champion!.verified.result;
+          const v=await validate(stack);
+          if(!v||v.result.coveredRatio<prev.coveredRatio||!noExtraArtifacts(prev,v.result)||
+            !history.allows(v)||v.result.lineLength!>=prev.lineLength!)return false;
+          v.result.referenceLayerCount=prev.referenceLayerCount;
+          v.result.originalLayerCount=prev.originalLayerCount;
+          consider(stack,v);
+          return champion!.verified===v;
+        });
         await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,!quick&&dirty?2:1,quick?16:80);
         if(rebuild){
           enter('contour');
@@ -402,7 +420,11 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
       // Coalesce interim beam updates. Recompute only after a new champion.
       if(control.baselineV2 || !champion || lastCompacted===champion.verified)continue;
       enter('compact');
-      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,async stack=>{
+        const v=await validate(stack);
+        return v&&history&&!history.allows(v)?null:v;
+      },layout=>{
+        history?.publish(layout.verified);
         champion=layout;
         best=layout.verified.result;
         bestValue=valueOf(best);

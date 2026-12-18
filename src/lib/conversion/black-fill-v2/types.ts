@@ -27,6 +27,8 @@ export interface BlackFillV2Result {
   exposedSamples: number;
   /** Visible non-black samples after compositing, excluding the pocket. */
   visibleColorSamples?: number;
+  lineCount?: number;
+  lineLength?: number;
   spillSamples: number;
   largestLeakArea: number;
 }

@@ -176,6 +176,7 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.v2.best': 'Best verified layout',
   'extra.blackAreaFill.v2.pending': 'Searching for a valid layout',
   'extra.blackAreaFill.v2.exposure': 'Exposed background samples',
+  'extra.blackAreaFill.v52.lines': 'Remaining visible lines',
   'extra.blackAreaFill.v2.visible': 'Visible non-black samples (fill + underlying decorations)',
   'extra.blackAreaFill.v2.legend': 'Red gaps · Purple fill color · Yellow exposed background · Orange pocket. The 0.02% limit applies to fill leaks.',
   'extra.blackAreaFill.highlightGaps': 'Highlight gaps, color and exposure',

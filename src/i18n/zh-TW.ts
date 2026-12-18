@@ -173,6 +173,7 @@ export const zhTW: Record<string, string> = {
   'extra.blackAreaFill.v2.best': '最佳已驗證結果',
   'extra.blackAreaFill.v2.pending': '搜尋中，尚無可套用結果',
   'extra.blackAreaFill.v2.exposure': '底色透出取樣點',
+  'extra.blackAreaFill.v52.lines': '剩餘明顯色線',
   'extra.blackAreaFill.v2.visible': '合成後非黑點（含底層裝飾）',
   'extra.blackAreaFill.v2.legend': '紅色為缺口，紫色為素材雜色，黃色為底色透出，橙色為藏色區。0.02% 上限適用於素材雜色。',
   'extra.blackAreaFill.highlightGaps': '標示缺口、雜色與透色',

@@ -38,6 +38,10 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
         <span>{t('extra.blackAreaFill.v2.exposure')}</span>
         <strong>{formatNumber(result.exposedSamples)}</strong>
       </div>
+      {result.lineCount!==undefined && <div>
+        <span>{t('extra.blackAreaFill.v52.lines')}</span>
+        <strong>{formatNumber(result.lineCount)}</strong>
+      </div>}
       {result.referenceLayerCount!==undefined && <div>
         <span>{t('extra.blackAreaFill.v3.comparison')}</span>
         <strong data-testid="black-fill-comparison">{formatNumber(result.referenceLayerCount-result.decorations.length)}</strong>
