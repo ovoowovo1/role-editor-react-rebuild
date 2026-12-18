@@ -47,6 +47,8 @@ export interface FillRequest {
   underlay?: readonly DecorationLayer[];
   atlas: DecodedAtlasRgba;
   options: BlackFillV2Options;
+  mode?: 'search' | 'repair';
+  seedDecorations?: readonly DecorationLayer[];
 }
 export interface Sprite {
   width: number;

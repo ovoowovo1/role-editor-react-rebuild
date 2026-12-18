@@ -1,5 +1,6 @@
 import { contained, footprint, place, toWorld } from './compositor';
 import { transformed, seamPoses } from './layoutGenerator';
+import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT } from './qualityValidator';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 // Premultiplied preview caches. The layers above a changed interval stay fixed,
@@ -13,11 +14,11 @@ export function paint(dst: Float32Array, p: Pose, g: Grid, under: boolean) {
   });
 }
 
-function utility(r:number,g:number,b:number,a:number,threshold:number,weight:number,contrast:number, penalty:number) {
+function utility(r:number,g:number,b:number,a:number,threshold:number,weight:number,contrast:number, penalty:number, bg?:Float32Array, k=0) {
   const hi=Math.max(r,g,b), chroma=hi-Math.min(r,g,b);
-  const bad=Math.max(hi-(threshold+8)*a,chroma-14*a);
+  const bad=Math.max(hi-(threshold+LEAK_BRIGHTNESS_PAD)*a,chroma-14*a);
   if (bad>0 && a>0.32) return -Math.min(30,bad*1.4+4);
-  return -penalty*Math.max(0,contrast*(1-a)-0.04)**2 + weight*(0.5*a+0.5*Math.min(1,Math.max(0,(a-0.8)/0.17)));
+  return -penalty*backdropBlendPenalty(r,g,b,a,threshold,contrast,bg,k) + weight*(0.5*a+0.5*Math.min(1,Math.max(0,(a-0.8)/0.17)));
 }
 
 function objective(shape:Shape, above:Float32Array, below:Float32Array, threshold:number,penalty=65) {
@@ -28,7 +29,7 @@ function objective(shape:Shape, above:Float32Array, below:Float32Array, threshol
     const j=4*i,t=1-above[j+3];
     weight[i]=0.35+Math.min(0.95,distance[i]/grid.step/3);
     base[i]=utility(above[j]+t*below[j],above[j+1]+t*below[j+1],above[j+2]+t*below[j+2],
-      above[j+3]+t*below[j+3],threshold,weight[i],shape.contrast?.[i]??0,penalty);
+      above[j+3]+t*below[j+3],threshold,weight[i],shape.contrast?.[i]??0,penalty,shape.backdropRgba,j);
   }
   return (p:Pose)=>{
     let gain=0;
@@ -37,7 +38,7 @@ function objective(shape:Shape, above:Float32Array, below:Float32Array, threshol
       if(!weight[i])return;
       const a=c[3]/255,t=1-above[j+3],s=a*t,u=t-s;
       gain+=utility(above[j]+c[0]*s+below[j]*u,above[j+1]+c[1]*s+below[j+1]*u,
-        above[j+2]+c[2]*s+below[j+2]*u,above[j+3]+s+below[j+3]*u,threshold,weight[i],shape.contrast?.[i]??0,penalty)-base[i];
+        above[j+2]+c[2]*s+below[j+2]*u,above[j+3]+s+below[j+3]*u,threshold,weight[i],shape.contrast?.[i]??0,penalty,shape.backdropRgba,j)-base[i];
     },above);
     return gain;
   };

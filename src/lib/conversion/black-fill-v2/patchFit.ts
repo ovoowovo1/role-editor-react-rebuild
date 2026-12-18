@@ -2,7 +2,7 @@
 import {visibleFlags,isExposed,isSolidBlack,isColorLeak} from './qualityValidator';
 import {randomSource} from './layoutGenerator';
 import {composite,contained,place,toWorld,footprint} from './compositor';
-import type {Checkpoint,Shape,Pose,BlackFillV2Result} from './types';
+import type {Checkpoint,Shape,Pose,BlackFillV2Result,Material} from './types';
 
 export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Checkpoint,
  current:()=>BlackFillV2Result,inspect:(trial:Pose[])=>Promise<unknown>,
@@ -122,4 +122,116 @@ export async function patchFit(start:Pose[],fine:Shape,threshold:number,tick:Che
   }
  }
  return stack;
+}
+
+/** Stage C: Jointly adjust 2-3 neighboring layers around remaining visible defects. */
+export async function repairJointNeighbors(
+  start:Pose[],
+  fine:Shape,
+  threshold:number,
+  tick:Checkpoint,
+  current:()=>BlackFillV2Result,
+  inspect:(trial:Pose[])=>Promise<unknown>,
+  seed:number
+){
+  const g=fine.grid;
+  const full=composite(start,g);
+  const defects:{x:number;y:number}[]=[];
+  for(let i=0;i<g.zone.length;i++){
+    if(g.zone[i]!==1)continue;
+    const k=i*4;
+    if(visibleFlags(full[k],full[k+1],full[k+2],full[k+3],threshold,fine.backdropRgba,k)){
+      defects.push({x:g.x+(i%g.width+0.5)*g.step,y:g.y+(Math.floor(i/g.width)+0.5)*g.step});
+    }
+  }
+  if(!defects.length)return start;
+  const rng=randomSource(seed+919);
+  let stack=start.slice();
+  const sampleCenters=defects.length<=4?defects:[defects[0],defects[Math.floor(defects.length/2)],defects[defects.length-1]];
+  for(const target of sampleCenters){
+    const pause=tick('patch');if(pause)await pause;
+    const ranked=stack.map((p,idx)=>{
+      const corners=p.m.hull.map(q=>toWorld(p,q));
+      const minX=Math.min(...corners.map(q=>q.x)),maxX=Math.max(...corners.map(q=>q.x));
+      const minY=Math.min(...corners.map(q=>q.y)),maxY=Math.max(...corners.map(q=>q.y));
+      const dx=Math.max(minX-target.x,0,target.x-maxX),dy=Math.max(minY-target.y,0,target.y-maxY);
+      return {idx,dist:Math.hypot(dx,dy)};
+    }).sort((a,b)=>a.dist-b.dist).slice(0,3).map(x=>x.idx);
+    if(ranked.length<2)continue;
+    const [aIdx,bIdx]=ranked;
+    const pa=stack[aIdx],pb=stack[bIdx];
+    const ca=toWorld(pa,pa.m.core),cb=toWorld(pb,pb.m.core);
+    const da=Math.atan2(target.y-ca.y,target.x-ca.x),db=Math.atan2(target.y-cb.y,target.x-cb.x);
+    for(let t=0;t<18;t++){
+      const stepA=g.step*(0.4+1.4*rng()),stepB=g.step*(0.4+1.4*rng());
+      const scaleA=1+0.035*rng(),scaleB=1+0.035*rng();
+      const angA=pa.deg*Math.PI/180+(rng()-0.5)*0.08,angB=pb.deg*Math.PI/180+(rng()-0.5)*0.08;
+      const qa=place(pa.m,{x:ca.x+Math.cos(da)*stepA,y:ca.y+Math.sin(da)*stepA},pa.sx*scaleA,pa.sy*scaleA,angA);
+      const qb=place(pb.m,{x:cb.x+Math.cos(db)*stepB,y:cb.y+Math.sin(db)*stepB},pb.sx*scaleB,pb.sy*scaleB,angB);
+      if(!contained(qa,fine)||!contained(qb,fine))continue;
+      const trial=stack.slice();trial[aIdx]=qa;trial[bIdx]=qb;
+      const prev=current();
+      await inspect(trial);
+      if(current()!==prev){stack=trial;break;}
+      const pause2=tick('patch',1);if(pause2)await pause2;
+    }
+  }
+  return stack;
+}
+
+/** Stage D: Add targeted black layers over remaining visible/exposed defects within cap. */
+export async function addDefectPatches(
+  start:Pose[],
+  fine:Shape,
+  pool:readonly Material[],
+  threshold:number,
+  cap:number,
+  tick:Checkpoint,
+  current:()=>BlackFillV2Result,
+  inspect:(trial:Pose[])=>Promise<unknown>
+){
+  let stack=start.slice();
+  if(stack.length>=cap||!pool.length)return stack;
+  const g=fine.grid;
+  const full=composite(stack,g);
+  const defects:{x:number;y:number}[]=[];
+  for(let i=0;i<g.zone.length;i++){
+    if(g.zone[i]!==1)continue;
+    const k=i*4;
+    if(visibleFlags(full[k],full[k+1],full[k+2],full[k+3],threshold,fine.backdropRgba,k)){
+      defects.push({x:g.x+(i%g.width+0.5)*g.step,y:g.y+(Math.floor(i/g.width)+0.5)*g.step});
+    }
+  }
+  if(!defects.length)return stack;
+  const anchors:{x:number;y:number}[]=[];
+  const minSep=Math.max(g.step*6,fine.radius*0.14);
+  for(const pt of defects){
+    if(anchors.every(a=>Math.hypot(a.x-pt.x,a.y-pt.y)>=minSep)){
+      anchors.push(pt);
+      if(anchors.length>=4)break;
+    }
+  }
+  for(const target of anchors){
+    if(stack.length>=cap)break;
+    const pause=tick('patch');if(pause)await pause;
+    let added=false;
+    for(const m of pool.slice(0,6)){
+      const baseScale=Math.max(0.08,Math.min(1.5,g.step*8/Math.max(8,Math.sqrt(m.blackArea))));
+      for(const mult of [1.2,0.8,1.8,0.5]){
+        const s=baseScale*mult;
+        for(const deg of [0,45,90,135]){
+          const q=place(m,target,s,s,deg*Math.PI/180);
+          if(!contained(q,fine))continue;
+          const trial=[...stack,q];
+          const prev=current();
+          await inspect(trial);
+          if(current()!==prev){stack=trial;added=true;break;}
+          const pause2=tick('patch',1);if(pause2)await pause2;
+        }
+        if(added)break;
+      }
+      if(added)break;
+    }
+  }
+  return stack;
 }

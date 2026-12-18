@@ -21,6 +21,18 @@ export function isColorLeak(r:number,g:number,b:number,a:number,threshold:number
   return hi>threshold+LEAK_BRIGHTNESS_PAD || hi-Math.min(r,g,b)>LEAK_CHROMA_LIMIT;
 }
 
+/** Exact premultiplied RGB penalty over backdropRgba for Stage B local optimizers. */
+export function backdropBlendPenalty(
+  r:number,g:number,b:number,a:number,limit:number,contrast:number,bg?:Float32Array,k=0
+){
+  if(!bg)return Math.max(0,contrast*(1-a))**2;
+  const remain=1-a;
+  const R=r+bg[k]*remain,G=g+bg[k+1]*remain,B=b+bg[k+2]*remain;
+  const hi=Math.max(R,G,B),chroma=hi-Math.min(R,G,B);
+  const excess=Math.max(0,hi-limit,chroma-BLACK_CHROMA_LIMIT)/255;
+  return excess*excess;
+}
+
 // Worker-private: never transfer these fine masks to the preview.
 export interface Verified {
   result: BlackFillV2Result;

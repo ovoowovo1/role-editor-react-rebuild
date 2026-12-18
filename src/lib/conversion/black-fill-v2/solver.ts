@@ -1,4 +1,4 @@
-import {patchFit} from './patchFit';
+import {addDefectPatches,patchFit,repairJointNeighbors} from './patchFit';
 import {LineHistory,repairLines} from './lineRepair';
 import {rebuildRim} from './rebuildRim';
 import {rimGaps,rimPoses} from './rimSearch';
@@ -18,7 +18,8 @@ import { materials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
 import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
-import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Phase, Pose } from './types';
+import type { DecorationLayer } from '../../../types/role';
+import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose } from './types';
 
 export interface SearchControl {
   experimentalLines?: boolean;
@@ -36,7 +37,130 @@ export interface SearchControl {
 
 /** A partial diagnostic is never a candidate for application. */
 export async function solveBlackFill(request: FillRequest, control:SearchControl = {}):Promise<BlackFillV2Result|null> {
+  if(request.mode==='repair' && request.seedDecorations?.length)
+    return repairBlackFill(request,request.seedDecorations,control);
   return search(request,control);
+}
+
+function restoreSeedStack(seed:readonly DecorationLayer[], pool:readonly Material[]):Pose[] {
+  const byCode=new Map(pool.map(m=>[m.part.code,m]));
+  const byId=new Map(pool.map(m=>[m.part.id,m]));
+  const stack:Pose[]=[];
+  for(let i=seed.length-1;i>=0;i--){
+    const d=seed[i];
+    const m=byCode.get(d.code)??byId.get(d.assetId);
+    if(!m)return [];
+    const rad=d.rotation*Math.PI/180;
+    stack.push({m,x:d.x,y:d.y,sx:d.scaleX,sy:d.scaleY,deg:d.rotation,cos:Math.cos(rad),sin:Math.sin(rad)});
+  }
+  return stack;
+}
+
+/** Background repair branch: refines an existing verified layout to eliminate
+ * visible leaks, semi-transparent fringes, and underlay bleed without blocking search. */
+export async function repairBlackFill(
+  request:FillRequest,
+  seedDecorations:readonly DecorationLayer[],
+  control:SearchControl = {}
+):Promise<BlackFillV2Result|null> {
+  const {maxLayerCount}=request.options;
+  if(maxLayerCount!==undefined && (!Number.isInteger(maxLayerCount)||maxLayerCount<1))return null;
+  const cap=Math.min(160,maxLayerCount??160);
+  const {blackThreshold,positionRange}=request.options;
+  const start=performance.now();
+  let last=start,lastUpdate=start,layouts=0;
+  let best:BlackFillV2Result|null=null;
+  let champion:{stack:Pose[];verified:Verified}|undefined;
+  const stop=Symbol('stop');
+  function report(phase:Phase,preview?:BlackFillV2Progress['diagnostic']) {
+    lastUpdate=performance.now();
+    control.onProgress?.({phase,layouts,pass:1,elapsedMs:Math.round(lastUpdate-start),best,diagnostic:preview});
+  }
+  const tick:Checkpoint=(phase,count=0)=>{
+    layouts+=count;
+    if(control.signal?.aborted || control.stop?.())throw stop;
+    const now=performance.now();
+    if(now-lastUpdate>=140)report(phase);
+    if(now-last>=45){
+      last=now;
+      return new Promise<void>(resolve=>setTimeout(resolve,0)).then(()=>{
+        if(control.signal?.aborted || control.stop?.())throw stop;
+      });
+    }
+    return undefined;
+  };
+  try {
+    if(control.signal?.aborted)return null;
+    const shape=analyzeShape(request.draft,Math.min(MAX_POSITION_RANGE,positionRange));
+    if(!shape || !shape.radius)return null;
+    const pool=await materials(request,tick);
+    if(!pool.length)return null;
+    const seedStack=restoreSeedStack(seedDecorations,pool);
+    if(!seedStack.length || seedStack.length>cap)return null;
+    const validate=await validator(shape,request,tick);
+    const initial=await validate(seedStack);
+    if(!initial)return null;
+    champion={stack:seedStack,verified:initial};
+    best=initial.result;
+    report('patch',verifiedDiagnostic(initial));
+    const refine=async (resolution:number)=>{
+      const grid=makeGrid(shape.polygon,shape.dump,shape.extent/resolution);
+      const distance=Float32Array.from(grid.zone,(_,i)=>{
+        const p=cell(grid,i),g=shape.grid;
+        return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
+      });
+      return {...shape,grid,contrast:await backdrop(request,grid,tick),backdropRgba:await backdropPixels(request,grid,tick),distance};
+    };
+    const coarse=await refine(180);
+    const g=initial.grid;
+    const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick),backdropRgba:await backdropPixels(request,g,tick)};
+    const fine=g.zone.length*(seedStack.length+2)<=5_000_000 ? patchShape : coarse;
+    const acceptRepair=async(stack:Pose[])=>{
+      if(!stack.length || stack.length>cap)return;
+      const verified=await validate(stack);
+      if(!verified)return;
+      const prev=champion!.verified.result,r=verified.result;
+      if(r.coveredRatio<prev.coveredRatio || !noExtraArtifacts(prev,r) || visibleCount(r)>visibleCount(prev))return;
+      const cleaner=visibleCount(r)<visibleCount(prev)||r.leakSamples<prev.leakSamples||r.exposedSamples<prev.exposedSamples;
+      if(!cleaner && r.coveredRatio<=prev.coveredRatio && stack.length>=champion!.stack.length)return;
+      r.referenceLayerCount=prev.referenceLayerCount;
+      r.originalLayerCount=prev.originalLayerCount;
+      champion={stack:stack.slice(),verified};
+      best=r;
+      report('patch',verifiedDiagnostic(verified));
+    };
+    for(let round=0;round<2;round++){
+      if(best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0)break;
+      const seed=round*137;
+      await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,acceptRepair,594303+seed,1,40);
+      await repairJointNeighbors(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,acceptRepair,713+seed);
+      if(champion.stack.length<cap && (best.leakSamples>0 || visibleCount(best)>0 || best.exposedSamples>0)){
+        await addDefectPatches(champion.stack,patchShape,pool,blackThreshold,cap,tick,()=>champion!.verified.result,acceptRepair);
+      }
+      if(best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0){
+        const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+          champion=layout;best=layout.verified.result;
+          report('compact',verifiedDiagnostic(layout.verified));
+        });
+        champion=reduced;best=reduced.verified.result;
+        break;
+      }
+      await contourFit(champion.stack,fine,blackThreshold,tick,acceptRepair,1,85,41+seed);
+      if(champion.stack.length>=8){
+        const rebuilt=await rebuildRim(champion.stack,coarse,pool,blackThreshold,tick,acceptRepair,round);
+        await relocateStroke(rebuilt,shape,coarse,fine,pool,blackThreshold,tick,acceptRepair,seed);
+      }
+      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+        champion=layout;best=layout.verified.result;
+        report('compact',verifiedDiagnostic(layout.verified));
+      });
+      champion=reduced;
+      best=reduced.verified.result;
+    }
+  } catch(error) {
+    if(error!==stop)throw error;
+  }
+  return control.signal?.aborted ? null : best;
 }
 
 async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0):Promise<BlackFillV2Result|null>{
@@ -86,7 +210,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         const p=cell(grid,i),g=shape.grid;
         return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
       });
-      return {...shape,grid,contrast:await backdrop(request,grid,tick),distance};
+      return {...shape,grid,contrast:await backdrop(request,grid,tick),backdropRgba:await backdropPixels(request,grid,tick),distance};
     };
     const fineShape=request.underlay?.length ? await refine(210) : undefined;
     let polishShape:typeof fineShape;
@@ -411,6 +535,22 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           return champion!.verified===v;
         });
         await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,!quick&&dirty?2:1,quick?16:80);
+        if(!quick&&dirty){
+          await repairJointNeighbors(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,713+seed);
+          if(champion.stack.length<cap){
+            await addDefectPatches(champion.stack,patchShape,pool,blackThreshold,cap,tick,()=>champion!.verified.result,async(trial)=>{
+              if(trial.length>cap)return;
+              const verified=await validate(trial);
+              if(!verified)return;
+              const prev=champion!.verified.result,r=verified.result;
+              if(!noExtraArtifacts(prev,r)||r.coveredRatio<prev.coveredRatio)return;
+              if(visibleCount(r)>=visibleCount(prev)&&r.exposedSamples>=prev.exposedSamples&&r.coveredRatio<=prev.coveredRatio)return;
+              r.referenceLayerCount=prev.referenceLayerCount;
+              r.originalLayerCount=prev.originalLayerCount;
+              consider(trial,verified);
+            });
+          }
+        }
         if(rebuild){
           enter('contour');
           await relocateStroke(champion.stack,shape,coarse,fine,pool,blackThreshold,tick,polish,seed);

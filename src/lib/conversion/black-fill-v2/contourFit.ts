@@ -2,17 +2,17 @@ import {fitRim,type RimFit} from './rimSearch';
 import {slideAlongEdge} from './edgeContact';
 import {contained, footprint, place, toWorld} from './compositor';
 import {paint} from './layoutOptimizer';
-import {BLACK_CHROMA_LIMIT,LEAK_BRIGHTNESS_PAD,LEAK_CHROMA_LIMIT} from './qualityValidator';
+import {backdropBlendPenalty,BLACK_CHROMA_LIMIT,LEAK_BRIGHTNESS_PAD,LEAK_CHROMA_LIMIT} from './qualityValidator';
 import type {Pose,Shape,Checkpoint} from './types';
 
 // Approximate the validator with a ramp around its alpha cutoff. Contrast is
 // measured against the same underlay even when refining a smaller patch.
-function merit(r:number,g:number,b:number,a:number,limit:number,contrast:number,penalty:number) {
+function merit(r:number,g:number,b:number,a:number,limit:number,contrast:number,penalty:number,bg?:Float32Array,k=0) {
   const hi=Math.max(r,g,b),chroma=hi-Math.min(r,g,b);
   const bad=Math.max(hi-(limit+LEAK_BRIGHTNESS_PAD)*a,chroma-LEAK_CHROMA_LIMIT*a);
   if(a>0.09 && bad>0)return -penalty*Math.min(1,0.15+bad/9);
   const solid=Math.min(1,Math.max(0,(a-0.918)/0.078));
-  return 0.12*a+0.88*solid-35*Math.max(0,contrast*(1-a))**2-0.02*Math.max(0,chroma-BLACK_CHROMA_LIMIT*a);
+  return 0.12*a+0.88*solid-35*backdropBlendPenalty(r,g,b,a,limit,contrast,bg,k)-0.02*Math.max(0,chroma-BLACK_CHROMA_LIMIT*a);
 }
 
 export async function contourFit(input:Pose[],shape:Shape,threshold:number,tick:Checkpoint,
@@ -30,7 +30,7 @@ export async function contourFit(input:Pose[],shape:Shape,threshold:number,tick:
       for(let i=0;i<base.length;i++)if(g.zone[i]===1){
         const j=i*4,t=1-upper[j+3];
         base[i]=merit(upper[j]+below[j]*t,upper[j+1]+below[j+1]*t,upper[j+2]+below[j+2]*t,
-          upper[j+3]+below[j+3]*t,threshold,shape.contrast?.[i]??0,penalty);
+          upper[j+3]+below[j+3]*t,threshold,shape.contrast?.[i]??0,penalty,shape.backdropRgba,j);
       }
       const score=(p:Pose)=>{
         let gain=0;
@@ -38,7 +38,7 @@ export async function contourFit(input:Pose[],shape:Shape,threshold:number,tick:
           if(g.zone[i]!==1)return;
           const j=i*4,t=1-upper[j+3],s=t*c[3]/255,u=t-s;
           gain+=merit(upper[j]+s*c[0]+u*below[j],upper[j+1]+s*c[1]+u*below[j+1],
-            upper[j+2]+s*c[2]+u*below[j+2],upper[j+3]+s+u*below[j+3],threshold,shape.contrast?.[i]??0,penalty)-base[i];
+            upper[j+2]+s*c[2]+u*below[j+2],upper[j+3]+s+u*below[j+3],threshold,shape.contrast?.[i]??0,penalty,shape.backdropRgba,j)-base[i];
         },upper);
         return gain;
       };
