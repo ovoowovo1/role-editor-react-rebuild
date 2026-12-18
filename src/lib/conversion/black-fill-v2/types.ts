@@ -52,6 +52,9 @@ export interface FillRequest {
   options: BlackFillV2Options;
   mode?: 'search' | 'repair';
   seedDecorations?: readonly DecorationLayer[];
+  /** Optional worker-pool sharding so parallel workers explore disjoint layoutIndex sequences. */
+  searchOffset?: number;
+  searchStride?: number;
 }
 export interface Sprite {
   width: number;

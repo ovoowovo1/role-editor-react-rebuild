@@ -12,4 +12,6 @@ playwright-report/
 test-results/
 # Local benchmark reports, screenshots and test logs
 /reports/
+# Rust / Cargo build artifacts (final .wasm bundles live under src/)
+crates/*/target/
 .DS_Store

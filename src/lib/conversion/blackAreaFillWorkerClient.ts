@@ -30,12 +30,26 @@ function isBetterRepair(candidate: BlackFillV2Result, current: BlackFillV2Result
   );
 }
 
+function resolveSearchWorkerCount(): number {
+  const cores =
+    typeof navigator === 'object' && typeof navigator.hardwareConcurrency === 'number'
+      ? navigator.hardwareConcurrency
+      : 2;
+  return Math.max(1, Math.min(4, cores - 2));
+}
+
 export function startBlackFillV2(
   request: FillRequest,
   onProgress: (progress: BlackFillV2Progress) => void,
   onFailure: (message: string | null) => void
 ): FillSession {
-  const worker = new Worker(new URL('../../workers/blackAreaFill.worker.ts', import.meta.url), { type: 'module' });
+  const workerCount = resolveSearchWorkerCount();
+  const searchWorkers: Worker[] = [];
+  const workerLayouts = new Array<number>(workerCount).fill(0);
+  const workerPasses = new Array<number>(workerCount).fill(0);
+  const workerDone = new Array<boolean>(workerCount).fill(false);
+  let activeCount = workerCount;
+  let failedCount = 0;
   let repairWorker: Worker | null = null;
   let lastProgress: BlackFillV2Progress | null = null;
   let best: BlackFillV2Result | null = null;
@@ -50,16 +64,32 @@ export function startBlackFillV2(
     repairWorker = null;
   }
 
+  function stopSearchWorkers() {
+    for (const w of searchWorkers) w.terminate();
+  }
+
   function cancel() {
     closed = true;
     stopRepair();
-    worker.terminate();
+    stopSearchWorkers();
   }
 
   function fail(message: string | null) {
     if (closed) return;
     cancel();
     onFailure(message);
+  }
+
+  function totalLayouts(): number {
+    let sum = 0;
+    for (let i = 0; i < workerLayouts.length; i++) sum += workerLayouts[i];
+    return sum;
+  }
+
+  function maxPass(): number {
+    let m = 0;
+    for (let i = 0; i < workerPasses.length; i++) if (workerPasses[i] > m) m = workerPasses[i];
+    return m;
   }
 
   function maybeStartRepair(target: BlackFillV2Result) {
@@ -107,34 +137,73 @@ export function startBlackFillV2(
     }
   }
 
-  worker.onmessage = ({ data }: MessageEvent<FillResponse>) => {
-    if (closed) return;
-    if (data.type === 'error') return fail(data.message);
-    if (data.type === 'done') {
-      if (!data.result) return fail(null);
-      if (!gate && (!best || data.result.coveredRatio >= best.coveredRatio)) best = data.result;
+  function handleWorkerError(idx: number, message: string | null) {
+    if (closed || workerDone[idx]) return;
+    workerDone[idx] = true;
+    activeCount -= 1;
+    failedCount += 1;
+    searchWorkers[idx]?.terminate();
+    if (failedCount >= workerCount && !best) {
+      fail(message);
+    } else if (activeCount <= 0) {
       stopRepair();
-      worker.terminate();
-      return;
     }
-    const incoming = data.progress.best;
-    if (incoming && (gate?gate.publish(incoming,data.proof):(!best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)))) {
-      best = incoming;
-      diagnostic = data.progress.diagnostic ?? diagnostic;
-      maybeStartRepair(best);
-    } else if (!gate || !best) {
-      diagnostic = data.progress.diagnostic ?? diagnostic;
-    }
-    lastProgress = { ...data.progress, best, diagnostic };
-    onProgress(lastProgress);
-  };
-  worker.onerror = event => fail(event.message);
+  }
+
   try {
-    const rgba = request.atlas.rgba.slice();
-    worker.postMessage({ ...request, mode: 'search', atlas: { ...request.atlas, rgba } }, [rgba.buffer]);
+    for (let i = 0; i < workerCount; i++) {
+      const w = new Worker(new URL('../../workers/blackAreaFill.worker.ts', import.meta.url), { type: 'module' });
+      searchWorkers.push(w);
+      w.onmessage = ({ data }: MessageEvent<FillResponse>) => {
+        if (closed || workerDone[i]) return;
+        if (data.type === 'error') {
+          handleWorkerError(i, data.message);
+          return;
+        }
+        if (data.type === 'done') {
+          workerDone[i] = true;
+          activeCount -= 1;
+          if (data.result && !gate && (!best || data.result.coveredRatio > best.coveredRatio || isBetterRepair(data.result, best))) {
+            best = data.result;
+          }
+          w.terminate();
+          if (activeCount <= 0) {
+            stopRepair();
+            if (!best) fail(null);
+          }
+          return;
+        }
+        workerLayouts[i] = data.progress.layouts;
+        workerPasses[i] = data.progress.pass;
+        const incoming = data.progress.best;
+        if (incoming && (gate?gate.publish(incoming,data.proof):(!best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)))) {
+          best = incoming;
+          diagnostic = data.progress.diagnostic ?? diagnostic;
+          maybeStartRepair(best);
+        } else if (!gate || !best) {
+          diagnostic = data.progress.diagnostic ?? diagnostic;
+        }
+        lastProgress = {
+          ...data.progress,
+          layouts: totalLayouts(),
+          pass: maxPass(),
+          best,
+          diagnostic
+        };
+        onProgress(lastProgress);
+      };
+      w.onerror = event => handleWorkerError(i, event.message);
+      const rgba = request.atlas.rgba.slice();
+      w.postMessage(
+        { ...request, mode: 'search', searchOffset: i, searchStride: workerCount, atlas: { ...request.atlas, rgba } },
+        [rgba.buffer]
+      );
+    }
   } catch (error) {
-    cancel();
-    throw error;
+    if (searchWorkers.length === 0) {
+      cancel();
+      throw error;
+    }
   }
   return {
     cancel,

@@ -40,13 +40,15 @@ export interface SearchControl {
   signal?: AbortSignal;
   onProgress?: (p: BlackFillV2Progress) => void;
   stop?: () => boolean;
+  offset?: number;
+  stride?: number;
 }
 
 /** A partial diagnostic is never a candidate for application. */
 export async function solveBlackFill(request: FillRequest, control:SearchControl = {}):Promise<BlackFillV2Result|null> {
   if(request.mode==='repair' && request.seedDecorations?.length)
     return repairBlackFill(request,request.seedDecorations,control);
-  return search(request,control);
+  return search(request,control,undefined,control.offset??request.searchOffset??0,control.stride??request.searchStride??1);
 }
 
 function restoreSeedStack(seed:readonly DecorationLayer[], pool:readonly Material[], request:FillRequest):Pose[] {
@@ -216,7 +218,7 @@ export async function repairBlackFill(
   return control.signal?.aborted ? null : best;
 }
 
-async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0):Promise<BlackFillV2Result|null>{
+async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0,stride=1):Promise<BlackFillV2Result|null>{
   const {maxLayerCount}=request.options;
   if(maxLayerCount!==undefined && (!Number.isInteger(maxLayerCount)||maxLayerCount<1))return null;
   const cap=Math.min(160,maxLayerCount??160);
@@ -362,7 +364,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
       report('layout');
       // Plan a terminal contraction from a large pose, including its still
       // coloured core. Try progressively longer seals if the short one leaks.
-      const layoutIndex=offset+Math.floor((pass-1)/2)+(shape.contrast ? 1:0); const root=pool[layoutIndex%4===3 ? Math.floor((layoutIndex+1)/4)%Math.min(pool.length,4) : 0];
+      const layoutIndex=offset+Math.floor((pass-1)/2)*stride+(shape.contrast ? 1:0); const root=pool[layoutIndex%4===3 ? Math.floor((layoutIndex+1)/4)%Math.min(pool.length,4) : 0];
       const bases=closingBases(shape,root,layoutIndex*0.119);
       let closing:Pose[]=[];
       for(const trim of [2,1,0]) {

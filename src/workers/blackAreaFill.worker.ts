@@ -20,6 +20,8 @@ scope.onmessage = ({ data }) => {
   const experimental=data.experimentalV56||data.experimentalV57;
   const deep=experimental && data.mode==='repair';
   void solveBlackFill(data, {
+    offset:data.searchOffset,
+    stride:data.searchStride,
     onVerified:experimental?v=>{proof=previewProof(v)}:undefined,
     neighborhood:deep?{guarded:data.experimentalV57}:undefined,
     repairRounds:deep?Infinity:undefined,
