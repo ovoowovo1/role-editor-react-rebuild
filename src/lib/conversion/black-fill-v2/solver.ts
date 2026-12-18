@@ -96,7 +96,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     const valueOf=(r:BlackFillV2Result)=>{
       const count=r.decorations.length;
       const cost=exact ? 0 : Math.max(0,count-preferred)*(shape.contrast?0.008:0.002);
-      const artifactPenalty=500*r.leakRatio+0.02*visibleCount(r)/Math.max(1,shape.grid.total);
+      const artifactPenalty=25*r.leakRatio+0.02*visibleCount(r)/Math.max(1,shape.grid.total);
       return r.coveredRatio>=targetCoverage ? 2-count/1000+r.coveredRatio/1000-artifactPenalty :
         r.coveredRatio-170*r.backgroundLoss-330*r.backgroundLoss-artifactPenalty-cost;
     };
@@ -126,11 +126,13 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           visibleCount(result)<=visibleCount(champion.verified.result)&&
           (visibleCount(result)<visibleCount(champion.verified.result)||result.exposedSamples<champion.verified.result.exposedSamples);
         const improves=cleaner||value>bestValue || (value===bestValue && result.leakRatio<(best?.leakRatio??1));
+        const prev=champion?.verified.result;
+        const gainsCoverage=!!prev && prev.coveredRatio<targetCoverage && result.coveredRatio>prev.coveredRatio+0.002;
         const accept=control.baselineV2 || !champion ? improves :
           fewer ? lossless(champion.verified,verified) :
           result.coveredRatio>=champion.verified.result.coveredRatio &&
-          noExtraArtifacts(champion.verified.result,result) &&
-          visibleCount(result)<=visibleCount(champion.verified.result) && improves;
+          (gainsCoverage || (noExtraArtifacts(champion.verified.result,result) &&
+          visibleCount(result)<=visibleCount(champion.verified.result))) && improves;
         if(accept) {
           if(!control.baselineV2 && fewer && champion)
             result.originalLayerCount=champion.verified.result.originalLayerCount;
@@ -265,7 +267,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           independent=finalist?.verified.result;
           passStack=[];passCoverage=-Infinity;
         }
-        const limit=finalist?.stack.length??champion?.stack.length??searchBudget;
+        const limit=finalist?.stack.length??(champion&&champion.verified.result.coveredRatio>=targetCoverage?champion.stack.length:searchBudget);
         const budget=enhanced ? Math.min(searchBudget,limit) : searchBudget;
         await searchLayouts(shape,dictionary,closing,blackThreshold,budget,tick,assess,
           enhanced ? pool : undefined);
