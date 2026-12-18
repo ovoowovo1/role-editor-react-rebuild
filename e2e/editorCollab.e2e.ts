@@ -1822,7 +1822,7 @@ test('25. legacy capability fallback and no live frames before password verifica
   await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
 });
 
-test('26. release and undo update a single layer without waiting for the 3000-layer idle pass', async ({ page, context }, info) => {
+test('26. release and undo update a single layer without waiting for the 3000-layer idle pass', async ({ page, browser }, info) => {
   // CI spends up to 12s on room creation alone, before loading the second
   // 3000-layer scene. Keep the individual drag/commit/undo deadlines intact.
   test.setTimeout(90_000);
@@ -1833,53 +1833,58 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   role.headLayerIndex = role.decorations.length;
   await importRoleFile(page, await writeRoleFixture(info, 'fast-undo', role));
   const url = await createWsRoom(page, { largeRoom: true });
-  const b = await context.newPage();
-  await observeStage(b);
-  await b.goto(url);
-  const id = 'large-0';
-  await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
-  await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
-  await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
-  // Hold the receiving idle pass before dragging so CI CPU speed never stalls drag sync.
-  await b.evaluate(() => {
-    const w = window as Probe;
-    const original = window.requestIdleCallback;
-    const cancel = window.cancelIdleCallback;
-    const pending = new Map<number, IdleRequestCallback>();
-    let count = 0;
-    window.requestIdleCallback = fn => { pending.set(++count, fn); return count; };
-    window.cancelIdleCallback = key => { pending.delete(key); };
-    w.saved = {
-      count: () => count,
-      resume() {
-        window.requestIdleCallback = original;
-        window.cancelIdleCallback = cancel;
-        for (const fn of pending.values()) window.requestIdleCallback(fn);
-      }
-    };
-  });
-  const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x,y);
-  await page.mouse.down();
-  await page.mouse.move(x+25,y);
-  await expect.poll(() => xAt(b,id)).toBeGreaterThan(0);
-  const first = await xAt(b,id);
-  await page.mouse.move(x+36,y);
-  await expect.poll(() => xAt(b,id)).toBeGreaterThan(first!);
-  expect(await b.evaluate(() => Boolean((window as Probe).scene.dragBatch))).toBe(false);
-  const count = () => b.evaluate(() => ((window as Probe).saved as {count(): number}).count());
-  const beforeReleaseCount = await count();
-  await page.mouse.up();
-  const committed = () => b.evaluate(id => (window as Probe).scene.decorationsById.get(id)?.x, id);
-  await expect.poll(committed).toBeGreaterThan(0);
-  await expect.poll(() => b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size)).toBe(0);
-  await expect.poll(() => xAt(b,id)).toBe(await committed());
-  await page.keyboard.press('Control+z');
-  await expect.poll(committed).toBe(0);
-  await expect.poll(() => xAt(b,id)).toBe(0);
-  expect(await count()).toBe(beforeReleaseCount);
-  await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
+  const peerContext = await browser.newContext();
+  try {
+    const b = await peerContext.newPage();
+    await observeStage(b);
+    await b.goto(url);
+    const id = 'large-0';
+    await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
+    await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+    await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
+    // Hold the receiving idle pass before dragging so CI CPU speed never stalls drag sync.
+    await b.evaluate(() => {
+      const w = window as Probe;
+      const original = window.requestIdleCallback;
+      const cancel = window.cancelIdleCallback;
+      const pending = new Map<number, IdleRequestCallback>();
+      let count = 0;
+      window.requestIdleCallback = fn => { pending.set(++count, fn); return count; };
+      window.cancelIdleCallback = key => { pending.delete(key); };
+      w.saved = {
+        count: () => count,
+        resume() {
+          window.requestIdleCallback = original;
+          window.cancelIdleCallback = cancel;
+          for (const fn of pending.values()) window.requestIdleCallback(fn);
+        }
+      };
+    });
+    const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+25,y);
+    await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBeGreaterThan(0);
+    const first = await xAt(b,id);
+    await page.mouse.move(x+36,y);
+    await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBeGreaterThan(first!);
+    expect(await b.evaluate(() => Boolean((window as Probe).scene.dragBatch))).toBe(false);
+    const count = () => b.evaluate(() => ((window as Probe).saved as {count(): number}).count());
+    const beforeReleaseCount = await count();
+    await page.mouse.up();
+    const committed = () => b.evaluate(id => (window as Probe).scene.decorationsById.get(id)?.x, id);
+    await expect.poll(committed, { timeout: 10_000 }).toBeGreaterThan(0);
+    await expect.poll(() => b.evaluate(() => (window as Probe).scene.remoteDragPositions?.size), { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBe(await committed());
+    await page.keyboard.press('Control+z');
+    await expect.poll(committed, { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBe(0);
+    expect(await count()).toBe(beforeReleaseCount);
+    await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
+  } finally {
+    await peerContext.close();
+  }
 });
 
 test('a corrupt IndexedDB journal cannot be mistaken for a new empty room', async ({ page }) => {

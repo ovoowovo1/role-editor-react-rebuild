@@ -19,7 +19,7 @@ export default defineConfig({
   testMatch: '**/*.e2e.ts',
   outputDir: './test-results/playwright',
   fullyParallel: false,
-  workers: 1,
+  workers: 2,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['html', { open: 'never' }], ['github'], ['list']] : 'list',
   use: {

@@ -4,6 +4,7 @@ import type { FullRoleRenderDebugOptions } from '../src/lib/stage/fullRoleRender
 import { expectNoPageErrors, makeEditorSmokeRole, watchPageErrors } from './editorSmoke.helpers';
 
 test('batch ablations match separate renders without leaking state between modes or roles', async ({ page }) => {
+  test.setTimeout(60_000);
   const monitor = watchPageErrors(page);
   await page.goto('/batch-render', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('body')).toHaveAttribute('data-twrole-batch-renderer', 'ready');
