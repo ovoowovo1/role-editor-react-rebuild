@@ -1,6 +1,6 @@
 import { contained, footprint, place, toWorld } from './compositor';
 import { transformed, seamPoses } from './layoutGenerator';
-import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT } from './qualityValidator';
+import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD } from './qualityValidator';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 // Premultiplied preview caches. The layers above a changed interval stay fixed,

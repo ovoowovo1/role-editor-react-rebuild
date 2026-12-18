@@ -106,7 +106,7 @@ export async function repairLines(lines:Line[],stack:Pose[],shape:Shape,tick:Che
       for(const i of ids.slice(0,n)){
         const p=stack[i];
         poses[i]=place(p.m,{x:p.x+step*Math.cos(angle),y:p.y+step*Math.sin(angle)},
-          p.sx*(k<8?1:1.005),p.sy,p.deg+(k<8?0:k%2?.5:-.5),{x:0,y:0});
+          p.sx*(k<8?1:1.005),p.sy,(p.deg+(k<8?0:k%2?.5:-.5))*Math.PI/180,{x:0,y:0});
       }
       const cost=score(poses);
       if(cost<base&&ids.slice(0,n).every(i=>contained(poses[i],shape)))trials.push({poses,cost});

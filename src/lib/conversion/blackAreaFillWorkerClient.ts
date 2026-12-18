@@ -1,4 +1,5 @@
 import type { FillResponse } from '../../workers/blackAreaFill.worker';
+import {PreviewGate} from './black-fill-v2/previewProof';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
 
 export interface FillSession {
@@ -6,8 +7,13 @@ export interface FillSession {
   stopAndApply(): BlackFillV2Result | null;
 }
 
-function hasRepairableDefects(result: BlackFillV2Result): boolean {
-  return result.leakSamples > 0 || (result.visibleColorSamples ?? 0) > 0 || result.exposedSamples > 0;
+function hasRepairableDefects(result: BlackFillV2Result, targetCoverage: number): boolean {
+  return (
+    result.leakSamples > 0 ||
+    (result.visibleColorSamples ?? 0) > 0 ||
+    result.exposedSamples > 0 ||
+    result.coveredRatio < targetCoverage
+  );
 }
 
 function isBetterRepair(candidate: BlackFillV2Result, current: BlackFillV2Result): boolean {
@@ -36,6 +42,7 @@ export function startBlackFillV2(
   let diagnostic: BlackFillV2Progress['diagnostic'];
   let repairedCoverage = -1;
   let closed = false;
+  const gate=(request.experimentalV56||request.experimentalV57)?new PreviewGate(request.options.maxLayerCount??160):null;
 
   function stopRepair() {
     if (!repairWorker) return;
@@ -57,11 +64,11 @@ export function startBlackFillV2(
 
   function maybeStartRepair(target: BlackFillV2Result) {
     if (closed) return;
-    if (!hasRepairableDefects(target)) {
+    if (!hasRepairableDefects(target, request.options.targetCoverage)) {
       stopRepair();
       return;
     }
-    if (target.coveredRatio < 0.85) return;
+    if (target.coveredRatio < 0.6 && target.decorations.length < 8) return;
     if (repairWorker && target.coveredRatio <= repairedCoverage) return;
     stopRepair();
     repairedCoverage = target.coveredRatio;
@@ -71,7 +78,7 @@ export function startBlackFillV2(
       if (closed || repairWorker !== rw) return;
       if (data.type === 'error' || data.type === 'done') {
         const candidate = data.type === 'done' ? data.result : null;
-        if (candidate && best && isBetterRepair(candidate, best)) {
+        if (!gate && candidate && best && isBetterRepair(candidate, best)) {
           best = candidate;
           if (lastProgress) onProgress({ ...lastProgress, best, diagnostic });
         }
@@ -79,11 +86,11 @@ export function startBlackFillV2(
         return;
       }
       const candidate = data.progress.best;
-      if (candidate && best && isBetterRepair(candidate, best)) {
+      if (candidate && best && (gate?gate.publish(candidate,data.proof):isBetterRepair(candidate, best))) {
         best = candidate;
         diagnostic = data.progress.diagnostic ?? diagnostic;
         if (lastProgress) onProgress({ ...lastProgress, best, diagnostic });
-        if (!hasRepairableDefects(best)) stopRepair();
+        if (!hasRepairableDefects(best, request.options.targetCoverage)) stopRepair();
       }
     };
     rw.onerror = () => {
@@ -105,17 +112,17 @@ export function startBlackFillV2(
     if (data.type === 'error') return fail(data.message);
     if (data.type === 'done') {
       if (!data.result) return fail(null);
-      if (!best || data.result.coveredRatio >= best.coveredRatio) best = data.result;
+      if (!gate && (!best || data.result.coveredRatio >= best.coveredRatio)) best = data.result;
       stopRepair();
       worker.terminate();
       return;
     }
     const incoming = data.progress.best;
-    if (incoming && (!best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best))) {
+    if (incoming && (gate?gate.publish(incoming,data.proof):(!best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)))) {
       best = incoming;
       diagnostic = data.progress.diagnostic ?? diagnostic;
       maybeStartRepair(best);
-    } else {
+    } else if (!gate || !best) {
       diagnostic = data.progress.diagnostic ?? diagnostic;
     }
     lastProgress = { ...data.progress, best, diagnostic };

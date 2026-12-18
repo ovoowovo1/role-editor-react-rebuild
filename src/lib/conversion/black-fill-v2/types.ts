@@ -42,6 +42,9 @@ export interface BlackFillV2Progress {
   diagnostic?: { width: number; height: number; cells: Uint8Array };
 }
 export interface FillRequest {
+  /** Research opt-in only. Normal editor requests keep the V5.5 path. */
+  experimentalV56?: boolean;
+  experimentalV57?: boolean;
   draft: BlackAreaFillDraft;
   parts: readonly PartOption[];
   underlay?: readonly DecorationLayer[];

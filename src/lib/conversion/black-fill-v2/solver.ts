@@ -1,5 +1,7 @@
-import {addDefectPatches,patchFit,repairJointNeighbors} from './patchFit';
+import {patchFit,repairJointNeighbors,sealRimUnderlay} from './patchFit';
 import {LineHistory,repairLines} from './lineRepair';
+import {neighborhoodSize,rebuildNeighborhood,type NeighborhoodEvent} from './neighborhood';
+import {guardedNeighborhood,type Screening} from './guardedNeighborhood';
 import {rebuildRim} from './rebuildRim';
 import {rimGaps,rimPoses} from './rimSearch';
 import {relocateStroke} from './relocateStroke';
@@ -14,7 +16,7 @@ import { place } from './compositor';
 import { closingBases, layoutDictionary } from './layoutGenerator';
 import { optimizeLayout, repack, redistribute, sealBackdrop } from './layoutOptimizer';
 import { compactLayout } from './losslessOptimizer';
-import { materials } from './materialGeometry';
+import { describe, materials, rimSpecialistMaterials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
 import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
@@ -22,6 +24,10 @@ import type { DecorationLayer } from '../../../types/role';
 import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose } from './types';
 
 export interface SearchControl {
+  onVerified?:(v:Verified)=>void;
+  /** Opt-in repair experiment. No editor default changes. */
+  neighborhood?: {guarded?:boolean;onScreen?:(reason:Screening)=>void;onTrial?:(event:NeighborhoodEvent)=>void};
+  repairRounds?: number;
   experimentalLines?: boolean;
   /** Offline comparison only. Not exposed by the worker protocol. */
   baselineV2?: boolean;
@@ -42,13 +48,20 @@ export async function solveBlackFill(request: FillRequest, control:SearchControl
   return search(request,control);
 }
 
-function restoreSeedStack(seed:readonly DecorationLayer[], pool:readonly Material[]):Pose[] {
+function restoreSeedStack(seed:readonly DecorationLayer[], pool:readonly Material[], request:FillRequest):Pose[] {
   const byCode=new Map(pool.map(m=>[m.part.code,m]));
   const byId=new Map(pool.map(m=>[m.part.id,m]));
   const stack:Pose[]=[];
   for(let i=seed.length-1;i>=0;i--){
     const d=seed[i];
-    const m=byCode.get(d.code)??byId.get(d.assetId);
+    let m=byCode.get(d.code)??byId.get(d.assetId);
+    if(!m){
+      const part=request.parts.find(p=>p.code===d.code||p.id===d.assetId);
+      if(part){
+        const described=describe(part,request,4);
+        if(described){byCode.set(part.code,described);byId.set(part.id,described);m=described;}
+      }
+    }
     if(!m)return [];
     const rad=d.rotation*Math.PI/180;
     stack.push({m,x:d.x,y:d.y,sx:d.scaleX,sy:d.scaleY,deg:d.rotation,cos:Math.cos(rad),sin:Math.sin(rad)});
@@ -95,13 +108,28 @@ export async function repairBlackFill(
     if(!shape || !shape.radius)return null;
     const pool=await materials(request,tick);
     if(!pool.length)return null;
-    const seedStack=restoreSeedStack(seedDecorations,pool);
+    const rimPool=await rimSpecialistMaterials(request,pool,tick);
+    const seedStack=restoreSeedStack(seedDecorations,pool,request);
     if(!seedStack.length || seedStack.length>cap)return null;
+    const preferred=Math.max(1,Math.min(cap,Math.round(request.options.preferredLayerCount)));
+    const patchLimit=maxLayerCount!==undefined ? Math.min(cap,maxLayerCount) : Math.min(cap,preferred);
     const validate=await validator(shape,request,tick);
     const initial=await validate(seedStack);
     if(!initial)return null;
+    const history=control.neighborhood?new LineHistory():undefined;
+    history?.publish(initial);
+    let stalls=0;
+    const checked=async(stack:readonly Pose[])=>{
+      const v=await validate(stack);
+      if(!v||!history)return v;
+      const before=champion!.verified;
+      if(!history.allows(v)||v.result.lineLength!>before.result.lineLength!||
+         (stack.length<champion!.stack.length&&!lossless(before,v)))return null;
+      return v;
+    };
     champion={stack:seedStack,verified:initial};
     best=initial.result;
+    control.onVerified?.(initial);
     report('patch',verifiedDiagnostic(initial));
     const refine=async (resolution:number)=>{
       const grid=makeGrid(shape.polygon,shape.dump,shape.extent/resolution);
@@ -116,30 +144,51 @@ export async function repairBlackFill(
     const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick),backdropRgba:await backdropPixels(request,g,tick)};
     const fine=g.zone.length*(seedStack.length+2)<=5_000_000 ? patchShape : coarse;
     const acceptRepair=async(stack:Pose[])=>{
-      if(!stack.length || stack.length>cap)return;
-      const verified=await validate(stack);
+      if(!stack.length || stack.length>cap || stack.length>Math.max(patchLimit,champion!.stack.length))return;
+      const verified=await checked(stack);
       if(!verified)return;
       const prev=champion!.verified.result,r=verified.result;
       if(r.coveredRatio<prev.coveredRatio || !noExtraArtifacts(prev,r) || visibleCount(r)>visibleCount(prev))return;
-      const cleaner=visibleCount(r)<visibleCount(prev)||r.leakSamples<prev.leakSamples||r.exposedSamples<prev.exposedSamples;
+      const cleaner=visibleCount(r)<visibleCount(prev)||r.leakSamples<prev.leakSamples||r.exposedSamples<prev.exposedSamples||
+        (history&&r.lineLength!<prev.lineLength!);
       if(!cleaner && r.coveredRatio<=prev.coveredRatio && stack.length>=champion!.stack.length)return;
       r.referenceLayerCount=prev.referenceLayerCount;
       r.originalLayerCount=prev.originalLayerCount;
+      history?.publish(verified);
       champion={stack:stack.slice(),verified};
       best=r;
+      control.onVerified?.(verified);
       report('patch',verifiedDiagnostic(verified));
     };
-    for(let round=0;round<2;round++){
-      if(best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0)break;
+    for(let round=0;round<(control.repairRounds??2);round++){
+      const done=best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0 && best.coveredRatio>=request.options.targetCoverage;
+      if(done)break;
       const seed=round*137;
+      if(control.neighborhood){
+        const size=Math.min(neighborhoodSize(stalls),champion.stack.length);
+        const startBest=best;
+        const submit=async(poses:Pose[],changed:number,middle:boolean)=>{
+          const before=champion!.verified.result;
+          await acceptRepair(poses);
+          const after=champion!.verified.result;
+          control.neighborhood?.onTrial?.({size,changed,middle,accepted:before!==after,gain:after.coveredRatio-before.coveredRatio});
+          return before!==after;
+        };
+        if(control.neighborhood.guarded){
+          await guardedNeighborhood(champion.stack,patchShape,blackThreshold,tick,seed+1531,size,submit,control.neighborhood.onScreen);
+        }else{
+          await rebuildNeighborhood(champion.stack,coarse,rimPool,blackThreshold,tick,seed+1531,size,submit);
+        }
+        stalls=best===startBest?stalls+1:0;
+      }
+      await sealRimUnderlay(champion.stack,coarse,rimPool,blackThreshold,patchLimit,tick,()=>champion!.verified.result,acceptRepair,811+seed,10,6);
       await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,acceptRepair,594303+seed,1,40);
       await repairJointNeighbors(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,acceptRepair,713+seed);
-      if(champion.stack.length<cap && (best.leakSamples>0 || visibleCount(best)>0 || best.exposedSamples>0)){
-        await addDefectPatches(champion.stack,patchShape,pool,blackThreshold,cap,tick,()=>champion!.verified.result,acceptRepair);
-      }
-      if(best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0){
-        const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+      if(best.leakSamples===0 && visibleCount(best)===0 && best.exposedSamples===0 && best.coveredRatio>=request.options.targetCoverage){
+        const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,checked,layout=>{
+          history?.publish(layout.verified);
           champion=layout;best=layout.verified.result;
+          control.onVerified?.(layout.verified);
           report('compact',verifiedDiagnostic(layout.verified));
         });
         champion=reduced;best=reduced.verified.result;
@@ -150,8 +199,10 @@ export async function repairBlackFill(
         const rebuilt=await rebuildRim(champion.stack,coarse,pool,blackThreshold,tick,acceptRepair,round);
         await relocateStroke(rebuilt,shape,coarse,fine,pool,blackThreshold,tick,acceptRepair,seed);
       }
-      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,validate,layout=>{
+      const reduced=await compactLayout(champion,shape,pool,blackThreshold,tick,checked,layout=>{
+        history?.publish(layout.verified);
         champion=layout;best=layout.verified.result;
+        control.onVerified?.(layout.verified);
         report('compact',verifiedDiagnostic(layout.verified));
       });
       champion=reduced;
@@ -270,6 +321,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
             result.originalLayerCount=champion.verified.result.originalLayerCount;
           champion={stack:stack.slice(),verified};
           best=result;bestValue=value;
+          control.onVerified?.(verified);
           report('verify',verifiedDiagnostic(verified));
         }
       }
@@ -537,19 +589,6 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         await patchFit(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,594303+seed,!quick&&dirty?2:1,quick?16:80);
         if(!quick&&dirty){
           await repairJointNeighbors(champion.stack,patchShape,blackThreshold,tick,()=>champion!.verified.result,polish,713+seed);
-          if(champion.stack.length<cap){
-            await addDefectPatches(champion.stack,patchShape,pool,blackThreshold,cap,tick,()=>champion!.verified.result,async(trial)=>{
-              if(trial.length>cap)return;
-              const verified=await validate(trial);
-              if(!verified)return;
-              const prev=champion!.verified.result,r=verified.result;
-              if(!noExtraArtifacts(prev,r)||r.coveredRatio<prev.coveredRatio)return;
-              if(visibleCount(r)>=visibleCount(prev)&&r.exposedSamples>=prev.exposedSamples&&r.coveredRatio<=prev.coveredRatio)return;
-              r.referenceLayerCount=prev.referenceLayerCount;
-              r.originalLayerCount=prev.originalLayerCount;
-              consider(trial,verified);
-            });
-          }
         }
         if(rebuild){
           enter('contour');
@@ -567,6 +606,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         history?.publish(layout.verified);
         champion=layout;
         best=layout.verified.result;
+        control.onVerified?.(layout.verified);
         bestValue=valueOf(best);
         report('optimize',verifiedDiagnostic(layout.verified));
       });

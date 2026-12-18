@@ -115,3 +115,54 @@ export async function materials(request: FillRequest, tick: Checkpoint): Promise
   }
   return shortlist.sort((a,b)=>(1-b.ratio)*b.quality-(1-a.ratio)*a.quality || b.quality-a.quality);
 }
+
+/** Collect pure-black, long-straight-rim, and narrow-tip specialists for underlay sealing
+ * without altering the primary shortlist order used by beam search. */
+export async function rimSpecialistMaterials(
+  request: FillRequest,
+  basePool: readonly Material[],
+  tick: Checkpoint
+): Promise<Material[]> {
+  const byCode = new Map(basePool.map(m => [m.part.code, m]));
+  const all: Material[] = [...basePool];
+  for (const part of request.parts) {
+    if (byCode.has(part.code)) continue;
+    const m = describe(part, request, 8);
+    if (m) {
+      byCode.set(part.code, m);
+      all.push(m);
+    }
+    const pause = tick('analyze');
+    if (pause) await pause;
+  }
+  const eff = (m: Material) => m.blackArea / Math.max(1, m.blackArea + m.colorArea);
+  const picked: Material[] = [];
+  const seen = new Set<string>();
+  const addTop = (list: Material[], count: number) => {
+    let added = 0;
+    for (const m of list) {
+      if (seen.has(m.part.code)) continue;
+      seen.add(m.part.code);
+      picked.push(m);
+      if (++added >= count) break;
+    }
+  };
+  addTop(
+    all.filter(m => m.blackArea >= 16).sort((a, b) =>
+      (b.colorArea === 0 ? 1 : 0) - (a.colorArea === 0 ? 1 : 0) ||
+      eff(b) - eff(a) ||
+      b.blackArea - a.blackArea
+    ),
+    2
+  );
+  addTop(all.slice().sort((a, b) => b.rimLength * eff(b) - a.rimLength * eff(a)), 2);
+  addTop(
+    all.slice().sort((a, b) =>
+      (b.rimLength / Math.sqrt(Math.max(1, b.area))) * eff(b) -
+      (a.rimLength / Math.sqrt(Math.max(1, a.area))) * eff(a)
+    ),
+    2
+  );
+  addTop(basePool.slice(0, 4), 4);
+  return picked.slice(0, 10);
+}
