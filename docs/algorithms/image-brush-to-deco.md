@@ -83,7 +83,7 @@ flowchart TD
 3. **筆刷空間索引與稀疏寬筆刷最佳化**
    - 網格大小 `cellSize = max(step, 2 * positiveRadiusMedian(points), 1)`。
    - 單點覆蓋超過 `64` 格或超出安全整數範圍時歸入 `widePoints`。
-   - 當矩形取樣數 $\ge 16{,}384$、寬度 $\le 131{,}072$ 且估算佔用面積小於總面積一半（`isSparseWideBrush`）時，改以 `wideCircleSpan` 二分搜尋計算每列有效 `x` 區間並合併重疊區間，跳過空白區域。
+   - 當矩形取樣數 $\ge 16{,}384$、X 軸取樣點數 $\le 131{,}072$（`MAX_WIDE_BRUSH_AXIS_SAMPLES = 128 * 1024`）且估算佔用面積小於總面積一半（`isSparseWideBrush`）時，改以 `wideCircleSpan` 二分搜尋計算每列有效 `x` 區間並合併重疊區間，跳過空白區域。
 
 4. **時間複雜度**
    - `buildDecoPalette`：$O(\sum \text{atlasPixels})$，透過 `paletteOptionCache` 與 `Float64Array` 壓縮總計避免重複讀回畫布。
@@ -92,18 +92,18 @@ flowchart TD
 
 ---
 
-## 對應檔案
+## 對應檔案與模組分工
 
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L78-L109) — `IMAGE_TO_DECO_PRESETS` 預設品質參數
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L115-L150) — `paletteOptionCache` LRU 與記憶體上限管理
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L222-L292) — 色彩空間轉換（`rgbToLab`、`rgbToHsv`、`rgbToHsl`、`luminanceForRgb`）
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L351-L418) — `cachedPaletteEntry` 與 `buildDecoPalette`
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L420-L528) — `bestPaletteMatch`
-- [imageToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/imageToDeco.ts#L530-L644) — `convertImageFileToDecos`
-- [brushFillToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/brushFillToDeco.ts#L59-L138) — `buildBrushMaskSpatialIndex` 與 `createBrushMaskPointTester`
-- [brushFillToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/brushFillToDeco.ts#L158-L241) — `isSparseWideBrush`、`wideCircleSpan` 與 `visitSparseWideBrushSamples`
-- [brushFillToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/brushFillToDeco.ts#L249-L313) — `visitBrushSamples`
-- [brushFillToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/brushFillToDeco.ts#L337-L447) — `parseHexColor` 與 `convertBrushFillToDecos`
+- [imageToDeco.ts](../../src/lib/conversion/imageToDeco.ts)
+  - `IMAGE_TO_DECO_PRESETS`：預設品質參數
+  - `paletteOptionCache`：LRU 與記憶體上限管理
+  - `rgbToLab`、`rgbToHsv`、`rgbToHsl`、`luminanceForRgb`：色彩空間轉換
+  - `cachedPaletteEntry`、`buildDecoPalette`、`bestPaletteMatch`：色盤統計與最佳配色搜尋
+  - `convertImageFileToDecos`：圖片轉裝飾主流程
+- [brushFillToDeco.ts](../../src/lib/conversion/brushFillToDeco.ts)
+  - `buildBrushMaskSpatialIndex`、`createBrushMaskPointTester`：筆刷空間索引與點測試
+  - `isSparseWideBrush`、`wideCircleSpan`、`visitSparseWideBrushSamples`：稀疏寬筆刷二分區間掃描
+  - `visitBrushSamples`、`parseHexColor`、`convertBrushFillToDecos`：筆刷取樣與轉換主流程
 
 ---
 

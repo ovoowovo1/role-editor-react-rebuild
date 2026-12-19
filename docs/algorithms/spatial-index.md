@@ -1,6 +1,6 @@
 # 空間索引與積分圖(Spatial Index / Summed-Area Table)
 
-來源:[numericCore.ts](../../src/lib/conversion/auto-create-twrole/numericCore.ts)
+來源：[numericCore.ts](../../src/lib/conversion/auto-create-twrole/numericCore.ts)、[numeric.rs](../../crates/auto-create-wasm/src/numeric.rs)（Rust / WASM 對等實作）
 
 自動拼貼(auto-create)需要大量查詢「某個矩形範圍內發生了什麼事」。這個檔案提供三個結構,讓這些查詢不必掃描整張畫布或所有 tile:
 
@@ -18,7 +18,7 @@
 拼貼過程中 tile 會不斷新增、移動、移除。重繪或計算誤差時,只需處理與某個 bbox 重疊的 tile,不用掃全部。
 
 ### 輸入/輸出
-- 建構:`(width, height, cellSize)`。`collageEngine` 傳入 `maxTileSize` 夾在 16–64 之間的值。
+- 建構：TS 版為 `(width, height, cellSize)`（`collageEngine` 傳入 `maxTileSize` 夾在 `16–64` 之間的值）；Rust WASM 版 `TileSpatialIndex::new(cell_size)` 僅需 `cell_size.max(8)`，由 `collage.rs` 傳入 `error_cell_size * 2`。
 - `update(tileIndex, bbox | null)`:登記或更新 tile 位置,傳 `null` 即移除。
 - `query(bbox, result?)`:回傳與該 bbox 所覆蓋格子有關的 **唯一** tile 編號,**由小到大排序**(即繪製順序)。
 
@@ -41,7 +41,7 @@ flowchart TD
 ### 關鍵細節
 - **格子編號**:`cellIndex = cy * gridWidth + cx`,`cx = clamp(floor(x / cellSize), 0, gridWidth - 1)`。
 - **半開區間**:bbox 為 `[left, top, right, bottom)`,所以右、下邊界用 `x1 - 1` 換算格子,避免多算一格。
-- **去重用 serial 標記**:一個 tile 可能跨多格。用 `marks: Uint32Array` 搭配遞增的 `serial`,等於不必每次清空陣列或建立 `Set`。`serial` 到 `0xffffffff` 時才整個清零重來。
+- **去重用 serial 標記（TS）vs HashMap + 排序去重（Rust WASM）**：TS 版用固定格網搭配 `marks: Uint32Array` 與遞增 `serial`（到 `0xffffffff` 清零重來）及 `clear()`；Rust 版使用 `HashMap<(i32, i32), Vec<usize>>` 搭配 `div_euclid`、`swap_remove` 與 `sort_unstable() + dedup()`，無 `marks`/`serial`/`clear()`。
 - **排序**:結果依 tile 編號排序,與逐一掃描時的繪製順序一致,因此行為不變。
 - **記憶體重用**:`query` 可傳入 scratch 陣列(引擎中的 `spatialQueryScratch`),`marks` 以倍增方式擴容。
 
@@ -77,7 +77,7 @@ count = I[b][r] - I[t][r] - I[b][l] + I[t][l]
 建立 O(W·H),`count` O(1)。
 
 ### 陷阱
-- 積分圖多一圈 padding(stride = width + 1),索引不要和像素索引混用。
+- **查詢裁切差異**：TS 版公式直接查積分表（不裁切）；Rust WASM 版 `BinaryMaskIndex::count` 會先以 `bbox_clip` 裁切範圍，若為空矩形直接回傳 `0`。
 - `rowStart/rowEnd` 只記錄第一個與最後一個遮罩像素,中間若有空洞,範圍仍會涵蓋。它是粗略範圍,不是精確的逐像素遮罩。
 
 ---
@@ -88,11 +88,8 @@ count = I[b][r] - I[t][r] - I[b][l] + I[t][l]
 反覆計算「某點周圍鄰域的目標圖顏色統計」。逐像素計算太慢,預先建表後可在 O(1) 取得。
 
 ### 做法
-為遮罩內像素建立 7 張積分圖,權重為 `alphaWeight = max(alpha/255, 1e-3)`:
-
-- `weight`:Σ w
-- `red / green / blue`:Σ c·w
-- `redSquared / greenSquared / blueSquared`:Σ c²·w
+- **TS 版（`numericCore.ts`）**：為遮罩內像素建立 7 張 `Float64Array` 積分圖，權重為 `alphaWeight = max(alpha/255, 1e-3)`：`weight`（`Σ w`）、`red / green / blue`（`Σ c·w`）、`redSquared / greenSquared / blueSquared`（`Σ c²·w`）。若 `S(w) <= 1e-6` 回傳 `null`。
+- **Rust WASM 版（`numeric.rs`）**：使用未加權的整數像素計數 `count`（`Vec<i32>`）搭配 `sum_rgb` 與 `sum_sq_rgb`（`Vec<f64>`），若區域內有效像素數 `n <= 0` 回傳 `None`。
 
 ### 公式
 `stats(x, y, radius)` 取半徑為 `rad = max(1, round(radius))` 的方形鄰域,先夾在畫布內,再用同一個四角點公式求各表的區域和 S:

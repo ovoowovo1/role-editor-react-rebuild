@@ -97,9 +97,11 @@ test('top bar only scrolls at mobile widths', async ({ page }) => {
 
   const topBar = page.locator('.top-bar');
   await expect(topBar).toHaveCSS('overflow-x', 'hidden');
+  await expect(topBar).toHaveCSS('overflow-y', 'hidden');
 
   await page.setViewportSize({ width: 700, height: 760 });
   await expect(topBar).toHaveCSS('overflow-x', 'auto');
+  await expect(topBar).toHaveCSS('overflow-y', 'hidden');
   expectNoPageErrors(monitor);
 });
 

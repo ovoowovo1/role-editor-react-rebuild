@@ -77,13 +77,13 @@ $$t_x = l_a r_{tx} + l_c r_{ty} + l_{tx},\; t_y = l_b r_{tx} + l_d r_{ty} + l_{t
 
 ## 對應檔案
 
-- 解碼與緊湊格式讀取：[gafFrameInstances.ts](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/gafFrameInstances.ts#L12-L81)
-- Pixi 渲染、frame 解析、巢狀幀：[gafMovieClip.ts](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/gafMovieClip.ts#L176-L428)（排序快取 [L22-L41](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/gafMovieClip.ts#L22-L41)；pivot/world 矩陣 [L94-L109](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/gafMovieClip.ts#L94-L109)）
-- renderer-neutral 第一幀 display list：[gafFrameDisplayList.ts](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/gafFrameDisplayList.ts#L59-L202)
-- 角色階層與武器 clip：[actorClip.ts](file:///d:/code/role-editor-react-rebuild/src/lib/runtime/actorClip.ts#L317-L482)
-- 建置腳本：[generateGafManifest.mjs](file:///d:/code/role-editor-react-rebuild/scripts/generateGafManifest.mjs#L60-L196)
-- 打包/編碼：[gafRuntimePacking.mjs](file:///d:/code/role-editor-react-rebuild/scripts/lib/gafRuntimePacking.mjs#L5-L83)
-- 文件說明：[README.md GAF Assets](file:///d:/code/role-editor-react-rebuild/README.md#L120-L153)
+- 解碼與緊湊格式讀取：[gafFrameInstances.ts](../../src/lib/runtime/gafFrameInstances.ts)
+- Pixi 渲染、frame 解析、巢狀幀與排序快取 / pivot 矩陣：[gafMovieClip.ts](../../src/lib/runtime/gafMovieClip.ts)
+- renderer-neutral 第一幀 display list：[gafFrameDisplayList.ts](../../src/lib/runtime/gafFrameDisplayList.ts)
+- 角色階層與武器 clip：[actorClip.ts](../../src/lib/runtime/actorClip.ts)
+- 建置腳本：[generateGafManifest.mjs](../../scripts/generateGafManifest.mjs)
+- 打包/編碼：[gafRuntimePacking.mjs](../../scripts/lib/gafRuntimePacking.mjs)
+- 文件說明：[README.md GAF Assets](../../README.md)
 
 ## ActorClip 組裝重點
 

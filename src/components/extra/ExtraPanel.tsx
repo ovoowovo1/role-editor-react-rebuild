@@ -24,6 +24,12 @@ type ExtraPanelToolTab = 'standard' | 'autoCreate';
 type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole' | 'pinOutline' | 'blackAreaFill';
 
 const toolTabs: ExtraPanelToolTab[] = ['standard', 'autoCreate'];
+const ENTRY_TITLE_KEYS: Record<Exclude<ExtraEntry, 'chooser'>, string> = {
+  referenceImage: 'extra.entry.referenceImage',
+  imageToTwrole: 'extra.entry.imageToTwrole',
+  pinOutline: 'extra.entry.pinOutline',
+  blackAreaFill: 'extra.entry.blackAreaFill'
+};
 
 export function ExtraPanel({
   decoOptions,
@@ -129,7 +135,23 @@ export function ExtraPanel({
   return (
     <section className="choice-list extra-panel" aria-label={t('extra.title')}>
       <header className="choice-list-header extra-panel-header">
-        <strong>{t('extra.title')}</strong>
+        {entry === 'chooser' ? (
+          <strong>{t('extra.title')}</strong>
+        ) : (
+          <div className="extra-panel-header-title">
+            <button
+              type="button"
+              className="extra-panel-back"
+              data-testid="extra-entry-back"
+              aria-label={t('extra.entry.back')}
+              title={t('extra.entry.back')}
+              onClick={leaveToChooser}
+            >
+              <span aria-hidden="true">←</span>
+            </button>
+            <strong>{t(ENTRY_TITLE_KEYS[entry])}</strong>
+          </div>
+        )}
         <span>{t('extra.sourceCount', { count: formatNumber(decoOptions.length) })}</span>
       </header>
 
@@ -176,16 +198,10 @@ export function ExtraPanel({
           </div>
         ) : entry === 'referenceImage' ? (
           <div id="extra-panel-reference-image" role="tabpanel" aria-label={t('extra.entry.referenceImage')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
-              {t('extra.entry.back')}
-            </button>
             <ReferenceImagePanel onAddReferenceImage={onAddReferenceImage ?? (async () => undefined)} />
           </div>
         ) : entry === 'pinOutline' ? (
           <div id="extra-panel-pin-outline" role="tabpanel" aria-label={t('extra.entry.pinOutline')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
-              {t('extra.entry.back')}
-            </button>
             <PinOutlinePanel
               decoOptions={decoOptions}
               role={role}
@@ -206,9 +222,6 @@ export function ExtraPanel({
           </div>
         ) : entry === 'blackAreaFill' ? (
           <div id="extra-panel-black-area-fill" role="tabpanel" aria-label={t('extra.entry.blackAreaFill')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
-              {t('extra.entry.back')}
-            </button>
             <BlackAreaFillPanel
               insertDraftSettings={insertDraftSettings}
               decoOptions={decoOptions}
@@ -233,9 +246,6 @@ export function ExtraPanel({
           </div>
         ) : (
           <div id="extra-panel-image-to-twrole" role="tabpanel" aria-label={t('extra.entry.imageToTwrole')}>
-            <button type="button" className="primary-button extra-entry-back" onClick={leaveToChooser}>
-              {t('extra.entry.back')}
-            </button>
             <div className="extra-section extra-section-first extra-tool-tabs">
               <div className="extra-segmented extra-tool-tab-list" role="tablist" aria-label={t('extra.method.label')}>
                 {toolTabs.map((tab) => (

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { t } from '../../i18n';
 import type {
   PinEdgeConfig,
@@ -8,6 +8,10 @@ import type {
   PinOutlineInteractionMode
 } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
+import {
+  DEFAULT_PIN_FORMULA,
+  PIN_OUTLINE_FORMULA_PRESETS
+} from '../../lib/conversion/pinOutlineFormula';
 import { defaultCurveControlPoint, getEdgeConfig } from '../../lib/conversion/pinOutlineGeometry';
 import { round } from '../../lib/math';
 
@@ -164,6 +168,176 @@ export function PinEdgeModeButtons({
           {t(`extra.pinOutline.edgeMode.${edgeMode}` as never)}
         </button>
       ))}
+    </div>
+  );
+}
+
+const DEFAULT_EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve', 'formula'];
+
+export interface PinEdgeEditorSectionProps {
+  draft: PinOutlineDraft;
+  edgeErrors: Readonly<Record<string, string>>;
+  edgeSelectTestId: string;
+  disabled?: boolean;
+  onDraftChange(nextDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+}
+
+export function PinEdgeEditorSection({
+  draft,
+  edgeErrors,
+  edgeSelectTestId,
+  disabled = false,
+  onDraftChange
+}: PinEdgeEditorSectionProps) {
+  const idPrefix = useId();
+  const {
+    edgeCount,
+    activeEdgeIndex,
+    activeEdgeStartPin,
+    activeEdgeEndPin,
+    activeEdgeConfig,
+    selectEdgeByIndex,
+    updateActiveEdge,
+    resetActiveCurveControl
+  } = usePinEdgeSelection(draft, onDraftChange, { defaultFormula: DEFAULT_PIN_FORMULA });
+
+  if (edgeCount === 0 || !activeEdgeStartPin || !activeEdgeEndPin || !activeEdgeConfig) {
+    return null;
+  }
+
+  const activeEdgeError = edgeErrors[activeEdgeStartPin.id];
+  const edgeSelectId = `${idPrefix}-edge-select`;
+  const formulaId = `${idPrefix}-formula`;
+  const formulaHintId = `${idPrefix}-formula-hint`;
+  const formulaErrorId = `${idPrefix}-formula-error`;
+
+  return (
+    <div className="extra-section pin-outline-compact-block">
+      <div className="pin-outline-row">
+        <label htmlFor={edgeSelectId}>
+          <strong>{t('extra.pinOutline.edgeTitle')}</strong>
+        </label>
+        <select
+          id={edgeSelectId}
+          className="pin-outline-edge-select"
+          data-testid={edgeSelectTestId}
+          disabled={disabled}
+          value={activeEdgeIndex}
+          onChange={(event) => selectEdgeByIndex(Number(event.target.value))}
+        >
+          {Array.from({ length: edgeCount }, (_, idx) => {
+            const startPin = draft.pins[idx];
+            const cfg = getEdgeConfig(draft, startPin.id);
+            const toIdx = (idx + 1) % draft.pins.length;
+            return (
+              <option key={startPin.id} value={idx}>
+                {t('extra.pinOutline.edgeOption', {
+                  from: idx + 1,
+                  to: toIdx + 1,
+                  mode: t(`extra.pinOutline.edgeMode.${cfg.mode}`)
+                })}
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      <PinEdgeModeButtons
+        edgeModes={DEFAULT_EDGE_MODES}
+        activeMode={activeEdgeConfig.mode}
+        disabled={disabled}
+        includeAriaPressed
+        onSelectMode={(edgeMode) => updateActiveEdge({ mode: edgeMode })}
+      />
+
+      {activeEdgeConfig.mode === 'curve' ? (
+        <div className="pin-outline-curve-controls">
+          <div className="pin-outline-xy-row">
+            <label>
+              <span>{t('extra.pinOutline.controlX')}</span>
+              <input
+                type="number"
+                step={0.5}
+                disabled={disabled}
+                value={round(
+                  Number.isFinite(activeEdgeConfig.controlX)
+                    ? (activeEdgeConfig.controlX as number)
+                    : (activeEdgeStartPin.x + activeEdgeEndPin.x) / 2,
+                  2
+                )}
+                onChange={(event) => {
+                  const val = Number(event.target.value);
+                  if (Number.isFinite(val)) updateActiveEdge({ controlX: val });
+                }}
+              />
+            </label>
+            <label>
+              <span>{t('extra.pinOutline.controlY')}</span>
+              <input
+                type="number"
+                step={0.5}
+                disabled={disabled}
+                value={round(
+                  Number.isFinite(activeEdgeConfig.controlY)
+                    ? (activeEdgeConfig.controlY as number)
+                    : (activeEdgeStartPin.y + activeEdgeEndPin.y) / 2,
+                  2
+                )}
+                onChange={(event) => {
+                  const val = Number(event.target.value);
+                  if (Number.isFinite(val)) updateActiveEdge({ controlY: val });
+                }}
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            className="primary-button subtle"
+            disabled={disabled}
+            onClick={resetActiveCurveControl}
+          >
+            {t('extra.pinOutline.resetControl')}
+          </button>
+        </div>
+      ) : null}
+
+      {activeEdgeConfig.mode === 'formula' ? (
+        <div className="pin-outline-formula-controls">
+          <div className="pin-outline-formula-input">
+            <label htmlFor={formulaId}>f(t) =</label>
+            <input
+              id={formulaId}
+              type="text"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={disabled}
+              aria-invalid={Boolean(activeEdgeError)}
+              aria-describedby={activeEdgeError ? `${formulaHintId} ${formulaErrorId}` : formulaHintId}
+              value={activeEdgeConfig.formula ?? DEFAULT_PIN_FORMULA}
+              placeholder={DEFAULT_PIN_FORMULA}
+              onChange={(event) => updateActiveEdge({ mode: 'formula', formula: event.target.value })}
+            />
+          </div>
+          <div className="pin-outline-preset-chips">
+            {PIN_OUTLINE_FORMULA_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="pin-outline-chip"
+                disabled={disabled}
+                onClick={() => updateActiveEdge({ mode: 'formula', formula: preset.expression })}
+              >
+                {t(preset.labelKey)}
+              </button>
+            ))}
+          </div>
+          <p id={formulaHintId} className="pin-outline-hint">{t('extra.pinOutline.formulaHint')}</p>
+          {activeEdgeError ? (
+            <div id={formulaErrorId} className="extra-message error" role="alert">{activeEdgeError}</div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

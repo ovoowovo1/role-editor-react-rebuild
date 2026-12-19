@@ -155,6 +155,7 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.exactHint': 'Exact mode keeps filling fine gaps without a layer budget.',
   'extra.blackAreaFill.warning.invalidStack': 'Fill failed the spill and color check. No layers applied.',
   'extra.blackAreaFill.syncStagePreview': 'Sync live preview on stage',
+  'extra.blackAreaFill.advancedSummary': 'Advanced (Limit / Live Preview / Group Name)',
   'extra.blackAreaFill.generate': 'Start Fill V5',
   'extra.blackAreaFill.originalLayers': 'Original layers',
   'extra.blackAreaFill.savedLayers': 'Layers saved',

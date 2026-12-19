@@ -2,20 +2,12 @@ import { useId, useMemo, useState } from 'react';
 import { t } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import type {
-  PinEdgeMode,
   PinOutlineDraft,
   PinOutlineDraftChangeOptions,
   PinOutlineInteractionMode,
   PinOutlinePrecision
 } from '../../types/pinOutline';
-import {
-  DEFAULT_PIN_FORMULA,
-  PIN_OUTLINE_FORMULA_PRESETS
-} from '../../lib/conversion/pinOutlineFormula';
-import {
-  getEdgeConfig,
-  samplePinOutlineBoundary
-} from '../../lib/conversion/pinOutlineGeometry';
+import { samplePinOutlineBoundary } from '../../lib/conversion/pinOutlineGeometry';
 import {
   DEFAULT_CIVIL_PIN_MATERIAL_CODE,
   PIN_OUTLINE_CURATED_LIST,
@@ -25,15 +17,14 @@ import {
   generatePinOutlineDecos,
   type PinOutlineConversionResult
 } from '../../lib/conversion/pinOutlineToDeco';
-import { clamp, round } from '../../lib/math';
+import { clamp } from '../../lib/math';
 import { AssetPreview } from '../AssetPreview';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
 import {
-  PinEdgeModeButtons,
+  PinEdgeEditorSection,
   PinStageModeButtons,
-  canReplaceExistingGroup,
-  usePinEdgeSelection
+  canReplaceExistingGroup
 } from './PinDraftControls';
 
 export interface PinOutlinePanelProps {
@@ -55,7 +46,6 @@ export interface PinOutlinePanelProps {
   onStatus(message: string): void;
 }
 
-const EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve', 'formula'];
 const PRECISIONS: readonly PinOutlinePrecision[] = ['coarse', 'balanced', 'fine'];
 
 export function PinOutlinePanel({
@@ -96,19 +86,6 @@ export function PinOutlinePanel({
   const sampled = useMemo(() => samplePinOutlineBoundary(draft, 0.8), [draft]);
   const hasFormulaError = Object.keys(sampled.edgeErrors).length > 0;
   const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
-
-  const {
-    edgeCount,
-    activeEdgeIndex,
-    activeEdgeStartPin,
-    activeEdgeEndPin,
-    activeEdgeConfig,
-    selectEdgeByIndex,
-    updateActiveEdge,
-    resetActiveCurveControl
-  } = usePinEdgeSelection(draft, onDraftChange, { defaultFormula: DEFAULT_PIN_FORMULA });
-
-  const activeEdgeError = activeEdgeStartPin ? sampled.edgeErrors[activeEdgeStartPin.id] : undefined;
 
   const handleClearPins = () => {
     onClearDraft();
@@ -169,11 +146,7 @@ export function PinOutlinePanel({
     [lastResult]
   );
 
-  const edgeSelectId = `${idPrefix}-edge-select`;
   const thicknessId = `${idPrefix}-thickness`;
-  const formulaId = `${idPrefix}-formula`;
-  const formulaHintId = `${idPrefix}-formula-hint`;
-  const formulaErrorId = `${idPrefix}-formula-error`;
   const maxLayersId = `${idPrefix}-max-layers`;
   const groupNameId = `${idPrefix}-group-name`;
 
@@ -219,124 +192,12 @@ export function PinOutlinePanel({
       </div>
 
       {/* Selected edge picker & geometry mode (shown once 2+ pins exist) */}
-      {edgeCount > 0 && activeEdgeStartPin && activeEdgeEndPin && activeEdgeConfig ? (
-        <div className="extra-section pin-outline-compact-block">
-          <div className="pin-outline-row">
-            <label htmlFor={edgeSelectId}>
-              <strong>{t('extra.pinOutline.edgeTitle')}</strong>
-            </label>
-            <select
-              id={edgeSelectId}
-              className="pin-outline-edge-select"
-              data-testid="pin-outline-edge-select"
-              value={activeEdgeIndex}
-              onChange={(event) => selectEdgeByIndex(Number(event.target.value))}
-            >
-              {Array.from({ length: edgeCount }, (_, idx) => {
-                const startPin = draft.pins[idx];
-                const cfg = getEdgeConfig(draft, startPin.id);
-                const toIdx = (idx + 1) % draft.pins.length;
-                return (
-                  <option key={startPin.id} value={idx}>
-                    {t('extra.pinOutline.edgeOption', {
-                      from: idx + 1,
-                      to: toIdx + 1,
-                      mode: t(`extra.pinOutline.edgeMode.${cfg.mode}`)
-                    })}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          <PinEdgeModeButtons
-            edgeModes={EDGE_MODES}
-            activeMode={activeEdgeConfig.mode}
-            includeAriaPressed
-            onSelectMode={(edgeMode) => updateActiveEdge({ mode: edgeMode })}
-          />
-
-          {activeEdgeConfig.mode === 'curve' ? (
-            <div className="pin-outline-curve-controls">
-              <div className="pin-outline-xy-row">
-                <label>
-                  <span>{t('extra.pinOutline.controlX')}</span>
-                  <input
-                    type="number"
-                    step={0.5}
-                    value={round(
-                      Number.isFinite(activeEdgeConfig.controlX)
-                        ? (activeEdgeConfig.controlX as number)
-                        : (activeEdgeStartPin.x + activeEdgeEndPin.x) / 2,
-                      2
-                    )}
-                    onChange={(event) => {
-                      const val = Number(event.target.value);
-                      if (Number.isFinite(val)) updateActiveEdge({ controlX: val });
-                    }}
-                  />
-                </label>
-                <label>
-                  <span>{t('extra.pinOutline.controlY')}</span>
-                  <input
-                    type="number"
-                    step={0.5}
-                    value={round(
-                      Number.isFinite(activeEdgeConfig.controlY)
-                        ? (activeEdgeConfig.controlY as number)
-                        : (activeEdgeStartPin.y + activeEdgeEndPin.y) / 2,
-                      2
-                    )}
-                    onChange={(event) => {
-                      const val = Number(event.target.value);
-                      if (Number.isFinite(val)) updateActiveEdge({ controlY: val });
-                    }}
-                  />
-                </label>
-              </div>
-              <button type="button" className="primary-button subtle" onClick={resetActiveCurveControl}>
-                {t('extra.pinOutline.resetControl')}
-              </button>
-            </div>
-          ) : null}
-
-          {activeEdgeConfig.mode === 'formula' ? (
-            <div className="pin-outline-formula-controls">
-              <div className="pin-outline-formula-input">
-                <label htmlFor={formulaId}>f(t) =</label>
-                <input
-                  id={formulaId}
-                  type="text"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  aria-invalid={Boolean(activeEdgeError)}
-                  aria-describedby={activeEdgeError ? `${formulaHintId} ${formulaErrorId}` : formulaHintId}
-                  value={activeEdgeConfig.formula ?? DEFAULT_PIN_FORMULA}
-                  placeholder={DEFAULT_PIN_FORMULA}
-                  onChange={(event) => updateActiveEdge({ mode: 'formula', formula: event.target.value })}
-                />
-              </div>
-              <div className="pin-outline-preset-chips">
-                {PIN_OUTLINE_FORMULA_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="pin-outline-chip"
-                    onClick={() => updateActiveEdge({ mode: 'formula', formula: preset.expression })}
-                  >
-                    {t(preset.labelKey)}
-                  </button>
-                ))}
-              </div>
-              <p id={formulaHintId} className="pin-outline-hint">{t('extra.pinOutline.formulaHint')}</p>
-              {activeEdgeError ? (
-                <div id={formulaErrorId} className="extra-message error" role="alert">{activeEdgeError}</div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <PinEdgeEditorSection
+        draft={draft}
+        edgeErrors={sampled.edgeErrors}
+        edgeSelectTestId="pin-outline-edge-select"
+        onDraftChange={onDraftChange}
+      />
 
       {/* Compact Material & Core Settings */}
       <div className="extra-section pin-outline-compact-block">

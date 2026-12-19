@@ -57,6 +57,34 @@ describe('blackAreaFillGeometry', () => {
     expect(res.isContained).toBe(false);
   });
 
+  it('propagates formula edge errors and blocks containment for target and dump zones', () => {
+    const target: PinOutlineDraft = {
+      ...makeRect('t', -60, -60, 60, 60),
+      edgesByPinId: {
+        t1: { mode: 'formula', formula: 'invalid((' }
+      }
+    };
+    const dump = makeRect('d', -20, -20, 20, 20);
+    const targetRes = validateDumpInsideTarget(target, dump);
+
+    expect(targetRes.targetEdgeErrors.t1).toBeTruthy();
+    expect(Object.keys(targetRes.dumpEdgeErrors)).toHaveLength(0);
+    expect(targetRes.isContained).toBe(false);
+
+    const validTarget = makeRect('t', -60, -60, 60, 60);
+    const badDump: PinOutlineDraft = {
+      ...makeRect('d', -20, -20, 20, 20),
+      edgesByPinId: {
+        d1: { mode: 'formula', formula: 'invalid((' }
+      }
+    };
+    const dumpRes = validateDumpInsideTarget(validTarget, badDump);
+
+    expect(Object.keys(dumpRes.targetEdgeErrors)).toHaveLength(0);
+    expect(dumpRes.dumpEdgeErrors.d1).toBeTruthy();
+    expect(dumpRes.isContained).toBe(false);
+  });
+
   it('clamps exterior points smoothly inside the polygon while leaving interior points untouched', () => {
     const poly = [
       { x: -50, y: -50 },

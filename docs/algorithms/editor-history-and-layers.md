@@ -1,6 +1,6 @@
 # 編輯器歷史差異與圖層演算法
 
-涵蓋 `src/lib/editor/` 下七個模組：`editorRoleHistoryPatch`、`groupTree`、`layerOrdering`、`editorGroupTransformCommands`、`editorLayerDrag`、`editorImportMerge`、`headLayerMutations`。
+涵蓋 `src/lib/editor/` 下九個核心模組：`editorRoleHistoryPatch`、`roleTransactionDraft`、`historyDispatcher`、`groupTree`、`layerOrdering`、`editorGroupTransformCommands`、`editorLayerDrag`、`editorImportMerge`、`headLayerMutations`。
 
 ## 1. 目的
 
@@ -45,7 +45,7 @@ flowchart TD
   I -- "是" --> K["RoleHistoryPatch"]
   K --> L["apply: 依 direction 取 before/after 值"]
   L --> M{"無 order 且無 presence?"}
-  M -- "是" --> N["applyFieldOnlyChanges: 只複製被改動的項目"]
+  M -- "是" --> N["applyDecorationFieldOnlyChanges / applyFieldOnlyChanges: 只複製被改動的項目"]
   M -- "否" --> O["重建 Map, 套 presence → fields → visibility, orderedByHistoryIds 還原順序"]
 ```
 
@@ -85,7 +85,7 @@ flowchart TD
 
 令 N = 圖層數、G = 群組數、M = 群組成員總數。
 
-- **歷史差異**：順序相同時為 O(N)（僅比引用）；結構變動時 O(N + G) 建 Map，另加 id 池 intern（`Map` 查詢 O(1)）。`Uint32Array` 存 id 索引以節省記憶體。套用時順序不變的欄位差異只複製有變動的項目（`applyFieldOnlyChanges`，無變動則回傳原陣列引用）。
+- **歷史差異**：順序相同時為 O(N)（僅比引用）；結構變動時 O(N + G) 建 Map，另加 id 池 intern（`Map` 查詢 O(1)）。`Uint32Array` 存 id 索引以節省記憶體。套用時順序不變的欄位差異只複製有變動的項目（`decorations` 走 `applyDecorationFieldOnlyChanges`、`groups` 走 `applyFieldOnlyChanges`，無變動則回傳原陣列引用）。
 - **群組樹**：`createGroupTreeIndex` 以 DFS 偵測環（`visiting`/`visited`），無環時後代圖層以記憶化遞迴，總計約 O(G + M)；有環時改用 `traverse`（每次查詢以 `seenGroups` 防重複走訪）。`normalizeGroupsForRole` 會丟棄：無效/重複佔用的圖層、自引用或已被認領的子群組、成環群組，以及後代圖層數 < 2 的群組。
 - **layerOrder 正規化**：快速路徑 O(N)；否則 O(N)（計數 Map），重複 id 以計數處理。
 - **拖曳目標索引**（`moveLayerBlock`，N 為 order 長度）：
@@ -96,22 +96,17 @@ flowchart TD
 - **群組縮放邊界**：對每個項目取 `|scaleX|`，`min = max(ORIGINAL_DECO_MIN_SCALE / |scaleX|)`、`max = min(ORIGINAL_DECO_MAX_SCALE / |scaleX|)`；比例（ratio）邊界同理以 `|scaleY / scaleX|` 計算。|scaleX| < 1e-4（或比例 < 1e-4）的項目跳過。
 - **群組變換**：改 `scale` 時保留符號與原 ratio（`scaleX = sign·abs`、`scaleY = abs·ratio`）；只改旋轉/縮放/比例而未給定位置時，會以 `dx += first.x - nextFirstPos.x` 使第一個選取項位置不變；改位置時用 `clampGroupParentPosition` 把質心限制在圓盤範圍內。翻轉為對 `scaleX` 或 `scaleY` 取負。
 
-## 5. 對應檔案
+## 5. 對應檔案與模組分工
 
-- 歷史差異：[editorRoleHistoryPatch.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts)
-  - [`diffHistoryCollection` L64](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts#L64)、[`createRoleHistoryPatch` L171](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts#L171)、[`makeRoleHistoryEntry` L265](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts#L265)、[`applyFieldOnlyChanges` L334](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts#L334)、[`applyRoleHistoryPatch` L360](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorRoleHistoryPatch.ts#L360)
-- 群組樹：[groupTree.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/groupTree.ts)
-  - [`createGroupTreeIndex` L32](file:///d:/code/role-editor-react-rebuild/src/lib/editor/groupTree.ts#L32)、[`removeMembersFromAllGroups` L235](file:///d:/code/role-editor-react-rebuild/src/lib/editor/groupTree.ts#L235)、[`normalizeGroupsForRole` L257](file:///d:/code/role-editor-react-rebuild/src/lib/editor/groupTree.ts#L257)
-- 圖層順序：[layerOrdering.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts)
-  - [`normalizeLayerOrder` L22](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts#L22)、[`syncDecorationsWithLayerOrder` L94](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts#L94)、[`rowIdToAtoms` L159](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts#L159)、[`deriveRoleFromLayerOrder` L170](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts#L170)、[`deriveRoleFromAtoms` L207](file:///d:/code/role-editor-react-rebuild/src/lib/editor/layerOrdering.ts#L207)
-- 群組變換：[editorGroupTransformCommands.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorGroupTransformCommands.ts)
-  - [`groupScaleBoundsForSnapshot` L47](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorGroupTransformCommands.ts#L47)、[`nextGroupTransformForPatch` L138](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorGroupTransformCommands.ts#L138)、[`applyGroupTransformToSelectedRole` L223](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorGroupTransformCommands.ts#L223)
-- 圖層拖曳：[editorLayerDrag.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorLayerDrag.ts)
-  - [`moveLayerBlock` L53](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorLayerDrag.ts#L53)、[`reorderBaseEditorLayers` L169](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorLayerDrag.ts#L169)、[`reorderBaseEditorLayersImmutable` L303](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorLayerDrag.ts#L303)
-- 匯入合併：[editorImportMerge.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts)
-  - [`remapImportedGroupsWithCollapsed` L38](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts#L38)、[`wrapImportedGroups` L86](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts#L86)、[`mergeImportedDecorationsIntoRole` L128](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts#L128)、另有 [`insertDecorationBatchIntoRole` L181](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts#L181)、[`replaceDecorationGroupBatchIntoRole` L219](file:///d:/code/role-editor-react-rebuild/src/lib/editor/editorImportMerge.ts#L219)（本文件未深入驗證其內部）
-- head 相關：[headLayerMutations.ts](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts)
-  - [`syncGroupsForMovedAtoms` L86](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts#L86)、[`reorderIncludingHead` L130](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts#L130)、[`createGroupFromLayerSelection` L274](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts#L274)、[`setGroupVisibilityIncludingHead` L315](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts#L315)、[`ungroupIncludingHead` L326](file:///d:/code/role-editor-react-rebuild/src/lib/editor/headLayerMutations.ts#L326)
+- 歷史差異：[editorRoleHistoryPatch.ts](../../src/lib/editor/editorRoleHistoryPatch.ts) — `diffHistoryCollection`、`createRoleHistoryPatch`、`makeRoleHistoryEntry`、`applyDecorationFieldOnlyChanges`、`applyFieldOnlyChanges`、`applyRoleHistoryPatch` 負責比對前後 `RoleDocument` 並雙向套用差異。
+- 受控交易寫入：[roleTransactionDraft.ts](../../src/lib/editor/roleTransactionDraft.ts) — `createRoleTransactionDraft` 以 CoW 結構共享直接產出雙向 `RoleHistoryPatch`（複雜結構操作保留 diff fallback）。
+- 歷史分派：[historyDispatcher.ts](../../src/lib/editor/historyDispatcher.ts) — `dispatchGlobalHistoryUndo` / `dispatchGlobalHistoryRedo` 統一單人、協作與跨 domain `composite` 歷史紀錄的 Undo/Redo 與選取還原。
+- 群組樹：[groupTree.ts](../../src/lib/editor/groupTree.ts) — `createGroupTreeIndex`、`removeMembersFromAllGroups`、`normalizeGroupsForRole` 負責巢狀群組索引、環偵測與無效群組清理。
+- 圖層順序：[layerOrdering.ts](../../src/lib/editor/layerOrdering.ts) — `normalizeLayerOrder`、`syncDecorationsWithLayerOrder`、`rowIdToAtoms`、`deriveRoleFromLayerOrder`、`deriveRoleFromAtoms` 維護 `layerOrder` 與 `decorations` 同步。
+- 群組變換：[editorGroupTransformCommands.ts](../../src/lib/editor/editorGroupTransformCommands.ts) — `groupScaleBoundsForSnapshot`、`nextGroupTransformForPatch`、`applyGroupTransformToSelectedRole` 計算多選群組的縮放/比例邊界與變換。
+- 圖層拖曳：[editorLayerDrag.ts](../../src/lib/editor/editorLayerDrag.ts) — `moveLayerBlock`、`reorderBaseEditorLayers`、`reorderBaseEditorLayersImmutable` 處理一般裝飾圖層排序與拖入群組。
+- 匯入合併：[editorImportMerge.ts](../../src/lib/editor/editorImportMerge.ts) — `remapImportedGroupsWithCollapsed`、`wrapImportedGroups`、`mergeImportedDecorationsIntoRole`、`insertDecorationBatchIntoRole`、`replaceDecorationGroupBatchIntoRole` 處理裝飾匯入、批次插入與 id/群組重映射。
+- 頭部圖層突變：[headLayerMutations.ts](../../src/lib/editor/headLayerMutations.ts) — `syncGroupsForMovedAtoms`、`reorderIncludingHead`、`createGroupFromLayerSelection`、`setGroupVisibilityIncludingHead`、`ungroupIncludingHead` 處理涉及 `head` 的拖曳與群組操作。
 
 ## 6. 陣列與常見陷阱
 

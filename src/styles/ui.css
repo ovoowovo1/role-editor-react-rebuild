@@ -201,6 +201,7 @@ button:not(:disabled):active {
   gap: 6px;
   padding: 7px 12px 0;
   overflow-x: hidden;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   border-bottom: 1px solid rgba(232, 251, 255, 0.38);
   background: rgba(0, 0, 0, 0.12);
@@ -229,6 +230,15 @@ button:not(:disabled):active {
   background: linear-gradient(180deg, rgba(54, 195, 234, 0.96), rgba(4, 105, 135, 0.95));
   color: #fff;
   box-shadow: 0 -4px 18px rgba(53, 208, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.top-bar-button:not(:disabled):active {
+  transform: none;
+}
+
+.top-bar-button:focus-visible {
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
 /* Workspace proportions and panel hierarchy */
@@ -653,6 +663,7 @@ dialog.modal.modal--large {
   .top-bar {
     padding-inline: 8px;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: thin;
   }
 
@@ -815,6 +826,57 @@ dialog.modal.modal--large {
   min-height: 30px;
   padding: 4px 8px;
   font-size: 12px;
+}
+
+.black-fill-mini-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.black-fill-mini-actions .primary-button {
+  min-height: 30px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.black-fill-zone-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+.black-fill-zone-dot.target {
+  background-color: #38bdf8;
+}
+
+.black-fill-zone-dot.dump {
+  background-color: #f97316;
+}
+
+.black-fill-threshold-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  vertical-align: middle;
+}
+
+.black-fill-threshold-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.black-fill-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .pin-outline-disclosure {

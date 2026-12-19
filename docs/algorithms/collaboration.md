@@ -53,12 +53,15 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   A["applyLocalDiff(before, after)"] --> B["applyRoleDiffToYDoc (origin=local-editor)"]
-  B --> C{"只有 decoration 純量欄位變動?<br/>(changedDecorationIndices)"}
+  B --> C{"只有 decoration 純量欄位變動?<br/>(changedDecorationIndices / findSameOrderChangedDecorationIndices)"}
   C -- "是" --> D["快速路徑: 只 set 差異欄位 + updatedAt"]
-  C -- "否" --> E["完整 diff: meta / head / decorations / groups"]
-  E --> F["computeMinimalOrderKeyUpdates (LIS 錨點)"]
+  C -- "否" --> S{"groupMap.size === 0 且可走簡單增刪/移動?<br/>(tryApplySimpleLayerDiff)"}
+  S -- "是" --> D2["簡單層差異: 單層移動或 ≤16 層連續增刪"]
+  S -- "否" --> E["完整 diff: meta / head / decorations / groups"]
+  E --> F["localOrderUpdates / computeMinimalOrderKeyUpdates (LIS 錨點)"]
   F --> G["只寫入需要新 orderKey 的項目"]
   D --> H["doc update → handleDocUpdate"]
+  D2 --> H
   G --> H
   H --> I["送 SYNC update 並累積到 IndexedDB 緩衝"]
   I --> J["undoManager.stopCapturing"]
@@ -85,25 +88,23 @@ flowchart TD
 ## 關鍵公式 / 複雜度
 
 - **Fractional indexing**：圖層與群組順序以字串 `orderKey` 儲存（`generateKeyBetween` / `generateNKeysBetween`）；排序用 `compareOrderKeys(key) || compareOrderKeys(id)`。新增／移動項目只需要在左右鄰居 key 之間產生新 key，不重寫整列。
-- **最小 orderKey 更新**：`computeAnchorIndices` 對現有 key 做 **最長嚴格遞增子序列（LIS）**，用二分搜尋，O(m log m)（m 為已有 key 的項目數）；LIS 以外的連續區段以 `generateNKeysBetween(leftKey, rightKey, count)` 補 key。因此拖動單一圖層只改 1 個 key（原始碼註解以 5,000 層為例）。若左右錨點 key 相等或反序（併發平手），退回整列重新產生 key。
-- **Role 投影快取**（`createRoleProjection`）：維護上一次的 `RoleDocument` 與 `Y.Map → index` 的 WeakMap；`afterTransaction` 中若變更的 map 已知且未動 `orderKey`，只重讀受影響的 decoration（O(變更數)）；否則整份 `yDocToRoleDocument` 重算（O(N log N)，N 為圖層數）。只改 `meta.updatedAt` 不使快取失效。
+- **最小 orderKey 更新**：`computeAnchorIndices`（`orderKeys.ts`）對現有 key 做 **最長嚴格遞增子序列（LIS）**，用二分搜尋，O(m log m)（m 為已有 key 的項目數）；LIS 以外的連續區段以 `generateNKeysBetween(leftKey, rightKey, count)` 補 key。若出現 `left === right` 平手僅往右擴展平手區段，發生 `UnsplittableFractionalBoundsError` 時則每次向左右各擴展一個鄰居視窗重新配 key，**不會**退回整列重算。
+- **Role 投影快取**（`createRoleProjection`）：維護上一次的 `RoleDocument` 與 `Y.Map → index` 的 WeakMap；`afterTransaction` 除了增量套用 decoration 欄位、支援 `meta` 欄位、`headLayer`（非 `orderKey`）與 `groups` `name` 變更之外，在 `groups.size === 0` 時亦會透過 `applyIncrementalLayerMutations` 增量處理最多 16 筆裝飾增刪或單筆 `orderKey` 移動；其餘結構或未知 map 變動才以 `yDocToRoleDocument` 重算（O(N log N)，N 為圖層數）。只改 `meta.updatedAt` 不使快取失效。
 - **Compaction**：每筆寫入 `y_updates` 後 `pendingUpdateCount += 1`，≥ `COMPACT_UPDATE_THRESHOLD = 100` 時於下個 tick 以 `Y.encodeStateAsUpdate` 合併寫入 `y_snapshots` 並清空 `y_updates`（`transactionSync`）；最後一個 socket 關閉時若仍有待合併也會 compact。
 - **重連退避**：`delay = min(15000, 1000 · 2^min(4, attempt−1))` ms。
 - **Presence 節流**：`PRESENCE_THROTTLE_MS = 33`；擁塞滯後閾值：`bufferedAmount > 65536` 進入、`< 16384` 離開（非 drag 開始幀在擁塞時延後）。
-- **IndexedDB 寫入**：`IDB_SAVE_DEBOUNCE_MS = 450`，多筆 update 以 `Y.mergeUpdates` 合併；失敗時放回緩衝。
+- **IndexedDB 寫入與退避**：`IDB_SAVE_DEBOUNCE_MS = 450`，多筆 update 以 `Y.mergeUpdates` 合併；寫入失敗時會先等待 `IDB_SAVE_DEBOUNCE_MS` 立即重試一次，若仍失敗才放回緩衝並以 `idbRetryDelayMs * 2` 指數退避（上限 `IDB_RETRY_MAX_MS = 30_000` ms）。
 - **密碼**：PBKDF2-SHA256，`100_000` 次，256 bits，以 timing-safe 比較（優先 `subtle.timingSafeEqual`，否則 XOR 累積）；token 為 32 隨機 bytes，TTL 24 小時。
 
-## 對應檔案
+## 對應檔案與模組分工
 
-- 客戶端 session：[collabSession.ts](../../src/lib/collab/collabSession.ts#L251-L1076)
-  - 連線／重連：[L416-L584](../../src/lib/collab/collabSession.ts#L416-L584)
-  - 收幀分派：[L611-L742](../../src/lib/collab/collabSession.ts#L611-L742)
-  - awareness 與 peers 合併：[L743-L820](../../src/lib/collab/collabSession.ts#L743-L820)
-  - presence 節流／送出：[L931-L1019](../../src/lib/collab/collabSession.ts#L931-L1019)
-- Y.Doc 結構與 diff：[roleYjsSchema.ts](../../src/lib/collab/roleYjsSchema.ts#L18-L103)（roots 與 import 版本）、[投影 L347-L439](../../src/lib/collab/roleYjsSchema.ts#L347-L439)、[LIS L530-L649](../../src/lib/collab/roleYjsSchema.ts#L530-L649)、[applyRoleDiffToYDoc L682-L966](../../src/lib/collab/roleYjsSchema.ts#L682-L966)
-- Durable Object：[collabRoom.ts](../../worker/src/collabRoom.ts#L93-L500)（認證 [L356-L390](../../worker/src/collabRoom.ts#L356-L390)；sync [L414-L445](../../worker/src/collabRoom.ts#L414-L445)）
-- 協定／密碼工具：[collabProtocol.ts](../../worker/src/collabProtocol.ts#L1-L151)
-- Motion 合併：[liveMotionRelay.ts](../../worker/src/liveMotionRelay.ts#L10-L57)
+- 客戶端總控：[collabSession.ts](../../src/lib/collab/collabSession.ts)（`CollabSessionEngine` 負責 WebSocket / `BroadcastChannel` 連線、重連退避、收幀序列化分派與 Y.Doc 同步）。
+- 離線持久化與背景壓縮：[collabPersistence.ts](../../src/lib/collab/collabPersistence.ts)（`CollabPersistenceManager` 防抖合併本地更新）、[roomCacheWriter.ts](../../src/lib/collab/roomCacheWriter.ts) 與 [collabCache.worker.ts](../../src/lib/collab/collabCache.worker.ts)（背景 Worker 讀寫 IndexedDB 與定期 compaction）。
+- Presence 與即時動態：[collabPresenceController.ts](../../src/lib/collab/collabPresenceController.ts)（`CollabPresenceController` 負責 33ms 節流、擁塞滯後判斷、peers 合併及 live / awareness 切換）、[livePresence.ts](../../src/lib/collab/livePresence.ts) 與 [liveBatch.ts](../../src/lib/collab/liveBatch.ts)（`MSG_LIVE`、`QUEUED_LIVE`、`LIVE_BATCH` 編解碼）。
+- 房間建立與遠端存取：[collabWire.ts](../../src/lib/collab/collabWire.ts)（遠端房間 REST 建立、密碼認證與本機 SHA-256 驗證）。
+- Y.Doc 結構、投影與差異寫入：[roleYjsSchema.ts](../../src/lib/collab/roleYjsSchema.ts) 匯出 [roots.ts](../../src/lib/collab/role-yjs/roots.ts)（roots 與 `roleImports` 版本）、[read.ts](../../src/lib/collab/role-yjs/read.ts)（`yDocToRoleDocument`）、[projection.ts](../../src/lib/collab/role-yjs/projection.ts)（`createRoleProjection` 與 `applyIncrementalLayerMutations`）、[write.ts](../../src/lib/collab/role-yjs/write.ts)（`applyRoleDiffToYDoc`、`applyRolePatchToYDoc`、`replaceYDocFromRole`）、[simpleDiff.ts](../../src/lib/collab/role-yjs/simpleDiff.ts)（`tryApplySimpleLayerDiff`）與 [orderKeys.ts](../../src/lib/collab/role-yjs/orderKeys.ts)（`localOrderUpdates`、`computeMinimalOrderKeyUpdates`）。
+- Fractional Indexing 與協作 Undo：[fractionalIndex.ts](../../src/lib/collab/fractionalIndex.ts)（`orderKey` 產生與比較）、[roleUndo.ts](../../src/lib/collab/roleUndo.ts)（`createRoleUndoManager`）。
+- 伺服器 Durable Object：[collabRoom.ts](../../worker/src/collabRoom.ts)（房間連線、認證、SQLite 持久化與 compaction）、[collabProtocol.ts](../../worker/src/collabProtocol.ts)（協定幀與密碼雜湊／token）、[liveMotionRelay.ts](../../worker/src/liveMotionRelay.ts)（16 ms 視窗轉播合併）。
 
 ## Y.Doc 結構
 
@@ -121,8 +122,8 @@ flowchart TD
 
 - **origin 決定行為**：`handleDocUpdate` 只對 origin 不是 `remote-sync` / `idb-cache` 的更新送出；只有 origin 為 `remote-sync` 或 undoManager 時才回呼 `onRemoteRoleChange`。本地編輯不會經此回呼，所以呼叫端自己持有最新 role。
 - **先持久化再廣播**：伺服器在 `onUpdate`（僅 `origin === ws`）中先 `persistUpdate` 才 `broadcastToOthers`。改動順序會讓崩潰後遺失已廣播的 update。
-- **併發刪除不復活**：快速路徑中若 `decoMap.get(id)` 不是 `Y.Map`（已被刪），會跳過而不重建，避免 stale transform 復活圖層。完整 diff 路徑則會為「before 沒有或 entry 缺失」的項目重新建立 entry。
-- **整份快取要失效**：投影快取只處理 decoration 欄位變動；`orderKey` 變更、未知 map 或非 decoration 變更一律整份重建。新增 Y 結構時要確認 `observe` 能判斷。
+- **併發刪除不復活**：快速路徑中若 `decoMap.get(id)` 不是 `Y.Map`（已被刪），會跳過而不重建，避免 stale transform 復活圖層。完整 diff 路徑（`applyDecorationStructureDiff` / `applyGroupStructureDiff`）若 `before` 存在但 `!(entry instanceof Y.Map)` 同樣跳過不重建，僅在 `!before && !entry` 時建立新 entry。
+- **快取失效條件**：投影快取會增量處理 decoration 欄位、多數 `meta`、`headLayer`（非 `orderKey`）、`groups` `name`，以及 `groups.size === 0` 下 ≤ 16 筆裝飾增刪或單筆 `orderKey` 移動；其餘未知 map 或結構變更一律整份重建。新增 Y 結構時要確認 `observe` 能判斷。
 - **整份替換使用版本序列**：`replaceYDocFromRole` 在已初始化文件中會建立新的 `roleImports` 項目，並為每個 decoration 建立新的 Y.Map。這讓整份文件替換可作為單一可撤銷版本；舊版本保留供 undo/併發合併使用。它會丟失舊 entry 上的細粒度狀態，因此一般編輯仍應使用 `applyRoleDiffToYDoc`。
 - **本機模式（`local`）**：以 `BroadcastChannel('tw-collab:<roomId>')` 同步，密碼僅以 `SHA-256(roomId:password)` 存在 localStorage（非伺服器等級保護），無法驗證 meta 時一律拒絕。
 - **認證與 token**：`auth-required` 只有在客戶端尚無 token/password 時才轉為 UI 狀態；`auth-error` 會清掉 token 與 password。`submitPassword` 成功後清除明文 password、保留 token。

@@ -20,21 +20,32 @@ const groups = {
 const assigned = Object.values(groups).flat();
 const known = [...assigned, ...specPaths(namedInputs.excludeToolSpecs)];
 if (new Set(known).size !== known.length) throw new Error('Duplicate E2E spec in nx.json');
-const [group, ...args] = process.argv.slice(2);
-if (group !== 'tools' && !Object.hasOwn(groups, group)) {
-  console.error('Expected an E2E group: collab, transform, files, or tools.');
+const [groupArg, ...args] = process.argv.slice(2);
+const requested = (groupArg ?? '')
+  .split(',')
+  .map((item) => item.trim().replace(/^e2e-/, ''))
+  .filter(Boolean);
+if (!requested.length || requested.some((g) => g !== 'tools' && !Object.hasOwn(groups, g))) {
+  console.error('Expected one or more E2E groups (comma-separated): collab, transform, files, or tools.');
   process.exit(2);
 }
 
 const e2e = resolve(root, 'e2e');
-const specs = readdirSync(e2e, { recursive: true, withFileTypes: true })
+const allSpecs = readdirSync(e2e, { recursive: true, withFileTypes: true })
   .filter(entry => entry.isFile() && entry.name.endsWith('.e2e.ts'))
-  .map(entry => relative(e2e, resolve(entry.parentPath, entry.name)).split(sep).join('/'))
-  .filter(spec => group === 'tools' ? !assigned.includes(spec) : groups[group].includes(spec))
-  .sort();
+  .map(entry => relative(e2e, resolve(entry.parentPath, entry.name)).split(sep).join('/'));
+const specSet = new Set();
+for (const group of requested) {
+  for (const spec of allSpecs) {
+    if (group === 'tools' ? !assigned.includes(spec) : groups[group].includes(spec)) {
+      specSet.add(spec);
+    }
+  }
+}
+const specs = Array.from(specSet).sort();
 
 if (!specs.length) {
-  console.log(`No Playwright specs in the ${group} group.`);
+  console.log(`No Playwright specs in the ${requested.join(', ')} group(s).`);
   process.exit(0);
 }
 

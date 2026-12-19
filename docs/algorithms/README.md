@@ -9,7 +9,7 @@
 1. **影像轉換與幾何演算法**（依序由底層索引到高階拼貼）：
    - [spatial-index.md](./spatial-index.md) — **空間索引與積分圖**：`TileSpatialIndex` 均勻網格、`BinaryMaskIndex` 二值遮罩積分圖、`TargetMomentIndex` 加權顏色矩統計。
    - [auto-create-collage.md](./auto-create-collage.md) — **自動拼貼演算法（Auto-Create Collage）**：貪婪拼貼、候選搜尋、Containment 檢查、Variant Cache 與 TS/Rust WASM 對照。
-   - [black-area-fill.md](./black-area-fill.md) — **黑色區域自動填補（Black Area Fill）** 涵蓋 V3 無損減層、V4 遮蓋圖搜尋及 V5 局部幾何精修的啟用條件。
+   - [black-area-fill.md](./black-area-fill.md) — **黑色區域自動填補（Black Area Fill）**：涵蓋 V3 無損減層、V4 遮蓋圖搜尋、V5.1–V5.5 預乘 Alpha / 雙 Worker / 沿邊補洞精修，以及 Rust WASM 熱點加速架構。
    - [pin-outline.md](./pin-outline.md) — **Pin Outline 轉換**：公式解析、多邊形正規化、Douglas-Peucker 簡化、封閉包含與縫隙修補。
    - [image-brush-to-deco.md](./image-brush-to-deco.md) — **圖片與筆刷轉裝飾圖層**：歐氏距離配色、`BrushFillMask` 空間索引與網格取樣。
 
@@ -26,7 +26,7 @@
 |---|---|---|
 | [spatial-index.md](./spatial-index.md) | 均勻網格與積分圖索引 | `src/lib/conversion/auto-create-twrole/numericCore.ts` |
 | [auto-create-collage.md](./auto-create-collage.md) | 圖片自動拼貼（TS / WASM） | `src/lib/conversion/auto-create-twrole/`、`crates/auto-create-wasm/src/` |
-| [black-area-fill.md](./black-area-fill.md) | 黑色區域填補轉裝飾 | `src/lib/conversion/blackAreaFill*.ts`、`src/workers/blackAreaFill.worker.ts` |
+| [black-area-fill.md](./black-area-fill.md) | 黑色區域填補轉裝飾（V5.5 TS / Rust WASM） | `src/lib/conversion/black-fill-v2/`、`crates/black-fill-wasm/src/`、`src/workers/blackAreaFill.worker.ts` |
 | [pin-outline.md](./pin-outline.md) | Pin 輪廓幾何與公式轉換 | `src/lib/conversion/pinOutline*.ts` |
 | [image-brush-to-deco.md](./image-brush-to-deco.md) | 圖片轉裝飾與筆刷填滿 | `src/lib/conversion/imageToDeco.ts`、`brushFillToDeco.ts` |
 | [gaf-runtime.md](./gaf-runtime.md) | GAF Manifest 與動畫播放器 | `scripts/generateGafManifest.mjs`、`src/lib/runtime/` |

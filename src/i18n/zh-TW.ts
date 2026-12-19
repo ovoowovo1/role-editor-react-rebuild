@@ -155,6 +155,7 @@ export const zhTW: Record<string, string> = {
   'extra.blackAreaFill.exactHint': '精確模式會繼續修補細縫，不受參考張數限制。',
   'extra.blackAreaFill.warning.invalidStack': '填黑結果未通過外溢與雜色檢查，未套用圖層。',
   'extra.blackAreaFill.syncStagePreview': '同步顯示於中央畫布',
+  'extra.blackAreaFill.advancedSummary': '進階設定（張數上限／同步預覽／群組名稱）',
   'extra.blackAreaFill.generate': '開始填黑 V5',
   'extra.blackAreaFill.regenerate': '重新計算（覆蓋原群組）',
   'extra.blackAreaFill.generateAsNew': '另存新群組',

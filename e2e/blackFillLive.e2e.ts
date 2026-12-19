@@ -16,6 +16,7 @@ test('verified layouts update the center canvas before apply and clear on cancel
   for(const [x,y] of [[-75,-60],[75,-60],[75,60],[-75,60]])await page.mouse.click(cx+x,cy+y);
   await byId('zone-dump').click();
   for(const [x,y] of [[-44,-20],[-10,-20],[-10,20],[-44,20]])await page.mouse.click(cx+x,cy+y);
+  await page.locator('[data-testid="black-area-fill-panel"] details.pin-outline-disclosure').last().locator('summary').click();
   const sync=byId('sync-stage');
   await expect(sync).toBeChecked();
   const dark=async()=>{

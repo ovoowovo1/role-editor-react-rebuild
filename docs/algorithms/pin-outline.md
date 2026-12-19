@@ -94,19 +94,21 @@ flowchart TD
 
 ---
 
-## 對應檔案
+## 對應檔案與模組分工
 
-- [pinOutlineGeometry.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineGeometry.ts#L75-L108) — `simplifyPolylineDouglasPeucker` 折線簡化
-- [pinOutlineGeometry.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineGeometry.ts#L110-L202) — `sampleSingleEdge`（直線、二次貝茲曲線、公式邊取樣）
-- [pinOutlineGeometry.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineGeometry.ts#L290-L397) — `samplePinOutlineBoundary`（邊界取樣、去重、方向正規化與自交檢測）
-- [pinOutlineGeometry.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineGeometry.ts#L414-L569) — `transformLocalHull`、`isConvexHullStrictlyInsidePolygon` 與 `isEllipseStrictlyInsidePolygon`
-- [pinOutlineFormula.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineFormula.ts#L73-L311) — `tokenize` 與 `Parser`（遞迴下降運算式剖析器）
-- [pinOutlineFormula.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineFormula.ts#L346-L378) — `compilePinFormula`（安全檢查與五點探針驗證）
-- [pinOutlineToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineToDeco.ts#L146-L224) — `buildNormalizedSegments`（簡化與凹弧矢高細分）
-- [pinOutlineToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineToDeco.ts#L226-L389) — `tryPlaceFlatEdgeOnSegment` 與 `tryPlaceWithOverlap`
-- [pinOutlineToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineToDeco.ts#L428-L646) — `fitSegmentRecursive`（分段重疊、裁切與自適應變薄）
-- [pinOutlineToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineToDeco.ts#L725-L1031) — `trySealSingleGapRun` 與 `sealRemainingBoundaryGaps`
-- [pinOutlineToDeco.ts](file:///d:/code/role-editor-react-rebuild/src/lib/conversion/pinOutlineToDeco.ts#L1033-L1154) — `generatePinOutlineDecos` 主進入點
+- [pinOutlineGeometry.ts](../../src/lib/conversion/pinOutlineGeometry.ts)
+  - `simplifyPolylineDouglasPeucker`：折線簡化
+  - `sampleSingleEdge`：直線、二次貝茲曲線與公式邊取樣
+  - `samplePinOutlineBoundary`：邊界取樣、去重、方向正規化與自交檢測
+  - `transformLocalHull`、`isConvexHullStrictlyInsidePolygon`、`isEllipseStrictlyInsidePolygon`：凸包與橢圓嚴格內含檢查
+- [pinOutlineFormula.ts](../../src/lib/conversion/pinOutlineFormula.ts)
+  - `tokenize`、`Parser`：遞迴下降運算式剖析器
+  - `compilePinFormula`：安全檢查與五點探針驗證
+- [pinOutlineToDeco.ts](../../src/lib/conversion/pinOutlineToDeco.ts) — `generatePinOutlineDecos` 主進入點與對外匯出
+- [simplify.ts](../../src/lib/conversion/pin-outline/simplify.ts) — `simplifyIndicesDouglasPeucker`、`buildNormalizedSegments`（簡化與凹弧矢高細分）
+- [placement.ts](../../src/lib/conversion/pin-outline/placement.ts) — `tryPlaceFlatEdgeOnSegment`、`tryPlaceWithOverlap`、`fitSegmentRecursive`（分段重疊、裁切與自適應變薄）
+- [gapSealing.ts](../../src/lib/conversion/pin-outline/gapSealing.ts) — `trySealSingleGapRun`、`sealRemainingBoundaryGaps`（剩餘邊界缺口修補）
+- [types.ts](../../src/lib/conversion/pin-outline/types.ts) — Pin Outline 轉換型別定義
 
 ---
 

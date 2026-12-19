@@ -10,7 +10,6 @@ import {
   type BlackAreaFillZone
 } from '../../types/blackAreaFill';
 import type {
-  PinEdgeMode,
   PinOutlineDraft,
   PinOutlineDraftChangeOptions,
   PinOutlineInteractionMode
@@ -25,10 +24,9 @@ import { BlackAreaFillPreview, FillStats } from './BlackAreaFillPreviewGrid';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
 import {
-  PinEdgeModeButtons,
+  PinEdgeEditorSection,
   PinStageModeButtons,
-  canReplaceExistingGroup,
-  usePinEdgeSelection
+  canReplaceExistingGroup
 } from './PinDraftControls';
 
 export interface BlackAreaFillPanelProps {
@@ -53,8 +51,6 @@ export interface BlackAreaFillPanelProps {
   ): { count: number; groupId: string | null };
   onStatus(message: string): void;
 }
-
-const EDGE_MODES: readonly PinEdgeMode[] = ['line', 'curve'];
 
 export function BlackAreaFillPanel({
   decoOptions,
@@ -135,13 +131,6 @@ export function BlackAreaFillPanel({
     onDraftChange(nextDraft, options);
   };
 
-  const {
-    activeEdgeIndex,
-    activeEdgeStartPin,
-    activeEdgeConfig,
-    updateActiveEdge
-  } = usePinEdgeSelection(activeDraft, patchActiveZoneDraft);
-
   const finish = () => {
     generation.current++;
     session.current?.cancel();
@@ -214,53 +203,38 @@ export function BlackAreaFillPanel({
 
   return (
     <div className="pin-outline-panel" data-testid="black-area-fill-panel">
-      <div className="extra-section extra-section-first">
-        <div className="extra-section-head">
+      <div className="extra-section extra-section-first pin-outline-compact-block">
+        <div className="pin-outline-row">
           <strong>{t('extra.blackAreaFill.zoneTitle')}</strong>
         </div>
         <div className="extra-segmented" role="group" aria-label={t('extra.blackAreaFill.zoneTitle')}>
           <button
             type="button"
             className={activeZone === 'target' ? 'selected' : ''}
+            aria-pressed={activeZone === 'target'}
             data-testid="black-fill-zone-target"
             disabled={running}
             onClick={() => onActiveZoneChange('target')}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                display: 'inline-block',
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                backgroundColor: '#38bdf8',
-                marginRight: 6
-              }}
-            />
+            <span aria-hidden="true" className="black-fill-zone-dot target" />
             {t('extra.blackAreaFill.zone.target')} ({draft.target.pins.length})
           </button>
           <button
             type="button"
             className={activeZone === 'dump' ? 'selected' : ''}
+            aria-pressed={activeZone === 'dump'}
             data-testid="black-fill-zone-dump"
             disabled={running}
             onClick={() => onActiveZoneChange('dump')}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                display: 'inline-block',
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                backgroundColor: '#f97316',
-                marginRight: 6
-              }}
-            />
+            <span aria-hidden="true" className="black-fill-zone-dot dump" />
             {t('extra.blackAreaFill.zone.dump')} ({draft.dump.pins.length})
           </button>
         </div>
-        <p className="extra-hint">{t('extra.blackAreaFill.zoneHint')}</p>
+        <details className="pin-outline-disclosure">
+          <summary>{t('extra.pinOutline.helpSummary')}</summary>
+          <p className="pin-outline-hint">{t('extra.blackAreaFill.zoneHint')}</p>
+        </details>
         {activeZone === 'dump' && !containment.targetClosed ? (
           <p className="extra-message error" data-testid="black-fill-need-target-first">
             {t('extra.blackAreaFill.needTargetFirst')}
@@ -273,21 +247,22 @@ export function BlackAreaFillPanel({
         ) : null}
       </div>
 
-      <div className="extra-section">
-        <div className="extra-section-head">
-          <strong>{t('extra.pinOutline.stageModeLabel')}</strong>
-          <span>{t('extra.pinOutline.pinCount', { count: activeDraft.pins.length })}</span>
+      <div className="extra-section pin-outline-compact-block">
+        <div className="pin-outline-row">
+          <strong>{t('extra.pinOutline.pinsTitle')}</strong>
+          <span className="pin-outline-badge">{t('extra.pinOutline.pinCount', { count: activeDraft.pins.length })}</span>
         </div>
         <PinStageModeButtons
           mode={mode}
           testIdPrefix="black-fill-mode"
           disabled={running}
+          includeAriaPressed
           onModeChange={onModeChange}
         />
-        <div className="extra-actions" style={{ marginTop: 6 }}>
+        <div className="black-fill-mini-actions">
           <button
             type="button"
-            className="secondary-button"
+            className="primary-button subtle"
             disabled={running || activeDraft.pins.length === 0}
             onClick={onDeleteSelectedPin}
           >
@@ -295,7 +270,7 @@ export function BlackAreaFillPanel({
           </button>
           <button
             type="button"
-            className="secondary-button"
+            className="primary-button subtle"
             disabled={running || activeDraft.pins.length === 0}
             onClick={() => onClearZone(activeZone)}
           >
@@ -303,7 +278,7 @@ export function BlackAreaFillPanel({
           </button>
           <button
             type="button"
-            className="secondary-button"
+            className="primary-button subtle"
             disabled={running || (draft.target.pins.length === 0 && draft.dump.pins.length === 0)}
             onClick={onClearAll}
           >
@@ -312,45 +287,31 @@ export function BlackAreaFillPanel({
         </div>
       </div>
 
-      {activeEdgeStartPin && activeEdgeConfig ? (
-        <div className="extra-section">
-          <div className="extra-section-head">
-            <strong>{t('extra.pinOutline.edgeTitle')}</strong>
-            <span>
-              #{activeEdgeIndex + 1} → #{((activeEdgeIndex + 1) % activeDraft.pins.length) + 1}
-            </span>
-          </div>
-          <PinEdgeModeButtons
-            edgeModes={EDGE_MODES}
-            activeMode={activeEdgeConfig.mode}
-            disabled={running}
-            onSelectMode={(em) => updateActiveEdge({ mode: em })}
-          />
-        </div>
-      ) : null}
+      <PinEdgeEditorSection
+        draft={activeDraft}
+        edgeErrors={activeZone === 'target' ? containment.targetEdgeErrors : containment.dumpEdgeErrors}
+        edgeSelectTestId="black-fill-edge-select"
+        disabled={running}
+        onDraftChange={patchActiveZoneDraft}
+      />
 
-      <div className="extra-section">
-        <div className="extra-section-head">
+      <div className="extra-section pin-outline-compact-block">
+        <div className="pin-outline-row">
           <strong>{t('extra.blackAreaFill.settingsTitle')}</strong>
         </div>
 
-        <label className="extra-field" htmlFor={`${idPrefix}-threshold`}>
-          <span>
-            {t('extra.blackAreaFill.blackThreshold')}: {blackThreshold}
-            <span
-              aria-hidden="true"
-              style={{
-                display: 'inline-block',
-                width: 12,
-                height: 12,
-                borderRadius: 2,
-                border: '1px solid rgba(255,255,255,0.35)',
-                backgroundColor: `rgb(${blackThreshold}, ${blackThreshold}, ${blackThreshold})`,
-                marginLeft: 6,
-                verticalAlign: 'middle'
-              }}
-            />
-          </span>
+        <div className="pin-outline-slider">
+          <div className="pin-outline-row">
+            <label htmlFor={`${idPrefix}-threshold`}>{t('extra.blackAreaFill.blackThreshold')}</label>
+            <strong className="black-fill-threshold-value">
+              {blackThreshold}
+              <span
+                aria-hidden="true"
+                className="black-fill-threshold-swatch"
+                style={{ backgroundColor: `rgb(${blackThreshold}, ${blackThreshold}, ${blackThreshold})` }}
+              />
+            </strong>
+          </div>
           <input
             id={`${idPrefix}-threshold`}
             type="range"
@@ -361,12 +322,13 @@ export function BlackAreaFillPanel({
             value={blackThreshold}
             onChange={(e) => setBlackThreshold(clamp(Number(e.target.value), 4, 64))}
           />
-        </label>
+        </div>
 
-        <label className="extra-field" htmlFor={`${idPrefix}-target-coverage`}>
-          <span>
-            {t('extra.blackAreaFill.targetCoverage')}: {targetCoveragePercent}%
-          </span>
+        <div className="pin-outline-slider">
+          <div className="pin-outline-row">
+            <label htmlFor={`${idPrefix}-target-coverage`}>{t('extra.blackAreaFill.targetCoverage')}</label>
+            <strong>{targetCoveragePercent}%</strong>
+          </div>
           <input
             id={`${idPrefix}-target-coverage`}
             data-testid="black-fill-target-coverage"
@@ -378,10 +340,13 @@ export function BlackAreaFillPanel({
             value={targetCoveragePercent}
             onChange={(e) => setTargetCoveragePercent(clamp(Number(e.target.value), 90, 100))}
           />
-        </label>
+        </div>
 
-        <label className="extra-field" htmlFor={`${idPrefix}-preferred-layers`}>
-          <span>{t('extra.blackAreaFill.preferredLayerCount')}: {preferredLayerCount}</span>
+        <div className="pin-outline-slider">
+          <div className="pin-outline-row">
+            <label htmlFor={`${idPrefix}-preferred-layers`}>{t('extra.blackAreaFill.preferredLayerCount')}</label>
+            <strong>{preferredLayerCount}</strong>
+          </div>
           <input
             id={`${idPrefix}-preferred-layers`}
             type="range"
@@ -393,109 +358,113 @@ export function BlackAreaFillPanel({
             value={preferredLayerCount}
             onChange={(event) => setPreferredLayerCount(Number(event.target.value))}
           />
-          <small>{targetCoveragePercent === 100
-            ? t('extra.blackAreaFill.exactHint')
-            : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}</small>
-        </label>
-        {targetCoveragePercent !== 100 && <label>
-          <input type="checkbox" data-testid="black-fill-strict-limit" checked={strictLimit}
-            disabled={running} onChange={event=>setStrictLimit(event.target.checked)} />
-          {t('extra.blackAreaFill.strictLimit')}
-        </label>}
+          <p className="pin-outline-hint">
+            {targetCoveragePercent === 100
+              ? t('extra.blackAreaFill.exactHint')
+              : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}
+          </p>
+        </div>
 
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            fontSize: 12,
-            margin: '6px 0',
-            cursor: 'pointer'
-          }}
-        >
-          <input
-            type="checkbox"
-            data-testid="black-fill-sync-stage"
-            checked={syncStagePreview}
-            onChange={(e) => setSyncStagePreview(e.target.checked)}
-          />
-          <span>{t('extra.blackAreaFill.syncStagePreview')}</span>
-        </label>
+        <details className="pin-outline-disclosure">
+          <summary>{t('extra.blackAreaFill.advancedSummary')}</summary>
+          <div className="pin-outline-advanced-fields">
+            {targetCoveragePercent !== 100 ? (
+              <label className="black-fill-checkbox">
+                <input
+                  type="checkbox"
+                  data-testid="black-fill-strict-limit"
+                  checked={strictLimit}
+                  disabled={running}
+                  onChange={(event) => setStrictLimit(event.target.checked)}
+                />
+                <span>{t('extra.blackAreaFill.strictLimit')}</span>
+              </label>
+            ) : null}
 
-        <label className="extra-group-name" htmlFor={`${idPrefix}-group-name`}>
-          <span>{t('extra.groupName')}</span>
-          <input
-            id={`${idPrefix}-group-name`}
-            disabled={running}
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-          />
-        </label>
+            <label className="black-fill-checkbox">
+              <input
+                type="checkbox"
+                data-testid="black-fill-sync-stage"
+                checked={syncStagePreview}
+                onChange={(e) => setSyncStagePreview(e.target.checked)}
+              />
+              <span>{t('extra.blackAreaFill.syncStagePreview')}</span>
+            </label>
+
+            <label className="extra-group-name" htmlFor={`${idPrefix}-group-name`}>
+              <span>{t('extra.groupName')}</span>
+              <input
+                id={`${idPrefix}-group-name`}
+                disabled={running}
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+              />
+            </label>
+          </div>
+        </details>
       </div>
 
-      <div className="extra-section">
-        {!containment.targetClosed || !containment.dumpClosed ? (
-          <p className="extra-hint">{t('extra.blackAreaFill.needBothPolygons')}</p>
-        ) : null}
+      {!containment.targetClosed || !containment.dumpClosed ? (
+        <p className="pin-outline-hint">{t('extra.blackAreaFill.needBothPolygons')}</p>
+      ) : null}
 
-        <div className="extra-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {running ? (
-            <>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="black-fill-stop-apply"
-                disabled={activeBestCount <= 0}
-                onClick={handleStopAndApply}
-              >
-                {t('extra.blackAreaFill.stopAndApply', { count: formatNumber(activeBestCount) })}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                data-testid="black-fill-cancel"
-                onClick={handleCancel}
-              >
-                {t('extra.blackAreaFill.cancel')}
-              </button>
-            </>
-          ) : canReplaceExisting ? (
-            <>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="black-fill-generate-button"
-                disabled={!canGenerate}
-                onClick={() => void runGenerate(true)}
-              >
-                {t('extra.blackAreaFill.regenerate')}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                disabled={!canGenerate}
-                onClick={() => void runGenerate(false)}
-              >
-                {t('extra.blackAreaFill.generateAsNew')}
-              </button>
-            </>
-          ) : (
+      <div className="extra-actions">
+        {running ? (
+          <>
+            <button
+              type="button"
+              className="primary-button"
+              data-testid="black-fill-stop-apply"
+              disabled={activeBestCount <= 0}
+              onClick={handleStopAndApply}
+            >
+              {t('extra.blackAreaFill.stopAndApply', { count: formatNumber(activeBestCount) })}
+            </button>
+            <button
+              type="button"
+              className="primary-button subtle"
+              data-testid="black-fill-cancel"
+              onClick={handleCancel}
+            >
+              {t('extra.blackAreaFill.cancel')}
+            </button>
+          </>
+        ) : canReplaceExisting ? (
+          <>
             <button
               type="button"
               className="primary-button"
               data-testid="black-fill-generate-button"
               disabled={!canGenerate}
+              onClick={() => void runGenerate(true)}
+            >
+              {t('extra.blackAreaFill.regenerate')}
+            </button>
+            <button
+              type="button"
+              className="primary-button subtle"
+              disabled={!canGenerate}
               onClick={() => void runGenerate(false)}
             >
-              {t('extra.blackAreaFill.generate')}
+              {t('extra.blackAreaFill.generateAsNew')}
             </button>
-          )}
-        </div>
-
-        {lastResult && !running && <FillStats result={lastResult} />}
-        <ExtraWarnings warnings={warningMessages} />
-        {error ? <div className="extra-message error">{error}</div> : null}
+          </>
+        ) : (
+          <button
+            type="button"
+            className="primary-button"
+            data-testid="black-fill-generate-button"
+            disabled={!canGenerate}
+            onClick={() => void runGenerate(false)}
+          >
+            {t('extra.blackAreaFill.generate')}
+          </button>
+        )}
       </div>
+
+      {lastResult && !running && <FillStats result={lastResult} />}
+      <ExtraWarnings warnings={warningMessages} />
+      {error ? <div className="extra-message error">{error}</div> : null}
 
       {running && progress && <BlackAreaFillPreview progress={progress} />}
     </div>

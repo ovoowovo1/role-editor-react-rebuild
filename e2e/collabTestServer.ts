@@ -1,6 +1,7 @@
 import { QUEUED_LIVE, isQueueableMotion } from '../src/lib/collab/liveBatch';
 import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket as WsSocket } from 'ws';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
@@ -341,8 +342,11 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     server.listen(port, '127.0.0.1', () => resolve());
   });
 
+  const address = server.address() as AddressInfo | null;
+  const boundPort = address?.port ?? port;
+
   return {
-    port,
+    port: boundPort,
     setAcceptingWs(accept: boolean) {
       acceptingWs = accept;
     },

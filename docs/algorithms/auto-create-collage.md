@@ -6,7 +6,7 @@
 
 ## 目的
 
-透過貪婪疊代搜尋與局部精煉，從可用裝飾素材庫（`PartOption[]`）中反覆挑選素材並施以縮放、翻轉、旋轉與平移，以 Premultiplied Alpha-Over 合成逼近目標影像的 RGBA 外觀，同時嚴格保證所有不透明像素皆落在目標 Alpha 內縮邊界（`placementMask`）之內，最終輸出可直接插入編輯器的圖層與舊版 `deco` JSON。
+透過貪婪疊代搜尋與局部精煉，從可用裝飾素材庫（`PartOption[]`）中反覆挑選素材並施以縮放、翻轉、旋轉與平移，以 Premultiplied Alpha-Over 合成逼近目標影像的 RGBA 外觀，並於邊界內縮遮罩（`placementMask`）內進行包容檢查（TS 版對 `scan` 模式執行逐像素掃描；WASM 版的 `tryAdd` 執行完整掃描，`tryReplaceOnce` 則僅拒絕 `invalid` 並略過 `scan` 逐像素檢查），最終輸出可直接插入編輯器的圖層與舊版 `deco` JSON。
 
 系統提供兩套演算法對等的引擎：
 - **WASM 引擎**（優先）：`WasmCollageEngine` 橋接 Rust 實作（`crates/auto-create-wasm`），內建 Mipmap 雙線性取樣與選配的 `simd128` 向量化誤差計算。
@@ -74,7 +74,7 @@ flowchart TD
   NextStep -- "是" --> StepLoop
   NextStep -- "否" --> FinalPrune["收尾階段: 最多 finalPruneRounds 次 tryPruneOnce()"]
 
-  FinalPrune --> Finalize["recomputeErrors() + 同步診斷/經驗記憶"]
+  FinalPrune --> Finalize["recomputeErrors()（TS: saveMemory 至 localStorage；WASM: syncDiagnostics）"]
   Finalize --> BuildOut["產生 previewDataUrl 與 exportResultTiles()"]
   BuildOut --> End(["回傳 AutoCreateTwroleResult"])
 ```
@@ -102,7 +102,7 @@ flowchart TD
   F13 --> F4
   F4 --> F14{"最佳候選 score > 0?"}
   F14 -- "是" --> F15["alphaOverFull() + 更新 ErrorField / TileSpatialIndex / ExperienceMemory"]
-  F14 -- "否" --> F16["記錄失敗試驗至 ExperienceMemory，rejected += 1"]
+  F14 -- "否" --> F16["若有候選失敗則記錄至 ExperienceMemory（best == null 時僅 rejected += 1）"]
 ```
 
 ---
@@ -130,7 +130,7 @@ flowchart TD
 ### 3. 來源素材評分與經驗記憶（`sourceChoiceScores`）
 - **色彩與紋理相似度**：
   $$\text{base} = \exp\left(-\frac{\|\text{meanRgb} - \text{targetColor}\|^2}{2 \sigma_c^2}\right)$$
-  當目標局部標準差 `complexity` 較高時，混入標準差高斯核 $\exp\left(-\frac{\|\text{stdRgb} - \text{targetStd}\|^2}{2 \sigma_s^2}\right)$。來源評分的混合係數為 $\text{mix} = \operatorname{clamp}(\text{complexity} / (3 \cdot \text{DEFAULT\_GRADIENT\_COMPLEXITY\_THRESHOLD}), 0, 1)$，標準差權重為 $\operatorname{clamp}(\text{gradientStdWeight} \cdot \text{mix}, 0, 1)$；這裡使用固定預設常數（目前為 `18`），不是設定值 `gradientComplexityThreshold`。後者仍用於判斷候選是否走漸層尺寸策略。
+  當目標局部標準差 `complexity` 較高時，混入標準差高斯核 $\exp\left(-\frac{\|\text{stdRgb} - \text{targetStd}\|^2}{2 \sigma_s^2}\right)$。混合係數方面，TS 版固定使用 $\text{mix} = \operatorname{clamp}(\text{complexity} / (3 \cdot \text{DEFAULT\_GRADIENT\_COMPLEXITY\_THRESHOLD}), 0, 1)$（常數 `18`），而 Rust WASM 版使用設定值 $\text{settings.gradient\_complexity\_threshold} \times 3.0$；標準差權重為 $\operatorname{clamp}(\text{gradientStdWeight} \cdot \text{mix}, 0, 1)$。`gradientComplexityThreshold` 同時決定候選是否進入漸層尺寸策略。
 - **加權與記憶乘數**：
   $$\text{score}_i = \max\left(10^{-9},\ \text{base} \times \big(0.7 + 0.6 \min(1, 2 \cdot \text{alphaRatio})\big) \times \text{memoryMultiplier}\right)$$
   其中 `ExperienceMemory` 將 RGB 量化為每通道 4-bit（共 $16^3$ 個 bin），將全域 `source_stats` 與 `(source, colorBin)` 的 `color_stats` 各自透過接受率與 $\tanh$ 平均增益映射至 `[0.35, 2.75]` 後相乘。
@@ -138,7 +138,7 @@ flowchart TD
 ### 4. 尺寸衰減與局部精煉條件
 - **尺寸排程**（非漸層區，$\text{progress} = \text{step} / \text{totalSteps}$）：
   $$\text{base} = \text{early} \cdot (1 - \text{progress})^{0.75} + \text{late} \cdot \text{progress}^{0.75}, \quad \text{sizePx} = \text{base} \cdot \exp(\mathcal{N}(0, 0.5))$$
-  其中 $\text{early} = \min(\text{maxPx}, \max(18, 0.13 \cdot \min(W, H)))$，$\text{late} = \max(\text{minPx}, \min(24, 0.035 \cdot \min(W, H)))$；若進入漸層複雜區（`complexity >= gradientComplexityThreshold`），改以 `gradientOriginalMaxPx` 為基準並將擾動縮小為 $\exp(\mathcal{N}(0, 0.22))$。
+  其中 $\text{early} = \min(\text{maxPx}, \max(18, 0.13 \cdot \min(W, H)))$，$\text{late} = \max(\text{minPx}, \min(24, 0.035 \cdot \min(W, H)))$；若進入漸層複雜區（`complexity >= gradientComplexityThreshold`），設 `desiredPx = max(minRenderedPx, gradientOriginalMaxPx)` 並將上限 `maxRenderedPx` 夾為 `min(autoMax, gradientOriginalMaxPx)`，同時將擾動縮小為 $\exp(\mathcal{N}(0, 0.22))$。
 - **修剪條件（`tryPruneOnce`）**：對最多 `pruneSampleSize` 個隨機抽樣且依 `gainMse` 升序排列的 active tile，以 `TileSpatialIndex` 重繪移除後的局部 patch；若移除造成的 MSE 惡化量 $\Delta \text{global} = \frac{\text{after} - \text{before}}{\text{globalDen}} \le \text{tilePenaltyMse} \times \text{prunePenaltyFactor}$，則移除該 tile。
 - **替換條件（`tryReplaceOnce`）**：隨機挑選一個 active tile，在其中心附近取樣 `replaceCandidateBatch` 個候選，僅當整個聯集區域 `union = bboxClip(old.bbox ∪ cand.bbox)` 的 $\text{gainMse} > \text{replaceMinGainMse}$ 時才替換。
 
@@ -151,20 +151,20 @@ flowchart TD
 ## 對應檔案
 
 ### TypeScript 模組
-- 執行排程與生命週期：[runner.ts](../../src/lib/conversion/auto-create-twrole/runner.ts#L80-L462)
-- 目標與來源資料前處理：[sourcePipeline.ts](../../src/lib/conversion/auto-create-twrole/sourcePipeline.ts#L25-L354)
-- 候選生成、來源評分與座標正規化：[candidateSearch.ts](../../src/lib/conversion/auto-create-twrole/candidateSearch.ts#L19-L360)
-- Alpha 內縮遮罩與兩段式包容檢查：[containment.ts](../../src/lib/conversion/auto-create-twrole/containment.ts#L17-L191)
-- Canvas2D 變換光柵化與 LRU 快取：[variantCache.ts](../../src/lib/conversion/auto-create-twrole/variantCache.ts#L25-L240)
-- TS 拼貼核心引擎：[collageEngine.ts](../../src/lib/conversion/auto-create-twrole/collageEngine.ts#L68-L1153)
-- WASM 橋接與記憶體管理：[wasmCollageEngine.ts](../../src/lib/conversion/auto-create-twrole/wasmCollageEngine.ts#L91-L753)
-- 常數與預設參數定義：[contracts.ts](../../src/lib/conversion/auto-create-twrole/contracts.ts#L4-L109)
+- 執行排程與生命週期：[runner.ts](../../src/lib/conversion/auto-create-twrole/runner.ts)
+- 目標與來源資料前處理：[sourcePipeline.ts](../../src/lib/conversion/auto-create-twrole/sourcePipeline.ts)
+- 候選生成、來源評分與座標正規化：[candidateSearch.ts](../../src/lib/conversion/auto-create-twrole/candidateSearch.ts)
+- Alpha 內縮遮罩與兩段式包容檢查：[containment.ts](../../src/lib/conversion/auto-create-twrole/containment.ts)
+- Canvas2D 變換光柵化與 LRU 快取：[variantCache.ts](../../src/lib/conversion/auto-create-twrole/variantCache.ts)
+- TS 拼貼核心引擎：[collageEngine.ts](../../src/lib/conversion/auto-create-twrole/collageEngine.ts)
+- WASM 橋接與記憶體管理：[wasmCollageEngine.ts](../../src/lib/conversion/auto-create-twrole/wasmCollageEngine.ts)、[wasmMemoryBridge.ts](../../src/lib/conversion/auto-create-twrole/wasmMemoryBridge.ts)（`exportWasmExperienceState`、`readWasmExportedTiles`、`restoreWasmEngineState`）
+- 常數與預設參數定義：[contracts.ts](../../src/lib/conversion/auto-create-twrole/contracts.ts)
 - 空間索引與積分圖文件：[spatial-index.md](spatial-index.md)
 
 ### Rust / WASM 模組
-- WASM 拼貼核心引擎與 SIMD128 評估：[collage.rs](../../crates/auto-create-wasm/src/collage.rs#L197-L1479)
-- 數值索引、誤差場與空間雜湊：[numeric.rs](../../crates/auto-create-wasm/src/numeric.rs#L25-L495)
-- Mipmap 金字塔、雙線性光柵化與 LRU 快取：[variant_cache.rs](../../crates/auto-create-wasm/src/variant_cache.rs#L11-L443)
+- WASM 拼貼核心引擎與 SIMD128 評估：[collage.rs](../../crates/auto-create-wasm/src/collage.rs)
+- 數值索引、誤差場與空間雜湊：[numeric.rs](../../crates/auto-create-wasm/src/numeric.rs)
+- Mipmap 金字塔、雙線性光柵化與 LRU 快取：[variant_cache.rs](../../crates/auto-create-wasm/src/variant_cache.rs)
 
 ---
 
@@ -178,7 +178,7 @@ flowchart TD
 | 變換光柵化 | `VariantCache.transform`（雙 Canvas2D：`resizeSlot` + `rotateSlot`） | `VariantCache::render_from_mipmap`（預建 `MipmapSource` + 逆向仿射雙線性插值） |
 | 誤差計算與評估 | `ColorLearningCollage.evaluateCandidateCore`（純量迴圈） | `CollageEngine::evaluate_candidate_core`（支援 `simd128` `v128` 向量化） |
 | 空間與遮罩索引 | `numericCore.ts`（`TileSpatialIndex`、`BinaryMaskIndex`、`TargetMomentIndex`） | `numeric.rs`（對應同名結構） |
-| 快照與記憶序列化 | `collageEngine.ts` 直接存取 `ExperienceMemory` 與 `TileRecord` | `wasmCollageEngine.ts` 透過 `wasm_alloc` 緩衝區匯出/還原統計與 tile 陣列 |
+| 快照與記憶序列化 | `collageEngine.ts` 直接存取 `ExperienceMemory`（結束時 `saveMemory()` 存至 `localStorage`） | `wasmMemoryBridge.ts` 透過 `wasm_alloc` 緩衝區匯出/還原統計與 tile 陣列（結束時 `syncDiagnostics()`，不寫入 `localStorage`） |
 
 ### 記憶體配置與常見陷阱
 

@@ -13,6 +13,8 @@ export interface DumpContainmentResult {
   outOfBoundsPinIds: ReadonlySet<string>;
   outOfBoundsEdgePinIds: ReadonlySet<string>;
   targetPolygon: readonly Vec2[];
+  targetEdgeErrors: Readonly<Record<string, string>>;
+  dumpEdgeErrors: Readonly<Record<string, string>>;
 }
 
 /**
@@ -43,7 +45,9 @@ export function validateDumpInsideTarget(
       isContained: false,
       outOfBoundsPinIds,
       outOfBoundsEdgePinIds,
-      targetPolygon
+      targetPolygon,
+      targetEdgeErrors: targetSampled.edgeErrors,
+      dumpEdgeErrors: dumpSampled.edgeErrors
     };
   }
 
@@ -63,8 +67,13 @@ export function validateDumpInsideTarget(
     }
   }
 
+  const hasEdgeErrors =
+    Object.keys(targetSampled.edgeErrors).length > 0 ||
+    Object.keys(dumpSampled.edgeErrors).length > 0;
+
   const isContained =
     dumpClosed &&
+    !hasEdgeErrors &&
     outOfBoundsPinIds.size === 0 &&
     outOfBoundsEdgePinIds.size === 0;
 
@@ -74,7 +83,9 @@ export function validateDumpInsideTarget(
     isContained,
     outOfBoundsPinIds,
     outOfBoundsEdgePinIds,
-    targetPolygon
+    targetPolygon,
+    targetEdgeErrors: targetSampled.edgeErrors,
+    dumpEdgeErrors: dumpSampled.edgeErrors
   };
 }
 

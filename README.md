@@ -18,7 +18,7 @@ https://role-editor-react-rebuild.ovoowovo.workers.dev/
 - 透過 GAF manifest 載入 runtime preview 需要的 asset metadata。
 - 使用 Vitest 覆蓋 editor utilities、serialization、layer ordering、group logic、conversion helper 與 worker helper。
 - 圖片自動拼貼：以 Rust/WASM 搭配 Web Worker 將圖片自動轉成 decoration layers（`crates/auto-create-wasm`）。
-- 黑色區域填補與 Pin outline 轉換，可將色塊或輪廓轉為 deco layers。
+- 黑色區域填補與 Pin outline 轉換，以 V5.5 搭配 Rust/WASM 熱點加速（`crates/black-fill-wasm`）將色塊或輪廓轉為 deco layers。
 - 參考圖層、武器動畫圖集預覽與全域 undo/redo 歷史。
 - 即時多人協作：以 Yjs 同步 role 文件，由 Cloudflare Durable Object（`CollabRoomDurableObject`）作為協作房間。
 - 內建繁體中文與英文介面（`src/i18n`）及鍵盤快捷鍵說明。
@@ -69,7 +69,7 @@ Role 匯入的 Web Worker 流程：
 - Playwright
 - Cloudflare Workers / Wrangler / Durable Objects
 - Yjs（協作同步）
-- Rust + WebAssembly（自動拼貼）
+- Rust + WebAssembly（自動拼貼、黑色區域填補）
 - Drizzle ORM + Neon Postgres（經 Hyperdrive）
 
 ## 開始使用
@@ -109,7 +109,7 @@ npm run test                    # 以 watch mode 執行 Vitest
 npm run test:run                # 執行一次 Vitest
 npm run test:coverage           # 執行 Vitest 並產生 coverage
 npm run check:bundle            # 檢查 bundle 邊界
-npm run build:wasm              # 建立 auto-create 的 Rust WASM（需 Rust 與 wasm32 target）
+npm run build:wasm              # 建立 auto-create 與 black-fill 的 Rust WASM（需 Rust 與 wasm32 target）
 npm run check                   # 執行單元測試、前端 build、Worker 與 renderer 檢查
 npm run test:e2e                # 執行 Playwright e2e 測試
 npm run test:e2e:headed         # 以 headed mode 執行 Playwright e2e 測試

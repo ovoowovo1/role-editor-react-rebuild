@@ -18,18 +18,18 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
   outputDir: './test-results/playwright',
-  fullyParallel: false,
-  workers: 2,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 4,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['html', { open: 'never' }], ['github'], ['list']] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:5174',
-    trace: 'retain-on-failure',
+    trace: process.env.CI ? 'on-first-retry' : 'off',
     screenshot: 'only-on-failure',
     // The managed Windows runner blocks Playwright's ffmpeg child process,
     // which otherwise surfaces as `browserContext.close: spawn EPERM` after a
-    // test has completed. CI keeps video artefacts for failed runs.
-    video: process.env.CI ? 'retain-on-failure' : 'off'
+    // test has completed. CI keeps video artefacts for failed retries.
+    video: process.env.CI ? 'on-first-retry' : 'off'
   },
   projects: [
     {
@@ -43,7 +43,7 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'npx vite --host 127.0.0.1 --port 5174',
+    command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort',
     url: 'http://127.0.0.1:5174',
     // A local Vite server may already be running from `npm run dev`. Reuse it
     // for local E2E runs, while CI always starts and owns a clean server.

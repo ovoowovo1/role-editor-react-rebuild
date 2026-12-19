@@ -3,6 +3,17 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const colorBlockApiProxyTarget = process.env.COLOR_BLOCK_API_PROXY_TARGET ?? 'http://127.0.0.1:8787';
+const apiProxy = {
+  '/api/color-block-presets': {
+    target: colorBlockApiProxyTarget,
+    changeOrigin: true
+  },
+  '/api/collab': {
+    target: colorBlockApiProxyTarget,
+    changeOrigin: true,
+    ws: true
+  }
+};
 
 /** A URL stub may ship with the loader, but the actual timelines must not. */
 function guardWeaponRuntimeBoundary(): Plugin {
@@ -100,16 +111,12 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
-    proxy: {
-      '/api/color-block-presets': {
-        target: colorBlockApiProxyTarget,
-        changeOrigin: true
-      },
-      '/api/collab': {
-        target: colorBlockApiProxyTarget,
-        changeOrigin: true,
-        ws: true
-      }
-    }
+    proxy: apiProxy
+  },
+  preview: {
+    host: '127.0.0.1',
+    port: 5174,
+    strictPort: true,
+    proxy: apiProxy
   }
 });

@@ -31,6 +31,7 @@ jobs:
         run: git diff --exit-code -- src/generated
 
   e2e:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -48,24 +49,80 @@ jobs:
         run: npm ci
 
       - name: Select affected E2E groups
-        if: github.event_name == 'pull_request'
         id: plan
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: npm run test:e2e:affected -- --base "$PR_BASE_SHA" --github-plan
 
+      - name: Cache Playwright browsers
+        if: steps.plan.outputs.mode != 'none'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Install Playwright browsers
-        if: github.event_name == 'push' || steps.plan.outputs.mode != 'none'
+        if: steps.plan.outputs.mode != 'none' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
 
+      - name: Install Playwright OS dependencies
+        if: steps.plan.outputs.mode != 'none' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
       - name: Run all E2E tests
-        if: github.event_name == 'push' || steps.plan.outputs.mode == 'full'
+        if: steps.plan.outputs.mode == 'full'
         run: npm run test:e2e
 
       - name: Run affected E2E groups
         if: steps.plan.outputs.mode == 'affected'
         env:
           E2E_TARGETS: ${{ steps.plan.outputs.targets }}
-          NX_DAEMON: 'false'
-          NX_ISOLATE_PLUGINS: 'false'
-        run: npx --no-install nx run-many --targets="$E2E_TARGETS" --parallel=1 --outputStyle=static
+        run: node scripts/e2e-groups.mjs "$E2E_TARGETS"
+
+  e2e-main:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: collab
+            groups: collab
+            extra_args: ''
+          - name: other-1
+            groups: transform,files,tools
+            extra_args: '--shard=1/2'
+          - name: other-2
+            groups: transform,files,tools
+            extra_args: '--shard=2/2'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Run E2E slice (${{ matrix.name }})
+        run: node scripts/e2e-groups.mjs "${{ matrix.groups }}" ${{ matrix.extra_args }}

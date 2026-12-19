@@ -401,6 +401,39 @@ input:disabled {
   white-space: nowrap;
 }
 
+.extra-panel-header-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.extra-panel-back {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.45);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.extra-panel-back:hover {
+  border-color: rgba(142, 232, 255, 0.72);
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.extra-panel-back:focus-visible {
+  outline: 2px solid #8ee8ff;
+  outline-offset: 2px;
+}
+
 .extra-scroll {
   flex: 1;
   min-height: 0;

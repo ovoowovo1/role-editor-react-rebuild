@@ -105,7 +105,7 @@ for (const resize of [false, true]) {
     await page.mouse.move(startX, startY);
     await page.mouse.down();
     if (resize) {
-      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setViewportSize({ width: 1280, height: 1100 });
       await expect.poll(async () => (await canvas.boundingBox())?.height).toBeGreaterThan(canvasBox.height);
     }
     await page.mouse.move(startX + 24, startY + 12, { steps: 4 });
