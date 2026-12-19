@@ -1,3 +1,4 @@
+import { solveWhiteFill } from './whiteFill';
 import {patchFit,repairJointNeighbors,sealRimUnderlay} from './patchFit';
 import {LineHistory,repairLines} from './lineRepair';
 import {neighborhoodSize,rebuildNeighborhood,type NeighborhoodEvent} from './neighborhood';
@@ -46,6 +47,7 @@ export interface SearchControl {
 
 /** A partial diagnostic is never a candidate for application. */
 export async function solveBlackFill(request: FillRequest, control:SearchControl = {}):Promise<BlackFillV2Result|null> {
+  if (request.whiteCamp) return solveWhiteFill(request, control);
   if(request.mode==='repair' && request.seedDecorations?.length)
     return repairBlackFill(request,request.seedDecorations,control);
   return search(request,control,undefined,control.offset??request.searchOffset??0,control.stride??request.searchStride??1);
@@ -136,7 +138,7 @@ export async function repairBlackFill(
     control.onVerified?.(initial);
     report('patch',verifiedDiagnostic(initial));
     const refine=async (resolution:number)=>{
-      const grid=makeGrid(shape.polygon,shape.dump,shape.extent/resolution);
+      const grid=makeGrid(shape.polygon,shape.dumps??shape.dump,shape.extent/resolution);
       const distance=Float32Array.from(grid.zone,(_,i)=>{
         const p=cell(grid,i),g=shape.grid;
         return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
@@ -261,7 +263,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     const pool=await materials(request,tick);
     if(!pool.length)return null;
     const refine=async (resolution:number)=>{
-      const grid=makeGrid(shape.polygon,shape.dump,shape.extent/resolution);
+      const grid=makeGrid(shape.polygon,shape.dumps??shape.dump,shape.extent/resolution);
       const distance=Float32Array.from(grid.zone,(_,i)=>{
         const p=cell(grid,i),g=shape.grid;
         return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;

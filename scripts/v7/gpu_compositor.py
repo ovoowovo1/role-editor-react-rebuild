@@ -27,14 +27,13 @@ class EditorBridgeClient:
 
     def __init__(self, cwd: str | Path = "."):
         self._proc = subprocess.Popen(
-            ["npx", "tsx", "scripts/v7/editorBridge.mjs"],
+            ["bun", "run", "tsx", "scripts/v7/editorBridge.mjs"],
             cwd=str(cwd),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
-            shell=True,
             bufsize=1,
         )
         self._req_id = 0

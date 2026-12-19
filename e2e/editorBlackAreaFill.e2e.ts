@@ -111,3 +111,94 @@ test('black area fill workflow: V3 verified preview, cancel, apply and replace',
   }
   expectNoPageErrors(monitor);
 });
+
+test('black area fill workflow: multiple non-black dump areas', async ({ page }) => {
+  const monitor = watchPageErrors(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+  await page.locator('[data-tab-mode="extra"]').click();
+  await expect(page.getByTestId('extra-entry-chooser')).toBeVisible();
+  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  await expect(page.getByTestId('black-area-fill-panel')).toBeVisible();
+
+  const canvas = page.locator('.pixi-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  if (!box || box.width < 100 || box.height < 100) {
+    throw new Error('Expected stage canvas to have a valid bounding box');
+  }
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+
+  // 1. Pin outer blue target polygon
+  const targetCorners: Array<[number, number]> = [
+    [cx - 85, cy - 60],
+    [cx + 85, cy - 60],
+    [cx + 85, cy + 60],
+    [cx - 85, cy + 60]
+  ];
+  for (const [x, y] of targetCorners) {
+    await page.mouse.click(x, y);
+  }
+  await expect(page.getByTestId('black-fill-zone-target')).toContainText('(4)');
+
+  // 2. Pin first orange dump area (left pocket)
+  await page.getByTestId('black-fill-zone-dump').click();
+  const dump1Corners: Array<[number, number]> = [
+    [cx - 58, cy - 22],
+    [cx - 22, cy - 22],
+    [cx - 22, cy + 22],
+    [cx - 58, cy + 22]
+  ];
+  for (const [x, y] of dump1Corners) {
+    await page.mouse.click(x, y);
+  }
+  await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
+
+  // 3. Add second orange dump area and pin right pocket inside target
+  await page.getByTestId('black-fill-dump-add').click();
+  await expect(page.getByTestId('black-fill-dump-item-1')).toBeVisible();
+  await expect(page.getByTestId('black-fill-dump-item-1')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('black-fill-dump-item-1')).toContainText('(0)');
+
+  // Clicking outside the target polygon must still be ignored on dump area 2
+  await page.mouse.click(cx + 130, cy - 100);
+  await expect(page.getByTestId('black-fill-dump-item-1')).toContainText('(0)');
+
+  const dump2Corners: Array<[number, number]> = [
+    [cx + 22, cy - 22],
+    [cx + 58, cy - 22],
+    [cx + 58, cy + 22],
+    [cx + 22, cy + 22]
+  ];
+  for (const [x, y] of dump2Corners) {
+    await page.mouse.click(x, y);
+  }
+  await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
+  await expect(page.getByTestId('black-fill-dump-item-1')).toContainText('(4)');
+
+  // 4. Switch between dump areas and confirm active pin count tracks selection
+  await page.getByTestId('black-fill-dump-item-0').click();
+  await expect(page.getByTestId('black-fill-dump-item-0')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
+  await page.getByTestId('black-fill-dump-item-1').click();
+  await expect(page.getByTestId('black-fill-dump-item-1')).toHaveAttribute('aria-pressed', 'true');
+
+  // 5. Generate & apply with both dump areas active
+  await page.getByTestId('black-fill-generate-button').click();
+  const stopApplyBtn = page.getByTestId('black-fill-stop-apply');
+  await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
+  await stopApplyBtn.click();
+
+  await expect(page.getByTestId('black-fill-stats')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('black-fill-stat-spill')).toHaveText('0 px');
+  const layerRows = page.locator('[data-testid^="layer-row-"]');
+  expect(await layerRows.count()).toBeGreaterThan(1);
+
+  // 6. Remove second dump area and confirm list shrinks back to 1
+  await page.getByTestId('black-fill-dump-remove-1').click();
+  await expect(page.getByTestId('black-fill-dump-item-1')).toHaveCount(0);
+  await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
+
+  expectNoPageErrors(monitor);
+});

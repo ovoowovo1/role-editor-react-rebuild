@@ -1,4 +1,4 @@
-import { cell } from './shapeAnalysis';
+import { cell, nearestFocus } from './shapeAnalysis';
 import { contained, place, toWorld } from './compositor';
 import { materialRoles } from './materialGeometry';
 import type { Checkpoint, Material, Pose, Shape } from './types';
@@ -38,9 +38,12 @@ function fit(shape: Shape, m: Material, at: Vec2, angle: number, aspect: number,
  * if the pocket itself is less than a single search pixel wide. */
 export function closingBases(shape: Shape, m: Material, offset: number): Pose[] {
   const poses: Pose[]=[];
-  for (let k=0;k<24;k++) for (const ratio of [0.4,0.65,1,1.5,2.4]) {
-    const pose=fit(shape,m,shape.focus,offset+k*Math.PI/12,ratio,m.pivot);
-    if(pose) poses.push(pose);
+  const foci = shape.foci && shape.foci.length > 0 ? shape.foci : [{ focus: shape.focus, radius: shape.radius }];
+  for (const item of foci) {
+    for (let k=0;k<24;k++) for (const ratio of [0.4,0.65,1,1.5,2.4]) {
+      const pose=fit(shape,m,item.focus,offset+k*Math.PI/12,ratio,m.pivot);
+      if(pose) poses.push(pose);
+    }
   }
   return poses.sort((a,b)=>b.sx*b.sy-a.sx*a.sy);
 }
@@ -61,8 +64,9 @@ export async function layoutDictionary(shape: Shape, materials: Material[], pass
   // toward convex vertices. A second family follows rays through the interior.
   for (const edge of shape.outline) {
     const normal=edge.angle+Math.PI/2-edge.bend/2;
-    const theta=Math.atan2(shape.focus.y-edge.point.y,shape.focus.x-edge.point.x);
-    const length=Math.hypot(shape.focus.x-edge.point.x,shape.focus.y-edge.point.y);
+    const targetFocus=nearestFocus(edge.point,shape);
+    const theta=Math.atan2(targetFocus.y-edge.point.y,targetFocus.x-edge.point.x);
+    const length=Math.hypot(targetFocus.x-edge.point.x,targetFocus.y-edge.point.y);
     for(let k=0;k<24;k++) {
       const m=materials[k%3===0 ? 0 : Math.floor(random()**2*materials.length)];
       const dir=k%2 ? normal : theta;
@@ -122,7 +126,8 @@ export async function seamPoses(shape:Shape, pool:Material[], alpha:Float32Array
     const p=cell(grid,i);
     if(samples.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<grid.step*6)) continue;
     samples.push(p);
-    const angle=Math.atan2(shape.focus.y-p.y,shape.focus.x-p.x);
+    const targetFocus=nearestFocus(p,shape);
+    const angle=Math.atan2(targetFocus.y-p.y,targetFocus.x-p.x);
     for(let k=0;k<320;k++) {
       const dir=angle+(random()-0.5)*Math.PI;
       const radius=shape.extent*(0.006+random()**2*0.24);

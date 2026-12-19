@@ -1,10 +1,10 @@
 # Editor browser benchmark (opt-in)
 
-Run from the repository root on a machine with Node 22, installed dependencies and Playwright Chromium. A previously installed local Chromium executable can be supplied through the optional `EDITOR_BENCH_CHROMIUM` environment variable.
+Run from the repository root on a machine with Node 22, Bun 1.5.0, installed dependencies and Playwright Chromium. A previously installed local Chromium executable can be supplied through the optional `EDITOR_BENCH_CHROMIUM` environment variable.
 
 ```bash
-npm run build
-npx playwright test --config playwright.benchmark.config.ts
+bun run build
+bun run playwright test --config playwright.benchmark.config.ts
 ```
 
 The benchmark opens the production build on loopback (port 4174), blocks external HTTP(S) in the test context, and needs no login, credentials or deployed backend. It is not part of the default E2E suite. JSON is printed and attached to the Playwright result.
@@ -102,7 +102,7 @@ Compares the actual two MD5 implementations over complete 256×256 RGBA PNG data
 
 ## Actor runtime packing vs v17 (build bytes and Node CPU)
 
-Build both trees separately with `npx vite build --manifest` (using their installed, locked dependencies), then run:
+Build both trees separately with `bun run vite build --manifest` (using their installed, locked dependencies), then run:
 
 ```bash
 node --import tsx scripts/benchActorRuntimePacking.ts /path/to/extracted/v17/role-editor-react-rebuild /path/to/v17/dist dist
@@ -133,3 +133,7 @@ node --import tsx scripts/benchAutoCreateErrorField.ts /path/to/extracted/v20/ro
 ```
 
 Compares actual ErrorField construction and its initial score on 7–1,024px premultiplied RGBA fixtures. Includes dense and disconnected silhouettes with an eroded placement mask, and checks exact scores, per-cell data, incremental updates, and seeded focus choices (including zero-error, empty focus and shared-mask cases). Times only constructor setup and initial score, excluding fixture creation, search, browser, and rendering. Only use a trusted baseline because the script imports its source.
+
+## 多橘區白填
+
+[實驗方法、結果與限制](pocket-results.md) · [40 次測量紀錄](pocket-results.csv)

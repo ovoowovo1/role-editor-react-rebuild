@@ -43,9 +43,9 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort',
+    command: 'bun run dev --host 127.0.0.1 --port 5174 --strictPort',
     url: 'http://127.0.0.1:5174',
-    // A local Vite server may already be running from `npm run dev`. Reuse it
+    // A local Vite server may already be running from `bun run dev`. Reuse it
     // for local E2E runs, while CI always starts and owns a clean server.
     reuseExistingServer: !process.env.CI,
     timeout: 120_000

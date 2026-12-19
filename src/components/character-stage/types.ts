@@ -83,6 +83,8 @@ export interface PinOutlineSecondaryOverlay {
   theme: PinOutlineVisualTheme;
   outOfBoundsPinIds?: ReadonlySet<string>;
   outOfBoundsEdgePinIds?: ReadonlySet<string>;
+  /** Additional non-editable overlays to render alongside this secondary overlay (e.g. other dump zones). */
+  extraOverlays?: readonly PinOutlineSecondaryOverlay[];
 }
 
 export interface PinOutlineStageState {

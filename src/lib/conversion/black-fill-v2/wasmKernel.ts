@@ -65,6 +65,17 @@ export interface BlackFillWasmExports {
     outMaskPtr: number,
     outMetricsPtr: number
   ): number;
+  bf_validate_white(
+    ptr: number,
+    gridId: number,
+    threshold: number,
+    concentrateCyan: number,
+    posesPtr: number,
+    poseCount: number,
+    outMaskPtr: number,
+    outCellsPtr: number,
+    outMetricsPtr: number
+  ): number;
   bf_opt_prepare_sweep(ptr: number, gridId: number, posesPtr: number, poseCount: number): void;
   bf_opt_set_layer(
     ptr: number,
@@ -179,6 +190,16 @@ export interface WasmValidationMetrics {
   exposedSamples: number;
 }
 
+export interface WasmWhiteValidationMetrics {
+  coveredRatio: number;
+  leakRatio: number;
+  leakSamples: number;
+  spillSamples: number;
+  largestLeakArea: number;
+  exposedSamples: number;
+  lineLength: number;
+}
+
 export class BlackFillWasmKernel {
   private engPtr: number;
   private spriteIds = new WeakMap<Sprite, number>();
@@ -190,6 +211,8 @@ export class BlackFillWasmKernel {
   private posesCap = 0;
   private byteScratchPtr = 0;
   private byteScratchCap = 0;
+  private cellsScratchPtr = 0;
+  private cellsScratchCap = 0;
   private metricsPtr: number;
   private outPosePtr: number;
   private stampWordsPtr = 0;
@@ -223,6 +246,15 @@ export class BlackFillWasmKernel {
       this.byteScratchPtr = this.wasm.wasm_alloc(bytes);
     }
     return this.byteScratchPtr;
+  }
+
+  private ensureCellsScratch(bytes: number): number {
+    if (bytes > this.cellsScratchCap) {
+      if (this.cellsScratchPtr) this.wasm.wasm_dealloc(this.cellsScratchPtr, this.cellsScratchCap);
+      this.cellsScratchCap = bytes;
+      this.cellsScratchPtr = this.wasm.wasm_alloc(bytes);
+    }
+    return this.cellsScratchPtr;
   }
 
   private ensureStampBufs(wordsLen: number): void {
@@ -420,6 +452,45 @@ export class BlackFillWasmKernel {
       visibleColorSamples: m[5],
       backgroundLoss: m[6],
       exposedSamples: m[7],
+    };
+  }
+
+  validateWhiteStack(
+    poses: readonly Pose<Sprite>[],
+    grid: Grid,
+    threshold: number,
+    concentrateCyan: boolean | number,
+    outMask: Uint8Array,
+    outCells: Uint8Array
+  ): WasmWhiteValidationMetrics | null {
+    const gridId = this.ensureGrid(grid, grid);
+    const posesPtr = this.writePoses(poses);
+    const maskPtr = this.ensureByteScratch(outMask.length);
+    const cellsPtr = this.ensureCellsScratch(outCells.length);
+    const cyanArg = typeof concentrateCyan === 'number' ? Math.trunc(concentrateCyan) : concentrateCyan ? 1 : 0;
+    const ok = this.wasm.bf_validate_white(
+      this.engPtr,
+      gridId,
+      threshold,
+      cyanArg,
+      posesPtr,
+      poses.length,
+      maskPtr,
+      cellsPtr,
+      this.metricsPtr
+    );
+    if (!ok) return null;
+    outMask.set(new Uint8Array(this.wasm.memory.buffer, maskPtr, outMask.length));
+    outCells.set(new Uint8Array(this.wasm.memory.buffer, cellsPtr, outCells.length));
+    const m = new Float64Array(this.wasm.memory.buffer, this.metricsPtr, 7);
+    return {
+      coveredRatio: m[0],
+      leakRatio: m[1],
+      leakSamples: m[2],
+      spillSamples: m[3],
+      largestLeakArea: m[4],
+      exposedSamples: m[5],
+      lineLength: m[6],
     };
   }
 

@@ -17,7 +17,7 @@ export default defineConfig({
     ...(executablePath ? { launchOptions: { executablePath } } : {})
   },
   webServer: {
-    // Run npm run build first so cold load measures deployed-style chunks.
+    // Run bun run build first so cold load measures deployed-style chunks.
     command: 'node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4174 --strictPort',
     url: baseURL,
     reuseExistingServer: false,

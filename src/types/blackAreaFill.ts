@@ -67,10 +67,43 @@ export interface BlackAreaFillStrategySnapshot {
 export interface BlackAreaFillDraft {
   /** Closed polygon defining the area that must end up pure black. */
   target: PinOutlineDraft;
-  /** Closed polygon where non-black pixels of placed decorations are concentrated. */
+  /** Currently active closed polygon where non-black pixels of placed decorations are concentrated. */
   dump: PinOutlineDraft;
+  /** All non-black/non-white dump polygons (at least one entry; mirrors `dump` when omitted). */
+  dumps?: PinOutlineDraft[];
+  /** Index of the currently active dump polygon within `dumps`. */
+  activeDumpIndex?: number;
   /** Which polygon is currently being edited on the stage. */
   activeZone: BlackAreaFillZone;
+}
+
+export function getDumpDrafts(draft: BlackAreaFillDraft): PinOutlineDraft[] {
+  if (draft.dumps && draft.dumps.length > 0) {
+    return draft.dumps;
+  }
+  return [draft.dump];
+}
+
+export function getActiveDumpIndex(draft: BlackAreaFillDraft): number {
+  const list = getDumpDrafts(draft);
+  const raw = draft.activeDumpIndex ?? 0;
+  if (!Number.isInteger(raw) || raw < 0) return 0;
+  return Math.min(raw, list.length - 1);
+}
+
+export function withDumpDrafts(
+  draft: BlackAreaFillDraft,
+  dumps: PinOutlineDraft[],
+  activeDumpIndex = getActiveDumpIndex(draft)
+): BlackAreaFillDraft {
+  const safeDumps = dumps.length > 0 ? dumps : [EMPTY_PIN_OUTLINE_DRAFT];
+  const safeIndex = Math.max(0, Math.min(activeDumpIndex, safeDumps.length - 1));
+  return {
+    ...draft,
+    dump: safeDumps[safeIndex],
+    dumps: safeDumps,
+    activeDumpIndex: safeIndex
+  };
 }
 
 export interface BlackAreaFillOptions {
@@ -86,6 +119,8 @@ export interface BlackAreaFillOptions {
 export const EMPTY_BLACK_AREA_FILL_DRAFT: BlackAreaFillDraft = {
   target: EMPTY_PIN_OUTLINE_DRAFT,
   dump: EMPTY_PIN_OUTLINE_DRAFT,
+  dumps: [EMPTY_PIN_OUTLINE_DRAFT],
+  activeDumpIndex: 0,
   activeZone: 'target'
 };
 

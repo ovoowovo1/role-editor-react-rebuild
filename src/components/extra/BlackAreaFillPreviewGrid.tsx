@@ -19,7 +19,7 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
         <strong data-testid="black-fill-saved-layers">{formatNumber(result.originalLayerCount-result.decorations.length)}</strong>
       </div>
       <div>
-        <span>{t('extra.blackAreaFill.statCoverage')}</span>
+        <span>{t(result.white ? 'extra.whiteFill.coverage' : 'extra.blackAreaFill.statCoverage')}</span>
         <strong data-testid="black-fill-stat-coverage">{Math.floor(result.coveredRatio * 1000) / 10}%</strong>
       </div>
       <div>
@@ -27,17 +27,21 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
         <strong data-testid="black-fill-stat-spill">{result.spillSamples} px</strong>
       </div>
       <div>
-        <span>{t('extra.blackAreaFill.statNonBlackLeak')}</span>
+        <span>{t(result.white ? 'extra.whiteFill.leak' : 'extra.blackAreaFill.statNonBlackLeak')}</span>
         <strong data-testid="black-fill-stat-leak">{result.leakSamples>0&&result.leakRatio<0.000005?'<0.001':(result.leakRatio * 100).toFixed(3)}% ({formatNumber(result.leakSamples)})</strong>
       </div>
-      <div>
+      {!result.white && <div>
         <span>{t('extra.blackAreaFill.v2.visible')}</span>
         <strong data-testid="black-fill-stat-visible">{formatNumber(result.visibleColorSamples??result.leakSamples)}</strong>
-      </div>
+      </div>}
       <div>
         <span>{t('extra.blackAreaFill.v2.exposure')}</span>
         <strong>{formatNumber(result.exposedSamples)}</strong>
       </div>
+      {result.white && result.lineLength !== undefined && <div>
+        <span>{t('extra.whiteFill.seam')}</span>
+        <strong>{result.lineLength.toFixed(2)}</strong>
+      </div>}
       {result.lineCount!==undefined && <div>
         <span>{t('extra.blackAreaFill.v52.lines')}</span>
         <strong>{formatNumber(result.lineCount)}</strong>
@@ -62,18 +66,18 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
     canvas.width = width;
     canvas.height = height;
     const frame = ctx.createImageData(width, height);
-    const palette = [[13, 27, 38], highlight ? [239, 68, 68] : [100, 116, 139], [0, 0, 0], [249, 115, 22], [217, 70, 239], [250, 220, 36]];
+    const palette = [[13, 27, 38], highlight ? [239, 68, 68] : [100, 116, 139], best?.white ? [255, 255, 255] : [0, 0, 0], [249, 115, 22], [217, 70, 239], [250, 220, 36]];
     for (let i = 0; i < cells.length; i++) {
       frame.data.set(palette[!highlight && cells[i]>=4 ? 1 : cells[i]], i * 4);
       frame.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(frame, 0, 0);
-  }, [diagnostic, highlight]);
+  }, [diagnostic, highlight, best?.white]);
 
   return (
     <div className="extra-section" data-testid="black-fill-v2-preview">
       <div className="extra-section-head">
-        <strong>{t(`extra.blackAreaFill.v2.${phase}`)}</strong>
+        <strong>{best?.white ? t('extra.whiteFill.search') : t(`extra.blackAreaFill.v2.${phase}`)}</strong>
         <span>{Math.floor(elapsedMs / 1000)} s</span>
       </div>
       <p className="extra-hint">{t('extra.blackAreaFill.v2.layouts', { count: formatNumber(layouts) })}</p>
@@ -84,7 +88,7 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
         <input type="checkbox" data-testid="black-fill-highlight-gaps" checked={highlight}
           onChange={e => setHighlight(e.target.checked)} /> {t('extra.blackAreaFill.highlightGaps')}
       </label>
-      <p className="extra-hint">{t('extra.blackAreaFill.v2.legend')}</p>
+      <p className="extra-hint">{t(best?.white ? 'extra.whiteFill.legend' : 'extra.blackAreaFill.v2.legend')}</p>
       {best && <FillStats result={best} />}
     </div>
   );

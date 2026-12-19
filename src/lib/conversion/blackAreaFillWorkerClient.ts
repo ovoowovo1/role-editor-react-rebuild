@@ -38,12 +38,42 @@ function resolveSearchWorkerCount(): number {
   return Math.max(1, Math.min(4, cores - 2));
 }
 
+export function isBetterWhiteResult(
+  incoming: BlackFillV2Result,
+  current: BlackFillV2Result,
+  penalizeColor: boolean,
+  isThird = true,
+): boolean {
+  const scoreOf = (r: BlackFillV2Result) => {
+    const denom = Math.max(1e-6, r.coveredRatio + r.leakRatio);
+    const purity = r.coveredRatio / denom;
+    if (!penalizeColor) {
+      return r.coveredRatio * (0.85 + 0.15 * purity) - 0.28 * r.leakRatio;
+    }
+    const leakW = isThird ? 1.8 : 2.25;
+    return r.coveredRatio * (0.6 + 0.4 * purity * purity) - leakW * r.leakRatio
+      - (isThird ? 0 : 10 * Math.max(0, r.leakRatio - 0.008));
+  };
+  const inScore = scoreOf(incoming);
+  const curScore = scoreOf(current);
+  if (inScore > curScore + 1e-6) return true;
+  if (Math.abs(inScore - curScore) <= 1e-6) {
+    if (incoming.leakRatio < current.leakRatio) return true;
+    if (incoming.decorations.length < current.decorations.length && incoming.coveredRatio >= current.coveredRatio) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function startBlackFillV2(
   request: FillRequest,
   onProgress: (progress: BlackFillV2Progress) => void,
   onFailure: (message: string | null) => void
 ): FillSession {
   const workerCount = resolveSearchWorkerCount();
+  const penalizeWhiteColor =
+    request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
   const searchWorkers: Worker[] = [];
   const workerLayouts = new Array<number>(workerCount).fill(0);
   const workerPasses = new Array<number>(workerCount).fill(0);
@@ -163,7 +193,7 @@ export function startBlackFillV2(
         if (data.type === 'done') {
           workerDone[i] = true;
           activeCount -= 1;
-          if (data.result && !gate && (!best || data.result.coveredRatio > best.coveredRatio || isBetterRepair(data.result, best))) {
+          if (data.result && !gate && (!best || (request.whiteCamp ? isBetterWhiteResult(data.result, best, penalizeWhiteColor, request.whiteCamp === 'third') : data.result.coveredRatio > best.coveredRatio || isBetterRepair(data.result, best)))) {
             best = data.result;
           }
           w.terminate();
@@ -176,11 +206,18 @@ export function startBlackFillV2(
         workerLayouts[i] = data.progress.layouts;
         workerPasses[i] = data.progress.pass;
         const incoming = data.progress.best;
-        if (incoming && (gate?gate.publish(incoming,data.proof):(!best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)))) {
+        // White workers rank verified previews by purity + coverage.
+        // A cleaner result can replace a higher-coverage dirty frame.
+        const accept = incoming && (request.whiteCamp
+          ? !best || workerCount === 1 || isBetterWhiteResult(incoming, best, penalizeWhiteColor, request.whiteCamp === 'third')
+          : (gate
+          ? gate.publish(incoming, data.proof)
+          : !best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)));
+        if (accept) {
           best = incoming;
           diagnostic = data.progress.diagnostic ?? diagnostic;
-          maybeStartRepair(best);
-        } else if (!gate || !best) {
+          if (!request.whiteCamp) maybeStartRepair(best);
+        } else if (!best || (!request.whiteCamp && !gate && workerCount === 1)) {
           diagnostic = data.progress.diagnostic ?? diagnostic;
         }
         lastProgress = {

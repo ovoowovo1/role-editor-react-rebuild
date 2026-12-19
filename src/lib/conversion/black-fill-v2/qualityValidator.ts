@@ -106,7 +106,7 @@ export async function validator(shape: Shape, request: FillRequest, tick: Checkp
   const threshold = request.options.blackThreshold;
   // Keep the fine pass bounded for very large stage polygons; the outer hull
   // test remains continuous and independent of the sampling resolution.
-  const fine=makeGrid(shape.polygon,shape.dump,Math.max(shape.extent/1280,Math.min(1/12,shape.extent/320)));
+  const fine=makeGrid(shape.polygon,shape.dumps??shape.dump,Math.max(shape.extent/1280,Math.min(1/12,shape.extent/320)));
   const bg=await backdropPixels(request,fine,tick);
   const pixels = new Uint8Array(fine.zone.length*4);
   return async (stack: readonly Pose[]):Promise<Verified|null>=>{

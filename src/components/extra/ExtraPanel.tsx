@@ -57,6 +57,9 @@ export function ExtraPanel({
   onBlackAreaFillActiveZoneChange,
   onBlackAreaFillDeleteSelected,
   onBlackAreaFillClearZone,
+  onBlackAreaFillAddDumpZone,
+  onBlackAreaFillSelectDumpZone,
+  onBlackAreaFillRemoveDumpZone,
   onBlackAreaFillClearAll,
   onBlackAreaFillLastGroupIdChange,
   onBlackAreaFillPreviewChange,
@@ -234,6 +237,9 @@ export function ExtraPanel({
               onActiveZoneChange={(zone) => onBlackAreaFillActiveZoneChange?.(zone)}
               onDeleteSelectedPin={() => onBlackAreaFillDeleteSelected?.()}
               onClearZone={(zone) => onBlackAreaFillClearZone?.(zone)}
+              onAddDumpZone={() => onBlackAreaFillAddDumpZone?.()}
+              onSelectDumpZone={(index) => onBlackAreaFillSelectDumpZone?.(index)}
+              onRemoveDumpZone={(index) => onBlackAreaFillRemoveDumpZone?.(index)}
               onClearAll={() => onBlackAreaFillClearAll?.()}
               onLastGroupIdChange={(id) => onBlackAreaFillLastGroupIdChange?.(id)}
               onPreviewChange={(preview) => onBlackAreaFillPreviewChange?.(preview)}

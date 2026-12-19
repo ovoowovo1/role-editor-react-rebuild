@@ -11,7 +11,7 @@ const lines = [
   '',
   '基準為 Git `' + before.base + '`，新版為目前工作區。兩版使用相同的 Production Build 設定、Playwright、本機 WebSocket 測試伺服器及 Chrome ' + before.chrome + '。',
   '',
-  '執行 `npm run bench:collab -- --core` 可重測 600 層及 3,000 層雙人場景。需要本機 Git 基準、Chrome 或 Playwright Chromium，以及可用的 18924、18925 連接埠。',
+  '執行 `bun run bench:collab --core` 可重測 600 層及 3,000 層雙人場景。需要本機 Git 基準、Chrome 或 Playwright Chromium，以及可用的 18924、18925 連接埠。',
   '',
   '每個情境先暖機一輪，再各量三輪，游標與拖曳每輪以 33 ms 為目標間隔送出 15 個真實瀏覽器滑鼠事件。實際時長與送達封包數另列於原始數據。拖曳用真實滑鼠按下和放開，並等候遠端 Pixi 預覽數量正確，每輪放開後復原。未模擬壅塞的拖曳量測須有至少五個不同的遠端繪製座標。四人場景由一人操作，量測其中一位觀看者。壅塞場景每五次移動以四次 96 KB 和一次 0 B 模擬 WebSocket bufferedAmount，不代表真實 WAN。',
   '',

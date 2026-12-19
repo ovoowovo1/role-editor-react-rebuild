@@ -89,6 +89,81 @@ export function validateDumpInsideTarget(
   };
 }
 
+export interface MultiDumpContainmentResult {
+  targetClosed: boolean;
+  hasClosedDump: boolean;
+  hasUnclosedNonEmptyDump: boolean;
+  hasOutOfBoundsDump: boolean;
+  isContained: boolean;
+  dumpResults: DumpContainmentResult[];
+  closedDumpPolygons: Vec2[][];
+  targetPolygon: readonly Vec2[];
+  targetEdgeErrors: Readonly<Record<string, string>>;
+}
+
+/**
+ * Validates multiple non-black/non-white dump polygons against the closed blue
+ * target polygon. Overlapping dump polygons are allowed (unioned at raster time).
+ * Empty extra dump drafts (0 pins) are ignored as long as at least one dump
+ * polygon is closed and valid.
+ */
+export function validateDumpsInsideTarget(
+  targetDraft: PinOutlineDraft,
+  dumpDrafts: readonly PinOutlineDraft[],
+  sampleStep = 0.6
+): MultiDumpContainmentResult {
+  const effectiveDumps = dumpDrafts.length > 0 ? dumpDrafts : [{ pins: [], edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null }];
+  const targetSampled = samplePinOutlineBoundary(targetDraft, sampleStep);
+  const targetClosed = targetSampled.isClosed && targetSampled.polygon.length >= 3;
+  const targetPolygon = targetClosed ? targetSampled.polygon : [];
+  const dumpResults: DumpContainmentResult[] = [];
+  const closedDumpPolygons: Vec2[][] = [];
+
+  let hasUnclosedNonEmptyDump = false;
+  let hasOutOfBoundsDump = false;
+  let hasDumpEdgeErrors = false;
+
+  for (const dumpDraft of effectiveDumps) {
+    const res = validateDumpInsideTarget(targetDraft, dumpDraft, sampleStep);
+    dumpResults.push(res);
+    if (dumpDraft.pins.length === 0) continue;
+    if (!res.dumpClosed) {
+      hasUnclosedNonEmptyDump = true;
+    } else {
+      const sampledDump = samplePinOutlineBoundary(dumpDraft, sampleStep);
+      closedDumpPolygons.push(sampledDump.polygon);
+    }
+    if (res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0) {
+      hasOutOfBoundsDump = true;
+    }
+    if (Object.keys(res.dumpEdgeErrors).length > 0) {
+      hasDumpEdgeErrors = true;
+    }
+  }
+
+  const hasClosedDump = closedDumpPolygons.length > 0;
+  const hasTargetEdgeErrors = Object.keys(targetSampled.edgeErrors).length > 0;
+  const isContained =
+    targetClosed &&
+    hasClosedDump &&
+    !hasUnclosedNonEmptyDump &&
+    !hasOutOfBoundsDump &&
+    !hasTargetEdgeErrors &&
+    !hasDumpEdgeErrors;
+
+  return {
+    targetClosed,
+    hasClosedDump,
+    hasUnclosedNonEmptyDump,
+    hasOutOfBoundsDump,
+    isContained,
+    dumpResults,
+    closedDumpPolygons,
+    targetPolygon,
+    targetEdgeErrors: targetSampled.edgeErrors
+  };
+}
+
 /**
  * Clamps a point to stay inside `polygon`, snapping exterior points onto the
  * nearest boundary edge slightly inset inward.

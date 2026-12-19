@@ -7,7 +7,7 @@ import { resolveGafFrameOneGeometry, type GafFrameOneGeometry } from '../src/lib
 import { decorationRuntimeManifest } from '../src/lib/runtime/gafRuntimeManifest';
 
 const manifest = decorationRuntimeManifest;
-if (!manifest) throw new Error('Generated decoration runtime manifest is missing. Run npm run generate:gaf.');
+if (!manifest) throw new Error('Generated decoration runtime manifest is missing. Run bun run generate:gaf.');
 const timelineScale = manifest.timelineScale ?? 1;
 const fullResolve = (timelineId: string) => resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale });
 const cacheResolve = (timelineId: string) => resolveGafFrameOneGeometry(manifest, timelineId, timelineScale);

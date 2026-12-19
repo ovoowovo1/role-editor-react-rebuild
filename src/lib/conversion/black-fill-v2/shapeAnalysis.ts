@@ -1,5 +1,5 @@
-import type { BlackAreaFillDraft } from '../../../types/blackAreaFill';
-import { validateDumpInsideTarget } from '../blackAreaFillGeometry';
+import { getDumpDrafts, type BlackAreaFillDraft } from '../../../types/blackAreaFill';
+import { validateDumpsInsideTarget } from '../blackAreaFillGeometry';
 import { buildEdgeBboxes, distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type Vec2 } from '../pinOutlineGeometry';
 import type { Grid, Shape } from './types';
 
@@ -12,15 +12,24 @@ function bounds(poly: readonly Vec2[]) {
   return { left, top, right, bottom, extent: Math.max(right - left, bottom - top) };
 }
 
+function isMultiPoly(input: readonly Vec2[] | readonly (readonly Vec2[])[]): input is readonly (readonly Vec2[])[] {
+  return input.length > 0 && Array.isArray(input[0]);
+}
+
 // Scanline rasterization, snapped to world coordinates rather than the bounding box.
-export function makeGrid(polygon: readonly Vec2[], dump: readonly Vec2[], step: number): Grid {
+export function makeGrid(
+  polygon: readonly Vec2[],
+  dump: readonly Vec2[] | readonly (readonly Vec2[])[],
+  step: number
+): Grid {
+  const dumpPolys: readonly (readonly Vec2[])[] = isMultiPoly(dump) ? dump : (dump.length ? [dump] : []);
   const b = bounds(polygon);
   const x = (Math.floor(b.left / step) - 2) * step;
   const y = (Math.floor(b.top / step) - 2) * step;
   const width = Math.ceil((b.right - x) / step) + 2;
   const height = Math.ceil((b.bottom - y) / step) + 2;
   const zone = new Uint8Array(width * height);
-  for (const poly of [polygon, dump]) {
+  const fillPoly = (poly: readonly Vec2[], value: 1 | 2) => {
     for (let row = 0; row < height; row++) {
       const wy = y + (row + 0.5) * step;
       const cuts: number[] = [];
@@ -30,10 +39,14 @@ export function makeGrid(polygon: readonly Vec2[], dump: readonly Vec2[], step: 
       }
       cuts.sort((a,b) => a - b);
       for (let i = 1; i < cuts.length; i += 2) {
-        zone.fill(poly === polygon ? 1 : 2, row * width + Math.ceil((cuts[i-1] - x) / step - 0.5),
+        zone.fill(value, row * width + Math.ceil((cuts[i-1] - x) / step - 0.5),
           row * width + Math.ceil((cuts[i] - x) / step - 0.5));
       }
     }
+  };
+  fillPoly(polygon, 1);
+  for (const poly of dumpPolys) {
+    if (poly.length >= 3) fillPoly(poly, 2);
   }
   return { x, y, width, height, zone, step, total: zone.reduce((n,z) => n + Number(z === 1), 0) };
 }
@@ -65,15 +78,48 @@ function pole(poly: readonly Vec2[]) {
   return { focus, radius };
 }
 
+export function nearestPocket<T extends Pick<Shape, 'focus' | 'foci'>>(p: Vec2, shape: T) {
+  const foci = shape.foci;
+  if (!foci?.length) return shape;
+  let best = foci[0];
+  let bestDistSq = (p.x - best.focus.x) ** 2 + (p.y - best.focus.y) ** 2;
+  for (let i = 1; i < foci.length; i++) {
+    const f = foci[i].focus;
+    const dSq = (p.x - f.x) ** 2 + (p.y - f.y) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = foci[i];
+    }
+  }
+  return best;
+}
+
+export function nearestFocus(p: Vec2, shape: Pick<Shape, 'focus' | 'foci'>): Vec2 {
+  return nearestPocket(p, shape).focus;
+}
+
 export function analyzeShape(draft: BlackAreaFillDraft, range: number): Shape | null {
-  const check = validateDumpInsideTarget(draft.target, draft.dump, 0.5);
+  const dumpDrafts = getDumpDrafts(draft);
+  const check = validateDumpsInsideTarget(draft.target, dumpDrafts, 0.5);
   const target = samplePinOutlineBoundary(draft.target, 0.5);
-  const pocket = samplePinOutlineBoundary(draft.dump, 0.5);
-  if (!check.isContained || target.hasSelfIntersection || pocket.hasSelfIntersection) return null;
-  const polygon = target.polygon, dump = pocket.polygon;
+  if (!check.isContained || target.hasSelfIntersection) return null;
+  const dumpPolys: Vec2[][] = [];
+  for (const d of dumpDrafts) {
+    if (d.pins.length === 0) continue;
+    const pocket = samplePinOutlineBoundary(d, 0.5);
+    if (pocket.hasSelfIntersection || !(pocket.signedArea > 0)) return null;
+    dumpPolys.push(pocket.polygon);
+  }
+  if (dumpPolys.length === 0) return null;
+  const polygon = target.polygon;
   const { extent } = bounds(polygon);
-  if (!(extent > 0 && Number.isFinite(extent)) || !(pocket.signedArea > 0)) return null;
-  const grid = makeGrid(polygon, dump, extent / 112);
+  if (!(extent > 0 && Number.isFinite(extent))) return null;
+  const ranked = dumpPolys
+    .map((poly) => ({ poly, ...pole(poly) }))
+    .sort((a, b) => b.radius - a.radius);
+  const dump = ranked[0].poly;
+  const foci = ranked.map((r) => ({ focus: r.focus, radius: r.radius }));
+  const grid = makeGrid(polygon, dumpPolys, extent / 112);
   if (!grid.total) return null;
   const distance = new Float32Array(grid.zone.length);
   for (let i = 0; i < distance.length; i++) if (grid.zone[i]) {
@@ -93,7 +139,20 @@ export function analyzeShape(draft: BlackAreaFillDraft, range: number): Shape | 
     }
     next -= len;
   }
-  return { polygon, edges: buildEdgeBboxes(polygon), dump, ...pole(dump), outline, grid, distance, extent, range };
+  return {
+    polygon,
+    edges: buildEdgeBboxes(polygon),
+    dump,
+    dumps: dumpPolys,
+    foci,
+    focus: ranked[0].focus,
+    radius: ranked[0].radius,
+    outline,
+    grid,
+    distance,
+    extent,
+    range
+  };
 }
 
 export function cell(g: Grid, i: number): Vec2 {

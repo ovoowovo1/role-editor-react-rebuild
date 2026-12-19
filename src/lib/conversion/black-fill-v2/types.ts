@@ -5,6 +5,8 @@ import type { DecodedAtlasRgba } from '../decorationRaster';
 
 export type Phase = 'analyze' | 'layout' | 'occlude' | 'verify' | 'optimize' | 'contour' | 'patch' | 'compact';
 export interface BlackFillV2Options {
+  /** Third white fill only. Reject strong cyan outside the user pocket. */
+  concentrateCyan?: boolean;
   blackThreshold: number;
   targetCoverage: number;
   preferredLayerCount: number;
@@ -15,6 +17,7 @@ export interface BlackFillV2Options {
   passes?: number;
 }
 export interface BlackFillV2Result {
+  white?: boolean;
   decorations: DecorationLayer[];
   /** Verified size before lossless edits to this particular layout. */
   originalLayerCount: number;
@@ -42,6 +45,7 @@ export interface BlackFillV2Progress {
   diagnostic?: { width: number; height: number; cells: Uint8Array };
 }
 export interface FillRequest {
+  whiteCamp?: 'third' | 'royal';
   /** Research opt-in only. Normal editor requests keep the V5.5 path. */
   experimentalV56?: boolean;
   experimentalV57?: boolean;
@@ -101,6 +105,10 @@ export interface Shape {
   polygon: readonly Vec2[];
   edges: EdgeBbox[];
   dump: readonly Vec2[];
+  /** All closed dump polygons (union rasterized as zone 2). */
+  dumps?: readonly (readonly Vec2[])[];
+  /** Pole of inaccessibility for each dump polygon, sorted by descending radius. */
+  foci?: readonly { focus: Vec2; radius: number }[];
   focus: Vec2;
   radius: number;
   outline: { point: Vec2; angle: number; bend: number }[];

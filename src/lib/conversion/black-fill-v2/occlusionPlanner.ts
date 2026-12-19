@@ -1,4 +1,5 @@
-import { contained, footprint, place } from './compositor';
+import { contained, footprint, place, toWorld } from './compositor';
+import { nearestFocus, nearestPocket } from './shapeAnalysis';
 import { getBlackFillWasmSync } from './wasmKernel';
 import type { Grid, Pose, Shape } from './types';
 
@@ -7,11 +8,12 @@ import type { Grid, Pose, Shape } from './types';
 export function contract(base: Pose, shape: Shape, ratio = base.m.ratio): Pose[] {
   const stack=[base], m=base.m;
   if(!m.colorArea || ratio>=1) return stack;
+  const { focus, radius } = nearestPocket(toWorld(base, m.core), shape);
   for(let i=1;i<=48;i++) {
     const prev=stack[stack.length-1];
-    if(Math.abs(prev.sx*prev.sy)*m.colorArea < shape.radius**2*0.65) break;
+    if(Math.abs(prev.sx*prev.sy)*m.colorArea < radius**2*0.65) break;
     const s=ratio**i;
-    const next=place(m,shape.focus,base.sx*s,base.sy*s,base.deg*Math.PI/180,m.pivot);
+    const next=place(m,focus,base.sx*s,base.sy*s,base.deg*Math.PI/180,m.pivot);
     if(!contained(next,shape) || (prev.sx===next.sx && prev.sy===next.sy))break;
     stack.push(next);
   }
@@ -50,8 +52,11 @@ export function stamp(pose: Pose, shape: Shape, threshold:number):Stamp {
     const hi=Math.max(c[0],c[1],c[2]);
     if(c[3]>=38 && (hi>threshold+3 || hi-Math.min(c[0],c[1],c[2])>11)) {
       tint[i>>>5]|=1<<(i&31);
-      const dx=grid.x+(i%grid.width+0.5)*grid.step-shape.focus.x;
-      const dy=grid.y+(Math.floor(i/grid.width)+0.5)*grid.step-shape.focus.y;
+      const px=grid.x+(i%grid.width+0.5)*grid.step;
+      const py=grid.y+(Math.floor(i/grid.width)+0.5)*grid.step;
+      const focus=nearestFocus({x:px,y:py},shape);
+      const dx=px-focus.x;
+      const dy=py-focus.y;
       dist+=dx*dx+dy*dy;colors++;
     }
   });

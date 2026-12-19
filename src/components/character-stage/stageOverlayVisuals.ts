@@ -197,7 +197,10 @@ export function drawPinOutlineOverlay(
   graphic.clear();
   const pins = state.draft.pins;
   const secondary = state.secondaryOverlay;
-  const hasSecondary = Boolean(secondary && secondary.draft.pins.length > 0);
+  const secondaryList = secondary
+    ? [secondary, ...(secondary.extraOverlays ?? [])].filter((item) => item.draft.pins.length > 0)
+    : [];
+  const hasSecondary = secondaryList.length > 0;
   const interactive = state.mode !== 'off';
   if (!interactive && pins.length === 0 && !hasSecondary) {
     overlay.visible = false;
@@ -221,8 +224,8 @@ export function drawPinOutlineOverlay(
   const hovered = state.hoveredTarget;
   const sampled = pins.length > 0 ? samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale)) : null;
 
-  // Draw active polygon interior tint FIRST when editing outer blackTarget so an inner orange dump zone renders cleanly on top.
-  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondary?.theme === 'blackDump';
+  // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
+  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some((item) => item.theme === 'blackDump');
   if (drawActiveFillFirst && sampled && sampled.isClosed && sampled.polygon.length >= 3) {
     graphic.beginFill(colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
     graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
@@ -233,10 +236,10 @@ export function drawPinOutlineOverlay(
     graphic.endFill();
   }
 
-  // Draw inactive secondary zone.
-  if (secondary && secondary.draft.pins.length > 0) {
-    const secColors = pinThemeColors(secondary.theme);
-    const secSampled = samplePinOutlineBoundary(secondary.draft, Math.max(0.5, 1.0 * invScale));
+  // Draw inactive secondary zones (outer target and/or other dump zones).
+  for (const sec of secondaryList) {
+    const secColors = pinThemeColors(sec.theme);
+    const secSampled = samplePinOutlineBoundary(sec.draft, Math.max(0.5, 1.0 * invScale));
     if (secSampled.isClosed && secSampled.polygon.length >= 3) {
       graphic.beginFill(secColors.fill, secColors.secondaryFillAlpha);
       graphic.moveTo(secSampled.polygon[0].x, secSampled.polygon[0].y);
@@ -248,7 +251,7 @@ export function drawPinOutlineOverlay(
     }
     for (const edge of secSampled.edges) {
       if (edge.points.length < 2) continue;
-      const isOutOfBounds = Boolean(secondary.outOfBoundsEdgePinIds?.has(edge.pinId));
+      const isOutOfBounds = Boolean(sec.outOfBoundsEdgePinIds?.has(edge.pinId));
       graphic.lineStyle({
         width: isOutOfBounds ? selectedStrokeW : strokeW,
         color: isOutOfBounds ? 0xf87171 : secColors.edge,
@@ -259,8 +262,8 @@ export function drawPinOutlineOverlay(
         graphic.lineTo(edge.points[i].x, edge.points[i].y);
       }
     }
-    for (const pin of secondary.draft.pins) {
-      const isOutOfBounds = Boolean(secondary.outOfBoundsPinIds?.has(pin.id));
+    for (const pin of sec.draft.pins) {
+      const isOutOfBounds = Boolean(sec.outOfBoundsPinIds?.has(pin.id));
       graphic.lineStyle({ width: Math.max(0.18, 1.0 * invScale), color: 0x0f172a, alpha: isOutOfBounds ? 0.95 : 0.65 });
       graphic.beginFill(isOutOfBounds ? 0xf87171 : secColors.pin, isOutOfBounds ? 0.95 : 0.6);
       graphic.drawCircle(pin.x, pin.y, pinRadius * (isOutOfBounds ? 0.9 : 0.72));

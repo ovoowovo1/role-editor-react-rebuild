@@ -6,10 +6,10 @@ This Worker exposes color block presets from Neon Postgres.
 
 1. Put the Neon URL in a local shell variable, not in source:
    `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require`
-2. Run `npm run db:migrate:color-blocks`.
-3. Run `npm run db:seed:color-blocks`.
-4. Run `npm run worker:dev`.
-5. Run `npm run dev`; Vite proxies `/api/color-block-presets` to the local Worker.
+2. Run `bun run db:migrate:color-blocks`.
+3. Run `bun run db:seed:color-blocks`.
+4. Run `bun run worker:dev`.
+5. Run `bun run dev`; Vite proxies `/api/color-block-presets` to the local Worker.
 
 ## Cloudflare setup
 

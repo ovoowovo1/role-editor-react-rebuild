@@ -74,16 +74,16 @@ Role 匯入的 Web Worker 流程：
 
 ## 開始使用
 
-安裝依賴：
+請先安裝 Node.js 22.x 和 Bun 1.5.0，確認兩者都在 PATH 中，再安裝依賴。
 
 ```bash
-npm install
+bun install --frozen-lockfile
 ```
 
 啟動本機開發伺服器：
 
 ```bash
-npm run dev
+bun run dev
 ```
 
 預設網址：
@@ -95,40 +95,40 @@ http://localhost:5173
 建立 production build 並預覽：
 
 ```bash
-npm run build
-npm run preview
+bun run build
+bun run preview
 ```
 
 ## 可用指令
 
 ```bash
-npm run dev                     # 產生 GAF manifest 並啟動 Vite
-npm run build                   # 產生 GAF manifest、執行 TypeScript 檢查並建立 production build
-npm run preview                 # 預覽 production build
-npm run test                    # 以 watch mode 執行 Vitest
-npm run test:run                # 執行一次 Vitest
-npm run test:coverage           # 執行 Vitest 並產生 coverage
-npm run check:bundle            # 檢查 bundle 邊界
-npm run build:wasm              # 建立 auto-create 與 black-fill 的 Rust WASM（需 Rust 與 wasm32 target）
-npm run check                   # 執行單元測試、前端 build、Worker 與 renderer 檢查
-npm run test:e2e                # 執行 Playwright e2e 測試
-npm run test:e2e:headed         # 以 headed mode 執行 Playwright e2e 測試
-npm run generate:gaf            # 產生 GAF metadata 與 runtime manifests
-npm run renderer:dev            # 啟動 renderer 開發伺服器
-npm run renderer:build          # 建立 renderer server
-npm run renderer:start          # 建立 frontend 與 renderer 後啟動 renderer server
-npm run typecheck:worker        # 檢查 Cloudflare Worker TypeScript
-npm run worker:dev              # 使用 Wrangler 啟動本機 Worker
-npm run worker:deploy           # 部署 Worker
-npm run worker:deploy:frontend  # 使用 frontend Wrangler 設定部署 app shell
-npm run db:generate             # 產生 Drizzle migration
-npm run db:push                 # 推送 Drizzle schema
-npm run db:seed:color-blocks    # 寫入 color block preset seed data
-npm run db:migrate:color-blocks # 遷移 color block presets
-npm run bench:collab            # 協作效能 benchmark
-npm run bench:collab:latency    # 協作延遲 benchmark
-npm run bench:auto-create       # 自動拼貼 benchmark
-npm run bench:editor-history    # editor history benchmark
+bun run dev                     # 產生 GAF manifest 並啟動 Vite
+bun run build                   # 產生 GAF manifest、執行 TypeScript 檢查並建立 production build
+bun run preview                 # 預覽 production build
+bun run test                    # 以 watch mode 執行 Vitest
+bun run test:run                # 執行一次 Vitest
+bun run test:coverage           # 執行 Vitest 並產生 coverage
+bun run check:bundle            # 檢查 bundle 邊界
+bun run build:wasm              # 建立 auto-create 與 black-fill 的 Rust WASM（需 Rust 與 wasm32 target）
+bun run check                   # 執行單元測試、前端 build、Worker 與 renderer 檢查
+bun run test:e2e                # 執行 Playwright e2e 測試
+bun run test:e2e:headed         # 以 headed mode 執行 Playwright e2e 測試
+bun run generate:gaf            # 產生 GAF metadata 與 runtime manifests
+bun run renderer:dev            # 啟動 renderer 開發伺服器
+bun run renderer:build          # 建立 renderer server
+bun run renderer:start          # 建立 frontend 與 renderer 後啟動 renderer server
+bun run typecheck:worker        # 檢查 Cloudflare Worker TypeScript
+bun run worker:dev              # 使用 Wrangler 啟動本機 Worker
+bun run worker:deploy           # 部署 Worker
+bun run worker:deploy:frontend  # 使用 frontend Wrangler 設定部署 app shell
+bun run db:generate             # 產生 Drizzle migration
+bun run db:push                 # 推送 Drizzle schema
+bun run db:seed:color-blocks    # 寫入 color block preset seed data
+bun run db:migrate:color-blocks # 遷移 color block presets
+bun run bench:collab            # 協作效能 benchmark
+bun run bench:collab:latency    # 協作延遲 benchmark
+bun run bench:auto-create       # 自動拼貼 benchmark
+bun run bench:editor-history    # editor history benchmark
 ```
 
 ## 專案結構
@@ -191,7 +191,7 @@ twactor.png
 如果更新 GAF 檔案，請重新產生 manifest：
 
 ```bash
-npm run generate:gaf
+bun run generate:gaf
 ```
 
 產生結果會分成啟動時使用的輕量 metadata，以及 Pixi 預覽延後載入的 runtime：
@@ -204,7 +204,7 @@ src/generated/gafWeaponRuntimeManifest.json
 
 Pixi 預覽的 runtime 以共享矩陣表和緊湊格式儲存 animation frames，只在實際顯示時解碼該幀；圖片轉換 worker 使用獨立的 decoration manifest，格式不變。 武器 runtime 是獨立的 JSON，只有選到需要武器圖集的動畫時才會與圖集一併載入。
 
-`npm run dev` 與 `npm run build` 會透過 npm lifecycle script 自動執行 manifest generation。
+`bun run dev` 與 `bun run build` 會透過 Bun 的 predev／prebuild 腳本自動產生 manifest。
 
 ## 匯入與匯出
 
@@ -217,16 +217,16 @@ Pixi 預覽的 runtime 以共享矩陣表和緊湊格式儲存 animation frames�
 前端 app shell 可透過 Cloudflare Workers 與 frontend Wrangler config 部署：
 
 ```bash
-npm run worker:deploy:frontend
+bun run worker:deploy:frontend
 ```
 
 Worker 也負責 color block preset 相關資料流程：
 
 ```bash
-npm run db:generate
-npm run db:push
-npm run db:seed:color-blocks
-npm run db:migrate:color-blocks
+bun run db:generate
+bun run db:push
+bun run db:seed:color-blocks
+bun run db:migrate:color-blocks
 ```
 
 ## 測試
@@ -234,33 +234,33 @@ npm run db:migrate:color-blocks
 執行單元測試：
 
 ```bash
-npm run test:run
+bun run test:run
 ```
 
 執行 production build 檢查：
 
 ```bash
-npm run build
+bun run build
 ```
 
 產生 coverage 報告：
 
 ```bash
-npm run test:coverage
+bun run test:coverage
 ```
 
 執行 e2e 測試（涵蓋匯入匯出、圖層、transform、自動拼貼、協作、武器圖集等流程）：
 
 ```bash
-npm run test:e2e
+bun run test:e2e
 ```
 
 日常開發可用 Nx 比較 Git 改動，包含未追蹤的新檔。
 
 ```bash
-npm run test:e2e:affected                      # 預設比較 origin/main
-npm run test:e2e:affected -- --explain         # 只列出組別及原因
-npm run test:e2e:affected -- --base=HEAD       # 只檢查本機未提交的改動
+bun run test:e2e:affected                   # 預設比較 origin/main
+bun run test:e2e:affected --explain         # 只列出組別及原因
+bun run test:e2e:affected --base=HEAD       # 只檢查本機未提交的改動
 ```
 
 PR 以目標分支 SHA 揀選組別。推送至 main 或無法解析比較基準時跑完整套件。

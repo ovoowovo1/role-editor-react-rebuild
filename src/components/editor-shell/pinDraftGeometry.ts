@@ -1,4 +1,4 @@
-import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { getDumpDrafts, type BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 
 export function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean {
@@ -28,7 +28,14 @@ export function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean
 }
 
 export function sameBlackAreaFillGeometry(a: BlackAreaFillDraft, b: BlackAreaFillDraft): boolean {
-  return samePinGeometry(a.target, b.target) && samePinGeometry(a.dump, b.dump);
+  if (!samePinGeometry(a.target, b.target)) return false;
+  const dumpsA = getDumpDrafts(a);
+  const dumpsB = getDumpDrafts(b);
+  if (dumpsA.length !== dumpsB.length) return false;
+  for (let i = 0; i < dumpsA.length; i += 1) {
+    if (!samePinGeometry(dumpsA[i], dumpsB[i])) return false;
+  }
+  return true;
 }
 
 export function removeSelectedPinFromDraft(draft: PinOutlineDraft): PinOutlineDraft | null {

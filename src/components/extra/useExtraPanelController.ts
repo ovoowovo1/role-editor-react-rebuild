@@ -48,6 +48,9 @@ export interface ExtraPanelProps {
   onBlackAreaFillActiveZoneChange?(zone: BlackAreaFillZone): void;
   onBlackAreaFillDeleteSelected?(): void;
   onBlackAreaFillClearZone?(zone: BlackAreaFillZone): void;
+  onBlackAreaFillAddDumpZone?(): void;
+  onBlackAreaFillSelectDumpZone?(index: number): void;
+  onBlackAreaFillRemoveDumpZone?(index: number): void;
   onBlackAreaFillClearAll?(): void;
   onBlackAreaFillLastGroupIdChange?(groupId: string | null): void;
   onBlackAreaFillPreviewChange?(preview: BlackAreaFillStagePreview | null): void;

@@ -1,6 +1,6 @@
 /**
  * Atlas URLs come from `assetManifest` inside `src/generated/gafManifest.json`.
- * Regenerate via `npm run generate:gaf` (parses `public/assets/gaf/*.gaf` when present).
+ * Regenerate via `bun run generate:gaf` (parses `public/assets/gaf/*.gaf` when present).
  */
 
 import type { GafAtlasFrame as GafAtlasFrameType } from '../types/role';

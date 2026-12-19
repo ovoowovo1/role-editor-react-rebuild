@@ -1,3 +1,4 @@
+import { normalizeCampCode } from '../../mock/options';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -5,6 +6,9 @@ import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { t } from '../../i18n';
 import {
   DEFAULT_BLACK_AREA_FILL_OPTIONS,
+  getActiveDumpIndex,
+  getDumpDrafts,
+  withDumpDrafts,
   type BlackAreaFillDraft,
   type BlackAreaFillStagePreview,
   type BlackAreaFillZone
@@ -16,7 +20,7 @@ import type {
 } from '../../types/pinOutline';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
-import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
+import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
 import { startBlackFillV2, type FillSession } from '../../lib/conversion/blackAreaFillWorkerClient';
 import { clamp } from '../../lib/math';
@@ -41,6 +45,9 @@ export interface BlackAreaFillPanelProps {
   onActiveZoneChange(zone: BlackAreaFillZone): void;
   onDeleteSelectedPin(): void;
   onClearZone(zone: BlackAreaFillZone): void;
+  onAddDumpZone?(): void;
+  onSelectDumpZone?(index: number): void;
+  onRemoveDumpZone?(index: number): void;
   onClearAll(): void;
   onLastGroupIdChange(groupId: string | null): void;
   onPreviewChange?(preview: BlackAreaFillStagePreview | null): void;
@@ -58,18 +65,26 @@ export function BlackAreaFillPanel({
   insertDraftSettings,
   mode,
   draft,
-  lastGroupId,
+  lastGroupId: blackGroupId,
   onModeChange,
   onDraftChange,
   onActiveZoneChange,
   onDeleteSelectedPin,
   onClearZone,
+  onAddDumpZone,
+  onSelectDumpZone,
+  onRemoveDumpZone,
   onClearAll,
   onLastGroupIdChange,
   onPreviewChange,
   onReplaceGroupBatch,
   onStatus
 }: BlackAreaFillPanelProps) {
+  const camp = normalizeCampCode(role.camp);
+  const [useWhite, setUseWhite] = useState(false);
+  const whiteCamp = useWhite && (camp === 'third' || camp === 'royal') ? camp : undefined;
+  const [whiteGroupId, setWhiteGroupId] = useState<string | null>(null);
+  const lastGroupId = whiteCamp ? whiteGroupId : blackGroupId;
   const idPrefix = useId();
   const [blackThreshold, setBlackThreshold] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.blackThreshold);
   const [targetCoveragePercent, setTargetCoveragePercent] = useState(
@@ -77,6 +92,10 @@ export function BlackAreaFillPanel({
   );
   const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
+  const [concentrateCyan, setConcentrateCyan] = useState(true);
+  const [whiteLimit, setWhiteLimit] = useState('100');
+  const whiteCap = Number(whiteLimit);
+  const validWhiteCap = Number.isSafeInteger(whiteCap) && whiteCap >= 1;
   const [strictLimit, setStrictLimit] = useState(false);
   const [groupName, setGroupName] = useState(() => t('extra.blackAreaFill.defaultGroupName'));
   const [running, setRunning] = useState(false);
@@ -106,28 +125,37 @@ export function BlackAreaFillPanel({
   }, [activeDecorations, lastGroupId, running, syncStagePreview]);
 
   const activeZone = draft.activeZone;
-  const activeDraft: PinOutlineDraft = draft[activeZone];
+  const dumpDrafts = useMemo(() => getDumpDrafts(draft), [draft]);
+  const activeDumpIndex = getActiveDumpIndex(draft);
+  const activeDumpDraft = dumpDrafts[activeDumpIndex];
+  const activeDraft: PinOutlineDraft = activeZone === 'target' ? draft.target : activeDumpDraft;
 
   const containment = useMemo(
-    () => validateDumpInsideTarget(draft.target, draft.dump),
-    [draft.dump, draft.target]
+    () => validateDumpsInsideTarget(draft.target, dumpDrafts),
+    [draft.target, dumpDrafts]
   );
+  const activeDumpResult = containment.dumpResults[activeDumpIndex];
   const dumpHasOutOfBounds = Boolean(
     containment.targetClosed &&
-    draft.dump.pins.length > 0 &&
-    (containment.outOfBoundsPinIds.size > 0 || containment.outOfBoundsEdgePinIds.size > 0)
+    containment.hasOutOfBoundsDump
   );
   const canGenerate = Boolean(
     !running &&
     decoOptions.length > 0 &&
+    (!whiteCamp || validWhiteCap) &&
     containment.isContained
   );
   const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
 
   const patchActiveZoneDraft = (nextZoneDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => {
-    const nextDraft: BlackAreaFillDraft = activeZone === 'target'
-      ? { ...draft, target: nextZoneDraft }
-      : { ...draft, dump: nextZoneDraft };
+    let nextDraft: BlackAreaFillDraft;
+    if (activeZone === 'target') {
+      nextDraft = { ...draft, target: nextZoneDraft };
+    } else {
+      const nextDumps = dumpDrafts.slice();
+      nextDumps[activeDumpIndex] = nextZoneDraft;
+      nextDraft = withDumpDrafts(draft, nextDumps, activeDumpIndex);
+    }
     onDraftChange(nextDraft, options);
   };
 
@@ -142,12 +170,12 @@ export function BlackAreaFillPanel({
 
   const handleCancel = () => {
     finish();
-    onStatus(t('status.blackAreaFillCancelled'));
+    onStatus(t(whiteCamp ? 'extra.whiteFill.cancelled' : 'status.blackAreaFillCancelled'));
   };
 
   const fail = (message: string | null) => {
     finish();
-    const text = message ? t('status.blackAreaFillFailed', { message }) : t('status.blackAreaFillEmpty');
+    const text = message ? t(whiteCamp ? 'extra.whiteFill.failed' : 'status.blackAreaFillFailed', { message }) : t(whiteCamp === 'third' && concentrateCyan ? 'extra.whiteFill.noPocketFit' : whiteCamp ? 'extra.whiteFill.empty' : 'status.blackAreaFillEmpty');
     setError(text);
     onStatus(text);
   };
@@ -160,11 +188,14 @@ export function BlackAreaFillPanel({
       const { count, groupId } = onReplaceGroupBatch(
         replaceExistingRef.current ? lastGroupId : null,
         result.decorations,
-        groupName.trim() || t('extra.blackAreaFill.defaultGroupName')
+        groupName.trim() || t(whiteCamp ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName')
       );
-      if (groupId) onLastGroupIdChange(groupId);
+      if (groupId) {
+        if (whiteCamp) setWhiteGroupId(groupId);
+        else onLastGroupIdChange(groupId);
+      }
       setLastResult(result);
-      onStatus(t('status.blackAreaFillGenerated', { count, coverage: Math.floor(result.coveredRatio * 1000) / 10 }));
+      onStatus(t(whiteCamp ? 'extra.whiteFill.generated' : 'status.blackAreaFillGenerated', { count, coverage: Math.floor(result.coveredRatio * 1000) / 10 }));
     } catch (err) {
       fail(String(err));
     }
@@ -182,10 +213,12 @@ export function BlackAreaFillPanel({
       const atlas = await loadDecorationsAtlasRgba();
       if (id !== generation.current) return;
       session.current = startBlackFillV2({
-        draft, parts: decoOptions, atlas,
+        draft, whiteCamp, parts: decoOptions, atlas,
         underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
         options: { blackThreshold, targetCoverage: targetCoveragePercent / 100, preferredLayerCount,
-          maxLayerCount: strictLimit && targetCoveragePercent !== 100 ? preferredLayerCount : undefined,
+          concentrateCyan: whiteCamp === 'third' && concentrateCyan,
+          maxLayerCount: whiteCamp ? whiteCap
+            : strictLimit && targetCoveragePercent !== 100 ? preferredLayerCount : undefined,
           positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE }
       }, update => {
         if (id === generation.current) setProgress(update);
@@ -204,6 +237,24 @@ export function BlackAreaFillPanel({
   return (
     <div className="pin-outline-panel" data-testid="black-area-fill-panel">
       <div className="extra-section extra-section-first pin-outline-compact-block">
+        {(camp === 'third' || camp === 'royal') && (
+          <div className="extra-segmented">
+            {[false, true].map(value => (
+              <button key={String(value)} type="button" disabled={running}
+                className={useWhite === value ? 'selected' : ''}
+                aria-pressed={useWhite === value}
+                onClick={() => {
+                  if (useWhite === value) return;
+                  setUseWhite(value);
+                  setLastResult(null);
+                  setError(null);
+                  setGroupName(t(value ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName'));
+                }}>
+                {t(value ? 'extra.whiteFill.white' : 'extra.whiteFill.black')}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="pin-outline-row">
           <strong>{t('extra.blackAreaFill.zoneTitle')}</strong>
         </div>
@@ -217,7 +268,7 @@ export function BlackAreaFillPanel({
             onClick={() => onActiveZoneChange('target')}
           >
             <span aria-hidden="true" className="black-fill-zone-dot target" />
-            {t('extra.blackAreaFill.zone.target')} ({draft.target.pins.length})
+            {t(whiteCamp ? 'extra.whiteFill.zone.target' : 'extra.blackAreaFill.zone.target')} ({draft.target.pins.length})
           </button>
           <button
             type="button"
@@ -228,21 +279,109 @@ export function BlackAreaFillPanel({
             onClick={() => onActiveZoneChange('dump')}
           >
             <span aria-hidden="true" className="black-fill-zone-dot dump" />
-            {t('extra.blackAreaFill.zone.dump')} ({draft.dump.pins.length})
+            {t(whiteCamp ? 'extra.whiteFill.zone.dump' : 'extra.blackAreaFill.zone.dump')} ({activeDumpDraft.pins.length})
           </button>
+        </div>
+        <div className="black-fill-dump-list" data-testid="black-fill-dump-list">
+          <div className="pin-outline-row">
+            <strong>{t(whiteCamp ? 'extra.whiteFill.dumpListTitle' : 'extra.blackAreaFill.dumpListTitle')}</strong>
+            <button
+              type="button"
+              className="primary-button subtle"
+              data-testid="black-fill-dump-add"
+              disabled={running}
+              onClick={() => {
+                if (onAddDumpZone) {
+                  onAddDumpZone();
+                } else {
+                  const nextDumps = [...dumpDrafts, { pins: [], edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null }];
+                  onDraftChange(withDumpDrafts({ ...draft, activeZone: 'dump' }, nextDumps, nextDumps.length - 1));
+                }
+              }}
+            >
+              {t(whiteCamp ? 'extra.whiteFill.addDump' : 'extra.blackAreaFill.addDump')}
+            </button>
+          </div>
+          <div className="black-fill-dump-items" role="list">
+            {dumpDrafts.map((item, idx) => {
+              const isSelected = activeZone === 'dump' && idx === activeDumpIndex;
+              const res = containment.dumpResults[idx];
+              const hasErr = Boolean(
+                item.pins.length > 0 && (
+                  !res?.dumpClosed ||
+                  (res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0) ||
+                  Object.keys(res.dumpEdgeErrors).length > 0
+                )
+              );
+              return (
+                <div key={idx} className="pin-outline-row" role="listitem" style={{ gap: '4px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    className={`primary-button subtle${isSelected ? ' selected' : ''}`}
+                    data-testid={`black-fill-dump-item-${idx}`}
+                    aria-pressed={isSelected}
+                    disabled={running}
+                    style={{
+                      flex: 1,
+                      justifyContent: 'space-between',
+                      borderColor: hasErr ? '#f87171' : isSelected ? '#fb923c' : undefined
+                    }}
+                    onClick={() => {
+                      if (onSelectDumpZone) {
+                        onSelectDumpZone(idx);
+                      } else {
+                        onDraftChange(withDumpDrafts({ ...draft, activeZone: 'dump' }, dumpDrafts, idx));
+                      }
+                    }}
+                  >
+                    <span>
+                      <span aria-hidden="true" className="black-fill-zone-dot dump" style={{ marginRight: '6px' }} />
+                      {t('extra.blackAreaFill.dumpItem', { index: idx + 1 })}
+                    </span>
+                    <span>({item.pins.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-button subtle"
+                    data-testid={`black-fill-dump-remove-${idx}`}
+                    aria-label={t('extra.blackAreaFill.removeDump')}
+                    disabled={running || (dumpDrafts.length <= 1 && item.pins.length === 0)}
+                    onClick={() => {
+                      if (onRemoveDumpZone) {
+                        onRemoveDumpZone(idx);
+                      } else if (dumpDrafts.length > 1) {
+                        const nextDumps = dumpDrafts.filter((_, i) => i !== idx);
+                        const nextIdx = idx < activeDumpIndex ? activeDumpIndex - 1 : Math.min(activeDumpIndex, nextDumps.length - 1);
+                        onDraftChange(withDumpDrafts(draft, nextDumps, nextIdx));
+                      } else {
+                        onClearZone('dump');
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
         <details className="pin-outline-disclosure">
           <summary>{t('extra.pinOutline.helpSummary')}</summary>
-          <p className="pin-outline-hint">{t('extra.blackAreaFill.zoneHint')}</p>
+          <p className="pin-outline-hint">{t(whiteCamp ? 'extra.whiteFill.zoneHint' : 'extra.blackAreaFill.zoneHint')}</p>
         </details>
         {activeZone === 'dump' && !containment.targetClosed ? (
           <p className="extra-message error" data-testid="black-fill-need-target-first">
-            {t('extra.blackAreaFill.needTargetFirst')}
+            {t(whiteCamp ? 'extra.whiteFill.needTargetFirst' : 'extra.blackAreaFill.needTargetFirst')}
           </p>
         ) : null}
         {dumpHasOutOfBounds ? (
           <p className="extra-message error" data-testid="black-fill-out-of-bounds">
-            {t('extra.blackAreaFill.warning.dumpOutsideTarget')}
+            {t(whiteCamp ? 'extra.whiteFill.outside' : 'extra.blackAreaFill.warning.dumpOutsideTarget')}
+          </p>
+        ) : null}
+        {containment.hasUnclosedNonEmptyDump ? (
+          <p className="extra-message error" data-testid="black-fill-dump-unclosed">
+            {t('extra.blackAreaFill.warning.dumpUnclosed')}
           </p>
         ) : null}
       </div>
@@ -279,7 +418,7 @@ export function BlackAreaFillPanel({
           <button
             type="button"
             className="primary-button subtle"
-            disabled={running || (draft.target.pins.length === 0 && draft.dump.pins.length === 0)}
+            disabled={running || (draft.target.pins.length === 0 && dumpDrafts.every((d) => d.pins.length === 0))}
             onClick={onClearAll}
           >
             {t('extra.blackAreaFill.clearAll')}
@@ -289,7 +428,7 @@ export function BlackAreaFillPanel({
 
       <PinEdgeEditorSection
         draft={activeDraft}
-        edgeErrors={activeZone === 'target' ? containment.targetEdgeErrors : containment.dumpEdgeErrors}
+        edgeErrors={activeZone === 'target' ? containment.targetEdgeErrors : (activeDumpResult?.dumpEdgeErrors ?? {})}
         edgeSelectTestId="black-fill-edge-select"
         disabled={running}
         onDraftChange={patchActiveZoneDraft}
@@ -297,18 +436,18 @@ export function BlackAreaFillPanel({
 
       <div className="extra-section pin-outline-compact-block">
         <div className="pin-outline-row">
-          <strong>{t('extra.blackAreaFill.settingsTitle')}</strong>
+          <strong>{t(whiteCamp ? 'extra.whiteFill.settingsTitle' : 'extra.blackAreaFill.settingsTitle')}</strong>
         </div>
 
         <div className="pin-outline-slider">
           <div className="pin-outline-row">
-            <label htmlFor={`${idPrefix}-threshold`}>{t('extra.blackAreaFill.blackThreshold')}</label>
+            <label htmlFor={`${idPrefix}-threshold`}>{t(whiteCamp ? 'extra.whiteFill.blackThreshold' : 'extra.blackAreaFill.blackThreshold')}</label>
             <strong className="black-fill-threshold-value">
               {blackThreshold}
               <span
                 aria-hidden="true"
                 className="black-fill-threshold-swatch"
-                style={{ backgroundColor: `rgb(${blackThreshold}, ${blackThreshold}, ${blackThreshold})` }}
+                style={{ backgroundColor: whiteCamp ? `rgb(${255-blackThreshold}, ${255-blackThreshold}, ${255-blackThreshold})` : `rgb(${blackThreshold}, ${blackThreshold}, ${blackThreshold})` }}
               />
             </strong>
           </div>
@@ -342,33 +481,53 @@ export function BlackAreaFillPanel({
           />
         </div>
 
-        <div className="pin-outline-slider">
-          <div className="pin-outline-row">
-            <label htmlFor={`${idPrefix}-preferred-layers`}>{t('extra.blackAreaFill.preferredLayerCount')}</label>
-            <strong>{preferredLayerCount}</strong>
+        {whiteCamp ? (
+          <div className="pin-outline-slider">
+            <div className="pin-outline-row">
+              <label htmlFor={`${idPrefix}-white-cap`}>{t('extra.whiteFill.cap')}</label>
+              <input id={`${idPrefix}-white-cap`} type="number" min={1} step={1}
+                data-testid="white-fill-limit" disabled={running} value={whiteLimit}
+                aria-invalid={!validWhiteCap} style={{width:'7em'}}
+                onChange={event => setWhiteLimit(event.target.value)} />
+            </div>
+            {whiteCamp === 'third' && (
+              <label className="black-fill-checkbox">
+                <input type="checkbox" checked={concentrateCyan} disabled={running}
+                  onChange={event => setConcentrateCyan(event.target.checked)} />
+                <span>{t('extra.whiteFill.concentrateCyan')}</span>
+              </label>
+            )}
+            <p className="pin-outline-hint">{t(validWhiteCap ? 'extra.whiteFill.hint' : 'extra.whiteFill.invalidCap')}</p>
           </div>
-          <input
-            id={`${idPrefix}-preferred-layers`}
-            type="range"
-            data-testid="black-fill-preferred-layers"
-            min={10}
-            max={120}
-            step={5}
-            disabled={running || targetCoveragePercent === 100}
-            value={preferredLayerCount}
-            onChange={(event) => setPreferredLayerCount(Number(event.target.value))}
-          />
-          <p className="pin-outline-hint">
-            {targetCoveragePercent === 100
-              ? t('extra.blackAreaFill.exactHint')
-              : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}
-          </p>
-        </div>
+        ) : (
+          <div className="pin-outline-slider">
+            <div className="pin-outline-row">
+              <label htmlFor={`${idPrefix}-preferred-layers`}>{t('extra.blackAreaFill.preferredLayerCount')}</label>
+              <strong>{preferredLayerCount}</strong>
+            </div>
+            <input
+              id={`${idPrefix}-preferred-layers`}
+              type="range"
+              data-testid="black-fill-preferred-layers"
+              min={10}
+              max={120}
+              step={5}
+              disabled={running || targetCoveragePercent === 100}
+              value={preferredLayerCount}
+              onChange={(event) => setPreferredLayerCount(Number(event.target.value))}
+            />
+            <p className="pin-outline-hint">
+              {targetCoveragePercent === 100
+                ? t('extra.blackAreaFill.exactHint')
+                : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}
+            </p>
+          </div>
+        )}
 
         <details className="pin-outline-disclosure">
           <summary>{t('extra.blackAreaFill.advancedSummary')}</summary>
           <div className="pin-outline-advanced-fields">
-            {targetCoveragePercent !== 100 ? (
+            {!whiteCamp && targetCoveragePercent !== 100 ? (
               <label className="black-fill-checkbox">
                 <input
                   type="checkbox"
@@ -404,10 +563,15 @@ export function BlackAreaFillPanel({
         </details>
       </div>
 
-      {!containment.targetClosed || !containment.dumpClosed ? (
-        <p className="pin-outline-hint">{t('extra.blackAreaFill.needBothPolygons')}</p>
+      {!containment.targetClosed || !containment.hasClosedDump ? (
+        <p className="pin-outline-hint">{t(whiteCamp ? 'extra.whiteFill.both' : 'extra.blackAreaFill.needBothPolygons')}</p>
       ) : null}
 
+      {running && progress?.best?.white && progress.best.leakSamples > 0 && (
+        <p className="extra-message" role="status">
+          {t('extra.whiteFill.residual', { percent: (100 * progress.best.leakRatio).toFixed(2) })}
+        </p>
+      )}
       <div className="extra-actions">
         {running ? (
           <>
@@ -457,7 +621,7 @@ export function BlackAreaFillPanel({
             disabled={!canGenerate}
             onClick={() => void runGenerate(false)}
           >
-            {t('extra.blackAreaFill.generate')}
+            {t(whiteCamp ? 'extra.whiteFill.generate' : 'extra.blackAreaFill.generate')}
           </button>
         )}
       </div>

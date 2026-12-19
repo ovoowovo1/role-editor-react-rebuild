@@ -1,6 +1,7 @@
 import { Suspense, lazy, memo, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
-import { validateDumpInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
+import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
+import { getActiveDumpIndex, getDumpDrafts } from '../../types/blackAreaFill';
 import { replaceDecorationGroupBatchIntoRole } from '../../lib/editor/editorImportMerge';
 import { settingsForScope } from '../../lib/editor/editorInsertSettings';
 import { reconcileReferenceImageLayerOrder } from '../../lib/editor/referenceImageModel';
@@ -31,36 +32,63 @@ interface EditorStagePanelProps {
 
 export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
   const blackFillActive = shell.blackAreaFillMode !== 'off';
-  const containment = useMemo(
-    () => (blackFillActive
-      ? validateDumpInsideTarget(shell.blackAreaFillDraft.target, shell.blackAreaFillDraft.dump)
-      : null),
-    [blackFillActive, shell.blackAreaFillDraft.dump, shell.blackAreaFillDraft.target]
+  const dumpDrafts = useMemo(
+    () => getDumpDrafts(shell.blackAreaFillDraft),
+    [shell.blackAreaFillDraft]
   );
+  const activeDumpIndex = getActiveDumpIndex(shell.blackAreaFillDraft);
+  const multiContainment = useMemo(
+    () => (blackFillActive
+      ? validateDumpsInsideTarget(shell.blackAreaFillDraft.target, dumpDrafts)
+      : null),
+    [blackFillActive, dumpDrafts, shell.blackAreaFillDraft.target]
+  );
+  const activeDumpContainment = multiContainment?.dumpResults[activeDumpIndex];
   const activePinMode = blackFillActive ? shell.blackAreaFillMode : shell.pinOutlineMode;
   const activePinDraft = blackFillActive ? shell.blackAreaFillActiveZoneDraft : shell.pinOutlineDraft;
   const editingDumpZone = blackFillActive && shell.blackAreaFillDraft.activeZone === 'dump';
   const activePinTheme = blackFillActive
     ? (editingDumpZone ? 'blackDump' : 'blackTarget')
     : 'outline';
-  const secondaryOverlay = blackFillActive
-    ? (editingDumpZone
-        ? {
-            draft: shell.blackAreaFillInactiveZoneDraft,
-            theme: 'blackTarget' as const
-          }
-        : {
-            draft: shell.blackAreaFillInactiveZoneDraft,
-            theme: 'blackDump' as const,
-            outOfBoundsPinIds: containment?.outOfBoundsPinIds,
-            outOfBoundsEdgePinIds: containment?.outOfBoundsEdgePinIds
-          })
-    : null;
+  const secondaryOverlay = useMemo(() => {
+    if (!blackFillActive || !multiContainment) return null;
+    if (editingDumpZone) {
+      const otherDumps = dumpDrafts
+        .map((d, i) => ({ d, i }))
+        .filter(({ d, i }) => i !== activeDumpIndex && d.pins.length > 0)
+        .map(({ d, i }) => ({
+          draft: d,
+          theme: 'blackDump' as const,
+          outOfBoundsPinIds: multiContainment.dumpResults[i]?.outOfBoundsPinIds,
+          outOfBoundsEdgePinIds: multiContainment.dumpResults[i]?.outOfBoundsEdgePinIds
+        }));
+      return {
+        draft: shell.blackAreaFillDraft.target,
+        theme: 'blackTarget' as const,
+        extraOverlays: otherDumps
+      };
+    }
+    const nonEmptyDumps = dumpDrafts
+      .map((d, i) => ({ d, i }))
+      .filter(({ d }) => d.pins.length > 0)
+      .map(({ d, i }) => ({
+        draft: d,
+        theme: 'blackDump' as const,
+        outOfBoundsPinIds: multiContainment.dumpResults[i]?.outOfBoundsPinIds,
+        outOfBoundsEdgePinIds: multiContainment.dumpResults[i]?.outOfBoundsEdgePinIds
+      }));
+    if (nonEmptyDumps.length === 0) return null;
+    const [first, ...rest] = nonEmptyDumps;
+    return {
+      ...first,
+      extraOverlays: rest
+    };
+  }, [activeDumpIndex, blackFillActive, dumpDrafts, editingDumpZone, multiContainment, shell.blackAreaFillDraft.target]);
   const pinOutlineConstrainPolygon = editingDumpZone
-    ? (containment?.targetClosed ? containment.targetPolygon : [])
+    ? (multiContainment?.targetClosed ? multiContainment.targetPolygon : [])
     : null;
-  const pinOutlineOutOfBoundsPinIds = editingDumpZone ? containment?.outOfBoundsPinIds : undefined;
-  const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? containment?.outOfBoundsEdgePinIds : undefined;
+  const pinOutlineOutOfBoundsPinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsPinIds : undefined;
+  const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsEdgePinIds : undefined;
   const activePinChange = blackFillActive ? shell.updateBlackAreaFillActiveZoneDraft : shell.setPinOutlineDraft;
 
   const stageRole = useMemo(() => {

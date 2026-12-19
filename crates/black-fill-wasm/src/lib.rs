@@ -14,7 +14,7 @@ use crate::optimizer::{
     search_layout_layer, set_layer_context, OptState,
 };
 use crate::stamp::compute_stamp;
-use crate::validator::validate_stack;
+use crate::validator::{validate_stack, validate_white_stack};
 
 pub struct BfEngine {
     sprites: Vec<SpriteData>,
@@ -260,6 +260,39 @@ pub unsafe extern "C" fn bf_validate_stack(
         &mut eng.patches_scratch,
         &mut eng.queue_scratch,
         out_mask,
+        out_metrics,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_validate_white(
+    ptr: *mut BfEngine,
+    grid_id: usize,
+    threshold: i32,
+    concentrate_cyan: i32,
+    poses_ptr: *const f64,
+    pose_count: usize,
+    out_mask_ptr: *mut u8,
+    out_cells_ptr: *mut u8,
+    out_metrics_ptr: *mut f64,
+) -> i32 {
+    let eng = &mut *ptr;
+    let g = &eng.grids[grid_id];
+    read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
+    let out_mask = slice::from_raw_parts_mut(out_mask_ptr, g.zone.len());
+    let out_cells = slice::from_raw_parts_mut(out_cells_ptr, g.zone.len());
+    let out_metrics = &mut *(out_metrics_ptr as *mut [f64; 7]);
+    validate_white_stack(
+        &eng.poses_scratch,
+        &eng.sprites,
+        g,
+        threshold,
+        concentrate_cyan,
+        &mut eng.pixels_scratch,
+        &mut eng.patches_scratch,
+        &mut eng.queue_scratch,
+        out_mask,
+        out_cells,
         out_metrics,
     )
 }

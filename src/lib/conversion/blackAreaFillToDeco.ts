@@ -2,6 +2,7 @@ import { visibleGaps } from './black-area-fill/visibleGaps';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import {
   DEFAULT_BLACK_AREA_FILL_OPTIONS,
+  getDumpDrafts,
   type BlackAreaFillDraft,
   type BlackAreaFillStrategyId
 } from '../../types/blackAreaFill';
@@ -127,7 +128,8 @@ export async function generateBlackAreaFillDecos(
     warnings
   });
 
-  const containment = validateDumpInsideTarget(draft.target, draft.dump, 0.5);
+  const dumpDrafts = getDumpDrafts(draft);
+  const containment = validateDumpInsideTarget(draft.target, dumpDrafts[0], 0.5);
   if (!containment.targetClosed || !containment.dumpClosed) {
     return emptyResult(false);
   }
@@ -137,7 +139,7 @@ export async function generateBlackAreaFillDecos(
   }
 
   const targetPoly = containment.targetPolygon;
-  const dumpPoly = validateDumpInsideTarget(draft.dump, draft.dump, 0.5).targetPolygon;
+  const dumpPoly = validateDumpInsideTarget(dumpDrafts[0], dumpDrafts[0], 0.5).targetPolygon;
   let polyMaxRadius = 0;
   for (const pt of targetPoly) {
     const r = Math.hypot(pt.x, pt.y);
