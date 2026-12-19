@@ -309,6 +309,7 @@ it('keeps the latest verified result through phase-only messages and isolates re
     }
   }
   vi.stubGlobal('Worker',FakeWorker);
+  vi.stubGlobal('navigator',{hardwareConcurrency:2});
   try{
     const preview=vi.fn(),failure=vi.fn();
     const session=startBlackFillV2(request,preview,failure);
