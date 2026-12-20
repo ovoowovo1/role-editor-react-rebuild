@@ -18,7 +18,7 @@ function retain<T extends {score:number}>(items:T[], item:T, limit:number) {
 
 // Rank a future layer against the whole outstanding debt, not just a local
 // anchor. If the frontier branches, siblings can merge under one silhouette.
-function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array, priority?:Int32Array, branches=2) {
+function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array, priority?:Int32Array, branches=2, minGain=2, candidateLimit=4) {
   const direct:Proposal[]=[], deferred:Proposal[]=[];
   for(const s of pool) {
     let gain=0, tint=0, boundary=0, paid=0, primary=0;
@@ -27,7 +27,7 @@ function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array,
       gain+=pop(fresh); tint+=pop(due); boundary+=pop(fresh&edge[w]);
       if(debt){paid+=pop(s.solid[j]&debt[w]);primary+=pop(s.solid[j]&priority![w]);}
     }
-    if(debt ? !primary || paid<=tint : gain<2)continue;
+    if(debt ? !primary || paid<=tint : gain<minGain)continue;
     // Area and contour gains, cancelled debt, future reduction potential,
     // concentration toward the terminal pocket and cost, all on [0,1].
     const scale=Math.max(1,gain+tint);
@@ -35,7 +35,7 @@ function rank(pool: Stamp[], mask:Int32Array, edge:Int32Array, debt?:Int32Array,
       0.15*(1-s.pose.m.ratio) + 0.10*s.inward + 0.05*gain/Math.max(gain,s.area);
     const utility=score*(debt ? paid-tint + 0.15*primary + 0.04*gain : (gain+boundary*0.45)/(1+tint/scale));
     const list=tint===0?direct:deferred;
-    const limit=debt ? branches : 4;
+    const limit=debt ? branches : candidateLimit;
     if(list.length<limit || utility>list[limit-1].score)retain(list,{s,gain,debt:tint,score:utility},limit);
   }
   return {direct,deferred};
@@ -124,7 +124,8 @@ export function growStroke(p:Pose, mask:Int32Array, shape:Shape, threshold:numbe
 
 /** Bounded beam of complete layouts, with the inner sequence painted last. */
 export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], threshold:number,
-  budget:number, tick:Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,materials?:Material[],compact=false) {
+  budget:number, tick:Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,materials?:Material[],compact=false,
+  tuning?:{beamWidth?:number;beamCandidates?:number}) {
   const pool:Stamp[]=[];
   const candidates=materials ? poses.concat(specializedPoses(shape,materials,poses)) : poses;
   for(const pose of candidates){
@@ -139,7 +140,11 @@ export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], t
     const next:Layout[]=[];
     for (const layout of beam) {
       if(layout.stack.length>=budget) continue;
-      const {direct,deferred}=rank(pool,layout.mask,edge);
+      const candLimit=tuning?.beamCandidates ?? 4;
+      let {direct,deferred}=rank(pool,layout.mask,edge,undefined,undefined,2,2,candLimit);
+      if(!direct.length && !deferred.length && layout.stack.length<budget) {
+        ({direct,deferred}=rank(pool,layout.mask,edge,undefined,undefined,2,1,candLimit));
+      }
       const routes=direct.map(p=>[p.s]);
       const room=budget-layout.stack.length;
       if(compact) {
@@ -172,7 +177,7 @@ export async function searchLayouts(shape:Shape, poses:Pose[], closing:Pose[], t
         const stack=[...path.map(s=>s.pose),...layout.stack];
         const score=covered+0.4*outline-(compact ? 1 : 0.36)*(covered-layout.covered)*(path.length-1)/path.length -
           stack.length*shape.grid.total*0.002;
-        retain(next,{stack,score,covered,hash,mask},compact ? 2 : materials ? 4 : 12);
+        retain(next,{stack,score,covered,hash,mask},tuning?.beamWidth ?? (compact ? 2 : materials ? 4 : 12));
       }
       const pause=tick('occlude',routes.length);if(pause)await pause;
     }

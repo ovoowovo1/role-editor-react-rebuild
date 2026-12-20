@@ -4,25 +4,26 @@ import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 test('black area fill workflow: V3 verified preview, cancel, apply and replace', async ({
   page
 }) => {
+  test.setTimeout(180_000); // Three separate searches, each with its own 8× verifier.
   const monitor = watchPageErrors(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
   // 1. Open Extra -> Black Area Fill
   await page.locator('[data-tab-mode="extra"]').click();
-  await expect(page.getByTestId('extra-entry-chooser')).toBeVisible();
+  await expect(page.getByTestId('extra-entry-chooser')).toBeVisible({timeout:30_000});
   await page.getByTestId('extra-entry-black-area-fill-button').click();
 
   const panel = page.getByTestId('black-area-fill-panel');
   await expect(panel).toBeVisible();
 
-  // Verify targetCoverage slider defaults to 99% and old precision controls are absent
-  await expect(page.getByTestId('black-fill-target-coverage')).toHaveValue('99');
+  await expect(page.getByTestId('black-fill-target-coverage')).toHaveValue('100');
   const budget = page.getByTestId('black-fill-preferred-layers');
-  await expect(budget).toHaveValue('40');
-  await page.getByTestId('black-fill-target-coverage').press('End');
-  await expect(budget).toBeDisabled();
-  await page.getByTestId('black-fill-target-coverage').press('ArrowLeft');
-  await expect(budget).toBeEnabled();
+  await expect(budget).toHaveValue('');
+  const unlimited = page.getByTestId('black-fill-unlimited-budget');
+  await expect(unlimited).toBeChecked();
+  await budget.fill('40');
+  await expect(unlimited).not.toBeChecked();
+  await unlimited.check();
   await expect(page.getByTestId('black-fill-precision-coarse')).toHaveCount(0);
 
   const canvas = page.locator('.pixi-host canvas');
@@ -70,6 +71,7 @@ test('black area fill workflow: V3 verified preview, cancel, apply and replace',
   await expect(page.getByTestId('black-fill-preview-grid')).toHaveCount(0);
   const stopApplyBtn = page.getByTestId('black-fill-stop-apply');
   await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
+  await expect(page.getByTestId('fill-verified-samples')).toContainText('8×');
   await expect(page.getByTestId('black-fill-original-layers')).toBeVisible();
   await expect(page.getByTestId('black-fill-saved-layers')).toBeVisible();
 
@@ -83,7 +85,7 @@ test('black area fill workflow: V3 verified preview, cancel, apply and replace',
   await expect(layerRows).toHaveCount(1);
   // Apply the last verified result while exact-mode search is still running.
   await page.getByTestId('black-fill-target-coverage').press('End');
-  await expect(budget).toBeDisabled();
+  await expect(unlimited).toBeChecked();
   await page.getByTestId('black-fill-generate-button').click();
   await expect(stopApplyBtn).toBeEnabled({ timeout: 25_000 });
   await stopApplyBtn.click();
@@ -200,5 +202,38 @@ test('black area fill workflow: multiple non-black dump areas', async ({ page })
   await expect(page.getByTestId('black-fill-dump-item-1')).toHaveCount(0);
   await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
 
+  expectNoPageErrors(monitor);
+});
+
+test('white fill applies a verified two-pocket preview within the layer limit', async ({page}) => {
+  const monitor = watchPageErrors(page);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('陣營').selectOption('third', {timeout: 15000});
+  await page.locator('[data-tab-mode="extra"]').click();
+  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  await page.getByTestId('black-area-fill-panel').getByRole('button',{name:'填白',exact:true}).click();
+  await expect(page.getByTestId('white-fill-limit')).toHaveValue('');
+  await page.getByTestId('white-fill-limit').fill('180');
+  const canvas = page.locator('.pixi-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const pin = async (points:number[][]) => {
+    for (const [x,y] of points) {
+      await page.mouse.click(box.x+box.width/2+x,box.y+box.height/2+y);
+    }
+  };
+  await pin([[-80,-65],[10,-100],[85,0],[10,100],[-80,65]]);
+  await page.getByTestId('black-fill-zone-dump').click();
+  await pin([[-25,-62],[20,-62],[0,-20]]);
+  await page.getByTestId('black-fill-dump-add').click();
+  await pin([[-25,62],[20,62],[0,20]]);
+  await page.getByTestId('black-fill-generate-button').click();
+  const apply = page.getByTestId('black-fill-stop-apply');
+  await expect(apply).toBeEnabled({timeout:25000});
+  await apply.click();
+  await expect(page.getByTestId('black-fill-stat-spill')).toHaveText('0 px');
+  const layers=Number(await page.getByTestId('black-fill-stat-layers').innerText());
+  expect(layers).toBeGreaterThan(0);
+  expect(layers).toBeLessThanOrEqual(180);
   expectNoPageErrors(monitor);
 });

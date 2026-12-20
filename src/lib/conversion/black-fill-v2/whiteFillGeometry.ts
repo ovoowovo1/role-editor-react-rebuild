@@ -1,4 +1,5 @@
 import { composite, contained, footprint, place, toWorld } from './compositor';
+import { buildSinkMaskWasm, evalBlockUnderCurWasm, findSinkRectsWasm, splitConnectedMaskWasm } from './wasmKernel';
 import { distancePointToSegmentSquared, type Vec2 } from '../pinOutlineGeometry';
 import type { Grid, Material, Pose, Shape } from './types';
 
@@ -203,6 +204,8 @@ export interface SinkRect {
  */
 export function buildSinkMask(grid: Grid, mask: Uint8Array | null): Uint8Array {
   const { zone, width, height } = grid;
+  const wasmOut = buildSinkMaskWasm(zone, mask, width, height);
+  if (wasmOut) return wasmOut;
   const n = zone.length;
   const raw = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
@@ -228,6 +231,8 @@ export function buildSinkMask(grid: Grid, mask: Uint8Array | null): Uint8Array {
 // Four-neighbour components. Store sparse indices so many tiny pockets
 // never allocate a full grid per component.
 export function splitConnectedMask(grid: Grid, sink: Uint8Array): number[][] {
+  const wasmOut = splitConnectedMaskWasm(grid.width, grid.height, sink);
+  if (wasmOut) return wasmOut;
   const remaining = sink.slice();
   const components: number[][] = [];
   const width = grid.width;
@@ -282,9 +287,11 @@ export function findSinkRects(
   cells: Uint8Array | null,
   angle: number,
 ): SinkRect[] {
+  const { width, height, x: gx0, y: gy0, step, zone } = grid;
+  const wasmOut = findSinkRectsWasm(width, height, gx0, gy0, step, zone, sink, cells, angle);
+  if (wasmOut) return wasmOut;
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const { width, height, x: gx0, y: gy0, step, zone } = grid;
   const ptsU: number[] = [];
   const ptsV: number[] = [];
   const gapU: number[] = [];
@@ -823,6 +830,8 @@ export function outsideInBlock(
 
 export interface PinwheelOptions {
   seedPerPocket?: boolean;
+  /** Restrict growth to one pocket, without changing the verification grid. */
+  pocketMask?: Uint8Array;
   outsideIn?: boolean;
   angles: number[];
   gap: number;
@@ -860,6 +869,9 @@ function evalBlockUnderCur(
   threshold: number,
   concentrateCyan: boolean | number,
 ): { coveredRatio: number; leakRatio: number } | null {
+  const maxOutsideCyan = resolveMaxOutsideCyan(threshold, concentrateCyan);
+  const wasmRes = evalBlockUnderCurWasm(blk, grid, curRgba, opaqueAbove, outMask, threshold, maxOutsideCyan);
+  if (wasmRes !== undefined) return wasmRes;
   const n = grid.zone.length;
   blkRgba.fill(0);
   for (let p = 0; p < blk.length; p++) {
@@ -884,7 +896,6 @@ function evalBlockUnderCur(
 
   const whiteChroma = Math.max(8, threshold);
   const leakChroma = whiteChroma + 4;
-  const maxOutsideCyan = resolveMaxOutsideCyan(threshold, concentrateCyan);
   const zone = grid.zone;
   let covered = 0;
   let leakSamples = 0;
@@ -1000,6 +1011,11 @@ export function runPinwheelCascade(
   for (let round = 0; round < opts.maxRounds && cur.length < cap - 2; round++) {
     if (shouldStop()) break;
     const sink = buildSinkMask(g, curV?.mask ?? null);
+    if (opts.pocketMask) {
+      for (let i = 0; i < sink.length; i++) {
+        if (g.zone[i] === 2 && !opts.pocketMask[i]) sink[i] = 0;
+      }
+    }
     const components = !curV && round === 0 && opts.seedPerPocket !== false
       ? splitConnectedMask(g, sink) : [];
     const remB = cap - cur.length;
@@ -1500,6 +1516,10 @@ export function buildPocketSeedTrunk(
   const gap = spec.baseGap;
   const dAngles = seed === 0 ? [0, 0.15, -0.15, 0.3, -0.3] : [0.22 * Math.sin(seed * 1.3), 0, -0.25, 0.25];
   const spans = [0.2, 0.28, 0.36, 0.44];
+  if (shape.foci && shape.foci.length > 1) {
+    const fit = 2 * radius / spec.effectiveLen;
+    spans.push(fit * 0.9, fit * 0.7, fit * 0.5);
+  }
 
   let best: { stack: Pose[]; eval: PinwheelVerifyResult } | null = null;
   for (const dA of dAngles) {
@@ -1565,9 +1585,43 @@ export function buildMultiPocketSeedTrunks(
       ?? buildPocketSeedTrunk(local, m, spec, budget, verifyCoarse, verifyFine, seed);
     if (trunk) trunks.push(trunk.stack);
   }
+  return mergePocketTrunks(trunks, verifyCoarse, verifyFine);
+}
+
+// Let each disconnected pocket grow its own white area before the global
+// greedy search. Only the candidate generator sees the restricted mask.
+export function growPocketBranches(
+  shape: Shape, m: Material, spec: WhiteMaterialSpec, cap: number,
+  verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
+  opts: PinwheelOptions,
+) {
+  const grid = shape.grid;
+  const components = splitConnectedMask(grid, buildSinkMask(grid, null));
+  if (components.length < 2 || !opts.verifyFine) return null;
+  const budget = Math.min(32, Math.floor(cap / (2 * components.length)));
+  if (budget < 8) return null;
+  const trunks: Pose[][] = [];
+  const pocketMask = new Uint8Array(grid.zone.length);
+  for (const indices of components) {
+    if (opts.abortCheck?.() || (opts.deadlineMs !== undefined && performance.now() >= opts.deadlineMs)) return null;
+    for (const i of indices) pocketMask[i] = 1;
+    const branch = runPinwheelCascade([], null, shape, m, spec, budget, verifyCoarse, {
+      ...opts, pocketMask, seedPerPocket: false, maxRounds: 2, onRound: undefined,
+    });
+    for (const i of indices) pocketMask[i] = 0;
+    if (branch) trunks.push(branch.stack);
+  }
+  return mergePocketTrunks(trunks, verifyCoarse, opts.verifyFine);
+}
+
+function mergePocketTrunks(
+  trunks: Pose[][],
+  verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
+  verifyFine: (stack: readonly Pose[]) => boolean,
+) {
   if (trunks.length < 2) return null;
   let best: ReturnType<typeof buildPocketSeedTrunk> = null;
-  for (const stack of [trunks.flat(), trunks.reverse().flat()]) {
+  for (const stack of [trunks.flat(), trunks.slice().reverse().flat()]) {
     const ev = verifyCoarse(stack);
     if (ev && verifyFine(stack) && (!best || ev.coveredRatio > best.eval.coveredRatio)) {
       best = { stack, eval: ev };

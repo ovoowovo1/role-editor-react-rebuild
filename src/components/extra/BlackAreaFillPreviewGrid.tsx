@@ -20,7 +20,7 @@ export function FillStats({ result }: { result: BlackFillV2Result }) {
       </div>
       <div>
         <span>{t(result.white ? 'extra.whiteFill.coverage' : 'extra.blackAreaFill.statCoverage')}</span>
-        <strong data-testid="black-fill-stat-coverage">{Math.floor(result.coveredRatio * 1000) / 10}%</strong>
+        <strong data-testid="black-fill-stat-coverage">{result.verification ? Math.floor(result.coveredRatio * 1_000_000) / 10_000 : Math.floor(result.coveredRatio * 1000) / 10}%</strong>
       </div>
       <div>
         <span>{t('extra.blackAreaFill.statOutsideSpill')}</span>
@@ -63,12 +63,14 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || !diagnostic) return;
     const { width, height, cells } = diagnostic;
-    canvas.width = width;
-    canvas.height = height;
-    const frame = ctx.createImageData(width, height);
+    const stride = Math.max(1, Math.ceil(Math.max(width,height)/768));
+    canvas.width = Math.ceil(width/stride);
+    canvas.height = Math.ceil(height/stride);
+    const frame = ctx.createImageData(canvas.width, canvas.height);
     const palette = [[13, 27, 38], highlight ? [239, 68, 68] : [100, 116, 139], best?.white ? [255, 255, 255] : [0, 0, 0], [249, 115, 22], [217, 70, 239], [250, 220, 36]];
-    for (let i = 0; i < cells.length; i++) {
-      frame.data.set(palette[!highlight && cells[i]>=4 ? 1 : cells[i]], i * 4);
+    for (let i = 0; i < canvas.width*canvas.height; i++) {
+      const code=cells[Math.floor(i/canvas.width)*stride*width+(i%canvas.width)*stride];
+      frame.data.set(palette[!highlight && code>=4 ? 1 : code], i * 4);
       frame.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(frame, 0, 0);
@@ -77,11 +79,14 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
   return (
     <div className="extra-section" data-testid="black-fill-v2-preview">
       <div className="extra-section-head">
-        <strong>{best?.white ? t('extra.whiteFill.search') : t(`extra.blackAreaFill.v2.${phase}`)}</strong>
+        <strong>{best?.white && phase!=='compact' ? t('extra.whiteFill.search') : t(`extra.blackAreaFill.v2.${phase}`)}</strong>
         <span>{Math.floor(elapsedMs / 1000)} s</span>
       </div>
       <p className="extra-hint">{t('extra.blackAreaFill.v2.layouts', { count: formatNumber(layouts) })}</p>
       <strong>{t(best ? 'extra.blackAreaFill.v2.best' : 'extra.blackAreaFill.v2.pending')}</strong>
+      {best?.verification && <p className="extra-hint" data-testid="fill-verified-samples">
+        8× · {formatNumber(best.verification.covered)} / {formatNumber(best.verification.total)}
+      </p>}
       <canvas ref={ref} hidden={!diagnostic} aria-label={t('extra.blackAreaFill.previewTitle')}
         style={{ width: '100%', maxHeight: 180, objectFit: 'contain', imageRendering: 'pixelated' }} />
       <label className="extra-hint">

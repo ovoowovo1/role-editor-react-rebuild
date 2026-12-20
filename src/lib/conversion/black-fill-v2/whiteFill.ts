@@ -1,3 +1,4 @@
+import { pocketExtensions, stretchWhiteRun, repairWhiteBudget, type WhiteTrial } from './whiteBudget';
 import { composite, contained, layer, place } from './compositor';
 import { describe } from './materialGeometry';
 import { lossless, type Verified } from './qualityValidator';
@@ -9,6 +10,7 @@ import {
   buildMultiBandSweep,
   buildPocketSeedTrunk,
   buildMultiPocketSeedTrunks,
+  growPocketBranches,
   buildRimSweep,
   buildRingsBase,
   resolveMaxOutsideCyan,
@@ -269,7 +271,7 @@ function angleRing(base: number, count: number): number[] {
   return out;
 }
 
-export async function solveWhiteFill(request: FillRequest, control: SearchControl & {strategy?: 'A' | 'B' | 'C'}) {
+export async function solveWhiteFill(request: FillRequest, control: SearchControl & {strategy?: 'A' | 'B' | 'C'; onWhiteRepair?:(kind:WhiteTrial)=>void}) {
   const start = performance.now();
   const third = request.whiteCamp === 'third';
   if (!third && request.whiteCamp !== 'royal') return null;
@@ -283,7 +285,9 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const spec = whiteSpec(third, threshold);
   const grid = makeGrid(shape.polygon, shape.dumps ?? shape.dump, Math.max(shape.extent / 1280, Math.min(1 / 12, shape.extent / 320)));
   const wasm = await ensureBlackFillWasm();
-  const cap = Math.floor(request.options.maxLayerCount ?? request.options.preferredLayerCount);
+  const unlimited = request.options.maxLayerCount === undefined && request.options.preferredLayerCount === Infinity;
+  // Construction routines need a finite working capacity even in an unlimited session.
+  let cap = unlimited ? 128 : Math.floor(request.options.maxLayerCount ?? request.options.preferredLayerCount);
   if (!Number.isSafeInteger(cap) || cap < 1) return null;
 
   const passes = request.options.passes ?? (request.mode === 'search' ? Infinity : 1);
@@ -352,7 +356,10 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     // and lower-scoring replacements must preserve every covered sample.
     const fewer = forceFewer || (!!champion && stack.length < poses.length &&
       (pockets.length === 1 || score <= bestScore));
-    if (!fewer && score <= bestScore) return false;
+    const gain = champion && checked.best.coveredRatio > champion.result.coveredRatio &&
+      checked.best.leakSamples <= champion.result.leakSamples &&
+      checked.best.largestLeakArea <= champion.result.largestLeakArea && !checked.best.spillSamples;
+    if (!fewer && !gain && score <= bestScore) return false;
     const result: BlackFillV2Result = {
       ...checked.best,
       decorations: stack.slice().reverse().map(layer),
@@ -459,9 +466,22 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
 
   // Adjust a whole aligned run together, keeping its internal overlaps intact.
   // Shorter windows let a curved boundary or a partially covered tail move independently.
+  let stretchIndex = 0;
   let refineIndex = 0;
   const refineRuns = (passNum: number) => {
-    const limit = performance.now() + 200;
+    const limit = performance.now() + 320;
+    for (let k=0; k<32 && champion && performance.now()<limit && !aborted(); k++) {
+      if (stopped()) return true;
+      const trial = stretchWhiteRun(poses,passShape,{...spec,contour},stretchIndex++);
+      if (!trial) continue;
+      layoutsTested++;
+      const checked = verify(trial,grid,threshold,wasm,activeCyanMode);
+      if (checked && checked.best.coveredRatio>champion.result.coveredRatio &&
+          checked.best.leakSamples<=champion.result.leakSamples &&
+          checked.best.largestLeakArea<=champion.result.largestLeakArea) {
+        publishIfBetter(trial,checked,false,passNum,'patch');
+      }
+    }
     for (let probe = 0; probe < 120 && performance.now() < limit && !aborted(); probe++) {
       if (!poses.length) break;
       if (stopped()) return true;
@@ -556,6 +576,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     if (control.signal?.aborted) return null;
     if (stopped()) break;
 
+    if (unlimited && (poses.length >= cap - 16 || (pass > 0 && pass % 6 === 0))) cap += 32;
     const seed = offset + pass * stride;
     // A worker stride may be divisible by the pocket count.
     const active = pockets[(offset + pass) % pockets.length];
@@ -564,14 +585,19 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     const isFiniteRun = Number.isFinite(passes);
     if (!control.strategy && strategy === 'B' && pass >= 2 && !champion) strategy = 'C';
     if (strategy === 'C' && pass === 0 && pockets.length === 1) searchOutsideIn(pass, true);
+    // Near the limit, spend several passes expanding and recycling the
+    // current layout before paying for another independent construction.
+    const nearLimit = !isFiniteRun && champion && poses.length >= cap * 0.96 &&
+      champion.result.coveredRatio < request.options.targetCoverage;
     const doCompact =
       !!champion &&
       poses.length > 1 &&
-      ((isFiniteRun && passes >= 4 && (pass === passes - 1 || (pass >= 2 && pass % 2 === 0))) ||
+      ((nearLimit && pass % 6 === 1) ||
+        (isFiniteRun && passes >= 4 && (pass === passes - 1 || (pass >= 2 && pass % 2 === 0))) ||
         (!isFiniteRun && (pass >= 4 && pass % 5 === 4 || (poses.length >= cap - 1 && pass % 3 === 2))));
 
     const doPatch =
-      !doCompact && !!champion && poses.length < cap - 1 && pass % 3 !== 0;
+      !doCompact && !!champion && poses.length < cap && pass % 3 !== 0;
 
     if (doCompact && !isFiniteRun && (refineSpiral(pass + 1) || refineRuns(pass + 1))) break;
     if (doCompact) {
@@ -640,24 +666,56 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
 
       // 1a) Seed-trunk launched Pinwheel Safe-Sink Cascade (crucial for off-center pockets like D-shape).
       let trunkCovered = 0;
-      const runTrunkFirst = concentrateCyan && (pass === 0 ? offset % 2 === 0 : seed % 2 === 0);
+      // In live multi-pocket searches publish the independent starts early,
+      // then reserve time for the global fitted contour and fine repairs.
+      const earlyBranches = live && pockets.length>1 && pass===0 && cap>=128 && !!contour;
+      const runTrunkFirst = !earlyBranches && concentrateCyan && (pass === 0 ? offset % 2 === 0 : seed % 2 === 0);
       const builders: Array<typeof buildMultiPocketSeedTrunks> = [];
       if (pockets.length > 1) builders.push(buildMultiPocketSeedTrunks);
       if (runTrunkFirst) builders.push(buildPocketSeedTrunk);
       for (const build of builders) {
         if (stopCascade()) break;
-        const trunk = build(passShape, material, spec, cap, verifyCoarseFast, verifyFineBool, seed);
+        // Small opposing pockets need narrow anchors and a fitted rim.
+        // Leave most layers for growth instead of filling the anchors first.
+        const fitted = build === buildMultiPocketSeedTrunks && contour && cap >= 60;
+        const budget = fitted ? Math.min(cap, pockets.length * 14) : cap;
+        // Split workers between compact seeds and independent starts. With
+        // one worker try independent starts first, then alternate on restarts.
+        const separate = fitted && live && cap >= 128 &&
+          (stride === 1 ? pass % 2 === 0 : (offset + pass) % 3 !== 0);
+        const branch = separate ? growPocketBranches(passShape, material, { ...spec, contour }, cap,
+          verifyCoarseFast, {
+            angles: angleRing(0, 16),
+            gap: Math.min(spec.baseGap, 0.38),
+            blockLims: [16, 32],
+            maxRounds: 2,
+            leakWeight: 1.6,
+            lookaheadRounds: 0,
+            threshold,
+            concentrateCyan: activeCyanMode,
+            verifyFine: verifyFineBool,
+            abortCheck: stopCascade,
+            deadlineMs: performance.now() + passCascadeMs,
+            onEval: () => { layoutsTested++; },
+          }) : null;
+        if (branch) {
+          const checked = verify(branch.stack, grid, threshold, wasm, activeCyanMode);
+          if (checked) publishIfBetter(branch.stack, checked, false, pass + 1, 'verify');
+        }
+        const trunk = branch ?? build(passShape, material, spec, budget, verifyCoarseFast, verifyFineBool, seed);
         if (trunk) {
+          const start = branch ? (1 + seed % 2) * Math.PI / 80 : Math.PI / 32 + baseAng;
           const fromTrunk =
             trunk.stack.length < cap - 2
-              ? runPinwheelCascade(trunk.stack, trunk.eval, passShape, material, spec, cap, verifyCoarseFast, {
-                  angles: angleRing(baseAng, 16),
-                  gap,
-                  blockLims: lims,
-                  maxRounds: fullCascadeRounds,
-                  leakWeight,
-                  lookaheadRounds: 2,
-                  deadlineMs: performance.now() + passCascadeMs,
+              ? runPinwheelCascade(trunk.stack, trunk.eval, passShape, material,
+                  fitted ? { ...spec, contour } : spec, cap, verifyCoarseFast, {
+                  angles: fitted ? angleRing(start, 32) : angleRing(baseAng, 16),
+                  gap: fitted ? Math.min(spec.baseGap, 0.32) : gap,
+                  blockLims: fitted ? [16, 32, 60] : lims,
+                  maxRounds: earlyBranches ? 5 : fullCascadeRounds,
+                  leakWeight: fitted ? 1.6 : leakWeight,
+                  lookaheadRounds: fitted ? 0 : 2,
+                  deadlineMs: fitted && isFiniteRun ? undefined : performance.now() + (fitted ? 3 : 1) * passCascadeMs,
                   verifyFine: verifyFineBool,
                   targetGaps: false,
                   threshold,
@@ -668,6 +726,12 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
                 })
               : null;
           const winner = fromTrunk ?? trunk;
+          // Publish the completed multi-pocket result before the next search
+          // starts. The throttled progress callback can miss the last round.
+          if (live && fitted) {
+            const checked = verify(winner.stack, grid, threshold, wasm, activeCyanMode);
+            if (checked) publishIfBetter(winner.stack, checked, false, pass + 1, 'verify');
+          }
           trunkCovered = Math.max(trunkCovered, winner.eval.coveredRatio);
           candidates.push({
             stack: winner.stack,
@@ -762,6 +826,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
       // Keep the straight sweep available when the pocket is too small for
       // the fitted edge, including one-pass previews with a small layer cap.
       for (const fitRim of [true, false]) {
+        if (!fitRim && earlyBranches && candidates.some(c=>c.score>0.65)) continue;
         if (fitRim ? !tryRim : !runPurePinwheel || (pockets.length === 1 && tryRim && candidates.length)) continue;
         if (aborted()) return null;
         const pocketRim = multiStart && fitRim;
@@ -794,7 +859,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
           ...schedule,
           seedPerPocket: pockets.length > 1,
           maxRounds: fullCascadeRounds,
-          deadlineMs: performance.now() + (pocketRim ? 2 * pwDeadline : pwDeadline),
+          deadlineMs: performance.now() + (pocketRim ? (earlyBranches ? 3 : 2) * pwDeadline : pwDeadline),
           verifyFine: concentrateCyan ? verifyFineBool : undefined,
           targetGaps: false,
           threshold,
@@ -837,6 +902,56 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
       // Automatic fallback ONLY for extreme tiny-dump shapes where strict cyan=36 yielded zero valid solutions.
       if (!champion && concentrateCyan && activeCyanMode === 1) {
         activeCyanMode = fallbackCyanCap;
+      }
+    }
+
+    if (champion && champion.result.coveredRatio < request.options.targetCoverage &&
+        (doCompact || doPatch || (pass > 0 && poses.length >= cap) ||
+          (pass === 0 && !isFiniteRun))) {
+      const deadline = performance.now() + 620;
+      const done = () => stopCascade() || performance.now() >= deadline;
+      for (let i = 0; i < 8 && !done(); i++) {
+        const before: Verified = champion;
+        repairWhiteBudget(poses, passShape, grid, before.mask, {...spec, contour}, threshold,
+          cap, seed*11+i, done, (trial, kind) => {
+            if (!trial.length || trial.length > cap || done()) return false;
+            layoutsTested++;
+            const checked = verify(trial,grid,threshold,wasm,activeCyanMode);
+            if (!checked) return false;
+            const recycle = kind === 'recycle';
+            if (!recycle && (checked.best.coveredRatio <= before.result.coveredRatio ||
+                checked.best.leakSamples > before.result.leakSamples ||
+                checked.best.largestLeakArea > before.result.largestLeakArea)) return false;
+            const accepted = publishIfBetter(trial,checked,recycle,pass+1,recycle?'compact':'patch');
+            if (accepted) control.onWhiteRepair?.(kind);
+            return accepted;
+          });
+        if (champion === before || champion.result.coveredRatio >= request.options.targetCoverage) break;
+      }
+    }
+
+    if (champion && pockets.length>1 && contour && pass>=2 && pass%3===2 &&
+        champion.result.coveredRatio<request.options.targetCoverage && !stopCascade()) {
+      // A replacement can expose another useful pocket. Recompute the
+      // mask and removal order after each gain, within one time slice.
+      const deadline=performance.now()+6500;
+      for (let round=0;round<3 && performance.now()<deadline && !stopCascade();round++) {
+        const before: Verified=champion;
+        pocketExtensions(poses,shape,grid,before.mask,{...spec,contour},cap,threshold,
+          ()=>stopCascade() || performance.now()>=deadline,run=>{
+            layoutsTested++;
+            return verifyFineBool(run);
+          },trial=>{
+            layoutsTested++;
+            const fine=verify(trial,grid,threshold,wasm,activeCyanMode);
+            if (!fine || fine.best.coveredRatio<=before.result.coveredRatio ||
+                fine.best.leakSamples>before.result.leakSamples ||
+                fine.best.largestLeakArea>before.result.largestLeakArea || fine.best.spillSamples) return false;
+            if (!publishIfBetter(trial,fine,false,pass+1,'patch')) return false;
+            control.onWhiteRepair?.('branch');
+            return true;
+          });
+        if (before===champion || champion.result.coveredRatio>=request.options.targetCoverage) break;
       }
     }
 

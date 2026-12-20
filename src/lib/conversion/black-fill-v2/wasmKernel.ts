@@ -56,6 +56,39 @@ export interface BlackFillWasmExports {
     edgesF64Len: number
   ): void;
   bf_composite(ptr: number, gridId: number, posesPtr: number, poseCount: number, dstPtr: number): void;
+  bf_build_sink_mask(zonePtr: number, maskPtr: number, width: number, height: number, outPtr: number): void;
+  bf_find_sink_rects(
+    width: number,
+    height: number,
+    gx0: number,
+    gy0: number,
+    step: number,
+    zonePtr: number,
+    sinkPtr: number,
+    cellsPtr: number,
+    angle: number,
+    outPtr: number
+  ): number;
+  bf_split_connected_mask(
+    width: number,
+    height: number,
+    sinkPtr: number,
+    visitedPtr: number,
+    outIndicesPtr: number,
+    outOffsetsPtr: number
+  ): number;
+  bf_eval_block_under_cur(
+    ptr: number,
+    gridId: number,
+    posesPtr: number,
+    poseCount: number,
+    curRgbaPtr: number,
+    opaqueAbovePtr: number,
+    outMaskPtr: number,
+    threshold: number,
+    maxOutsideCyan: number,
+    outRatiosPtr: number
+  ): number;
   bf_validate_stack(
     ptr: number,
     gridId: number,
@@ -756,4 +789,220 @@ export async function ensureBlackFillWasm(): Promise<BlackFillWasmKernel | null>
     })();
   }
   return cachedPromise;
+}
+
+let sinkScratchCap = 0;
+let sinkZonePtr = 0;
+let sinkMaskPtr = 0;
+let sinkOutPtr = 0;
+let sinkRectOutPtr = 0;
+
+function ensureSinkScratch(wasm: BlackFillWasmExports, n: number): void {
+  if (!sinkRectOutPtr) {
+    sinkRectOutPtr = wasm.wasm_alloc(24 * 8);
+  }
+  if (n > sinkScratchCap) {
+    if (sinkScratchCap > 0) {
+      wasm.wasm_dealloc(sinkZonePtr, sinkScratchCap);
+      wasm.wasm_dealloc(sinkMaskPtr, sinkScratchCap);
+      wasm.wasm_dealloc(sinkOutPtr, sinkScratchCap);
+    }
+    sinkScratchCap = Math.max(n, 4096);
+    sinkZonePtr = wasm.wasm_alloc(sinkScratchCap);
+    sinkMaskPtr = wasm.wasm_alloc(sinkScratchCap);
+    sinkOutPtr = wasm.wasm_alloc(sinkScratchCap);
+  }
+}
+
+export function buildSinkMaskWasm(
+  zone: Uint8Array,
+  mask: Uint8Array | null,
+  width: number,
+  height: number
+): Uint8Array | null {
+  const kernel = cachedKernel;
+  if (!kernel) return null;
+  const n = width * height;
+  if (n === 0 || zone.length < n) return null;
+  const wasm = (kernel as unknown as { wasm: BlackFillWasmExports }).wasm;
+  ensureSinkScratch(wasm, n);
+  new Uint8Array(wasm.memory.buffer, sinkZonePtr, n).set(zone.subarray(0, n));
+  if (mask) {
+    new Uint8Array(wasm.memory.buffer, sinkMaskPtr, n).set(mask.subarray(0, n));
+  }
+  wasm.bf_build_sink_mask(sinkZonePtr, mask ? sinkMaskPtr : 0, width, height, sinkOutPtr);
+  return new Uint8Array(wasm.memory.buffer, sinkOutPtr, n).slice();
+}
+
+export interface WasmSinkRect {
+  uNear: number;
+  uFar: number;
+  vLo: number;
+  vHi: number;
+  width: number;
+  depth: number;
+  area: number;
+  red: number;
+}
+
+export function findSinkRectsWasm(
+  width: number,
+  height: number,
+  gx0: number,
+  gy0: number,
+  step: number,
+  zone: Uint8Array,
+  sink: Uint8Array,
+  cells: Uint8Array | null,
+  angle: number
+): WasmSinkRect[] | null {
+  const kernel = cachedKernel;
+  if (!kernel) return null;
+  const n = width * height;
+  if (n === 0 || zone.length < n || sink.length < n) return null;
+  const wasm = (kernel as unknown as { wasm: BlackFillWasmExports }).wasm;
+  ensureSinkScratch(wasm, n);
+  new Uint8Array(wasm.memory.buffer, sinkZonePtr, n).set(zone.subarray(0, n));
+  new Uint8Array(wasm.memory.buffer, sinkMaskPtr, n).set(sink.subarray(0, n));
+  if (cells) {
+    new Uint8Array(wasm.memory.buffer, sinkOutPtr, n).set(cells.subarray(0, n));
+  }
+  const count = wasm.bf_find_sink_rects(
+    width,
+    height,
+    gx0,
+    gy0,
+    step,
+    sinkZonePtr,
+    sinkMaskPtr,
+    cells ? sinkOutPtr : 0,
+    angle,
+    sinkRectOutPtr
+  );
+  if (count === 0) return [];
+  const data = new Float64Array(wasm.memory.buffer, sinkRectOutPtr, count * 8);
+  const out: WasmSinkRect[] = [];
+  for (let i = 0; i < count; i++) {
+    const o = i * 8;
+    out.push({
+      uNear: data[o],
+      uFar: data[o + 1],
+      vLo: data[o + 2],
+      vHi: data[o + 3],
+      width: data[o + 4],
+      depth: data[o + 5],
+      area: data[o + 6],
+      red: data[o + 7],
+    });
+  }
+  return out;
+}
+
+let ccScratchCap = 0;
+let ccIndicesPtr = 0;
+let ccOffsetsPtr = 0;
+
+function ensureCcScratch(wasm: BlackFillWasmExports, n: number): void {
+  if (n > ccScratchCap) {
+    if (ccScratchCap > 0) {
+      wasm.wasm_dealloc(ccIndicesPtr, ccScratchCap * 4);
+      wasm.wasm_dealloc(ccOffsetsPtr, (ccScratchCap + 1) * 4);
+    }
+    ccScratchCap = Math.max(n, 4096);
+    ccIndicesPtr = wasm.wasm_alloc(ccScratchCap * 4);
+    ccOffsetsPtr = wasm.wasm_alloc((ccScratchCap + 1) * 4);
+  }
+}
+
+export function splitConnectedMaskWasm(
+  width: number,
+  height: number,
+  sink: Uint8Array
+): number[][] | null {
+  const kernel = cachedKernel;
+  if (!kernel) return null;
+  const n = width * height;
+  if (n === 0 || sink.length < n) return null;
+  const wasm = (kernel as unknown as { wasm: BlackFillWasmExports }).wasm;
+  ensureSinkScratch(wasm, n);
+  ensureCcScratch(wasm, n);
+  new Uint8Array(wasm.memory.buffer, sinkMaskPtr, n).set(sink.subarray(0, n));
+  const compCount = wasm.bf_split_connected_mask(width, height, sinkMaskPtr, sinkOutPtr, ccIndicesPtr, ccOffsetsPtr);
+  if (compCount === 0) return [];
+  const offsets = new Uint32Array(wasm.memory.buffer, ccOffsetsPtr, compCount + 1);
+  const totalIdx = offsets[compCount];
+  const indices = new Uint32Array(wasm.memory.buffer, ccIndicesPtr, totalIdx);
+  const components: number[][] = new Array(compCount);
+  for (let c = 0; c < compCount; c++) {
+    const start = offsets[c];
+    const end = offsets[c + 1];
+    const arr = new Array<number>(end - start);
+    for (let k = start; k < end; k++) arr[k - start] = indices[k];
+    components[c] = arr;
+  }
+  return components;
+}
+
+let evalCurScratchCap = 0;
+let evalCurRgbaPtr = 0;
+let evalOpaquePtr = 0;
+let evalRatiosPtr = 0;
+
+function ensureEvalScratch(wasm: BlackFillWasmExports, n: number): void {
+  if (!evalRatiosPtr) evalRatiosPtr = wasm.wasm_alloc(16);
+  if (n > evalCurScratchCap) {
+    if (evalCurScratchCap > 0) {
+      wasm.wasm_dealloc(evalCurRgbaPtr, evalCurScratchCap * 4);
+      wasm.wasm_dealloc(evalOpaquePtr, evalCurScratchCap * 4);
+    }
+    evalCurScratchCap = Math.max(n, 4096);
+    evalCurRgbaPtr = wasm.wasm_alloc(evalCurScratchCap * 4);
+    evalOpaquePtr = wasm.wasm_alloc(evalCurScratchCap * 4);
+  }
+}
+
+export function evalBlockUnderCurWasm(
+  blk: readonly Pose<Sprite>[],
+  grid: Grid,
+  curRgba: Uint8Array,
+  opaqueAbove: Float32Array,
+  outMask: Uint8Array | null,
+  threshold: number,
+  maxOutsideCyan: number
+): { coveredRatio: number; leakRatio: number } | null | undefined {
+  const kernel = cachedKernel;
+  if (!kernel) return undefined;
+  const n = grid.zone.length;
+  if (n === 0 || curRgba.length < n * 4 || opaqueAbove.length < n) return null;
+  const k = kernel as unknown as {
+    wasm: BlackFillWasmExports;
+    engPtr: number;
+    ensureGrid: (key: object, g: Grid) => number;
+    writePoses: (poses: readonly Pose<Sprite>[]) => number;
+  };
+  const wasm = k.wasm;
+  ensureSinkScratch(wasm, n);
+  ensureEvalScratch(wasm, n);
+  const gridId = k.ensureGrid(grid, grid);
+  const posesPtr = k.writePoses(blk);
+  new Uint8Array(wasm.memory.buffer, evalCurRgbaPtr, n * 4).set(curRgba.subarray(0, n * 4));
+  new Float32Array(wasm.memory.buffer, evalOpaquePtr, n).set(opaqueAbove.subarray(0, n));
+  const ok = wasm.bf_eval_block_under_cur(
+    k.engPtr,
+    gridId,
+    posesPtr,
+    blk.length,
+    evalCurRgbaPtr,
+    evalOpaquePtr,
+    outMask ? sinkOutPtr : 0,
+    threshold,
+    maxOutsideCyan,
+    evalRatiosPtr
+  );
+  if (!ok) return null;
+  if (outMask) {
+    outMask.set(new Uint8Array(wasm.memory.buffer, sinkOutPtr, n));
+  }
+  const ratios = new Float64Array(wasm.memory.buffer, evalRatiosPtr, 2);
+  return { coveredRatio: ratios[0], leakRatio: ratios[1] };
 }

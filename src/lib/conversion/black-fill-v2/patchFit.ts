@@ -194,7 +194,7 @@ export async function repairJointNeighbors(
   return stack;
 }
 
-function buildTopBuffer(base:readonly Pose[], g:Grid):Float32Array {
+export function buildTopBuffer(base:readonly Pose[], g:Grid):Float32Array {
   const top=new Float32Array(g.zone.length*4);
   for(const p of base)paint(top,p,g,false);
   return top;
@@ -225,7 +225,7 @@ function collectTargetGaps(base:Pose[], top:Float32Array, shape:Shape, threshold
   return gaps.slice(0,24);
 }
 
-function scoreSingleCandidate(
+export function scoreSingleCandidate(
   q:Pose,
   under:boolean,
   top:Float32Array,

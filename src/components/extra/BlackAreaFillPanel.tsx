@@ -21,6 +21,7 @@ import type {
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
 import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
+import { buildBlackAreaFillDiagnostics, stringifyDiagnostics, type DiagnosticGrid } from '../../lib/conversion/blackAreaFillDiagnostics';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
 import { startBlackFillV2, type FillSession } from '../../lib/conversion/blackAreaFillWorkerClient';
 import { clamp } from '../../lib/math';
@@ -87,27 +88,36 @@ export function BlackAreaFillPanel({
   const lastGroupId = whiteCamp ? whiteGroupId : blackGroupId;
   const idPrefix = useId();
   const [blackThreshold, setBlackThreshold] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.blackThreshold);
-  const [targetCoveragePercent, setTargetCoveragePercent] = useState(
-    Math.round(DEFAULT_BLACK_AREA_FILL_OPTIONS.targetCoverage * 100)
-  );
+  const [targetCoveragePercent, setTargetCoveragePercent] = useState(100);
   const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
+  const [unlimitedBudget, setUnlimitedBudget] = useState(true);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
   const [concentrateCyan, setConcentrateCyan] = useState(true);
-  const [whiteLimit, setWhiteLimit] = useState('100');
-  const whiteCap = Number(whiteLimit);
-  const validWhiteCap = Number.isSafeInteger(whiteCap) && whiteCap >= 1;
-  const [strictLimit, setStrictLimit] = useState(false);
+  const [whiteLimit, setWhiteLimit] = useState('');
+  const whiteCap = whiteLimit === '' ? undefined : Number(whiteLimit);
+  const validWhiteCap = whiteCap === undefined || (Number.isSafeInteger(whiteCap) && whiteCap >= 1);
+  const [strictLimit, setStrictLimit] = useState(true);
+  const requestedLayers = whiteCamp ? whiteCap ?? Infinity : unlimitedBudget ? Infinity : preferredLayerCount;
+  const [gapPatchRounds, setGapPatchRounds] = useState(6);
+  const [gapPatchSamples, setGapPatchSamples] = useState(120);
+  const [gapPatchMaterials, setGapPatchMaterials] = useState(10);
+  const [beamWidth, setBeamWidth] = useState(4);
+  const [beamCandidates, setBeamCandidates] = useState(4);
+  const [refineResolution, setRefineResolution] = useState(180);
   const [groupName, setGroupName] = useState(() => t('extra.blackAreaFill.defaultGroupName'));
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BlackFillV2Progress | null>(null);
   const [lastResult, setLastResult] = useState<BlackFillV2Result | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lastDiagnosticRef = useRef<DiagnosticGrid | null>(null);
+  const lastBestRef = useRef<BlackFillV2Result | null>(null);
   const session = useRef<FillSession | null>(null);
   const generation = useRef(0);
   const replaceExistingRef = useRef(false);
   const onPreviewChangeRef = useRef(onPreviewChange);
   onPreviewChangeRef.current = onPreviewChange;
 
+  const lastPrecision = useRef<BlackFillV2Progress['precision']>(undefined);
   const activeDecorations = progress?.best?.decorations;
   const activeBestCount = activeDecorations?.length ?? 0;
   useEffect(() => () => {
@@ -157,6 +167,41 @@ export function BlackAreaFillPanel({
       nextDraft = withDumpDrafts(draft, nextDumps, activeDumpIndex);
     }
     onDraftChange(nextDraft, options);
+  };
+
+  const handleCopyDiagnostics = async () => {
+    try {
+      const data = buildBlackAreaFillDiagnostics({
+        draft,
+        whiteCamp,
+        options: {
+          blackThreshold,
+          targetCoveragePercent,
+          precision: progress?.precision ?? lastPrecision.current,
+          preferredLayerCount: Number.isFinite(requestedLayers) ? requestedLayers : 'infinity',
+          unlimitedBudget: whiteCamp ? whiteCap === undefined : unlimitedBudget,
+          strictLimit: !whiteCamp && !unlimitedBudget ? strictLimit : null,
+          whiteLimit: whiteCamp ? whiteCap ?? 'infinity' : null,
+          concentrateCyan: whiteCamp === 'third' ? concentrateCyan : null,
+          ...(whiteCamp
+            ? {}
+            : {
+                gapPatchRounds,
+                gapPatchSamples,
+                gapPatchMaterials,
+                beamWidth,
+                beamCandidates,
+                refineResolution
+              })
+        },
+        result: lastResult ?? progress?.best ?? lastBestRef.current,
+        diagnostic: progress?.diagnostic ?? lastDiagnosticRef.current
+      });
+      await navigator.clipboard.writeText(stringifyDiagnostics(data));
+      onStatus(t('extra.blackAreaFill.copyDiagnostics.done'));
+    } catch (err) {
+      onStatus(t('extra.blackAreaFill.copyDiagnostics.failed', { message: String(err) }));
+    }
   };
 
   const finish = () => {
@@ -209,19 +254,36 @@ export function BlackAreaFillPanel({
     setLastResult(null);
     setProgress(null);
     setError(null);
+    lastPrecision.current = undefined;
+    lastDiagnosticRef.current = null;
+    lastBestRef.current = null;
     try {
       const atlas = await loadDecorationsAtlasRgba();
       if (id !== generation.current) return;
       session.current = startBlackFillV2({
         draft, whiteCamp, parts: decoOptions, atlas,
         underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
-        options: { blackThreshold, targetCoverage: targetCoveragePercent / 100, preferredLayerCount,
+        options: { precisionSearch: true, blackThreshold, targetCoverage: targetCoveragePercent / 100,
+          preferredLayerCount: requestedLayers,
           concentrateCyan: whiteCamp === 'third' && concentrateCyan,
           maxLayerCount: whiteCamp ? whiteCap
-            : strictLimit && targetCoveragePercent !== 100 ? preferredLayerCount : undefined,
-          positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE }
+            : !unlimitedBudget && strictLimit ? preferredLayerCount : undefined,
+          positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE,
+          ...(whiteCamp ? {} : {
+            gapPatchRounds,
+            gapPatchSamples,
+            gapPatchMaterials,
+            beamWidth,
+            beamCandidates,
+            refineResolution,
+          }) }
       }, update => {
-        if (id === generation.current) setProgress(update);
+        if (id === generation.current) {
+          if (update.precision) lastPrecision.current = update.precision;
+          if (update.diagnostic) lastDiagnosticRef.current = update.diagnostic;
+          if (update.best) lastBestRef.current = update.best;
+          setProgress(update);
+        }
       }, message => {
         if (id === generation.current) fail(message);
       });
@@ -426,6 +488,18 @@ export function BlackAreaFillPanel({
         </div>
       </div>
 
+      <div className="extra-section pin-outline-compact-block">
+        <button
+          type="button"
+          className="primary-button subtle"
+          data-testid="black-fill-copy-diagnostics"
+          title={t('extra.blackAreaFill.copyDiagnostics.hint')}
+          onClick={() => void handleCopyDiagnostics()}
+        >
+          {t('extra.blackAreaFill.copyDiagnostics')}
+        </button>
+      </div>
+
       <PinEdgeEditorSection
         draft={activeDraft}
         edgeErrors={activeZone === 'target' ? containment.targetEdgeErrors : (activeDumpResult?.dumpEdgeErrors ?? {})}
@@ -486,7 +560,7 @@ export function BlackAreaFillPanel({
             <div className="pin-outline-row">
               <label htmlFor={`${idPrefix}-white-cap`}>{t('extra.whiteFill.cap')}</label>
               <input id={`${idPrefix}-white-cap`} type="number" min={1} step={1}
-                data-testid="white-fill-limit" disabled={running} value={whiteLimit}
+                data-testid="white-fill-limit" disabled={running} value={whiteLimit} placeholder="∞"
                 aria-invalid={!validWhiteCap} style={{width:'7em'}}
                 onChange={event => setWhiteLimit(event.target.value)} />
             </div>
@@ -503,22 +577,40 @@ export function BlackAreaFillPanel({
           <div className="pin-outline-slider">
             <div className="pin-outline-row">
               <label htmlFor={`${idPrefix}-preferred-layers`}>{t('extra.blackAreaFill.preferredLayerCount')}</label>
-              <strong>{preferredLayerCount}</strong>
+              <input
+                id={`${idPrefix}-preferred-layers`}
+                type="number"
+                min={1}
+                step={1}
+                data-testid="black-fill-preferred-layers"
+                disabled={running}
+                value={unlimitedBudget ? '' : preferredLayerCount}
+                placeholder={unlimitedBudget ? '∞' : undefined}
+                style={{ width: '7em' }}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (val === '') {
+                    setUnlimitedBudget(true);
+                  } else {
+                    setUnlimitedBudget(false);
+                    setPreferredLayerCount(Math.max(1, Math.floor(Number(val))));
+                  }
+                }}
+              />
             </div>
-            <input
-              id={`${idPrefix}-preferred-layers`}
-              type="range"
-              data-testid="black-fill-preferred-layers"
-              min={10}
-              max={120}
-              step={5}
-              disabled={running || targetCoveragePercent === 100}
-              value={preferredLayerCount}
-              onChange={(event) => setPreferredLayerCount(Number(event.target.value))}
-            />
+            <label className="black-fill-checkbox">
+              <input
+                type="checkbox"
+                data-testid="black-fill-unlimited-budget"
+                checked={unlimitedBudget}
+                disabled={running}
+                onChange={(event) => setUnlimitedBudget(event.target.checked)}
+              />
+              <span>{t('extra.blackAreaFill.unlimited')}</span>
+            </label>
             <p className="pin-outline-hint">
-              {targetCoveragePercent === 100
-                ? t('extra.blackAreaFill.exactHint')
+              {unlimitedBudget
+                ? t('extra.blackAreaFill.unlimitedHint')
                 : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}
             </p>
           </div>
@@ -527,7 +619,7 @@ export function BlackAreaFillPanel({
         <details className="pin-outline-disclosure">
           <summary>{t('extra.blackAreaFill.advancedSummary')}</summary>
           <div className="pin-outline-advanced-fields">
-            {!whiteCamp && targetCoveragePercent !== 100 ? (
+            {!whiteCamp && !unlimitedBudget ? (
               <label className="black-fill-checkbox">
                 <input
                   type="checkbox"
@@ -538,6 +630,83 @@ export function BlackAreaFillPanel({
                 />
                 <span>{t('extra.blackAreaFill.strictLimit')}</span>
               </label>
+            ) : null}
+
+            {!whiteCamp ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-gap-rounds`}>缺口補丁最大輪數</label>
+                    <input id={`${idPrefix}-gap-rounds`} type="number" min={1} max={30} step={1}
+                      disabled={running} value={gapPatchRounds} style={{ width: '5em' }}
+                      onChange={(e) => setGapPatchRounds(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    越高越能在邊緣細縫補入更多小圖層（預設 6，建議 1~30）。
+                    {gapPatchRounds > 30 ? ' ⚠️ 已超過建議上限，可能會明顯變慢。' : ''}
+                  </p>
+                </div>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-gap-samples`}>缺口補丁每輪採樣數</label>
+                    <input id={`${idPrefix}-gap-samples`} type="number" min={1} max={600} step={10}
+                      disabled={running} value={gapPatchSamples} style={{ width: '5em' }}
+                      onChange={(e) => setGapPatchSamples(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    每輪產生的貼邊候選姿態數量（預設 120，建議 20~600）。
+                    {gapPatchSamples > 600 ? ' ⚠️ 已超過建議上限，可能會明顯變慢。' : ''}
+                  </p>
+                </div>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-gap-materials`}>缺口補丁素材數</label>
+                    <input id={`${idPrefix}-gap-materials`} type="number" min={1} max={30} step={1}
+                      disabled={running} value={gapPatchMaterials} style={{ width: '5em' }}
+                      onChange={(e) => setGapPatchMaterials(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    從素材池取前幾個小素材來補洞（預設 10，建議 1~30）。
+                    {gapPatchMaterials > 30 ? ' ⚠️ 已超過建議上限，超過素材池總數時會自動取全部。' : ''}
+                  </p>
+                </div>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-beam-width`}>Beam 搜尋寬度</label>
+                    <input id={`${idPrefix}-beam-width`} type="number" min={1} max={8} step={1}
+                      disabled={running} value={beamWidth} style={{ width: '5em' }}
+                      onChange={(e) => setBeamWidth(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    每層保留多少個骨架候選，越大前期佈局越好（預設 4，建議 1~8）。
+                    {beamWidth > 8 ? ' ⚠️ 已超過建議上限，搜尋量將大幅暴增！' : ''}
+                  </p>
+                </div>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-beam-candidates`}>每輪候選上限</label>
+                    <input id={`${idPrefix}-beam-candidates`} type="number" min={1} max={8} step={1}
+                      disabled={running} value={beamCandidates} style={{ width: '5em' }}
+                      onChange={(e) => setBeamCandidates(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    每層 rank() 保留多少個角度/位置候選（預設 4，建議 1~8）。
+                    {beamCandidates > 8 ? ' ⚠️ 已超過建議上限，搜尋量將大幅暴增！' : ''}
+                  </p>
+                </div>
+                <div>
+                  <div className="pin-outline-row">
+                    <label htmlFor={`${idPrefix}-refine-res`}>精修網格解析度</label>
+                    <input id={`${idPrefix}-refine-res`} type="number" min={120} max={300} step={10}
+                      disabled={running} value={refineResolution} style={{ width: '5em' }}
+                      onChange={(e) => setRefineResolution(Math.max(120, Math.floor(Number(e.target.value) || 120)))} />
+                  </div>
+                  <p className="pin-outline-hint">
+                    越高邊緣貼合越精細（預設 180，建議 120~300）。
+                    {refineResolution > 300 ? ' ⚠️ 已超過建議上限，記憶體與計算時間將大幅增加！' : ''}
+                  </p>
+                </div>
+              </div>
             ) : null}
 
             <label className="black-fill-checkbox">

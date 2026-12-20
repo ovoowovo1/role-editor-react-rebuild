@@ -5,6 +5,7 @@ import type { DecodedAtlasRgba } from '../decorationRaster';
 
 export type Phase = 'analyze' | 'layout' | 'occlude' | 'verify' | 'optimize' | 'contour' | 'patch' | 'compact';
 export interface BlackFillV2Options {
+  precisionSearch?: boolean;
   /** Third white fill only. Reject strong cyan outside the user pocket. */
   concentrateCyan?: boolean;
   blackThreshold: number;
@@ -15,8 +16,16 @@ export interface BlackFillV2Options {
   positionRange: number;
   /** Finite pass count for repeatable offline comparisons. Live search runs until stopped. */
   passes?: number;
+  /** Optional quality tuning overrides for black fill. */
+  gapPatchRounds?: number;
+  gapPatchSamples?: number;
+  gapPatchMaterials?: number;
+  beamWidth?: number;
+  beamCandidates?: number;
+  refineResolution?: number;
 }
 export interface BlackFillV2Result {
+  verification?: { scale: 8; covered: number; total: number };
   white?: boolean;
   decorations: DecorationLayer[];
   /** Verified size before lossless edits to this particular layout. */
@@ -35,7 +44,12 @@ export interface BlackFillV2Result {
   spillSamples: number;
   largestLeakArea: number;
 }
+export interface PrecisionStats {
+  seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
+  outside:number; color:number; noGain:number; limit:number; empty:number;
+}
 export interface BlackFillV2Progress {
+  precision?:PrecisionStats;
   phase: Phase;
   layouts: number;
   pass: number;

@@ -3,6 +3,7 @@ mod geometry;
 mod optimizer;
 mod stamp;
 mod validator;
+mod white_geom;
 
 use core::slice;
 use crate::compositor::{
@@ -595,4 +596,189 @@ pub unsafe extern "C" fn bf_stamp(
     out_stats[0] = area as f64;
     out_stats[1] = inward;
     count
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_build_sink_mask(
+    zone_ptr: *const u8,
+    mask_ptr: *const u8,
+    width: usize,
+    height: usize,
+    out_ptr: *mut u8,
+) {
+    let n = width * height;
+    if n == 0 || zone_ptr.is_null() || out_ptr.is_null() {
+        return;
+    }
+    let zone = slice::from_raw_parts(zone_ptr, n);
+    let mask = if mask_ptr.is_null() {
+        None
+    } else {
+        Some(slice::from_raw_parts(mask_ptr, n))
+    };
+    let out = slice::from_raw_parts_mut(out_ptr, n);
+    white_geom::build_sink_mask(zone, mask, width, height, out);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_find_sink_rects(
+    width: usize,
+    height: usize,
+    gx0: f64,
+    gy0: f64,
+    step: f64,
+    zone_ptr: *const u8,
+    sink_ptr: *const u8,
+    cells_ptr: *const u8,
+    angle: f64,
+    out_ptr: *mut f64,
+) -> usize {
+    let n = width * height;
+    if n == 0 || zone_ptr.is_null() || sink_ptr.is_null() || out_ptr.is_null() {
+        return 0;
+    }
+    let zone = slice::from_raw_parts(zone_ptr, n);
+    let sink = slice::from_raw_parts(sink_ptr, n);
+    let cells = if cells_ptr.is_null() {
+        None
+    } else {
+        Some(slice::from_raw_parts(cells_ptr, n))
+    };
+    let out = slice::from_raw_parts_mut(out_ptr, 24);
+    white_geom::find_sink_rects(width, height, gx0, gy0, step, zone, sink, cells, angle, out)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_eval_block_merge(
+    zone_ptr: *const u8,
+    n: usize,
+    total: u32,
+    cur_rgba_ptr: *const u8,
+    blk_rgba_ptr: *const u8,
+    out_mask_ptr: *mut u8,
+    threshold: u32,
+    max_outside_cyan: f64,
+    out_ratios_ptr: *mut f64,
+) -> i32 {
+    if n == 0
+        || zone_ptr.is_null()
+        || cur_rgba_ptr.is_null()
+        || blk_rgba_ptr.is_null()
+        || out_ratios_ptr.is_null()
+    {
+        return 0;
+    }
+    let zone = slice::from_raw_parts(zone_ptr, n);
+    let cur_rgba = slice::from_raw_parts(cur_rgba_ptr, n * 4);
+    let blk_rgba = slice::from_raw_parts(blk_rgba_ptr, n * 4);
+    let out_mask = if out_mask_ptr.is_null() {
+        None
+    } else {
+        Some(slice::from_raw_parts_mut(out_mask_ptr, n))
+    };
+    let out_ratios = slice::from_raw_parts_mut(out_ratios_ptr, 2);
+    white_geom::eval_block_merge(
+        zone,
+        total,
+        cur_rgba,
+        blk_rgba,
+        out_mask,
+        threshold,
+        max_outside_cyan,
+        out_ratios,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_split_connected_mask(
+    width: usize,
+    height: usize,
+    sink_ptr: *const u8,
+    visited_ptr: *mut u8,
+    out_indices_ptr: *mut u32,
+    out_offsets_ptr: *mut u32,
+) -> usize {
+    let n = width * height;
+    if n == 0
+        || sink_ptr.is_null()
+        || visited_ptr.is_null()
+        || out_indices_ptr.is_null()
+        || out_offsets_ptr.is_null()
+    {
+        return 0;
+    }
+    let sink = slice::from_raw_parts(sink_ptr, n);
+    let visited = slice::from_raw_parts_mut(visited_ptr, n);
+    let out_indices = slice::from_raw_parts_mut(out_indices_ptr, n);
+    let out_offsets = slice::from_raw_parts_mut(out_offsets_ptr, n + 1);
+    white_geom::split_connected_mask(width, height, sink, visited, out_indices, out_offsets)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_eval_block_under_cur(
+    ptr: *mut BfEngine,
+    grid_id: usize,
+    poses_ptr: *const f64,
+    pose_count: usize,
+    cur_rgba_ptr: *const u8,
+    opaque_above_ptr: *const f32,
+    out_mask_ptr: *mut u8,
+    threshold: u32,
+    max_outside_cyan: f64,
+    out_ratios_ptr: *mut f64,
+) -> i32 {
+    if ptr.is_null()
+        || cur_rgba_ptr.is_null()
+        || opaque_above_ptr.is_null()
+        || out_ratios_ptr.is_null()
+    {
+        return 0;
+    }
+    let eng = &mut *ptr;
+    let Some(g) = eng.grids.get(grid_id) else {
+        return 0;
+    };
+    let n = g.zone.len();
+    if n == 0 {
+        return 0;
+    }
+    eng.poses_scratch.clear();
+    if pose_count > 0 && !poses_ptr.is_null() {
+        let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
+        for i in 0..pose_count {
+            let b = i * 7;
+            eng.poses_scratch.push(PoseData {
+                sprite_id: raw[b] as usize,
+                x: raw[b + 1],
+                y: raw[b + 2],
+                sx: raw[b + 3],
+                sy: raw[b + 4],
+                cos: raw[b + 5],
+                sin: raw[b + 6],
+            });
+        }
+    }
+    if eng.pixels_scratch.len() < n * 4 {
+        eng.pixels_scratch.resize(n * 4, 0);
+    }
+    let cur_rgba = slice::from_raw_parts(cur_rgba_ptr, n * 4);
+    let opaque_above = slice::from_raw_parts(opaque_above_ptr, n);
+    let out_mask = if out_mask_ptr.is_null() {
+        None
+    } else {
+        Some(slice::from_raw_parts_mut(out_mask_ptr, n))
+    };
+    let out_ratios = slice::from_raw_parts_mut(out_ratios_ptr, 2);
+    white_geom::eval_block_under_cur(
+        g,
+        &eng.sprites,
+        &eng.poses_scratch,
+        cur_rgba,
+        opaque_above,
+        &mut eng.pixels_scratch[..n * 4],
+        out_mask,
+        threshold,
+        max_outside_cyan,
+        out_ratios,
+    )
 }

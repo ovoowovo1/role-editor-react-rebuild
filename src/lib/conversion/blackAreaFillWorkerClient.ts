@@ -1,3 +1,4 @@
+import type {PrecisionOutput} from '../../workers/precisionFill.worker';
 import type { FillResponse } from '../../workers/blackAreaFill.worker';
 import {PreviewGate} from './black-fill-v2/previewProof';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
@@ -71,6 +72,7 @@ export function startBlackFillV2(
   onProgress: (progress: BlackFillV2Progress) => void,
   onFailure: (message: string | null) => void
 ): FillSession {
+  if(request.options.precisionSearch)return startPrecisionSession(request,onProgress,onFailure);
   const workerCount = resolveSearchWorkerCount();
   const penalizeWhiteColor =
     request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
@@ -250,4 +252,58 @@ export function startBlackFillV2(
       return best;
     }
   };
+}
+
+function startPrecisionSession(request:FillRequest,onProgress:(p:BlackFillV2Progress)=>void,
+  onFailure:(message:string|null)=>void):FillSession{
+  const verifier=new Worker(new URL('../../workers/precisionFill.worker.ts',import.meta.url),{type:'module'});
+  let closed=false;
+  let search:FillSession|undefined;
+  let best:BlackFillV2Result|null=null;
+  let submitted:BlackFillV2Result|null=null;
+  let diagnostic:BlackFillV2Progress['diagnostic'];
+  let precision:BlackFillV2Progress['precision'];
+  let latest:BlackFillV2Progress={phase:'analyze',pass:0,layouts:0,elapsedMs:0,best:null};
+  const started=performance.now();
+  function cancel(){
+    if(closed)return;
+    closed=true;
+    search?.cancel();
+    verifier.terminate();
+  }
+  function fail(message:string|null){
+    if(closed)return;
+    cancel();
+    onFailure(message);
+  }
+  function publish(){
+    onProgress({...latest,best,diagnostic,precision,elapsedMs:Math.round(performance.now()-started),
+      layouts:latest.layouts+(precision?.attempts??0),
+      phase:best && best.coveredRatio>=request.options.targetCoverage?'compact':latest.phase});
+  }
+  verifier.onerror=e=>fail(e.message);
+  verifier.onmessage=({data}:MessageEvent<PrecisionOutput>)=>{
+    if(closed)return;
+    if('error' in data){fail(data.error);return;}
+    precision=data.stats;
+    if(data.best){
+      best=data.best;
+      diagnostic=data.diagnostic;
+      if(best.coveredRatio>=request.options.targetCoverage)search?.cancel();
+    }
+    publish();
+  };
+  try{
+    verifier.postMessage({request});
+    search=startBlackFillV2({...request,options:{...request.options,precisionSearch:false}},progress=>{
+      if(closed)return;
+      latest=progress;
+      if(progress.best && submitted!==progress.best){
+        submitted=progress.best;
+        verifier.postMessage({candidate:submitted});
+      }
+      publish();
+    },fail);
+  }catch(e){cancel();throw e;}
+  return {cancel,stopAndApply(){if(closed||!best)return null;cancel();return best;}};
 }

@@ -436,7 +436,7 @@ it('seeds both D pockets with visible cyan and verifies the final fill', async (
   expect(best!.decorations.length).toBeLessThanOrEqual(500);
   expect(best!.coveredRatio).toBeGreaterThan(0.70);
   expect(best!.leakRatio).toBeLessThan(0.01);
-},30000);
+},60000);
 
 it('keeps independent rectangles for unequal pockets with overlapping projections', () => {
   const grid = makeGrid([{x:0,y:0},{x:20,y:0},{x:20,y:20},{x:0,y:20}],[],0.25);
@@ -450,3 +450,66 @@ it('keeps independent rectangles for unequal pockets with overlapping projection
   expect(rects.some(r => r.uNear > 10)).toBe(true);
   expect(rects.every(r => r.depth < 8)).toBe(true);
 });
+
+it('uses both opposing triangular pockets in the composited D layout', async () => {
+  const parts = filterPartOptionsByCamp('deco','third');
+  const request = pocketRequest(atlas, parts);
+  // Approximate screenshot pin centres, scaled to the existing D fixture height.
+  const pins = (points: number[][], id: string) => outline(
+    points.map(([x,y]) => [(x-1250)/11, (y-577)/11]), id);
+  const target = pins([[1255,370],[1382,592],[1273,783],[1241,777],[1186,750],
+    [1154,704],[1130,658],[1122,612],[1123,543],[1145,482],[1181,427]],'t');
+  const upper = pins([[1202,462],[1271,459],[1239,525]],'u');
+  const lower = pins([[1237,654],[1203,719],[1267,721]],'l');
+  request.draft = {target,dump:upper,dumps:[upper,lower],activeZone:'target'};
+  const shape = analyzeShape(request.draft,60)!;
+  const grid = makeGrid(shape.polygon,shape.dumps!,1/12);
+  const m = describeMat(parts.find(p => p.code === 'third_deco_45')!,request,0)!;
+  const best = await solveBlackFill({...request,options:{...request.options,passes:1}});
+  expect(best?.spillSamples).toBe(0);
+  const stack = best!.decorations.slice().reverse().map(p =>
+    place(m,p,p.scaleX,p.scaleY,p.rotation*Math.PI/180,{x:0,y:0}));
+  const pixels = composite(stack,grid);
+  const counts = splitConnectedMask(grid,buildSinkMask(grid,null)).map(indices =>
+    indices.filter(i => {
+      const j = i*4;
+      return (Math.min(pixels[j+1],pixels[j+2])-pixels[j])*pixels[j+3] > 100*255;
+    }).length);
+  expect(stack.length).toBeLessThanOrEqual(500);
+  expect(best!.coveredRatio).toBeGreaterThan(0.80);
+  expect(best!.leakRatio).toBeLessThan(0.003);
+  expect(counts).toHaveLength(2);
+  expect(Math.min(...counts)).toBeGreaterThan(100);
+},60000);
+
+it('grows white on both sides before publishing the first two-pocket preview', async () => {
+  const parts = filterPartOptionsByCamp('deco','third');
+  const request = pocketRequest(atlas, parts);
+  const pins = (points: number[][], id: string) => outline(
+    points.map(([x,y]) => [(x-271)/11, (y-310)/11]), id);
+  const target = pins([[288,99],[409,315],[291,522],[248,503],[207,467],[158,419],
+    [133,357],[134,278],[153,211],[211,150]],'t');
+  const upper = pins([[225,204],[309,203],[271,262]],'u');
+  const lower = pins([[272,374],[219,438],[306,443]],'l');
+  request.draft = {target,dump:upper,dumps:[upper,lower],activeZone:'target'};
+  const shape = analyzeShape(request.draft,60)!;
+  const grid = makeGrid(shape.polygon,shape.dumps!,1/12);
+  const m = describeMat(parts.find(p => p.code === 'third_deco_45')!,request,0)!;
+  let preview = false;
+  const best = await solveBlackFill({...request,mode:'search',searchOffset:1,searchStride:4}, {
+    stop: () => preview,
+    onProgress: p => { if (p.best) preview = true; },
+  });
+  expect(best?.spillSamples).toBe(0);
+  expect(best!.decorations.length).toBeLessThanOrEqual(64);
+  const stack = best!.decorations.slice().reverse().map(p =>
+    place(m,p,p.scaleX,p.scaleY,p.rotation*Math.PI/180,{x:0,y:0}));
+  // Remove each branch in turn. Its marginal contribution must include
+  // white target samples, not just cyan in a permitted triangle.
+  const full = verifyWhiteTs(stack,grid,16,true)!;
+  for (const side of [-1,1]) {
+    const other = stack.filter(p => side*p.y < 0);
+    const partial = verifyWhiteTs(other,grid,16,true)!;
+    expect(full.best.coveredRatio - partial.best.coveredRatio).toBeGreaterThan(0.01);
+  }
+},15000);

@@ -65,7 +65,7 @@ export function sample(m: Sprite, x: number, y: number, out: Float64Array) {
 }
 
 export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Float64Array)=>void,
-  opaqueAbove?:Float32Array) {
+  opaqueAbove?:Float32Array, alphaAbove?:Float32Array) {
   const {m,sx,sy,cos,sin} = p;
   const center = toWorld(p,{x:m.originX+m.width/2,y:m.originY+m.height/2});
   const w = (m.width+1)*Math.abs(sx)/2, h = (m.height+1)*Math.abs(sy)/2;
@@ -79,7 +79,7 @@ export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Fl
     const dy = grid.y + (y+0.5)*grid.step - p.y;
     for (let x=x0; x<x1; x++) {
       const i=y*grid.width+x;
-      if(opaqueAbove && opaqueAbove[i*4+3]===1)continue;
+      if((opaqueAbove && opaqueAbove[i*4+3]===1) || alphaAbove?.[i]===1)continue;
       const dx = grid.x+(x+0.5)*grid.step-p.x;
       sample(m,(dx*cos+dy*sin)/sx-m.originX-0.5, (dy*cos-dx*sin)/sy-m.originY-0.5,rgba);
       if (rgba[3] > 1.02) visit(i,rgba);
