@@ -6,7 +6,7 @@ import { outline } from '../../../test/blackFillFixtures';
 import { analyzeShape } from './shapeAnalysis';
 import { describe } from './materialGeometry';
 import { contained, place } from './compositor';
-import { bandSearch, finishRim } from './edgeBands';
+import { bandSearch, finishRim, rimFinisher } from './edgeBands';
 import { fringeCandidates, reinforce } from './fringeRepair';
 import { screenFan, whiteFan } from './whiteFan';
 import { restoreSeedStack } from './solver';
@@ -57,6 +57,50 @@ it('keeps a capped white fan contained and removes exposed cyan strokes',()=>{
   expect(fan.every(p=>contained(p,shape))).toBe(true);
   const unsafe=place(white,{x:6,y:6},0.2,0.2,0);
   expect(screenFan([unsafe],shape.grid,9)).toEqual([]);
+});
+
+it('supports white and black rimFinisher without duplicating existing poses',()=>{
+  const g=shape.grid;
+  const cells=new Uint8Array(g.zone.length);
+  // Mark a single near-edge cell uncovered.
+  const idx=Math.floor(g.height/2)*g.width+g.width-3;
+  for(let i=0;i<g.zone.length;i++)if(g.zone[i]===1)cells[i]=2;
+  cells[idx]=1;
+
+  const existing=[place(black,shape.focus,0.05,0.05,0)];
+  const finisher=rimFinisher(shape,[black],g,false,4,0);
+  const next=finisher.next(existing,cells,10);
+  if(next){
+    expect(next.length).toBeGreaterThan(existing.length);
+    const seen=new Set<string>();
+    for(const p of next){
+      const key=`${p.m.part.code}|${p.x}|${p.y}|${p.sx}|${p.sy}|${p.deg}`;
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+    // Simulate rejection -> binary split keeps queue pending when >1 added pose.
+    const addedCount=next.length-existing.length;
+    if(addedCount>1){
+      expect(finisher.hasPending()).toBe(true);
+    }
+  }
+
+  const whiteFinisher=rimFinisher(shape,[white],g,true,16,36);
+  const whiteNext=whiteFinisher.next([place(white,shape.focus,0.05,0.05,0)],cells,10);
+  if(whiteNext){
+    expect(whiteNext.every(p=>contained(p,shape))).toBe(true);
+  }
+});
+
+it('continues whiteFan across multi-pocket shapes',()=>{
+  const multiShape={
+    ...shape,
+    foci:[{focus:{x:-3,y:0},radius:1.2},{focus:{x:3,y:0},radius:1.2}]
+  };
+  const fan=whiteFan(multiShape,white,200,16);
+  expect(fan.length).toBeGreaterThan(0);
+  expect(fan.length).toBeLessThanOrEqual(200);
+  expect(fan.every(p=>contained(p,multiShape))).toBe(true);
 });
 
 for(const mode of ['black','white']){

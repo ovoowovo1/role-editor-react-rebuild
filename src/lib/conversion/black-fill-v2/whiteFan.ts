@@ -1,11 +1,12 @@
 import { contained,place,footprint } from './compositor';
 import type { Grid,Material,Pose,Shape } from './types';
 
-// Paint from the perimeter toward the pocket. Adjacent spokes overlap so
+// Paint from the perimeter toward each pocket. Adjacent spokes overlap so
 // each incoming translucent body is behind the white rim of the next turn.
 export function whiteFan(shape:Shape,m:Material,cap:number,seed:number):Pose[]{
   const stack:Pose[]=[];
-  if(shape.radius<=0 || cap<1)return stack;
+  if(cap<1)return stack;
+  const pockets=shape.foci?.length?shape.foci:[{focus:shape.focus,radius:shape.radius}];
   const steps=seed>=12?38:Math.floor(seed/3)%4<2?24:32;
   const spacing=[0.014,0.009,0.005][seed%3];
   const taper=seed>=12?0.62:1;
@@ -13,19 +14,32 @@ export function whiteFan(shape:Shape,m:Material,cap:number,seed:number):Pose[]{
   const depth=taper*0.076;
   const phase=seed*2.399963;
   const twist=[0.3,-0.3,0.72,-0.72][Math.floor(seed/3)%4];
-  for(let r=shape.radius*0.86;r<=shape.extent && stack.length<cap;r*=1+spacing*taper){
-    let added=0;
-    for(let j=0;j<steps;j++){
-      const a=phase+j*2*Math.PI/steps+Math.log(r)*twist;
-      const c=Math.cos(a),s=Math.sin(a);
-      const at={x:shape.focus.x+r*c,y:shape.focus.y+r*s};
-      const q=place(m,at,r*depth,r*width,a+Math.PI+Math.atan(0.16*depth/width),{x:-5.5,y:0});
-      if(!contained(q,shape))continue;
-      stack.push(q);
-      added++;
-      if(stack.length===cap)break;
+  for(let pIdx=0;pIdx<pockets.length && stack.length<cap;pIdx++){
+    const pocket=pockets[pIdx];
+    if(pocket.radius<=0)continue;
+    let maxR=0;
+    for(const v of shape.polygon){
+      const d=Math.hypot(v.x-pocket.focus.x,v.y-pocket.focus.y);
+      if(d>maxR)maxR=d;
     }
-    if(!added)break;
+    const pocketLimit=stack.length+Math.ceil((cap-stack.length)/(pockets.length-pIdx));
+    let missStreak=0;
+    for(let r=pocket.radius*0.86;r<=maxR && stack.length<pocketLimit;r*=1+spacing*taper){
+      let added=0;
+      for(let j=0;j<steps;j++){
+        const a=phase+j*2*Math.PI/steps+Math.log(r)*twist;
+        const c=Math.cos(a),s=Math.sin(a);
+        const at={x:pocket.focus.x+r*c,y:pocket.focus.y+r*s};
+        const q=place(m,at,r*depth,r*width,a+Math.PI+Math.atan(0.16*depth/width),{x:-5.5,y:0});
+        if(!contained(q,shape))continue;
+        stack.push(q);
+        added++;
+        if(stack.length===pocketLimit)break;
+      }
+      if(!added){
+        if(++missStreak>=4)break;
+      }else missStreak=0;
+    }
   }
   return stack.reverse();
 }

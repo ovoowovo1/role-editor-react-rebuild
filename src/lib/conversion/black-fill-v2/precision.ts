@@ -1,10 +1,12 @@
 import { getBlackFillWasmSync } from './wasmKernel';
 import { composite, contained, layer, place, toWorld } from './compositor';
 import { MAX_LEAK, MAX_PATCH, isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
-import { makeGrid } from './shapeAnalysis';
+import { makeGrid, nearestFocus } from './shapeAnalysis';
 import { resolveMaxOutsideCyan } from './whiteFillGeometry';
 import { backdropPixels } from './backdrop';
-import type { BlackFillV2Result, FillRequest, Grid, Pose, Shape } from './types';
+import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
+import { screenFan } from './whiteFan';
+import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
 
 export function precisionGrid(shape: Shape, scale: 1|2|4|8) {
   const step = Math.max(shape.extent / 1280, Math.min(1 / 12, shape.extent / 320));
@@ -47,12 +49,20 @@ export function improves(next: BlackFillV2Result, old: BlackFillV2Result | undef
     next.leakSamples < old.leakSamples;
 }
 
-export function createVerifier(request: FillRequest, shape: Shape, tileSize = 128) {
+export function createVerifier(
+  request: FillRequest,
+  shape: Shape,
+  tileSize = 128,
+  pool?: readonly Material[]
+) {
   const grid = precisionGrid(shape,8);
-  const {step,width,height,zone,total} = grid;
   const threshold = request.options.blackThreshold;
   const white = !!request.whiteCamp;
   const cyan = resolveMaxOutsideCyan(threshold,request.whiteCamp==='third' && request.options.concentrateCyan!==false);
+  const excludedBoundary = pool?.length
+    ? markUnreachableBoundary(grid, shape, computeBoundarySpec(pool, white, threshold))
+    : 0;
+  const {step,width,height,zone,total} = grid;
   const blocks: {x:number;y:number;grid:Grid}[] = [];
   for(let y=0;y<height;y+=tileSize) for(let x=0;x<width;x+=tileSize) {
     const w=Math.min(width-x,tileSize), h=Math.min(height-y,tileSize);
@@ -102,6 +112,16 @@ export function createVerifier(request: FillRequest, shape: Shape, tileSize = 12
                             : isSolidBlack(r,green,b,a,threshold);
           const leak=white ? a>=24 && (255-lo>threshold+8 || chroma>Math.max(8,threshold)+4)
                            : isColorLeak(r,green,b,a,threshold);
+          if(g.zone[i]===3){
+            const fgFlags=white?0:visibleFlags(r,green,b,a,threshold,undefined,0);
+            if(leak){
+              tile.leaks++;
+              tile.leakIndices.push((block.y+Math.floor(i/g.width))*width+block.x+i%g.width);
+            }
+            if(fgFlags)tile.visible++;
+            cells[i]=leak||fgFlags?4:solid?2:0;
+            continue;
+          }
           const flags=white?0:visibleFlags(r,green,b,a,threshold,bg,k);
           if(solid)tile.covered++;
           if(leak){
@@ -150,7 +170,8 @@ export function createVerifier(request: FillRequest, shape: Shape, tileSize = 12
       }
     }
     const result:BlackFillV2Result={white,decorations:stack.slice().reverse().map(layer),
-      originalLayerCount:stack.length,coveredRatio:covered/total,verification:{scale:8,covered,total},
+      originalLayerCount:stack.length,coveredRatio:covered/total,
+      verification:{scale:8,covered,total,...(excludedBoundary?{excludedBoundary}:{})},
       spillSamples:0,leakSamples:leaks,leakRatio:leaks/total,visibleColorSamples:white?leaks:visible,
       exposedSamples:exposed,backgroundLoss:loss/total,largestLeakArea};
     return {result,stack,tiles};
@@ -163,15 +184,24 @@ export function createVerifier(request: FillRequest, shape: Shape, tileSize = 12
     return cells;
   }
   // A coarse white preview can hide a cyan fringe straddling a pocket.
-  // Move the entire group toward its pocket, preserving its internal overlaps.
+  // Move each pose toward its nearest pocket, preserving local overlaps.
+  // If shrinking still leaks cyan, salvage by stripping cyan-offending layers.
   async function checkSeed(stack:Pose[],prior?:Checked){
     const initial=await check(stack,prior);
-    if(prior || !stack.length || !cyan || initial!=='color' || shape.foci?.length!==1)return initial;
-    const f=shape.focus;
+    if(prior || !stack.length || !cyan || initial!=='color')return initial;
     for(const scale of [0.985,0.94,0.84,0.7]){
-      const trial=stack.map(p=>place(p.m,{x:f.x+scale*(p.x-f.x),y:f.y+scale*(p.y-f.y)},
-        p.sx*scale,p.sy*scale,p.deg*Math.PI/180,{x:0,y:0}));
+      const trial=stack.map(p=>{
+        const f=nearestFocus(p,shape);
+        return place(p.m,{x:f.x+scale*(p.x-f.x),y:f.y+scale*(p.y-f.y)},
+          p.sx*scale,p.sy*scale,p.deg*Math.PI/180,{x:0,y:0});
+      });
       const verified=await check(trial,prior);
+      if(typeof verified!=='string')return verified;
+    }
+    const salvageGrid=width*height>4_000_000?precisionGrid(shape,4):grid;
+    const salvaged=screenFan(stack,salvageGrid,Math.max(9,Math.floor(cyan*0.75)));
+    if(salvaged.length){
+      const verified=await check(salvaged,prior);
       if(typeof verified!=='string')return verified;
     }
     return initial;

@@ -25,7 +25,7 @@ export interface BlackFillV2Options {
   refineResolution?: number;
 }
 export interface BlackFillV2Result {
-  verification?: { scale: 8; covered: number; total: number };
+  verification?: { scale: 8; covered: number; total: number; excludedBoundary?: number };
   white?: boolean;
   decorations: DecorationLayer[];
   /** Verified size before lossless edits to this particular layout. */
@@ -111,7 +111,7 @@ export interface Grid {
   step: number;
   width: number;
   height: number;
-  /** 0 outside, 1 target, 2 dump. */
+  /** 0 outside, 1 reachable target, 2 dump, 3 unreachable boundary dead-zone. */
   zone: Uint8Array;
   total: number;
 }

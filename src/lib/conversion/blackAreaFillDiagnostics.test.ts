@@ -73,4 +73,25 @@ describe('blackAreaFillDiagnostics', () => {
     expect(regions.uncovered[0]).toEqual({ bbox: [0, 0, 1, 1], cells: 3 });
     expect(regions.uncovered[1]).toEqual({ bbox: [3, 0, 3, 1], cells: 2 });
   });
+
+  it('preserves excludedBoundary in result.verification', () => {
+    const draft: BlackAreaFillDraft = { ...EMPTY_BLACK_AREA_FILL_DRAFT, target: square(10), dumps: [square(2)], dump: square(2) };
+    const d = buildBlackAreaFillDiagnostics({
+      draft,
+      options: { blackThreshold: 4 },
+      result: {
+        decorations: [],
+        originalLayerCount: 10,
+        coveredRatio: 1,
+        verification: { scale: 8, covered: 1000, total: 1000, excludedBoundary: 12 },
+        leakRatio: 0,
+        leakSamples: 0,
+        backgroundLoss: 0,
+        exposedSamples: 0,
+        spillSamples: 0,
+        largestLeakArea: 0
+      }
+    });
+    expect(d.result?.verification).toEqual({ scale: 8, covered: 1000, total: 1000, excludedBoundary: 12 });
+  });
 });

@@ -1,12 +1,14 @@
 import { screenFan, whiteFan } from '../lib/conversion/black-fill-v2/whiteFan';
 import { fringeCandidates, reinforce } from '../lib/conversion/black-fill-v2/fringeRepair';
-import { bandSearch, finishRim } from '../lib/conversion/black-fill-v2/edgeBands';
+import { bandSearch, rimFinisher } from '../lib/conversion/black-fill-v2/edgeBands';
 import { gapMap, propose } from '../lib/conversion/black-fill-v2/adaptiveFill';
+import { createCompactor } from '../lib/conversion/black-fill-v2/compaction';
 import { createVerifier, improves, precisionGrid, type Checked } from '../lib/conversion/black-fill-v2/precision';
 import { analyzeShape } from '../lib/conversion/black-fill-v2/shapeAnalysis';
 import { materials, describe } from '../lib/conversion/black-fill-v2/materialGeometry';
 import { restoreSeedStack } from '../lib/conversion/black-fill-v2/solver';
 import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
+import { resolveMaxOutsideCyan } from '../lib/conversion/black-fill-v2/whiteFillGeometry';
 import type { BlackFillV2Result, FillRequest, Material, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
 
 export type PrecisionInput = {request:FillRequest} | {candidate:BlackFillV2Result};
@@ -26,69 +28,94 @@ async function run(request:FillRequest){
   const shape=analyzeShape(request.draft,request.options.positionRange);
   if(!shape)throw Error('Invalid fill outline');
   await ensureBlackFillWasm();
-  const verifier=createVerifier(request,shape);
-  const {width,height}=verifier.grid;
   const {targetCoverage,blackThreshold,maxLayerCount=Infinity}=request.options;
+  const isWhite=!!request.whiteCamp;
   const pool:Material[]=[];
   if(request.whiteCamp){
     const part=request.parts.find(p=>p.code===(request.whiteCamp==='third'?'third_deco_45':'royal_deco_47'));
     const m=part&&describe(part,request,0);
     if(m)pool.push(m);
   }else pool.push(...await materials(request,()=>undefined));
+  const verifier=createVerifier(request,shape,128,pool);
+  const {width,height}=verifier.grid;
+  const cyanLimit=resolveMaxOutsideCyan(blackThreshold,request.whiteCamp==='third' && request.options.concentrateCyan!==false);
+  const fanCyanLimit=cyanLimit?Math.max(9,Math.min(cyanLimit,Math.round(cyanLimit*0.55))):24;
   const stats:PrecisionStats={seed:0,branch:'verify',attempts:0,outside:0,color:0,noGain:0,limit:0,empty:0};
-  const bandsFor=bandSearch(shape,pool,verifier.grid,!!request.whiteCamp,blackThreshold);
+  const bandsFor=bandSearch(shape,pool,verifier.grid,isWhite,blackThreshold);
+  const finishFor=rimFinisher(shape,pool,verifier.grid,isWhite,blackThreshold,cyanLimit);
+  const compactor=createCompactor();
   let cells=new Uint8Array(0) as Uint8Array;
   let best:Checked|undefined;
   let gaps:ReturnType<typeof gapMap>[]=[];
-  let last=0, edgeRound=0, fringeRound=0, fanRound=0;
+  let last=0, lastYield=performance.now(), fringeRound=0, fanRound=0;
   // The fan is specific to the slanted white lip of the third-camp material.
   // Larger grids use a smaller screening buffer, never a smaller acceptance grid.
   const allowFan=request.whiteCamp==='third' && !!pool.length;
   const fanGrid=allowFan && width*height>12_000_000 ? precisionGrid(shape,4) : verifier.grid;
   const localTrial=(current:Checked,seed:number,compact:boolean)=>{
     const stack=current.stack;
+    if(compact){
+      const batched=compactor.next(current);
+      if(batched)return {stack:batched,viaPropose:false};
+      return {stack:propose(stack,shape,pool,null,seed,maxLayerCount,isWhite,blackThreshold),viaPropose:true};
+    }
     const room=maxLayerCount-stack.length;
-    if(!compact && room>0){
-      if(seed%32===12 && current.result.coveredRatio>0.97 && current.result.visibleColorSamples){
-        const ids=fringeCandidates(stack,verifier.grid,cells,!!request.whiteCamp,blackThreshold);
+    if(room>0){
+      const tryFringe=isWhite
+        ? (seed%16===12 && current.result.leakSamples>0)
+        : (seed%32===12 && current.result.coveredRatio>0.97 && (current.result.visibleColorSamples??0)>0);
+      if(tryFringe){
+        const ids=fringeCandidates(stack,verifier.grid,cells,isWhite,blackThreshold);
         if(ids.length){
           const turn=fringeRound++%(ids.length+1);
-          return reinforce(stack,turn?[ids[turn-1]]:ids,room);
+          return {stack:reinforce(stack,turn?[ids[turn-1]]:ids,room),viaPropose:false};
         }
       }
-      if(!request.whiteCamp && current.result.coveredRatio>0.998 && seed%16===14){
-        const group=finishRim(shape,pool,verifier.grid,cells,blackThreshold,room,edgeRound++);
-        if(group.length)return [...group,...stack];
+      if(finishFor.hasPending() || (current.result.coveredRatio>0.99 && seed%4===2)){
+        const rimTrial=finishFor.next(stack,cells,maxLayerCount);
+        if(rimTrial)return {stack:rimTrial,viaPropose:false};
       }
       const bands=bandsFor(stack,cells,seed,maxLayerCount);
-      if(bands)return bands;
+      if(bands)return {stack:bands,viaPropose:false};
     }
-    const gap=compact||!gaps.length?null:gaps[seed%2](Math.floor(seed/2));
-    return propose(stack,shape,pool,gap,seed,maxLayerCount,!!request.whiteCamp,blackThreshold);
+    const gap=!gaps.length?null:gaps[seed%2](Math.floor(seed/2));
+    return {stack:propose(stack,shape,pool,gap,seed,maxLayerCount,isWhite,blackThreshold),viaPropose:true};
   };
   for(;;){
-    // Allow a new global layout between local trials. Coalesce queued drafts.
-    await new Promise(resolve=>setTimeout(resolve,best?4:25));
-    const compact=best && best.result.coveredRatio>=targetCoverage;
+    const compact=!!(best && best.result.coveredRatio>=targetCoverage);
     const incoming=compact || (best && stats.branch==='verify') ? undefined : pending;
     if(incoming || compact)pending=undefined;
     const useFan=allowFan && !incoming && !compact && stats.attempts>0 &&
       (fanRound===0 || (best && stats.seed%384===383));
-    if(!best&&!incoming&&!useFan)continue;
+    if(!best&&!incoming&&!useFan){
+      await new Promise(resolve=>setTimeout(resolve,25));
+      lastYield=performance.now();
+      continue;
+    }
+    if(performance.now()-lastYield>=16){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      lastYield=performance.now();
+    }
     stats.branch=incoming?'verify':compact?'compact':'patch';
     let stack;
+    let viaPropose=false;
     if(incoming)stack=restoreSeedStack(incoming.decorations,pool,request);
     else if(useFan){
       const turn=16+12*fanRound++;
       stats.seed++;
-      stack=screenFan(whiteFan(shape,pool[0],maxLayerCount,turn),fanGrid,9);
-    }else stack=localTrial(best!,stats.seed++,!!compact);
+      stack=screenFan(whiteFan(shape,pool[0],maxLayerCount,turn),fanGrid,fanCyanLimit);
+    }else{
+      const trial=localTrial(best!,stats.seed++,compact);
+      stack=trial.stack;
+      viaPropose=trial.viaPropose;
+    }
     stats.attempts++;
     const checked=!stack?.length?'empty':incoming?await verifier.checkSeed(stack,best):await verifier.check(stack,best);
     if(typeof checked==='string')stats[checked]++;
     else if(improves(checked.result,best?.result,targetCoverage)){
       if(compact && best)checked.result.originalLayerCount=best.result.originalLayerCount;
       best=checked;
+      if(compact)compactor.onAccepted(best,viaPropose);
       cells=verifier.mask(best);
       // Publish the validated preview before the next round of gap analysis.
       scope.postMessage({best:best.result,stats,diagnostic:{width,height,cells}});

@@ -12,6 +12,8 @@ import { restoreSeedStack } from './solver';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
 import { solveWhiteFill } from './whiteFill';
 import { createVerifier, precisionGrid, improves } from './precision';
+import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
+import { createCompactor } from './compaction';
 import { outline as polygon } from '../../../test/blackFillFixtures';
 import { place, composite } from './compositor';
 import type { FillRequest,Material } from './types';
@@ -192,3 +194,72 @@ it('keeps coarse previews private and ignores late messages after apply',()=>{
     expect(session.stopAndApply()).toBeNull();
   }finally{vi.unstubAllGlobals();}
 });
+
+it('measures material hull-to-solid inset with a finite fallback at low threshold',()=>{
+  const atlas=decodePngFile('public/assets/gaf/decorations.png');
+  const thirdParts=filterPartOptionsByCamp('deco','third');
+  const royalParts=filterPartOptionsByCamp('deco','royal');
+  const dummyDraft={target:polygon([[-10,-10],[10,-10],[10,10],[-10,10]]),dump:polygon([[-2,-2],[2,-2],[0,2]]),activeZone:'target' as const};
+  const blackMat=describe(thirdParts.find(p=>p.code==='third_deco_40')!,{
+    draft:dummyDraft,atlas,parts:thirdParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
+  },0)!;
+  const whiteThird=describe(thirdParts.find(p=>p.code==='third_deco_45')!,{
+    draft:dummyDraft,atlas,parts:thirdParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
+  },0)!;
+  const whiteRoyalLow=describe(royalParts.find(p=>p.code==='royal_deco_47')!,{
+    draft:dummyDraft,atlas,parts:royalParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
+  },0)!;
+
+  expect(measureMaterialInset(blackMat,false,4).minSolidInset).toBeCloseTo(1.0,2);
+  expect(measureMaterialInset(whiteThird,true,4).minSolidInset).toBeCloseTo(1.973,2);
+  const lowInset=measureMaterialInset(whiteRoyalLow,true,4).minSolidInset;
+  expect(Number.isFinite(lowInset)).toBe(true);
+  expect(lowInset).toBe(2.0);
+  expect(computeBoundarySpec([blackMat],false,4).edgeDeadZone).toBeCloseTo(0.00125,5);
+});
+
+it('excludes unreachable boundary cells while keeping zero spill and foreground leak checks',async()=>{
+  const {request,shape,m}=fixture(false);
+  const p=place(m,{x:2,y:2},0.1,0.1,0);
+  const g=precisionGrid(shape,8);
+  const beforeTotal=g.total;
+  const excluded=markUnreachableBoundary(g,shape,{edgeDeadZone:0.05,minCaliperWidth:10});
+  expect(excluded).toBeGreaterThan(0);
+  expect(g.total).toBe(beforeTotal-excluded);
+  expect(g.zone.some(z=>z===3)).toBe(true);
+
+  const reqWithBg:FillRequest={
+    ...request,
+    underlay:[{id:'bg',assetId:'bg',code:'bg',name:'bg',x:0,y:0,scaleX:1,scaleY:1,rotation:0,visible:true,opacity:1}]
+  };
+  const wideMat={...m,hull:m.hull.map(({x,y})=>({x:x*1.5,y:y*1.5}))};
+  const v2=createVerifier(reqWithBg,shape,128,[wideMat]);
+  const c2=await v2.check([p]);
+  if(typeof c2==='string')throw Error(c2);
+  expect(c2.result.verification?.excludedBoundary).toBeGreaterThan(0);
+  expect(c2.result.spillSamples).toBe(0);
+  expect(await v2.check([place(m,{x:5,y:2},0.1,0.1,0)])).toBe('outside');
+},20000);
+
+it('compacts exact duplicates and redundant layers with binary-split fallback',async()=>{
+  const {request,shape,m}=fixture(false);
+  const big=place(m,{x:2,y:2},0.15,0.15,0);
+  const buried=place(m,{x:2,y:2},0.05,0.05,0);
+  const stack=[buried,buried,big];
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check(stack);
+  if(typeof initial==='string')throw Error(initial);
+
+  const compactor=createCompactor();
+  let best=initial;
+  for(let i=0;i<10;i++){
+    const trial=compactor.next(best);
+    if(!trial)break;
+    const checked=await verifier.check(trial,best);
+    if(typeof checked!=='string' && improves(checked.result,best.result,best.result.coveredRatio)){
+      best=checked;
+      compactor.onAccepted(best,false);
+    }
+  }
+  expect(best.stack.length).toBe(1);
+},20000);
