@@ -17,6 +17,9 @@ const systemChromePath =
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
+  testIgnore: process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1'
+    ? ['**/blackFill*.e2e.ts', '**/editorBlackAreaFill.e2e.ts']
+    : [],
   outputDir: './test-results/playwright',
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,

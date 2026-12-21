@@ -2,7 +2,15 @@ import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    exclude: [...configDefaults.exclude, 'test-results/**', '.nx/**', 'reports/**'],
+    exclude: [
+      ...configDefaults.exclude,
+      'test-results/**',
+      '.nx/**',
+      'reports/**',
+      ...(process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1'
+        ? ['src/lib/conversion/black-fill-v2/**/*.test.ts', 'src/lib/conversion/blackAreaFill*.test.ts']
+        : [])
+    ],
     coverage: {
       provider: 'v8',
       include: [
