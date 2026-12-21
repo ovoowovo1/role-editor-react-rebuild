@@ -14,6 +14,8 @@ import { solveWhiteFill } from './whiteFill';
 import { createVerifier, precisionGrid, improves } from './precision';
 import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
 import { createCompactor } from './compaction';
+import { optimizeLayout, repack } from './layoutOptimizer';
+import { buildFineOptShape, runShrinkOptimizeHeal } from './cleanRebuild';
 import { outline as polygon } from '../../../test/blackFillFixtures';
 import { place, composite } from './compositor';
 import type { FillRequest,Material } from './types';
@@ -264,7 +266,7 @@ it('compacts exact duplicates and redundant layers with binary-split fallback',a
   expect(best.stack.length).toBe(1);
 },20000);
 
-it('enforces pixel-exact lossless lock when compact=true even below target coverage',async()=>{
+it('enforces total-coverage lossless lock when compact=true even below target coverage',async()=>{
   const {request,shape,m}=fixture(false);
   const p1=place(m,{x:2,y:2},0.1,0.1,0);
   const p2=place(m,{x:-2,y:-2},0.1,0.1,0);
@@ -273,11 +275,20 @@ it('enforces pixel-exact lossless lock when compact=true even below target cover
   if(typeof initial==='string')throw Error(initial);
   expect(initial.result.coveredRatio).toBeLessThan(1);
 
-  // Removing p2 drops covered cells -> MUST be rejected with noGain under compact=true.
+  // Removing p2 drops total covered cells -> MUST be rejected with noGain under compact=true.
   const dropResult=await verifier.check([p1],initial,true);
   expect(dropResult).toBe('noGain');
   expect(improves({...initial.result,coveredRatio:initial.result.coveredRatio-0.01,decorations:[initial.result.decorations[0]]},initial.result,1,true)).toBe(false);
   expect(improves({...initial.result,decorations:[initial.result.decorations[0]]},initial.result,1,true)).toBe(true);
+
+  // Replacing [p1, p2] with a single larger pose at a shifted location that covers >= total cells MUST be accepted!
+  const repl=place(m,{x:0,y:0},0.22,0.22,0);
+  const swapResult=await verifier.check([repl],initial,true);
+  expect(typeof swapResult).not.toBe('string');
+  if(typeof swapResult!=='string'){
+    expect(swapResult.result.coveredRatio).toBeGreaterThanOrEqual(initial.result.coveredRatio);
+    expect(swapResult.result.spillSamples).toBe(0);
+  }
 },20000);
 
 it('supports setMode, setPaused, and resumeDecorations in precision session client',()=>{
@@ -450,7 +461,7 @@ it('enforces bounded compactFloorCells without drifting and trims duplicate grou
   expect(accepted!.stack.length).toBeLessThan(stack10.length);
 },20000);
 
-it('allows leak headroom only when compactMaxDropRatio > 0 and never deadlocks Pass 1A->1B',async()=>{
+it('allows leak headroom within maxLeakRatio at 0% compact and never drops duplicate pairs together',async()=>{
   const {request,shape,m}=fixture(false);
   const a=place(m,{x:2,y:2},0.16,0.16,0);
   const b=place(m,{x:-2,y:-2},0.12,0.12,0);
@@ -458,7 +469,7 @@ it('allows leak headroom only when compactMaxDropRatio > 0 and never deadlocks P
   const initial=await verifier.check([a,b]);
   if(typeof initial==='string')throw Error(initial);
 
-  // Strict 0% compact rejects even +1 leakSample.
+  // At 0% compact (no coverage drop allowed), a net coverage drop MUST still be rejected.
   const baseRes=initial.result;
   const leakyDrop={
     ...baseRes,
@@ -469,12 +480,23 @@ it('allows leak headroom only when compactMaxDropRatio > 0 and never deadlocks P
     verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)-10,total:baseRes.verification?.total??100000}
   };
   expect(improves(leakyDrop,baseRes,1,true,0.0002,0)).toBe(false);
+  // Same or higher coverage with leak increase still under maxLeakRatio (0.02%) MUST be accepted even at 0%!
+  const leakySameCov={
+    ...baseRes,
+    decorations:[baseRes.decorations[0]],
+    leakSamples:baseRes.leakSamples+5,
+    visibleColorSamples:(baseRes.visibleColorSamples??0)+5
+  };
+  expect(improves(leakySameCov,baseRes,1,true,0.0002,0)).toBe(true);
+  // Still reject if leaks exceed maxLeakRatio.
+  const tooLeaky={...leakySameCov,leakSamples:Math.ceil((baseRes.verification?.total??100000)*0.0002)+10};
+  expect(improves(tooLeaky,baseRes,1,true,0.0002,0)).toBe(false);
   // With drop budget > 0 and leaks still under maxLeakRatio (0.02%), accept!
   const floorRatio=baseRes.coveredRatio-0.001;
   expect(improves(leakyDrop,baseRes,1,true,0.0002,0,floorRatio)).toBe(true);
-  // Still reject if leaks exceed maxLeakRatio.
-  const tooLeaky={...leakyDrop,leakSamples:Math.ceil((baseRes.verification?.total??100000)*0.0002)+10};
-  expect(improves(tooLeaky,baseRes,1,true,0.0002,0,floorRatio)).toBe(false);
+  // Still reject if leaks exceed maxLeakRatio even with drop budget.
+  const tooLeakyDrop={...leakyDrop,leakSamples:Math.ceil((baseRes.verification?.total??100000)*0.0002)+10};
+  expect(improves(tooLeakyDrop,baseRes,1,true,0.0002,0,floorRatio)).toBe(false);
 
   // Compactor must advance from failed Pass 1A singleton to Pass 1B budget prune instead of deadlocking.
   const fakeRank=()=>({
@@ -486,17 +508,34 @@ it('allows leak headroom only when compactMaxDropRatio > 0 and never deadlocks P
     allowDrop:true,
     remainingCells4x:100
   }));
-  // Step through trim_dupes (none) into ranked_prune Pass 1A (drops `a`, keeps `[b]`).
   const t1=compactor.next(initial);
   expect(t1).not.toBeNull();
   expect(t1![0]).toBe(b);
-  // After repeated failures, compactor MUST mark failed poses tried and advance out of Pass 1A.
   let sawDropB=false;
   for(let step=0;step<5;step++){
     const t=compactor.next(initial);
     if(t && t.length===1 && t[0]===a){sawDropB=true;break;}
   }
   expect(sawDropB).toBe(true);
+
+  // Pass 1A MUST never queue both copies of an identical poseKey pair in the same batch.
+  const dup1=place(m,{x:1,y:1},0.14,0.14,0);
+  const dup2=place(m,{x:1,y:1},0.14,0.14,0);
+  const initPair=await verifier.check([dup1,dup2,b]);
+  if(typeof initPair==='string')throw Error(initPair);
+  const zeroRank=()=>({
+    soleSolid:Uint32Array.of(0,0,50),
+    soleMask:Uint32Array.of(0,0,0),
+    gridScale:2 as const
+  });
+  const pairComp=createCompactor(shape,0.05,zeroRank,{pool:[m],white:false,threshold:4},()=>({
+    allowDrop:false,
+    remainingCells4x:0
+  }));
+  // Skip trim_dupes (which removes 1 copy of the pair) or check that trial always keeps >= 1 copy.
+  const firstTrial=pairComp.next(initPair);
+  expect(firstTrial).not.toBeNull();
+  expect(firstTrial!.some(p=>p===dup1||p===dup2)).toBe(true);
 },20000);
 
 it('enforces 2x minLayerGainCells for tiny (<0.08) additions and protects structural layers via Silhouette Guard',async()=>{
@@ -538,3 +577,58 @@ it('enforces 2x minLayerGainCells for tiny (<0.08) additions and protects struct
   // Must keep `big` (structural) and drop `tiny`!
   expect(trial![0]).toBe(big);
 },20000);
+
+it('optimizeLayout and repack enforce minScale and shrink redundant layers cleanly',async()=>{
+  await ensureBlackFillWasm();
+  const atlas=decodePngFile('public/assets/gaf/decorations.png');
+  const parts=filterPartOptionsByCamp('deco','third');
+  const req:FillRequest={
+    draft:{target:polygon([[-12,-12],[12,-12],[12,12],[-12,12]]),dump:polygon([[-2,-2],[2,-2],[2,2],[-2,2]]),activeZone:'target'},
+    atlas,parts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4,minDecoScale:0.05,maxLeakRatio:0.0002}
+  };
+  const shape=analyzeShape(req.draft,60)!;
+  const fineShape=await buildFineOptShape(req,shape,96);
+  const m=describe(parts.find(p=>p.code==='third_deco_40')!,req,0)!;
+  const minScale=0.05;
+  const base=place(m,{x:0,y:0},0.06,0.06,0,m.core);
+  const dupes=Array.from({length:10},(_,i)=>place(m,{x:(i%3-1)*0.1,y:(Math.floor(i/3)-1)*0.1},0.06,0.06,0,m.core));
+  const stack=[base,...dupes];
+  const opted=await optimizeLayout(stack,fineShape,4,()=>undefined,async()=>undefined,1,85,minScale);
+  for(const p of opted){
+    expect(Math.min(Math.abs(p.sx),Math.abs(p.sy))).toBeGreaterThanOrEqual(minScale);
+  }
+  const repacked=await repack(stack,6,fineShape,4,()=>undefined,async()=>undefined,85,minScale);
+  expect(repacked.length).toBeLessThanOrEqual(6);
+  for(const p of repacked){
+    expect(Math.min(Math.abs(p.sx),Math.abs(p.sy))).toBeGreaterThanOrEqual(minScale);
+  }
+  // Build a valid pure-black synthetic sprite so 8x checkSeed passes without MAX_PATCH rejection.
+  const pureRgba=new Uint8Array(16*16*4);
+  for(let i=0;i<16*16;i++){pureRgba[i*4]=0;pureRgba[i*4+1]=0;pureRgba[i*4+2]=0;pureRgba[i*4+3]=255;}
+  const pureM:Material={...m,width:16,height:16,originX:-8,originY:-8,rgba:pureRgba,core:{x:0,y:0},pivot:{x:0,y:0},
+    hull:[{x:-8,y:-8},{x:8,y:-8},{x:8,y:8},{x:-8,y:8}],area:256,blackArea:256,colorArea:0,ratio:0,rimLength:16};
+  const pureStack=Array.from({length:10},(_,i)=>place(pureM,{x:(i%2-0.5)*0.2,y:0},0.4,0.4,0,pureM.core));
+  const verifier=createVerifier(req,shape,128,[pureM]);
+  const initial=await verifier.checkSeed(pureStack);
+  if(typeof initial==='string')throw Error(initial);
+  const res=await runShrinkOptimizeHeal({
+    best:initial,
+    fineShape,
+    shape,
+    pool:[pureM],
+    verifier,
+    white:false,
+    threshold:4,
+    minScale,
+    maxLeakRatio:0.0002,
+    compactMaxDropRatio:0.005,
+    compactFloor:{
+      cells:Math.max(1,Math.floor((initial.result.verification?.covered??1)*0.99)),
+      ratio:Math.max(0.01,initial.result.coveredRatio-0.005)
+    },
+    round:0
+  });
+  expect(res).not.toBeNull();
+  expect(res!.stack.length).toBeLessThan(initial.stack.length);
+  expect(res!.result.spillSamples).toBe(0);
+},25000);

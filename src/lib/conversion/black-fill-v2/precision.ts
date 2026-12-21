@@ -133,7 +133,7 @@ export function improves(
     : old.coveredRatio;
   if (next.coveredRatio < minRatio) return false;
   if (locked) {
-    const allowLeakHeadroom = !next.white && compactFloorRatio !== undefined && compactFloorRatio < old.coveredRatio;
+    const allowLeakHeadroom = !next.white && maxLeakRatio > 0;
     if (allowLeakHeadroom) {
       const total = next.verification.total;
       const allowedLeaks = maxLeakRatio <= 0 ? 0 : Math.floor(total * maxLeakRatio);
@@ -232,10 +232,10 @@ export function createVerifier(
       safe.add(p);
     }
     const lockCoverage = !!(prior && (compact || prior.result.coveredRatio >= request.options.targetCoverage));
-    const strictPixelLock = lockCoverage && (
-      compactFloorCells === undefined ||
-      compactFloorCells >= (prior!.result.verification?.covered ?? 0)
-    );
+    const effectiveFloorCells = lockCoverage
+      ? (compactFloorCells ?? (prior!.result.verification?.covered ?? 0))
+      : undefined;
+    const strictPixelLock = false;
     if (lockCoverage && stack.length >= prior!.stack.length) return 'noGain';
 
     const dirtyBoxes = prior ? computeDirtyBoxes(prior.stack, stack) : null;
@@ -243,7 +243,7 @@ export function createVerifier(
     const tiles: Tile[] = [];
     let covered = 0, leaks = 0, exposed = 0, visible = 0, loss = 0;
     let last = performance.now();
-    const allowLeakHeadroom = !white && lockCoverage && !strictPixelLock;
+    const allowLeakHeadroom = !white && lockCoverage && maxLeakRatio > 0;
     const allowedLeaks = maxLeakRatio <= 0 ? 0 : Math.floor(total * maxLeakRatio);
     const leakBudget = !white && (!lockCoverage || allowLeakHeadroom) && prior
       ? Math.max(prior.result.leakSamples, allowedLeaks)
@@ -382,7 +382,7 @@ export function createVerifier(
       exposed += tile!.exposed;
       visible += tile!.visible;
       loss += tile!.loss;
-      if (lockCoverage && !strictPixelLock && compactFloorCells !== undefined && covered + remainingZone1[index] < compactFloorCells) {
+      if (lockCoverage && effectiveFloorCells !== undefined && covered + remainingZone1[index] < effectiveFloorCells) {
         return 'noGain';
       }
       if (prior && leakBudget !== undefined && leaks > leakBudget) return 'color';
@@ -391,7 +391,7 @@ export function createVerifier(
     }
 
     if (!covered) return 'empty';
-    if (lockCoverage && compactFloorCells !== undefined && covered < compactFloorCells) return 'noGain';
+    if (lockCoverage && effectiveFloorCells !== undefined && covered < effectiveFloorCells) return 'noGain';
     if (!white && (maxLeakRatio <= 0 ? leaks > 0 : leaks / total > maxLeakRatio)) return 'color';
     if (prior && lockCoverage && !allowLeakHeadroom && leaks > prior.result.leakSamples) return 'color';
     let largestLeakArea = 0;
@@ -649,7 +649,7 @@ export function createVerifier(
   ): Promise<Screen4State | null> {
     const s4 = ensureScreen4();
     const { blocks: b4, tileBgs: bg4, grid: g4, remainingZone1: rem4 } = s4;
-    const strictLock = enforceLock && floorCells4 === undefined;
+    const strictLock = false;
     const dirtyBoxes = lockPrior ? computeDirtyBoxes(lockPrior.stack, stack) : null;
     const boxes = dirtyBoxes === null ? stack.map(bounds) : null;
     const tiles: Screen4Tile[] = [];
@@ -775,11 +775,13 @@ export function createVerifier(
       const allowedDrop4 = Math.ceil(s4.grid.total * (compactMaxDropRatio * 1.15)) + 8;
       const floorFromPeak = Math.floor(s4.grid.total * targetRatio) - Math.ceil(s4.grid.total * compactMaxDropRatio * 0.15) - 8;
       floorCells4 = Math.max(1, Math.min(s4.prior.covered - allowedDrop4, floorFromPeak));
-      if (!white) {
-        const allowed4 = maxLeakRatio <= 0 ? 0 : Math.ceil(s4.grid.total * maxLeakRatio * 1.15) + 4;
-        leakCap4 = Math.max(s4.prior.leaks, allowed4);
-        visibleCap4 = Math.max(s4.prior.visible, allowed4);
-      }
+    } else {
+      floorCells4 = Math.max(1, s4.prior.covered - 8);
+    }
+    if (!white && maxLeakRatio > 0) {
+      const allowed4 = Math.ceil(s4.grid.total * maxLeakRatio * 1.15) + 4;
+      leakCap4 = Math.max(s4.prior.leaks, allowed4);
+      visibleCap4 = Math.max(s4.prior.visible, allowed4);
     }
     const next = await eval4xStack(stack, s4.prior, true, floorCells4, leakCap4, visibleCap4);
     if (next) {

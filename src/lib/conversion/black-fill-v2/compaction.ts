@@ -1,6 +1,7 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
+import { findCurvedMaterials, findPolygonArcs } from './arcBands';
 import { contained, place, toWorld } from './compositor';
-import { findRims, poseKey } from './edgeBands';
+import { findLongRims, findRims, poseKey } from './edgeBands';
 import type { Checked, RedundancyReport } from './precision';
 import type { Material, Pose, Shape } from './types';
 
@@ -210,12 +211,14 @@ function buildRebuildTrials(
   soleMaskOf: (p: Pose) => number,
   triedKeys: ReadonlySet<string>
 ): RebuildEntry[] {
-  const rims = findRims(rebuildCtx.pool, rebuildCtx.white, rebuildCtx.threshold);
-  if (!rims.length) return [];
+  const compactRims = findRims(rebuildCtx.pool, rebuildCtx.white, rebuildCtx.threshold);
+  const longRims = findLongRims(rebuildCtx.pool, rebuildCtx.white, rebuildCtx.threshold);
+  const rims = compactRims;
+  if (!rims.length && !longRims.length) return [];
   const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
   const sides = mergePolygonSides(shape);
   const trials: RebuildEntry[] = [];
-  const maxTrials = 112;
+  const maxTrials = 128;
 
   const pushTrial = (key: string, trial: Pose[]) => {
     if (triedKeys.has(key) || trial.length >= stack.length || trials.length >= maxTrials) return;
@@ -252,10 +255,17 @@ function buildRebuildTrials(
     return out;
   };
 
-  for (let ri = 0; ri < Math.min(2, rims.length) && trials.length < maxTrials; ri++) {
-    const candRim = rims[ri];
+  // Part 0: Whole-side staircase collapse across top compact & long rim materials.
+  const sideRims: typeof rims = [];
+  if (longRims.length) sideRims.push(longRims[0]);
+  for (let ri = 0; ri < Math.min(2, rims.length); ri++) {
+    if (!sideRims.some((r) => r.m === rims[ri].m)) sideRims.push(rims[ri]);
+  }
+  for (let ri = 0; ri < sideRims.length && trials.length < maxTrials; ri++) {
+    const candRim = sideRims[ri];
     for (let si = 0; si < sides.length && trials.length < maxTrials; si++) {
       const edge = sides[si];
+      if (edge.len < 9 && candRim !== rims[0] && candRim.length > 48) continue;
       const victims = findParallelStaircaseVictims(stack, edge, floorScale);
       if (victims.length < 3) continue;
       const dropAll = new Set<number>(victims.map((v) => v.idx));
@@ -570,6 +580,90 @@ function buildRebuildTrials(
     pushTrial(`pB:${seedIdx}:${chain.length}`, out);
   }
 
+  // Part D: Arc Collapse — replace >= 4 small layers along a smooth polygon arc with 1–3 curved sprites.
+  if (trials.length < maxTrials) {
+    const arcs = findPolygonArcs(shape);
+    const curved = arcs.length ? findCurvedMaterials(rebuildCtx.pool, rebuildCtx.white, rebuildCtx.threshold) : [];
+    const smallArcCap = Math.max(0.14, floorScale * 2.8);
+    for (let ai = 0; ai < arcs.length && trials.length < maxTrials; ai++) {
+      const arc = arcs[ai];
+      const pts = arc.points;
+      const victims: number[] = [];
+      for (let i = 0; i < stack.length; i++) {
+        const p = stack[i];
+        if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) > smallArcCap) continue;
+        if (soleMaskOf(p) > 20) continue;
+        const c = toWorld(p, { x: p.m.originX + p.m.width / 2, y: p.m.originY + p.m.height / 2 });
+        let near = false;
+        for (let pi = 0; pi < pts.length - 1; pi++) {
+          const a = pts[pi];
+          const b = pts[pi + 1];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 1e-3) continue;
+          const along = ((c.x - a.x) * dx + (c.y - a.y) * dy) / len;
+          const dist = ((c.y - a.y) * dx - (c.x - a.x) * dy) / len;
+          if (along >= -0.2 && along <= len + 0.2 && dist >= -0.05 && dist <= 1.2) {
+            near = true;
+            break;
+          }
+        }
+        if (near) victims.push(i);
+      }
+      if (victims.length < 4) continue;
+      const dropSet = new Set(victims);
+      const insertAt = victims[0];
+      for (let ci = 0; ci < Math.min(2, curved.length) && trials.length < maxTrials; ci++) {
+        const cs = curved[ci];
+        const alongX = Math.abs(Math.cos(cs.arcAngle)) >= Math.abs(Math.sin(cs.arcAngle));
+        for (const subCount of [2, 3, 1]) {
+          const segCount = Math.min(subCount, Math.max(1, pts.length - 1));
+          const perSub = (pts.length - 1) / segCount;
+          const placed: Pose[] = [];
+          for (let si = 0; si < segCount; si++) {
+            const i0 = Math.floor(si * perSub);
+            const i1 = Math.min(pts.length - 1, Math.max(i0 + 1, Math.ceil((si + 1) * perSub)));
+            const p0 = pts[i0];
+            const p1 = pts[i1];
+            const cdx = p1.x - p0.x;
+            const cdy = p1.y - p0.y;
+            const chordLen = Math.hypot(cdx, cdy);
+            if (chordLen < 0.2) continue;
+            const chordAngle = Math.atan2(cdy, cdx);
+            const nx = -cdy / chordLen;
+            const ny = cdx / chordLen;
+            let apex = { x: (p0.x + p1.x) * 0.5, y: (p0.y + p1.y) * 0.5 };
+            let maxSag = 0;
+            for (let j = i0 + 1; j < i1; j++) {
+              const d = Math.abs((pts[j].x - p0.x) * nx + (pts[j].y - p0.y) * ny);
+              if (d > maxSag) {
+                maxSag = d;
+                apex = pts[j];
+              }
+            }
+            const alongScale = Math.max(floorScale, chordLen / Math.max(1, cs.arcSpan));
+            const thinScale = Math.max(floorScale, alongScale / 4.2);
+            let sx = alongX ? alongScale : thinScale;
+            let sy = alongX ? thinScale : alongScale;
+            if (sx > sy * 4.95) sx = sy * 4.95;
+            if (sy > sx * 4.95) sy = sx * 4.95;
+            const localAngle = Math.atan2(sy * Math.sin(cs.arcAngle), sx * Math.cos(cs.arcAngle));
+            const p = place(cs.m, { x: apex.x + nx * 0.002, y: apex.y + ny * 0.002 }, sx, sy, chordAngle - localAngle, cs.arcMid);
+            if (contained(p, shape)) placed.push(p);
+          }
+          if (!placed.length || placed.length >= victims.length) continue;
+          const out: Pose[] = [];
+          for (let i = 0; i < stack.length; i++) {
+            if (i === insertAt) out.push(...placed);
+            if (!dropSet.has(i)) out.push(stack[i]);
+          }
+          pushTrial(`pD:a${ai}:c${ci}:s${subCount}`, out);
+        }
+      }
+    }
+  }
+
   return trials.reverse();
 }
 
@@ -694,7 +788,7 @@ function proposeAbsorbMerge(
   if (hasReport) {
     order = stack
       .map((_, i) => i)
-      .filter((i) => soleSolidOf(stack[i]) <= 250)
+      .filter((i) => soleSolidOf(stack[i]) <= 1200)
       .sort((a, b) => soleSolidOf(stack[a]) - soleSolidOf(stack[b]) || boxes[a].area - boxes[b].area);
     if (!order.length) order = stack.map((_, i) => i).sort((a, b) => boxes[a].area - boxes[b].area);
   } else {
@@ -722,10 +816,36 @@ function proposeAbsorbMerge(
     return alignB - alignA || boxes[b].area - boxes[a].area;
   });
 
-  const growFactors = [1.05, 1.12, 1.2, 1.32];
+  const growFactors = [1.08, 1.2, 1.38, 1.65];
   const mode = Math.floor(cursor / 4) % 3;
   const factor = growFactors[cursor % growFactors.length];
   const shiftFrac = (cursor % 2) ? 0.25 : 0.5;
+
+  // 2-neighbor dual-grow: expand both closest neighbors slightly while removing victimIdx.
+  if (cursor % 3 === 2 && neighbors.length >= 2) {
+    const h0Idx = neighbors[0];
+    const h1Idx = neighbors[1];
+    const makeExpanded = (host: Pose, hBox: Box): Pose | null => {
+      const nsx = host.sx * 1.14;
+      const nsy = host.sy * 1.14;
+      if (Math.min(Math.abs(nsx), Math.abs(nsy)) < floorScale) return null;
+      if (Math.abs(nsx) > Math.abs(nsy) * 5 || Math.abs(nsy) > Math.abs(nsx) * 5) return null;
+      const dx = (vBox.cx - hBox.cx) * 0.25;
+      const dy = (vBox.cy - hBox.cy) * 0.25;
+      const spriteCenter = { x: host.m.originX + host.m.width / 2, y: host.m.originY + host.m.height / 2 };
+      const next = place(host.m, { x: hBox.cx + dx, y: hBox.cy + dy }, nsx, nsy, (host.deg * Math.PI) / 180, spriteCenter);
+      return contained(next, shape) ? next : null;
+    };
+    const next0 = makeExpanded(stack[h0Idx], boxes[h0Idx]);
+    const next1 = makeExpanded(stack[h1Idx], boxes[h1Idx]);
+    if (next0 && next1) {
+      const out = stack.slice();
+      out[h0Idx] = next0;
+      out[h1Idx] = next1;
+      out.splice(victimIdx, 1);
+      return out;
+    }
+  }
 
   for (const hostIdx of neighbors.slice(0, 4)) {
     const host = stack[hostIdx];
@@ -736,13 +856,14 @@ function proposeAbsorbMerge(
     if (Math.abs(nsx) > Math.abs(nsy) * 5 || Math.abs(nsy) > Math.abs(nsx) * 5) continue;
     const dx = (vBox.cx - hBox.cx) * shiftFrac;
     const dy = (vBox.cy - hBox.cy) * shiftFrac;
+    const spriteCenter = { x: host.m.originX + host.m.width / 2, y: host.m.originY + host.m.height / 2 };
     const nextHost = place(
       host.m,
-      { x: host.x + dx, y: host.y + dy },
+      { x: hBox.cx + dx, y: hBox.cy + dy },
       nsx,
       nsy,
       (host.deg * Math.PI) / 180,
-      { x: 0, y: 0 }
+      spriteCenter
     );
     if (!contained(nextHost, shape)) continue;
     const out = stack.slice();
@@ -833,6 +954,13 @@ export function createCompactor(
     }
 
     // Pass 1A: zero-loss layers (soleSolid === 0 && soleMask <= 16), skipping already-failed singletons
+    // and never queuing all copies of an identical poseKey pair in the same batch.
+    const keyCounts1A = new Map<string, number>();
+    for (let i = 0; i < stack.length; i++) {
+      const k = poseKey(stack[i]);
+      keyCounts1A.set(k, (keyCounts1A.get(k) ?? 0) + 1);
+    }
+    const keyQueued1A = new Map<string, number>();
     const zeroStrict: Pose[] = [];
     const zeroLowMask: Pose[] = [];
     for (let i = 0; i < stack.length; i++) {
@@ -840,8 +968,14 @@ export function createCompactor(
       if (triedZeroLoss.has(p)) continue;
       if (soleSolidOf(p) !== 0) continue;
       const mask = soleMaskOf(p);
+      if (mask > 16) continue;
+      const k = poseKey(p);
+      const totalCopies = keyCounts1A.get(k) ?? 1;
+      const alreadyQueued = keyQueued1A.get(k) ?? 0;
+      if (totalCopies > 1 && alreadyQueued + 1 >= totalCopies) continue;
+      keyQueued1A.set(k, alreadyQueued + 1);
       if (mask === 0) zeroStrict.push(p);
-      else if (mask <= 16) zeroLowMask.push(p);
+      else zeroLowMask.push(p);
     }
     if (zeroStrict.length > 0 || zeroLowMask.length > 0) {
       const byScale = (a: Pose, b: Pose) => {
@@ -1001,6 +1135,9 @@ export function createCompactor(
     getStage(): Stage {
       return stage;
     },
+    isIdle(): boolean {
+      return stage === 'idle';
+    },
     reset() {
       stage = 'trim_dupes';
       initialized = false;
@@ -1033,7 +1170,7 @@ export function createCompactor(
       pending = undefined;
       pendingBase = undefined;
       sinceLastReportRemoved += delta;
-      if (delta > 0) {
+      if (delta >= 2 || sinceLastReportRemoved >= 4) {
         triedZeroLoss = new WeakSet<Pose>();
         triedBudgetDrop = new WeakSet<Pose>();
       }
@@ -1189,7 +1326,7 @@ export function createCompactor(
         const merged = proposeCoalesce(stack, shape, minScale, coalesceCursor++, hasRep, soleSolidOf);
         if (coalesceWins >= 4 && rankRedundancy) {
           enterRankedPrune();
-        } else if (coalesceAttempts >= Math.min(128, Math.max(32, stack.length))) {
+        } else if (coalesceAttempts >= Math.min(48, Math.max(20, Math.floor(stack.length * 0.5)))) {
           stage = 'absorb';
           absorbAttempts = 0;
           mergeWins = 0;
@@ -1201,7 +1338,7 @@ export function createCompactor(
         const hasRep = ensureReport(current);
         absorbAttempts++;
         const merged = proposeAbsorbMerge(stack, shape, minScale, absorbCursor++, hasRep, soleSolidOf);
-        if (absorbAttempts >= Math.min(160, Math.max(32, stack.length))) {
+        if (absorbAttempts >= Math.min(96, Math.max(28, stack.length))) {
           if (mergeWins > 0 && rankRedundancy) {
             enterRankedPrune();
           } else {

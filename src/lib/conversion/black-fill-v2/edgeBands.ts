@@ -1,10 +1,10 @@
 import { contained, place, sample } from './compositor';
 import { getBlackFillWasmSync } from './wasmKernel';
+import { findPolygonArcs, planArcStrips } from './arcBands';
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import type { Grid, Material, Pose, Shape } from './types';
 
 type Point={x:number;y:number};
-interface Rim { m:Material; pivot:Point; angle:number; length:number; depth:number; solidOffset:number; score:number }
 
 export function poseKey(p: Pose): string {
   return `${p.m.part.code}|${p.x}|${p.y}|${p.sx}|${p.sy}|${p.deg}`;
@@ -12,8 +12,14 @@ export function poseKey(p: Pose): string {
 
 // A sprite may have a long opaque lip with a coloured body. Measure the useful
 // width of that lip along each hull edge, in texture coordinates.
-export function findRims(pool:Material[],white:boolean,threshold:number){
-  const rims:Rim[]=[];
+interface RawRim { m:Material; pivot:Point; angle:number; length:number; depth:number; solidOffset:number; mass:number }
+const rawRimCache=new WeakMap<Material[],Map<string,RawRim[]>>();
+function measureRims(pool:Material[],white:boolean,threshold:number):RawRim[]{
+  const key=`${white?1:0}:${threshold}`;
+  let byKey=rawRimCache.get(pool);
+  if(byKey){const hit=byKey.get(key);if(hit)return hit;}
+  else{byKey=new Map();rawRimCache.set(pool,byKey);}
+  const raw:RawRim[]=[];
   const rgba=new Float64Array(4);
   const whiteChroma=Math.max(8,threshold);
   for(const m of pool)for(let i=0;i<m.hull.length;i++){
@@ -39,11 +45,30 @@ export function findRims(pool:Material[],white:boolean,threshold:number){
     if(mass<5)continue;
     depth/=mass;
     const solidOffset=solidOffsetCount?solidOffsetSum/solidOffsetCount:(white?2.0:1.0);
-    // Prefer long lips on compact sprites. Oversized bodies fail containment near vertices.
-    const score=Math.min(length,32)*depth*(mass/15)**2/Math.max(1,Math.max(m.width,m.height)/35);
-    rims.push({m,pivot:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},angle:Math.atan2(dy,dx),length,depth,solidOffset,score});
+    raw.push({m,pivot:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},angle:Math.atan2(dy,dx),length,depth,solidOffset,mass});
   }
-  return rims.sort((a,b)=>b.score-a.score);
+  byKey.set(key,raw);
+  return raw;
+}
+
+export function findRims(pool:Material[],white:boolean,threshold:number){
+  return measureRims(pool,white,threshold).map(r=>({
+    m:r.m,pivot:r.pivot,angle:r.angle,length:r.length,depth:r.depth,solidOffset:r.solidOffset,
+    // Prefer long lips on compact sprites. Oversized bodies fail containment near vertices.
+    score:Math.min(r.length,32)*r.depth*(r.mass/15)**2/Math.max(1,Math.max(r.m.width,r.m.height)/35)
+  })).sort((a,b)=>b.score-a.score);
+}
+
+// Like findRims, but removes the 32px length cap and size penalty so long black-edge
+// sprites (e.g. 84px+ lips) are selected for long straight polygon sides.
+export function findLongRims(pool:Material[],white:boolean,threshold:number){
+  return measureRims(pool,white,threshold).map(r=>{
+    const purity=r.m.blackArea/Math.max(1,r.m.blackArea+r.m.colorArea);
+    return {
+      m:r.m,pivot:r.pivot,angle:r.angle,length:r.length,depth:r.depth,solidOffset:r.solidOffset,
+      score:Math.min(r.length,96)*r.depth*(r.mass/15)**2*Math.sqrt(purity)
+    };
+  }).sort((a,b)=>b.score-a.score);
 }
 
 function sides(shape:Shape){
@@ -102,7 +127,8 @@ export function edgePlanner(
   minScale=ORIGINAL_DECO_MIN_SCALE,
   minGain=0
 ){
-  const rims=findRims(pool,white,threshold);
+  const compactRims=findRims(pool,white,threshold);
+  const longRims=findLongRims(pool,white,threshold);
   const edges=sides(shape);
   const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   const superBridge=Math.max(floorScale*7.5,Math.min(0.45,shape.extent*0.012));
@@ -110,10 +136,9 @@ export function edgePlanner(
   const midTier=Math.max(floorScale*2.1,Math.min(0.12,bridgeTier*0.5));
   const tiers=[superBridge,bridgeTier,midTier,floorScale];
   return (cells:Uint8Array,round:number,room:number,existing?:readonly Pose[])=>{
-    if(!rims.length || room<=0)return [];
-    const rim=rims[round%24<15 ? 0 : (1+Math.floor(round/24))%Math.min(3,rims.length)];
-    const angle=rim.angle;
-    const alongX=Math.abs(Math.cos(angle))>Math.abs(Math.sin(angle));
+    if((!compactRims.length && !longRims.length) || room<=0)return [];
+    const compactRim=compactRims[round%24<15 ? 0 : (1+Math.floor(round/24))%Math.min(3,compactRims.length)];
+    const longRim=longRims.length?longRims[round%12<9 ? 0 : Math.min(1,longRims.length-1)]:compactRim;
     const ratio=[4.85,3.6,2.4,1.5][Math.floor(round/4)%4];
     const normal=tiers[round%4];
     const phase=(round*0.61803398875)%1;
@@ -137,6 +162,9 @@ export function edgePlanner(
     const insetList=normal>=bridgeTier?[inset,normal*1.6,normal*3.2]:[inset,normal*1.4];
     const depthSamples=[grid.step*0.5,normal*1.0,normal*2.2,normal*4.0,normal*6.0];
     for(const edge of edges){
+      const rim=(edge.len>=9 && longRims.length>0 && round%4===0)?longRim:compactRim;
+      const angle=rim.angle;
+      const alongX=Math.abs(Math.cos(angle))>Math.abs(Math.sin(angle));
       const cos=Math.cos(edge.angle),sin=Math.sin(edge.angle);
       const maxAlongForEdge=Math.max(floorScale,(edge.len*0.96)/Math.max(1,rim.length));
       const longScale=Math.min(normal*ratio,normal*4.9,maxAlongForEdge);
@@ -239,7 +267,7 @@ export function edgePlanner(
     candidates.sort((a,b)=>b.gain-a.gain);
     const picked:Pose[]=[];
     const pickedMeta:{cx:number;cy:number;span:number;p:Pose}[]=[];
-    const maxPick=Math.min(room,32);
+    const maxPick=Math.min(room,12);
     for(let ci=0;ci<candidates.length && picked.length<maxPick;ci++){
       const c=candidates[ci];
       const p=c.p;
@@ -272,7 +300,9 @@ export function bandSearch(
   minGain=0
 ){
   const plan=edgePlanner(shape,pool,grid,white,threshold,minScale,minGain);
+  const hasArcs=findPolygonArcs(shape).length>0;
   let round=0;
+  let arcRound=0;
   const retry:Pose[][]=[];
   let previous:Pose[]|undefined;
   let base:Pose[]|undefined;
@@ -284,6 +314,14 @@ export function bandSearch(
       retry.push(previous.slice(mid),previous.slice(0,mid));
     }
     previous=undefined;
+    if(hasArcs && seed%8===5 && !retry.length){
+      const arcGroup=planArcStrips(shape,pool,grid,cells,white,threshold,minScale,room,arcRound++,stack,minGain);
+      if(arcGroup.length){
+        previous=arcGroup.slice(0,room);
+        base=stack;
+        return [...previous,...stack];
+      }
+    }
     if(seed%4===3 || (round>=12 && seed%2===1))return null;
     const group=retry.pop()??plan(cells,round++,room,stack);
     if(!group.length)return null;

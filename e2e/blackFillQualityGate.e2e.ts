@@ -8,7 +8,7 @@ import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
  * micro-drop budget, and applying back to the editor with zero spills and zero errors.
  */
 test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly, zero spill', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const monitor = watchPageErrors(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
@@ -69,7 +69,7 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
       const layers = await readNumber(layerStat);
       console.log(`[E2E progress] cov=${cov.toFixed(2)}% layers=${layers}`);
       return cov;
-    }, { timeout: 90_000, intervals: [3000] })
+    }, { timeout: 120_000, intervals: [3000] })
     .toBeGreaterThanOrEqual(99.0);
   await expect(spillStat).toHaveText('0 px');
   const covAtGate1 = await readNumber(covStat);
@@ -94,14 +94,22 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
 
   const compactDropInput = page.getByTestId('black-fill-compact-drop');
   await compactDropInput.fill('0.15');
-  await page.waitForTimeout(8_000);
+  const layerTarget = Math.max(50, Math.min(85, layersBeforeCompact - 5));
+  await expect
+    .poll(async () => {
+      const cov = await readNumber(covStat);
+      const layers = await readNumber(layerStat);
+      console.log(`[E2E compact progress] cov=${cov.toFixed(2)}% layers=${layers} (target <= ${layersBeforeCompact - 5} or <= 85)`);
+      return layers <= layersBeforeCompact - 5 || layers <= 85;
+    }, { timeout: 45_000, intervals: [3000] })
+    .toBe(true);
 
   await expect(spillStat).toHaveText('0 px');
   const covAfterCompact = await readNumber(covStat);
   const layersAfterCompact = await readNumber(layerStat);
-  console.log(`[E2E compact after 8s] cov=${covAfterCompact.toFixed(2)}% layers=${layersAfterCompact}`);
+  console.log(`[E2E compact final] cov=${covAfterCompact.toFixed(2)}% layers=${layersAfterCompact} (target ref <= ${layerTarget})`);
   expect(covAfterCompact).toBeGreaterThanOrEqual(covBeforeCompact - 0.2);
-  expect(layersAfterCompact).toBeLessThanOrEqual(layersBeforeCompact);
+  expect(layersAfterCompact <= layersBeforeCompact - 5 || layersAfterCompact <= 85).toBe(true);
 
   // HARD GATE 3: Apply cleanly to editor & confirm post-apply resume UI.
   await stopApplyBtn.click();

@@ -6,7 +6,8 @@ import { outline } from '../../../test/blackFillFixtures';
 import { analyzeShape } from './shapeAnalysis';
 import { describe } from './materialGeometry';
 import { contained, place } from './compositor';
-import { bandSearch, edgePlanner, finishRim, rimFinisher } from './edgeBands';
+import { bandSearch, edgePlanner, findLongRims, finishRim, rimFinisher } from './edgeBands';
+import { findPolygonArcs, planArcStrips } from './arcBands';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
 import { screenFan, whiteFan } from './whiteFan';
 import { restoreSeedStack } from './solver';
@@ -166,6 +167,64 @@ it('keeps diagonal edge strips from being falsely suppressed by world AABB overl
   expect(strips.length).toBeGreaterThanOrEqual(4);
   // Re-running with the exact same strips must suppress duplicates.
   expect(plan(cells,3,32,strips)).toHaveLength(0);
+});
+
+it('selects long black rims (>50px) and places fewer strips on long straight edges',()=>{
+  const longBlack=describe(parts.find(p=>p.code==='third_deco_39')!,request,0)!;
+  const longRims=findLongRims([black,longBlack],false,4);
+  expect(longRims.length).toBeGreaterThan(0);
+  expect(longRims[0].m.part.code).toBe('third_deco_39');
+  expect(longRims[0].length).toBeGreaterThan(50);
+
+  const g=shape.grid;
+  const cells=new Uint8Array(g.zone.length);
+  for(let y=0;y<g.height;y++)for(let x=0;x<g.width;x++){
+    const i=y*g.width+x;
+    if(g.zone[i]!==1)continue;
+    const nearEdge=!g.zone[i-1]||!g.zone[i+1]||!g.zone[i-g.width]||!g.zone[i+g.width];
+    cells[i]=nearEdge?1:2;
+  }
+  const planLong=edgePlanner(shape,[black,longBlack],g,false,4,0.05,0);
+  const picked=planLong(cells,0,32,[]);
+  expect(picked.some(p=>p.m.part.code==='third_deco_39')).toBe(true);
+});
+
+it('detects smooth polygon arcs and plans contained curved sprite strips without duplicates',()=>{
+  const curvedDraft={
+    target:outline([
+      [0,-14],[6,-13],[11,-9],[14,-4],[14,4],[11,9],[6,13],[0,14],
+      [-6,13],[-11,9],[-14,4],[-14,-4],[-11,-9],[-6,-13]
+    ]),
+    dump:outline([[-2,-2],[2,-2],[2,2],[-2,2]]),
+    activeZone:'target' as const
+  };
+  const arcShape=analyzeShape(curvedDraft,60)!;
+  const arcs=findPolygonArcs(arcShape);
+  expect(arcs.length).toBeGreaterThanOrEqual(1);
+  expect(arcs[0].edgeIndices.length).toBeGreaterThanOrEqual(3);
+
+  const g=arcShape.grid;
+  const cells=new Uint8Array(g.zone.length);
+  for(let y=0;y<g.height;y++)for(let x=0;x<g.width;x++){
+    const i=y*g.width+x;
+    if(g.zone[i]!==1)continue;
+    const nearEdge=!g.zone[i-1]||!g.zone[i+1]||!g.zone[i-g.width]||!g.zone[i+g.width];
+    cells[i]=nearEdge?1:2;
+  }
+  const arcPool=[
+    describe(parts.find(p=>p.code==='third_deco_27')!,request,0)!,
+    describe(parts.find(p=>p.code==='third_deco_38')!,request,0)!,
+    describe(parts.find(p=>p.code==='third_deco_46')!,request,0)!,
+    black
+  ];
+  const strips=planArcStrips(arcShape,arcPool,g,cells,false,4,0.05,8,0,[]);
+  for(const p of strips){
+    expect(contained(p,arcShape)).toBe(true);
+    expect(Math.min(Math.abs(p.sx),Math.abs(p.sy))).toBeGreaterThanOrEqual(0.05);
+  }
+  if(strips.length){
+    expect(planArcStrips(arcShape,arcPool,g,cells,false,4,0.05,8,0,strips)).toHaveLength(0);
+  }
 });
 
 for(const mode of ['black','white']){

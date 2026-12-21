@@ -1,3 +1,4 @@
+import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { contained, footprint, place, toWorld } from './compositor';
 import { transformed, seamPoses } from './layoutGenerator';
 import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD } from './qualityValidator';
@@ -48,8 +49,9 @@ function objective(shape:Shape, above:Float32Array, below:Float32Array, threshol
 /** Optimize an entire layout in coupled sweeps, from the closure back to the
  * contour. Each move accounts for the colours it reveals in every lower layer. */
 export async function optimizeLayout(initial: Pose[],shape:Shape, threshold:number, tick:Checkpoint,
-  inspect:(stack:Pose[])=>Promise<unknown>, sweeps=3, penalty=65) {
+  inspect:(stack:Pose[])=>Promise<unknown>, sweeps=3, penalty=65, minScale=ORIGINAL_DECO_MIN_SCALE) {
   let stack=initial.slice();
+  const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   const {grid}=shape;
   const wasm = getBlackFillWasmSync();
   for(let pass=0;pass<sweeps;pass++) {
@@ -103,9 +105,13 @@ export async function optimizeLayout(initial: Pose[],shape:Shape, threshold:numb
           }
         }
       }
+      if(Math.min(Math.abs(best.sx),Math.abs(best.sy))<floorScale){
+        best=stack[i];
+        if(wasm)score=wasm.optEvalPose(gridId,best);
+      }
       // Discard a stroke only in this tentative layout. The complete revised
       // sequence still needs an independent fine-grid audit to become best.
-      if(score>0.025 || i===stack.length-1){result.push(best); if (wasm) wasm.optCommitLayer(gridId, best); else paint(above,best,grid,true);}
+      if(score>0.025 || i===stack.length-1 || (result.length===0 && i===0)){result.push(best); if (wasm) wasm.optCommitLayer(gridId, best); else paint(above,best,grid,true);}
       const pause=tick('optimize',penalty>65?120:64); if(pause)await pause;
     }
     stack=result.reverse();
@@ -118,8 +124,16 @@ export async function optimizeLayout(initial: Pose[],shape:Shape, threshold:numb
  * Evaluate each removal in its actual painter order. Re-fit the surviving
  * neighbourhood rather than assuming coverage counts are additive. */
 export async function repack(input: Pose[], limit: number, shape: Shape, threshold: number,
-  tick: Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,penalty=65) {
-  const stack=input.slice();
+  tick: Checkpoint, inspect:(stack:Pose[])=>Promise<unknown>,penalty=65,
+  minScale=ORIGINAL_DECO_MIN_SCALE, dropIndices?:ReadonlySet<number>) {
+  let stack=input.slice();
+  if(dropIndices?.size){
+    const filtered:Pose[]=[];
+    for(let i=0;i<stack.length;i++){
+      if(!dropIndices.has(i))filtered.push(stack[i]);
+    }
+    if(filtered.length>0)stack=filtered;
+  }
   const { grid }=shape;
   const wasm = getBlackFillWasmSync();
   while(stack.length>limit) {
@@ -146,7 +160,7 @@ export async function repack(input: Pose[], limit: number, shape: Shape, thresho
     stack.splice(remove,1);
   }
   await inspect(stack);
-  return optimizeLayout(stack,shape,threshold,tick,inspect,2,penalty);
+  return optimizeLayout(stack,shape,threshold,tick,inspect,2,penalty,minScale);
 }
 // A high-contrast seam can be narrow enough to contribute almost nothing to
 // area coverage. Redistribute a weak stroke rather than buying more layers.

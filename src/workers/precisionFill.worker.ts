@@ -2,6 +2,7 @@ import { screenFan, whiteFan } from '../lib/conversion/black-fill-v2/whiteFan';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from '../lib/conversion/black-fill-v2/fringeRepair';
 import { bandSearch, rimFinisher } from '../lib/conversion/black-fill-v2/edgeBands';
 import { gapMap, propose } from '../lib/conversion/black-fill-v2/adaptiveFill';
+import { buildFineOptShape, runCleanResynthesis, runShrinkOptimizeHeal } from '../lib/conversion/black-fill-v2/cleanRebuild';
 import { createCompactor } from '../lib/conversion/black-fill-v2/compaction';
 import { createVerifier, improves, precisionGrid, type Checked } from '../lib/conversion/black-fill-v2/precision';
 import { MAX_LEAK } from '../lib/conversion/black-fill-v2/qualityValidator';
@@ -120,7 +121,10 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   let compactMaxDropRatio = Math.max(0, request.options.compactMaxDropRatio ?? 0);
   let compactPeakCovered = 0;
   const getCompactFloor = () => {
-    if (compactMaxDropRatio <= 0 || compactPeakCovered <= 0) return { cells: undefined, ratio: undefined };
+    if (compactPeakCovered <= 0) return { cells: undefined, ratio: undefined };
+    if (compactMaxDropRatio <= 0) {
+      return { cells: compactPeakCovered, ratio: compactPeakCovered / verifier.grid.total };
+    }
     const floorCells = Math.max(1, Math.ceil(compactPeakCovered - verifier.grid.total * compactMaxDropRatio));
     return { cells: floorCells, ratio: floorCells / verifier.grid.total };
   };
@@ -147,6 +151,14 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   let fringeRound = 0;
   let opaqueRound = 0;
   let fanRound = 0;
+  let fineShapePromise: Promise<typeof shape> | null = null;
+  let lnsRound = 0;
+  let lnsConsecutiveFails = 0;
+  let cleanRebuildRound = 0;
+  const getFineShape = () => {
+    if (!fineShapePromise) fineShapePromise = buildFineOptShape(request, shape, 128);
+    return fineShapePromise;
+  };
 
   if (resumeDecorations?.length) {
     const restored = restoreSeedStack(resumeDecorations, pool, request);
@@ -242,6 +254,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       if (liveCompactDropRatio !== null) compactMaxDropRatio = liveCompactDropRatio;
       if (best) compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
       compactor.reset();
+      lnsConsecutiveFails = 0;
       scope.postMessage({ stats: { ...stats } });
     }
 
@@ -253,6 +266,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         pending = undefined;
         if (best) compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
         compactor.reset();
+        lnsConsecutiveFails = 0;
         gaps = [];
       } else if (best) {
         activeCoverageMs = 0;
@@ -297,6 +311,64 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       await new Promise(resolve => setTimeout(resolve, 0));
       lastYield = performance.now();
     }
+    if (compact && !isWhite && best && best.stack.length > 8 && compactor.isIdle()) {
+      const compactFloor = getCompactFloor();
+      const fineShape = await getFineShape();
+      const shouldAbort = () => paused || modeChanged || compactBudgetChanged;
+      stats.branch = 'compact';
+      stats.attempts++;
+      const useClean = lnsConsecutiveFails >= 6 && best.stack.length > 60;
+      const improved = useClean
+        ? await runCleanResynthesis({
+            best,
+            fineShape,
+            shape,
+            pool,
+            verifier,
+            white: false,
+            threshold: blackThreshold,
+            minScale: effectiveMinScale,
+            maxLeakRatio,
+            compactFloor,
+            round: cleanRebuildRound++,
+            shouldAbort
+          })
+        : await runShrinkOptimizeHeal({
+            best,
+            fineShape,
+            shape,
+            pool,
+            verifier,
+            white: false,
+            threshold: blackThreshold,
+            minScale: effectiveMinScale,
+            maxLeakRatio,
+            compactMaxDropRatio,
+            compactFloor,
+            round: lnsRound++,
+            rankRedundancy: verifier.rankRedundancy,
+            shouldAbort
+          });
+      if (useClean) lnsConsecutiveFails = 0;
+      if (improved && !shouldAbort()) {
+        improved.result.originalLayerCount = best.result.originalLayerCount;
+        best = improved;
+        cells = verifier.mask(best);
+        lnsConsecutiveFails = 0;
+        compactor.reset();
+        scope.postMessage({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
+        last = performance.now();
+      } else {
+        if (!useClean) lnsConsecutiveFails++;
+        stats.noGain++;
+        if (performance.now() - last > 600) {
+          scope.postMessage({ stats: { ...stats } });
+          last = performance.now();
+        }
+      }
+      continue;
+    }
+
     stats.branch = incoming ? 'verify' : compact ? 'compact' : 'patch';
     let stack;
     let viaPropose = false;
@@ -325,9 +397,43 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     }
     if (typeof checked === 'string') stats[checked]++;
     else if (improves(checked.result, best?.result, targetCoverage, compact, maxLeakRatio, minLayerGainCells, compactFloor.ratio)) {
+      let accepted = checked;
+      // Post-batch free-rider strip: remove newly-prepended layers that contribute
+      // virtually zero unique black coverage (and zero sole mask) before committing `best`.
+      if (!compact && !isWhite && best && minLayerGainCells > 0 && accepted.stack.length - best.stack.length >= 2) {
+        const added = accepted.stack.length - best.stack.length;
+        const prepended = accepted.stack.length >= added &&
+          best.stack.every((p, i) => accepted.stack[added + i] === p);
+        if (prepended) {
+          const rep = verifier.rankRedundancy(accepted);
+          const minSolid2x = Math.max(4, Math.floor(minLayerGainCells / 16));
+          const dropLow = new Set<number>();
+          const dropZero = new Set<number>();
+          for (let i = 0; i < added; i++) {
+            if ((rep.soleMask[i] ?? 0) !== 0) continue;
+            const s = rep.soleSolid[i] ?? 0;
+            if (s === 0) dropZero.add(i);
+            if (s < minSolid2x) dropLow.add(i);
+          }
+          const tryStrip = async (dropSet: Set<number>) => {
+            if (!dropSet.size || dropSet.size >= added) return null;
+            const trimmed = accepted.stack.filter((_, idx) => !dropSet.has(idx));
+            const recheck = await verifier.check(trimmed, best, false);
+            if (
+              typeof recheck !== 'string' &&
+              improves(recheck.result, best!.result, targetCoverage, false, maxLeakRatio, minLayerGainCells)
+            ) {
+              return recheck;
+            }
+            return null;
+          };
+          const stripped = (await tryStrip(dropLow)) ?? (dropZero.size < dropLow.size ? await tryStrip(dropZero) : null);
+          if (stripped) accepted = stripped;
+        }
+      }
       const prevRatio = best?.result.coveredRatio ?? -1;
-      if (compact && best) checked.result.originalLayerCount = best.result.originalLayerCount;
-      best = checked;
+      if (compact && best) accepted.result.originalLayerCount = best.result.originalLayerCount;
+      best = accepted;
       if (!compact || compactPeakCovered <= 0) {
         compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
       }
