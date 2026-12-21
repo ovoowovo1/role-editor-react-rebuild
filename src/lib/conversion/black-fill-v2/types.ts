@@ -13,6 +13,16 @@ export interface BlackFillV2Options {
   preferredLayerCount: number;
   /** Hard limit on the number of fill layers in any applicable result. */
   maxLayerCount?: number;
+  /** Minimum allowed decoration scale (|scaleX| and |scaleY|). Defaults to editor minimum (0.001). */
+  minDecoScale?: number;
+  /** Maximum allowed core leak ratio in precision mode (e.g. 0.0002 = 0.02%). */
+  maxLeakRatio?: number;
+  /** Seconds without coverage gain before auto-switching to lossless compaction (0 = disabled). */
+  stallCompactSeconds?: number;
+  /** Minimum 8x covered cells gained per added layer during coverage mode (0 = disabled). */
+  minLayerGainCells?: number;
+  /** Maximum allowed coverage ratio drop from compact-entry peak (0 = strict lossless). */
+  compactMaxDropRatio?: number;
   positionRange: number;
   /** Finite pass count for repeatable offline comparisons. Live search runs until stopped. */
   passes?: number;
@@ -47,6 +57,9 @@ export interface BlackFillV2Result {
 export interface PrecisionStats {
   seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
   outside:number; color:number; noGain:number; limit:number; empty:number;
+  mode?:'coverage'|'compact';
+  paused?:boolean;
+  autoCompacted?:boolean;
 }
 export interface BlackFillV2Progress {
   precision?:PrecisionStats;

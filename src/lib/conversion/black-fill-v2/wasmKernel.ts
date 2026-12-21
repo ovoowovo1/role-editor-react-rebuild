@@ -89,6 +89,52 @@ export interface BlackFillWasmExports {
     maxOutsideCyan: number,
     outRatiosPtr: number
   ): number;
+  bf_set_precision_cells(ptr: number, cellsPtr: number, len: number): void;
+  bf_eval_precision_tile(
+    ptr: number,
+    gridId: number,
+    posesPtr: number,
+    poseCount: number,
+    whiteFlag: number,
+    threshold: number,
+    cyanLimit: number,
+    lockCoverage: number,
+    priorCellsPtr: number,
+    outCellsPtr: number,
+    outLeakIndicesPtr: number,
+    maxLeaks: number,
+    outMetricsPtr: number
+  ): number;
+  bf_score_pose_rim(
+    ptr: number,
+    spriteId: number,
+    px: number,
+    py: number,
+    sx: number,
+    sy: number,
+    cos: number,
+    sin: number,
+    gx: number,
+    gy: number,
+    step: number,
+    gw: number,
+    gh: number,
+    whiteFlag: number,
+    threshold: number,
+    cyanLimit: number
+  ): number;
+  bf_accumulate_tile_redundancy(
+    ptr: number,
+    gridId: number,
+    posesPtr: number,
+    globalIndicesPtr: number,
+    poseCount: number,
+    totalPoses: number,
+    whiteFlag: number,
+    threshold: number,
+    outSoleSolidPtr: number,
+    outSoleMaskPtr: number
+  ): void;
   bf_validate_stack(
     ptr: number,
     gridId: number,
@@ -233,6 +279,16 @@ export interface WasmWhiteValidationMetrics {
   lineLength: number;
 }
 
+export interface WasmPrecisionTileResult {
+  status: 0 | 1 | 2 | 3;
+  covered: number;
+  leaks: number;
+  exposed: number;
+  visible: number;
+  loss: number;
+  leakIndices: number[];
+}
+
 export class BlackFillWasmKernel {
   private engPtr: number;
   private spriteIds = new WeakMap<Sprite, number>();
@@ -246,6 +302,9 @@ export class BlackFillWasmKernel {
   private byteScratchCap = 0;
   private cellsScratchPtr = 0;
   private cellsScratchCap = 0;
+  private leakIndicesPtr = 0;
+  private leakIndicesCap = 0;
+  private lastPrecisionCells: Uint8Array | null = null;
   private metricsPtr: number;
   private outPosePtr: number;
   private stampWordsPtr = 0;
@@ -525,6 +584,193 @@ export class BlackFillWasmKernel {
       exposedSamples: m[5],
       lineLength: m[6],
     };
+  }
+
+  private ensureLeakIndicesScratch(count: number): number {
+    if (count > this.leakIndicesCap) {
+      if (this.leakIndicesPtr) this.wasm.wasm_dealloc(this.leakIndicesPtr, this.leakIndicesCap * 4);
+      this.leakIndicesCap = Math.max(count, 4096);
+      this.leakIndicesPtr = this.wasm.wasm_alloc(this.leakIndicesCap * 4);
+    }
+    return this.leakIndicesPtr;
+  }
+
+  syncPrecisionCells(cells: Uint8Array): void {
+    if (this.lastPrecisionCells === cells) return;
+    const ptr = this.ensureByteScratch(cells.length);
+    if (cells.length > 0) {
+      new Uint8Array(this.wasm.memory.buffer, ptr, cells.length).set(cells);
+    }
+    this.wasm.bf_set_precision_cells(this.engPtr, ptr, cells.length);
+    this.lastPrecisionCells = cells;
+  }
+
+  evalPrecisionTile(
+    poses: readonly Pose<Sprite>[],
+    grid: Grid,
+    backdropRgba: Float32Array | undefined,
+    white: boolean,
+    threshold: number,
+    cyanLimit: number,
+    lockCoverage: boolean,
+    priorCells: Uint8Array | undefined,
+    outCells: Uint8Array
+  ): WasmPrecisionTileResult {
+    const gridId = this.ensureGrid(grid, grid, undefined, undefined, backdropRgba);
+    const posesPtr = this.writePoses(poses);
+    const n = outCells.length;
+    const outCellsPtr = this.ensureCellsScratch(n);
+    const leakPtr = this.ensureLeakIndicesScratch(n);
+    let priorPtr = 0;
+    if (lockCoverage && priorCells) {
+      priorPtr = this.ensureByteScratch(priorCells.length);
+      new Uint8Array(this.wasm.memory.buffer, priorPtr, priorCells.length).set(priorCells);
+    }
+    const status = this.wasm.bf_eval_precision_tile(
+      this.engPtr,
+      gridId,
+      posesPtr,
+      poses.length,
+      white ? 1 : 0,
+      threshold,
+      cyanLimit,
+      lockCoverage ? 1 : 0,
+      priorPtr,
+      outCellsPtr,
+      leakPtr,
+      n,
+      this.metricsPtr
+    ) as 0 | 1 | 2 | 3;
+    if (status !== 0) {
+      return { status, covered: 0, leaks: 0, exposed: 0, visible: 0, loss: 0, leakIndices: [] };
+    }
+    outCells.set(new Uint8Array(this.wasm.memory.buffer, outCellsPtr, n));
+    const m = new Float64Array(this.wasm.memory.buffer, this.metricsPtr, 6);
+    const leakWritten = m[5];
+    const leakIndices: number[] = [];
+    if (leakWritten > 0) {
+      const view = new Uint32Array(this.wasm.memory.buffer, leakPtr, leakWritten);
+      for (let i = 0; i < leakWritten; i++) leakIndices.push(view[i]);
+    }
+    return {
+      status: 0,
+      covered: m[0],
+      leaks: m[1],
+      exposed: m[2],
+      visible: m[3],
+      loss: m[4],
+      leakIndices,
+    };
+  }
+
+  scorePoseRim(
+    p: Pose<Sprite>,
+    grid: Grid,
+    cells: Uint8Array,
+    white: boolean,
+    threshold: number,
+    cyanLimit: number
+  ): number {
+    this.syncPrecisionCells(cells);
+    const spriteId = this.ensureSprite(p.m);
+    return this.wasm.bf_score_pose_rim(
+      this.engPtr,
+      spriteId,
+      p.x,
+      p.y,
+      p.sx,
+      p.sy,
+      p.cos,
+      p.sin,
+      grid.x,
+      grid.y,
+      grid.step,
+      grid.width,
+      grid.height,
+      white ? 1 : 0,
+      threshold,
+      cyanLimit
+    );
+  }
+
+  rankTilesRedundancy(
+    blocks: readonly { grid: Grid }[],
+    tiles: readonly { stack: readonly Pose<Sprite>[] }[],
+    fullStack: readonly Pose<Sprite>[],
+    white: boolean,
+    threshold: number
+  ): { soleSolid: Uint32Array; soleMask: Uint32Array } {
+    const total = fullStack.length;
+    const soleSolid = new Uint32Array(total);
+    const soleMask = new Uint32Array(total);
+    if (total === 0 || blocks.length === 0) return { soleSolid, soleMask };
+
+    // Map each pose object reference to its global indices (handles duplicate references safely).
+    const refIndices = new Map<Pose<Sprite>, number[]>();
+    for (let i = 0; i < total; i++) {
+      const p = fullStack[i];
+      let arr = refIndices.get(p);
+      if (!arr) {
+        arr = [];
+        refIndices.set(p, arr);
+      }
+      arr.push(i);
+    }
+
+    const solidBytes = total * 4;
+    const solidPtr = this.wasm.wasm_alloc(solidBytes);
+    const maskPtr = this.wasm.wasm_alloc(solidBytes);
+    let idxPtr = 0;
+    let idxCap = 0;
+    try {
+      new Uint32Array(this.wasm.memory.buffer, solidPtr, total).fill(0);
+      new Uint32Array(this.wasm.memory.buffer, maskPtr, total).fill(0);
+      for (let t = 0; t < blocks.length; t++) {
+        const local = tiles[t].stack;
+        const count = local.length;
+        if (count === 0) continue;
+        const g = blocks[t].grid;
+        const gridId = this.ensureGrid(g, g);
+        const posesPtr = this.writePoses(local);
+        if (count > idxCap) {
+          if (idxPtr) this.wasm.wasm_dealloc(idxPtr, idxCap * 4);
+          idxCap = Math.max(count, 256);
+          idxPtr = this.wasm.wasm_alloc(idxCap * 4);
+        }
+        const idxView = new Uint32Array(this.wasm.memory.buffer, idxPtr, count);
+        const used = new Map<Pose<Sprite>, number>();
+        for (let i = 0; i < count; i++) {
+          const p = local[i];
+          const list = refIndices.get(p);
+          if (!list) {
+            idxView[i] = 0;
+            continue;
+          }
+          const k = used.get(p) ?? 0;
+          idxView[i] = list[Math.min(k, list.length - 1)];
+          used.set(p, k + 1);
+        }
+        this.wasm.bf_accumulate_tile_redundancy(
+          this.engPtr,
+          gridId,
+          posesPtr,
+          idxPtr,
+          count,
+          total,
+          white ? 1 : 0,
+          threshold,
+          solidPtr,
+          maskPtr
+        );
+      }
+      soleSolid.set(new Uint32Array(this.wasm.memory.buffer, solidPtr, total));
+      soleMask.set(new Uint32Array(this.wasm.memory.buffer, maskPtr, total));
+    } finally {
+      if (idxPtr) this.wasm.wasm_dealloc(idxPtr, idxCap * 4);
+      this.wasm.wasm_dealloc(solidPtr, solidBytes);
+      this.wasm.wasm_dealloc(maskPtr, solidBytes);
+    }
+    return { soleSolid, soleMask };
   }
 
   optPrepareSweep(shape: Shape, stack: readonly Pose[]): number {

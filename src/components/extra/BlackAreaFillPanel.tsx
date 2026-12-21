@@ -89,6 +89,19 @@ export function BlackAreaFillPanel({
   const idPrefix = useId();
   const [blackThreshold, setBlackThreshold] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.blackThreshold);
   const [targetCoveragePercent, setTargetCoveragePercent] = useState(100);
+  const [minDecoScale, setMinDecoScale] = useState(0.05);
+  const [maxLeakPercent, setMaxLeakPercent] = useState(0.02);
+  const [stallCompactMinutes, setStallCompactMinutes] = useState(5);
+  const [compactMaxDropPercent, setCompactMaxDropPercent] = useState(0);
+  const [minLayerGainCells, setMinLayerGainCells] = useState(256);
+  const [paused, setPaused] = useState(false);
+  const [sessionMode, setSessionMode] = useState<'coverage' | 'compact'>('coverage');
+  const [resumeSnapshot, setResumeSnapshot] = useState<{
+    signature: string;
+    decorations: DecorationLayer[];
+    groupId: string | null;
+    coveredRatio: number;
+  } | null>(null);
   const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
   const [unlimitedBudget, setUnlimitedBudget] = useState(true);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
@@ -169,6 +182,21 @@ export function BlackAreaFillPanel({
     onDraftChange(nextDraft, options);
   };
 
+  const draftSignature = useMemo(() => JSON.stringify({
+    whiteCamp: whiteCamp ?? 'black',
+    blackThreshold,
+    target: draft.target.pins.map(p => [p.x, p.y]),
+    dumps: dumpDrafts.map(d => d.pins.map(p => [p.x, p.y]))
+  }), [whiteCamp, blackThreshold, draft.target.pins, dumpDrafts]);
+
+  const canResumeApplied = Boolean(
+    !running &&
+    canGenerate &&
+    resumeSnapshot &&
+    resumeSnapshot.decorations.length > 0 &&
+    resumeSnapshot.signature === draftSignature
+  );
+
   const handleCopyDiagnostics = async () => {
     try {
       const data = buildBlackAreaFillDiagnostics({
@@ -177,6 +205,11 @@ export function BlackAreaFillPanel({
         options: {
           blackThreshold,
           targetCoveragePercent,
+          minDecoScale,
+          maxLeakPercent,
+          stallCompactMinutes,
+          compactMaxDropPercent,
+          minLayerGainCells,
           precision: progress?.precision ?? lastPrecision.current,
           preferredLayerCount: Number.isFinite(requestedLayers) ? requestedLayers : 'infinity',
           unlimitedBudget: whiteCamp ? whiteCap === undefined : unlimitedBudget,
@@ -209,6 +242,8 @@ export function BlackAreaFillPanel({
     session.current?.cancel();
     session.current = null;
     setRunning(false);
+    setPaused(false);
+    setSessionMode('coverage');
     setProgress(null);
     onPreviewChangeRef.current?.(null);
   };
@@ -240,17 +275,28 @@ export function BlackAreaFillPanel({
         else onLastGroupIdChange(groupId);
       }
       setLastResult(result);
+      setResumeSnapshot({
+        signature: draftSignature,
+        decorations: result.decorations,
+        groupId: groupId ?? (replaceExistingRef.current ? lastGroupId : null),
+        coveredRatio: result.coveredRatio
+      });
       onStatus(t(whiteCamp ? 'extra.whiteFill.generated' : 'status.blackAreaFillGenerated', { count, coverage: Math.floor(result.coveredRatio * 1000) / 10 }));
     } catch (err) {
       fail(String(err));
     }
   };
 
-  const runGenerate = async (replaceExisting: boolean) => {
+  const runGenerate = async (
+    replaceExisting: boolean,
+    resumeConfig?: { initialMode: 'coverage' | 'compact'; decorations: readonly DecorationLayer[] }
+  ) => {
     if (!canGenerate) return;
     const id = ++generation.current;
     replaceExistingRef.current = replaceExisting;
     setRunning(true);
+    setPaused(false);
+    setSessionMode(resumeConfig?.initialMode ?? 'coverage');
     setLastResult(null);
     setProgress(null);
     setError(null);
@@ -265,6 +311,11 @@ export function BlackAreaFillPanel({
         underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
         options: { precisionSearch: true, blackThreshold, targetCoverage: targetCoveragePercent / 100,
           preferredLayerCount: requestedLayers,
+          minDecoScale,
+          maxLeakRatio: maxLeakPercent / 100,
+          stallCompactSeconds: stallCompactMinutes * 60,
+          compactMaxDropRatio: compactMaxDropPercent / 100,
+          minLayerGainCells,
           concentrateCyan: whiteCamp === 'third' && concentrateCyan,
           maxLayerCount: whiteCamp ? whiteCap
             : !unlimitedBudget && strictLimit ? preferredLayerCount : undefined,
@@ -279,17 +330,36 @@ export function BlackAreaFillPanel({
           }) }
       }, update => {
         if (id === generation.current) {
-          if (update.precision) lastPrecision.current = update.precision;
+          if (update.precision) {
+            lastPrecision.current = update.precision;
+            if (update.precision.mode) setSessionMode(update.precision.mode);
+            if (update.precision.paused !== undefined) setPaused(update.precision.paused);
+          }
           if (update.diagnostic) lastDiagnosticRef.current = update.diagnostic;
           if (update.best) lastBestRef.current = update.best;
           setProgress(update);
         }
       }, message => {
         if (id === generation.current) fail(message);
-      });
+      }, resumeConfig ? {
+        initialMode: resumeConfig.initialMode,
+        resumeDecorations: resumeConfig.decorations
+      } : undefined);
     } catch (err) {
       if (id === generation.current) fail(String(err));
     }
+  };
+
+  const handleToggleMode = () => {
+    const next = sessionMode === 'compact' ? 'coverage' : 'compact';
+    setSessionMode(next);
+    session.current?.setMode?.(next);
+  };
+
+  const handleTogglePause = () => {
+    const next = !paused;
+    setPaused(next);
+    session.current?.setPaused?.(next);
   };
 
   const warningMessages = lastResult && lastResult.coveredRatio < targetCoveragePercent / 100
@@ -555,6 +625,82 @@ export function BlackAreaFillPanel({
           />
         </div>
 
+        <div className="pin-outline-slider">
+          <div className="pin-outline-row">
+            <label htmlFor={`${idPrefix}-min-scale`}>{t('extra.blackAreaFill.minDecoScale')}</label>
+            <strong>{minDecoScale.toFixed(3)}</strong>
+          </div>
+          <input
+            id={`${idPrefix}-min-scale`}
+            data-testid="black-fill-min-scale"
+            type="range"
+            min={0.001}
+            max={0.2}
+            step={0.001}
+            disabled={running}
+            value={minDecoScale}
+            onChange={(e) => setMinDecoScale(clamp(Number(e.target.value), 0.001, 0.2))}
+          />
+          <p className="pin-outline-hint">{t('extra.blackAreaFill.minDecoScaleHint')}</p>
+        </div>
+
+        <div className="pin-outline-slider">
+          <div className="pin-outline-row">
+            <label htmlFor={`${idPrefix}-max-leak`}>{t('extra.blackAreaFill.maxLeakPercent')}</label>
+            <strong>{maxLeakPercent.toFixed(2)}%</strong>
+          </div>
+          <input
+            id={`${idPrefix}-max-leak`}
+            data-testid="black-fill-max-leak"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            disabled={running}
+            value={maxLeakPercent}
+            onChange={(e) => setMaxLeakPercent(clamp(Number(e.target.value), 0, 1))}
+          />
+          <p className="pin-outline-hint">{t('extra.blackAreaFill.maxLeakPercentHint')}</p>
+        </div>
+
+        <div className="pin-outline-row">
+          <label htmlFor={`${idPrefix}-stall-minutes`}>{t('extra.blackAreaFill.stallCompactMinutes')}</label>
+          <input
+            id={`${idPrefix}-stall-minutes`}
+            data-testid="black-fill-stall-minutes"
+            type="number"
+            min={0}
+            max={60}
+            step={1}
+            disabled={running}
+            value={stallCompactMinutes}
+            style={{ width: '5em' }}
+            onChange={(e) => setStallCompactMinutes(clamp(Math.floor(Number(e.target.value) || 0), 0, 60))}
+          />
+        </div>
+        <p className="pin-outline-hint">{t('extra.blackAreaFill.stallCompactMinutesHint')}</p>
+
+        <div className="pin-outline-row">
+          <label htmlFor={`${idPrefix}-compact-drop`}>{t('extra.blackAreaFill.compactMaxDropPercent')}</label>
+          <input
+            id={`${idPrefix}-compact-drop`}
+            data-testid="black-fill-compact-drop"
+            type="number"
+            min={0}
+            max={0.5}
+            step={0.01}
+            value={compactMaxDropPercent}
+            style={{ width: '5em' }}
+            onChange={(e) => {
+              const raw = Number(e.target.value);
+              const next = Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0;
+              setCompactMaxDropPercent(next);
+              session.current?.setCompactDropBudget?.(next / 100);
+            }}
+          />
+        </div>
+        <p className="pin-outline-hint">{t('extra.blackAreaFill.compactMaxDropPercentHint')}</p>
+
         {whiteCamp ? (
           <div className="pin-outline-slider">
             <div className="pin-outline-row">
@@ -709,6 +855,23 @@ export function BlackAreaFillPanel({
               </div>
             ) : null}
 
+            <div className="pin-outline-row">
+              <label htmlFor={`${idPrefix}-min-gain`}>{t('extra.blackAreaFill.minLayerGain')}</label>
+              <input
+                id={`${idPrefix}-min-gain`}
+                data-testid="black-fill-min-gain"
+                type="number"
+                min={0}
+                max={4096}
+                step={32}
+                disabled={running}
+                value={minLayerGainCells}
+                style={{ width: '5em' }}
+                onChange={(e) => setMinLayerGainCells(clamp(Math.floor(Number(e.target.value) || 0), 0, 4096))}
+              />
+            </div>
+            <p className="pin-outline-hint">{t('extra.blackAreaFill.minLayerGainHint')}</p>
+
             <label className="black-fill-checkbox">
               <input
                 type="checkbox"
@@ -756,42 +919,94 @@ export function BlackAreaFillPanel({
             <button
               type="button"
               className="primary-button subtle"
+              data-testid="black-fill-toggle-mode"
+              disabled={
+                activeBestCount <= 0 ||
+                (sessionMode === 'compact' && (progress?.best?.coveredRatio ?? 0) >= targetCoveragePercent / 100)
+              }
+              onClick={handleToggleMode}
+            >
+              {t(sessionMode === 'compact' ? 'extra.blackAreaFill.switchToCoverage' : 'extra.blackAreaFill.switchToCompact')}
+            </button>
+            <button
+              type="button"
+              className="primary-button subtle"
+              data-testid="black-fill-toggle-pause"
+              onClick={handleTogglePause}
+            >
+              {t(paused ? 'extra.blackAreaFill.resume' : 'extra.blackAreaFill.pause')}
+            </button>
+            <button
+              type="button"
+              className="primary-button subtle"
               data-testid="black-fill-cancel"
               onClick={handleCancel}
             >
               {t('extra.blackAreaFill.cancel')}
             </button>
           </>
-        ) : canReplaceExisting ? (
-          <>
-            <button
-              type="button"
-              className="primary-button"
-              data-testid="black-fill-generate-button"
-              disabled={!canGenerate}
-              onClick={() => void runGenerate(true)}
-            >
-              {t('extra.blackAreaFill.regenerate')}
-            </button>
-            <button
-              type="button"
-              className="primary-button subtle"
-              disabled={!canGenerate}
-              onClick={() => void runGenerate(false)}
-            >
-              {t('extra.blackAreaFill.generateAsNew')}
-            </button>
-          </>
         ) : (
-          <button
-            type="button"
-            className="primary-button"
-            data-testid="black-fill-generate-button"
-            disabled={!canGenerate}
-            onClick={() => void runGenerate(false)}
-          >
-            {t(whiteCamp ? 'extra.whiteFill.generate' : 'extra.blackAreaFill.generate')}
-          </button>
+          <>
+            {canResumeApplied && resumeSnapshot ? (
+              <>
+                <button
+                  type="button"
+                  className="primary-button"
+                  data-testid="black-fill-resume-compact"
+                  onClick={() => void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
+                    initialMode: 'compact',
+                    decorations: resumeSnapshot.decorations
+                  })}
+                >
+                  {t('extra.blackAreaFill.resumeFromAppliedCompact', { count: formatNumber(resumeSnapshot.decorations.length) })}
+                </button>
+                {resumeSnapshot.coveredRatio < targetCoveragePercent / 100 ? (
+                  <button
+                    type="button"
+                    className="primary-button subtle"
+                    data-testid="black-fill-resume-coverage"
+                    onClick={() => void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
+                      initialMode: 'coverage',
+                      decorations: resumeSnapshot.decorations
+                    })}
+                  >
+                    {t('extra.blackAreaFill.resumeFromAppliedCoverage')}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            {canReplaceExisting ? (
+              <>
+                <button
+                  type="button"
+                  className="primary-button"
+                  data-testid="black-fill-generate-button"
+                  disabled={!canGenerate}
+                  onClick={() => void runGenerate(true)}
+                >
+                  {t('extra.blackAreaFill.regenerate')}
+                </button>
+                <button
+                  type="button"
+                  className="primary-button subtle"
+                  disabled={!canGenerate}
+                  onClick={() => void runGenerate(false)}
+                >
+                  {t('extra.blackAreaFill.generateAsNew')}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="primary-button"
+                data-testid="black-fill-generate-button"
+                disabled={!canGenerate}
+                onClick={() => void runGenerate(false)}
+              >
+                {t(whiteCamp ? 'extra.whiteFill.generate' : 'extra.blackAreaFill.generate')}
+              </button>
+            )}
+          </>
         )}
       </div>
 

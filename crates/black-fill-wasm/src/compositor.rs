@@ -494,3 +494,86 @@ pub fn composite_stack(
         });
     }
 }
+
+/// Bit-exact Rust implementation of edgeBands.ts `score()` rim gain evaluation.
+pub fn score_pose_rim(
+    m: &SpriteData,
+    px: f64,
+    py: f64,
+    sx: f64,
+    sy: f64,
+    cos: f64,
+    sin: f64,
+    gx: f64,
+    gy: f64,
+    step: f64,
+    gw: usize,
+    gh: usize,
+    cells: &[u8],
+    white: bool,
+    threshold: f64,
+    cyan_limit: f64,
+) -> f64 {
+    if cells.len() < gw * gh {
+        return 0.0;
+    }
+    let qx = m.origin_x + (m.width as f64) * 0.5;
+    let qy = m.origin_y + (m.height as f64) * 0.5;
+    let cx = px + qx * sx * cos - qy * sy * sin;
+    let cy = py + qx * sx * sin + qy * sy * cos;
+    let mw1 = (m.width as f64) + 1.0;
+    let mh1 = (m.height as f64) + 1.0;
+    let w = (mw1 * sx * cos.abs() + mh1 * sy * sin.abs()) * 0.5;
+    let h = (mw1 * sx * sin.abs() + mh1 * sy * cos.abs()) * 0.5;
+
+    let x0 = ((cx - w - gx) / step).floor().max(0.0) as usize;
+    let x1 = ((cx + w - gx) / step).ceil().min(gw as f64).max(0.0) as usize;
+    let y0 = ((cy - h - gy) / step).floor().max(0.0) as usize;
+    let y1 = ((cy + h - gy) / step).ceil().min(gh as f64).max(0.0) as usize;
+    if x0 >= x1 || y0 >= y1 {
+        return 0.0;
+    }
+
+    let area = ((x1 - x0) * (y1 - y0)) as f64;
+    let stride = ((area / 50000.0).sqrt().floor() as usize).max(1);
+    let white_chroma = threshold.max(8.0) + 2.0;
+    let cyan_cap = cyan_limit * 255.0;
+    let err_cap = threshold + 2.0;
+    let mut rgba = [0.0_f64; 4];
+    let mut gain = 0.0_f64;
+
+    let mut row = y0;
+    while row < y1 {
+        let dy = gy + (row as f64 + 0.5) * step - py;
+        let row_off = row * gw;
+        let mut col = x0;
+        while col < x1 {
+            let c = cells[row_off + col];
+            if c == 1 || c == 4 {
+                let dx = gx + (col as f64 + 0.5) * step - px;
+                sample_rgba(
+                    m,
+                    (dx * cos + dy * sin) / sx - m.origin_x - 0.5,
+                    (dy * cos - dx * sin) / sy - m.origin_y - 0.5,
+                    &mut rgba,
+                );
+                if rgba[3] >= 8.0 {
+                    if white && cyan_limit > 0.0 && (rgba[1].min(rgba[2]) - rgba[0]) * rgba[3] > cyan_cap {
+                        return 0.0;
+                    }
+                    let lo = rgba[0].min(rgba[1]).min(rgba[2]);
+                    let hi = rgba[0].max(rgba[1]).max(rgba[2]);
+                    let err = if white { 255.0 - lo } else { hi };
+                    if err > err_cap || (white && hi - lo > white_chroma) {
+                        return 0.0;
+                    }
+                    gain += rgba[3] / 255.0;
+                }
+            }
+            col += stride;
+        }
+        row += stride;
+    }
+
+    gain * ((stride * stride) as f64)
+}

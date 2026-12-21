@@ -64,23 +64,38 @@ function resize(p:Pose, amount:number){
   return place(p.m,toWorld(p,p.m.core),p.sx*amount,p.sy*amount,p.deg*Math.PI/180);
 }
 
+const topPurityCache=new WeakMap<Material[],Material[]>();
+function topMaterials(pool:Material[]):Material[]{
+  let cached=topPurityCache.get(pool);
+  if(!cached){
+    cached=pool.slice().sort((a,b)=>{
+      const pa=a.blackArea/Math.max(1,a.blackArea+a.colorArea);
+      const pb=b.blackArea/Math.max(1,b.blackArea+b.colorArea);
+      return pb-pa || b.blackArea-a.blackArea;
+    }).slice(0,5);
+    topPurityCache.set(pool,cached);
+  }
+  return cached;
+}
+
 export function propose(stack:Pose[],shape:Shape,pool:Material[],gap:Gap|null,seed:number,
-  cap:number,white:boolean,threshold:number):Pose[]|null{
+  cap:number,white:boolean,threshold:number,minScale=ORIGINAL_DECO_MIN_SCALE):Pose[]|null{
   if(!stack.length || !pool.length)return null;
+  const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   if(!gap){
     if(stack.length===1)return null;
     const i=Math.floor(seed/3)%stack.length;
     const out=stack.slice();out.splice(i,1);
     if(seed%3){
       const j=Math.min(i,out.length-1);
-      out[j]=resize(out[j],1.002+(seed*0.017%0.2));
+      const resized=resize(out[j],1.002+(seed*0.017%0.2));
+      if(Math.min(Math.abs(resized.sx),Math.abs(resized.sy))>=floorScale && contained(resized,shape))out[j]=resized;
       if(seed%3===2 && out.length>2)out.splice((j+1)%out.length,1);
     }
     return out;
   }
   const {at,angle,size}=gap;
-  // Extend an existing stroke into a slit. Locate a solid source texel on the
-  // covered side, then move a copy underneath so the original hides its body.
+  // Extend an existing stroke into a slit.
   if(seed%4===1 && stack.length<cap){
     const rgba=new Float64Array(4);
     const step=Math.max(size/2,shape.extent/2500);
@@ -89,6 +104,7 @@ export function propose(stack:Pose[],shape:Shape,pool:Material[],gap:Gap|null,se
       const dx=Math.cos(turn)*step*factor*sign,dy=Math.sin(turn)*step*factor*sign;
       for(let i=stack.length-1;i>=0;i--){
         const p=stack[i],x=at.x-dx-p.x,y=at.y-dy-p.y;
+        if(Math.min(Math.abs(p.sx),Math.abs(p.sy))<floorScale)continue;
         sample(p.m,(x*p.cos+y*p.sin)/p.sx-p.m.originX-0.5,
           (y*p.cos-x*p.sin)/p.sy-p.m.originY-0.5,rgba);
         if(rgba[3]<245 || (white?255-Math.min(rgba[0],rgba[1],rgba[2]):Math.max(rgba[0],rgba[1],rgba[2]))>threshold)continue;
@@ -112,12 +128,19 @@ export function propose(stack:Pose[],shape:Shape,pool:Material[],gap:Gap|null,se
       p.sx,p.sy,p.deg*Math.PI/180+(seed%9-4)*0.002,{x:0,y:0});
     return out;
   }
+  // Only draw new patches from the top 5 highest-purity materials, trying larger strips first.
+  const top=topMaterials(pool);
   for(let k=0;k<16;k++){
     const n=seed*17+k;
-    const m=pool[n%pool.length];
-    const sy=Math.max(ORIGINAL_DECO_MIN_SCALE,size*[1,0.5,2,4,0.25][n%5]/Math.max(1,Math.min(m.width,m.height)));
-    const sx=sy*(1+n%4);
-    const pose=place(m,at,sx,sy,angle+(n%2?Math.PI:0)+(n%7-3)*0.13,anchor(m,white,n,threshold));
+    const m=top[n%top.length];
+    const minSy=k<10?floorScale*1.6:floorScale;
+    const sy=Math.max(minSy,size*[2.5,4.0,1.6,1.0,6.0][n%5]/Math.max(1,Math.min(m.width,m.height)));
+    const theta=angle+(n%2?Math.PI:0)+(n%7-3)*0.13;
+    const piv=anchor(m,white,n,threshold);
+    const aspect=[2.0,3.0,4.0,2.5][n%4];
+    let pose=place(m,at,Math.min(sy*4.9,sy*aspect),sy,theta,piv);
+    if(!contained(pose,shape))pose=place(m,at,sy*1.3,sy,theta,piv);
+    if(!contained(pose,shape))pose=place(m,at,sy,sy,theta,piv);
     if(!contained(pose,shape))continue;
     const out=stack.slice();
     // Rebuild privately. A rejected group never changes the committed stack.

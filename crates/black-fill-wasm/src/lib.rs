@@ -7,7 +7,8 @@ mod white_geom;
 
 use core::slice;
 use crate::compositor::{
-    composite_stack, compute_opaque_bounds, compute_zone_row_span, GridData, PoseData, SpriteData,
+    composite_stack, compute_opaque_bounds, compute_zone_row_span, score_pose_rim, GridData,
+    PoseData, SpriteData,
 };
 use crate::geometry::{contained, FullPose, ShapeGeom, SpriteGeom};
 use crate::optimizer::{
@@ -15,7 +16,9 @@ use crate::optimizer::{
     search_layout_layer, set_layer_context, OptState,
 };
 use crate::stamp::compute_stamp;
-use crate::validator::{validate_stack, validate_white_stack};
+use crate::validator::{
+    accumulate_tile_redundancy, eval_precision_tile, validate_stack, validate_white_stack,
+};
 
 pub struct BfEngine {
     sprites: Vec<SpriteData>,
@@ -27,6 +30,15 @@ pub struct BfEngine {
     queue_scratch: Vec<usize>,
     solid_words_scratch: Vec<i32>,
     tint_words_scratch: Vec<i32>,
+    precision_cells: Vec<u8>,
+    red_solid_count: Vec<u16>,
+    red_sole_solid_owner: Vec<i32>,
+    red_semi_remain: Vec<f32>,
+    red_semi_count: Vec<u16>,
+    red_sole_semi_owner: Vec<i32>,
+    red_highest_color: Vec<i32>,
+    red_solid_above_color: Vec<u16>,
+    red_sole_mask_owner: Vec<i32>,
 }
 
 impl BfEngine {
@@ -41,6 +53,15 @@ impl BfEngine {
             queue_scratch: Vec::new(),
             solid_words_scratch: Vec::new(),
             tint_words_scratch: Vec::new(),
+            precision_cells: Vec::new(),
+            red_solid_count: Vec::new(),
+            red_sole_solid_owner: Vec::new(),
+            red_semi_remain: Vec::new(),
+            red_semi_count: Vec::new(),
+            red_sole_semi_owner: Vec::new(),
+            red_highest_color: Vec::new(),
+            red_solid_above_color: Vec::new(),
+            red_sole_mask_owner: Vec::new(),
         }
     }
 }
@@ -781,4 +802,177 @@ pub unsafe extern "C" fn bf_eval_block_under_cur(
         max_outside_cyan,
         out_ratios,
     )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_set_precision_cells(
+    ptr: *mut BfEngine,
+    cells_ptr: *const u8,
+    len: usize,
+) {
+    let eng = &mut *ptr;
+    eng.precision_cells.clear();
+    if !cells_ptr.is_null() && len > 0 {
+        eng.precision_cells
+            .extend_from_slice(slice::from_raw_parts(cells_ptr, len));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_eval_precision_tile(
+    ptr: *mut BfEngine,
+    grid_id: usize,
+    poses_ptr: *const f64,
+    pose_count: usize,
+    white_flag: i32,
+    threshold: i32,
+    cyan_limit: i32,
+    lock_coverage: i32,
+    prior_cells_ptr: *const u8,
+    out_cells_ptr: *mut u8,
+    out_leak_indices_ptr: *mut u32,
+    max_leaks: usize,
+    out_metrics_ptr: *mut f64,
+) -> i32 {
+    let eng = &mut *ptr;
+    let g = &eng.grids[grid_id];
+    let n = g.zone.len();
+    eng.poses_scratch.clear();
+    if pose_count > 0 && !poses_ptr.is_null() {
+        let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
+        for i in 0..pose_count {
+            let b = i * 7;
+            eng.poses_scratch.push(PoseData {
+                sprite_id: raw[b] as usize,
+                x: raw[b + 1],
+                y: raw[b + 2],
+                sx: raw[b + 3],
+                sy: raw[b + 4],
+                cos: raw[b + 5],
+                sin: raw[b + 6],
+            });
+        }
+    }
+    let prior_cells = if prior_cells_ptr.is_null() {
+        None
+    } else {
+        Some(slice::from_raw_parts(prior_cells_ptr, n))
+    };
+    let out_cells = slice::from_raw_parts_mut(out_cells_ptr, n);
+    let out_leak_indices = if out_leak_indices_ptr.is_null() || max_leaks == 0 {
+        &mut []
+    } else {
+        slice::from_raw_parts_mut(out_leak_indices_ptr, max_leaks)
+    };
+    let out_metrics = &mut *(out_metrics_ptr as *mut [f64; 6]);
+    eval_precision_tile(
+        &eng.poses_scratch,
+        &eng.sprites,
+        g,
+        white_flag != 0,
+        threshold,
+        cyan_limit,
+        lock_coverage != 0,
+        prior_cells,
+        &mut eng.pixels_scratch,
+        out_cells,
+        out_leak_indices,
+        out_metrics,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_score_pose_rim(
+    ptr: *mut BfEngine,
+    sprite_id: usize,
+    px: f64,
+    py: f64,
+    sx: f64,
+    sy: f64,
+    cos: f64,
+    sin: f64,
+    gx: f64,
+    gy: f64,
+    step: f64,
+    gw: usize,
+    gh: usize,
+    white_flag: i32,
+    threshold: f64,
+    cyan_limit: f64,
+) -> f64 {
+    let eng = &*ptr;
+    let m = &eng.sprites[sprite_id];
+    score_pose_rim(
+        m,
+        px,
+        py,
+        sx,
+        sy,
+        cos,
+        sin,
+        gx,
+        gy,
+        step,
+        gw,
+        gh,
+        &eng.precision_cells,
+        white_flag != 0,
+        threshold,
+        cyan_limit,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_accumulate_tile_redundancy(
+    ptr: *mut BfEngine,
+    grid_id: usize,
+    poses_ptr: *const f64,
+    global_indices_ptr: *const u32,
+    pose_count: usize,
+    total_poses: usize,
+    white_flag: i32,
+    threshold: i32,
+    out_sole_solid_ptr: *mut u32,
+    out_sole_mask_ptr: *mut u32,
+) {
+    if pose_count == 0 || total_poses == 0 || poses_ptr.is_null() || global_indices_ptr.is_null() {
+        return;
+    }
+    let eng = &mut *ptr;
+    let g = &eng.grids[grid_id];
+    eng.poses_scratch.clear();
+    let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
+    for i in 0..pose_count {
+        let b = i * 7;
+        eng.poses_scratch.push(PoseData {
+            sprite_id: raw[b] as usize,
+            x: raw[b + 1],
+            y: raw[b + 2],
+            sx: raw[b + 3],
+            sy: raw[b + 4],
+            cos: raw[b + 5],
+            sin: raw[b + 6],
+        });
+    }
+    let global_indices = slice::from_raw_parts(global_indices_ptr, pose_count);
+    let out_sole_solid = slice::from_raw_parts_mut(out_sole_solid_ptr, total_poses);
+    let out_sole_mask = slice::from_raw_parts_mut(out_sole_mask_ptr, total_poses);
+    accumulate_tile_redundancy(
+        &eng.poses_scratch,
+        global_indices,
+        &eng.sprites,
+        g,
+        white_flag != 0,
+        threshold,
+        &mut eng.red_solid_count,
+        &mut eng.red_sole_solid_owner,
+        &mut eng.red_semi_remain,
+        &mut eng.red_semi_count,
+        &mut eng.red_sole_semi_owner,
+        &mut eng.red_highest_color,
+        &mut eng.red_solid_above_color,
+        &mut eng.red_sole_mask_owner,
+        out_sole_solid,
+        out_sole_mask,
+    );
 }

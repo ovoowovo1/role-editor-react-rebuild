@@ -6,8 +6,8 @@ import { outline } from '../../../test/blackFillFixtures';
 import { analyzeShape } from './shapeAnalysis';
 import { describe } from './materialGeometry';
 import { contained, place } from './compositor';
-import { bandSearch, finishRim, rimFinisher } from './edgeBands';
-import { fringeCandidates, reinforce } from './fringeRepair';
+import { bandSearch, edgePlanner, finishRim, rimFinisher } from './edgeBands';
+import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
 import { screenFan, whiteFan } from './whiteFan';
 import { restoreSeedStack } from './solver';
 import { createVerifier } from './precision';
@@ -101,6 +101,71 @@ it('continues whiteFan across multi-pocket shapes',()=>{
   expect(fan.length).toBeGreaterThan(0);
   expect(fan.length).toBeLessThanOrEqual(200);
   expect(fan.every(p=>contained(p,multiShape))).toBe(true);
+});
+
+it('enforces minScale in whiteFan and produces valid opaqueSeamRepairs',()=>{
+  const filtered=whiteFan(shape,white,200,16,0.05);
+  expect(filtered.every(p=>Math.min(Math.abs(p.sx),Math.abs(p.sy))>=0.05)).toBe(true);
+
+  const g=shape.grid;
+  const cells=new Uint8Array(g.zone.length).fill(2);
+  const mid=Math.floor(g.height/2)*g.width+Math.floor(g.width/2);
+  cells[mid]=4;
+  // Create a synthetic opaque off-color top layer.
+  const rgba=new Uint8Array(16*16*4).fill(255);
+  for(let i=0;i<rgba.length;i+=4){rgba[i]=120;rgba[i+1]=10;rgba[i+2]=10;}
+  const badMat={...black,width:16,height:16,originX:-8,originY:-8,rgba,hull:[{x:-9,y:-9},{x:9,y:-9},{x:9,y:9},{x:-9,y:9}]};
+  const culprit=place(badMat,{x:g.x+(Math.floor(g.width/2)+0.5)*g.step,y:g.y+(Math.floor(g.height/2)+0.5)*g.step},0.1,0.1,0);
+  const fixEven=opaqueSeamRepairs([culprit],shape,[black],g,cells,false,4,2,0,0.05);
+  expect(fixEven).not.toBeNull();
+  const fixOdd=opaqueSeamRepairs([culprit],shape,[black],g,cells,false,4,2,1,0.05);
+  expect(fixOdd).not.toBeNull();
+  if(fixOdd)expect(fixOdd.every(p=>contained(p,shape))).toBe(true);
+});
+
+it('plans longest-first rim strips without duplicating existing poses',()=>{
+  const g=shape.grid;
+  const cells=new Uint8Array(g.zone.length);
+  for(let y=0;y<g.height;y++)for(let x=0;x<g.width;x++){
+    const i=y*g.width+x;
+    if(g.zone[i]!==1)continue;
+    const nearEdge=!g.zone[i-1]||!g.zone[i+1]||!g.zone[i-g.width]||!g.zone[i+g.width];
+    cells[i]=nearEdge?1:2;
+  }
+  const plan=edgePlanner(shape,[black],g,false,4,0.05,0);
+  const first=plan(cells,1,32,[]);
+  expect(first.length).toBeGreaterThan(0);
+  for(const p of first){
+    const longS=Math.max(Math.abs(p.sx),Math.abs(p.sy));
+    const shortS=Math.min(Math.abs(p.sx),Math.abs(p.sy));
+    expect(shortS).toBeGreaterThanOrEqual(0.05);
+    expect(longS/shortS).toBeGreaterThanOrEqual(2);
+  }
+  const second=plan(cells,1,32,first);
+  expect(second).toHaveLength(0);
+});
+
+it('keeps diagonal edge strips from being falsely suppressed by world AABB overlap',()=>{
+  const diamondDraft={
+    target:outline([[0,-10],[10,0],[0,10],[-10,0]]),
+    dump:outline([[-2,-2],[2,-2],[2,2],[-2,2]]),
+    activeZone:'target' as const
+  };
+  const dShape=analyzeShape(diamondDraft,60)!;
+  const g=dShape.grid;
+  const cells=new Uint8Array(g.zone.length);
+  for(let y=0;y<g.height;y++)for(let x=0;x<g.width;x++){
+    const i=y*g.width+x;
+    if(g.zone[i]!==1)continue;
+    const nearEdge=!g.zone[i-1]||!g.zone[i+1]||!g.zone[i-g.width]||!g.zone[i+g.width];
+    cells[i]=nearEdge?1:2;
+  }
+  const plan=edgePlanner(dShape,[black],g,false,4,0.05,0);
+  // Round 3 uses floorScale (0.05) -> multiple strips along each 14.1-unit diagonal edge.
+  const strips=plan(cells,3,32,[]);
+  expect(strips.length).toBeGreaterThanOrEqual(4);
+  // Re-running with the exact same strips must suppress duplicates.
+  expect(plan(cells,3,32,strips)).toHaveLength(0);
 });
 
 for(const mode of ['black','white']){

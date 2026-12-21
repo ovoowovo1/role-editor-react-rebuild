@@ -1,11 +1,13 @@
+import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { contained,place,footprint } from './compositor';
 import type { Grid,Material,Pose,Shape } from './types';
 
 // Paint from the perimeter toward each pocket. Adjacent spokes overlap so
 // each incoming translucent body is behind the white rim of the next turn.
-export function whiteFan(shape:Shape,m:Material,cap:number,seed:number):Pose[]{
+export function whiteFan(shape:Shape,m:Material,cap:number,seed:number,minScale=ORIGINAL_DECO_MIN_SCALE):Pose[]{
   const stack:Pose[]=[];
   if(cap<1)return stack;
+  const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   const pockets=shape.foci?.length?shape.foci:[{focus:shape.focus,radius:shape.radius}];
   const steps=seed>=12?38:Math.floor(seed/3)%4<2?24:32;
   const spacing=[0.014,0.009,0.005][seed%3];
@@ -25,6 +27,7 @@ export function whiteFan(shape:Shape,m:Material,cap:number,seed:number):Pose[]{
     const pocketLimit=stack.length+Math.ceil((cap-stack.length)/(pockets.length-pIdx));
     let missStreak=0;
     for(let r=pocket.radius*0.86;r<=maxR && stack.length<pocketLimit;r*=1+spacing*taper){
+      if(Math.min(r*depth,r*width)<floorScale)continue;
       let added=0;
       for(let j=0;j<steps;j++){
         const a=phase+j*2*Math.PI/steps+Math.log(r)*twist;

@@ -1,4 +1,5 @@
 import { contained, place, sample } from './compositor';
+import { getBlackFillWasmSync } from './wasmKernel';
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import type { Grid, Material, Pose, Shape } from './types';
 
@@ -61,6 +62,8 @@ function sides(shape:Shape){
 // Score the underside only where it can show through. Full 8× composition
 // still decides acceptance, including the union of all proposed strokes.
 function score(p:Pose,g:Grid,cells:Uint8Array,white:boolean,threshold:number,cyanLimit=0){
+  const wasm=getBlackFillWasmSync();
+  if(wasm)return wasm.scorePoseRim(p,g,cells,white,threshold,cyanLimit);
   const {m,sx,sy,cos,sin}=p;
   const x=m.originX+m.width/2,y=m.originY+m.height/2;
   const cx=p.x+x*sx*cos-y*sy*sin,cy=p.y+x*sx*sin+y*sy*cos;
@@ -90,44 +93,185 @@ function score(p:Pose,g:Grid,cells:Uint8Array,white:boolean,threshold:number,cya
   return gain*stride*stride;
 }
 
-export function edgePlanner(shape:Shape,pool:Material[],grid:Grid,white:boolean,threshold:number){
+export function edgePlanner(
+  shape:Shape,
+  pool:Material[],
+  grid:Grid,
+  white:boolean,
+  threshold:number,
+  minScale=ORIGINAL_DECO_MIN_SCALE,
+  minGain=0
+){
   const rims=findRims(pool,white,threshold);
   const edges=sides(shape);
-  return (cells:Uint8Array,round:number,room:number)=>{
+  const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
+  const superBridge=Math.max(floorScale*7.5,Math.min(0.45,shape.extent*0.012));
+  const bridgeTier=Math.max(floorScale*4.2,Math.min(0.24,superBridge*0.52));
+  const midTier=Math.max(floorScale*2.1,Math.min(0.12,bridgeTier*0.5));
+  const tiers=[superBridge,bridgeTier,midTier,floorScale];
+  return (cells:Uint8Array,round:number,room:number,existing?:readonly Pose[])=>{
     if(!rims.length || room<=0)return [];
-    const rim=rims[round%48<24 ? 0 : (1+Math.floor(round/48))%Math.min(4,rims.length)];
+    const rim=rims[round%24<15 ? 0 : (1+Math.floor(round/24))%Math.min(3,rims.length)];
     const angle=rim.angle;
     const alongX=Math.abs(Math.cos(angle))>Math.abs(Math.sin(angle));
-    const ratio=[0.75,1.5,3.8,0.35,4.8][Math.floor(round/12)%5];
-    const normal=Math.max(ORIGINAL_DECO_MIN_SCALE,shape.extent*0.0045*0.66**(round%12));
-    const sx=Math.max(ORIGINAL_DECO_MIN_SCALE,normal*(alongX?ratio:1));
-    const sy=Math.max(ORIGINAL_DECO_MIN_SCALE,normal*(alongX?1:ratio));
-    const localAngle=Math.atan2(sy*Math.sin(angle),sx*Math.cos(angle));
-    const span=rim.length*Math.hypot(sx*Math.cos(angle),sy*Math.sin(angle));
-    const candidates:{p:Pose;gain:number}[]=[];
-    const phase=round*0.61803398875%1;
+    const ratio=[4.85,3.6,2.4,1.5][Math.floor(round/4)%4];
+    const normal=tiers[round%4];
+    const phase=(round*0.61803398875)%1;
+    const existingKeys=new Set<string>(existing?existing.map(poseKey):[]);
+    const existingMeta:{m:Material;cx:number;cy:number;cos:number;sin:number;thick:number}[]=[];
+    if(existing){
+      for(let ei=0;ei<existing.length;ei++){
+        const ep=existing[ei];
+        const em=ep.m;
+        const ecx=ep.x+(em.originX+em.width/2)*ep.sx*ep.cos-(em.originY+em.height/2)*ep.sy*ep.sin;
+        const ecy=ep.y+(em.originX+em.width/2)*ep.sx*ep.sin+(em.originY+em.height/2)*ep.sy*ep.cos;
+        existingMeta.push({
+          m:em,cx:ecx,cy:ecy,cos:ep.cos,sin:ep.sin,
+          thick:Math.min(Math.abs(ep.sx),Math.abs(ep.sy))
+        });
+      }
+    }
+    const minScore=Math.max(2,12-Math.floor(round/6),minGain*0.5);
+    const candidates:{p:Pose;gain:number;cx:number;cy:number;span:number}[]=[];
+    const inset=0.0008+0.0002*(round%3);
+    const insetList=normal>=bridgeTier?[inset,normal*1.6,normal*3.2]:[inset,normal*1.4];
+    const depthSamples=[grid.step*0.5,normal*1.0,normal*2.2,normal*4.0,normal*6.0];
     for(const edge of edges){
       const cos=Math.cos(edge.angle),sin=Math.sin(edge.angle);
-      const count=Math.max(1,Math.ceil(edge.len/(span*0.80)));
-      for(let j=0;j<count;j++){
-        const along=Math.min(Math.max(span*0.51,(j+0.25+phase*0.5)*edge.len/count),edge.len-span*0.51);
-        const inset=round<24 ? 0.0009+0.0003*(round%3) : 0.0001+0.00015*(round%5);
-        const pos={x:edge.a.x+cos*along-sin*inset,y:edge.a.y+sin*along+cos*inset};
-        const p=place(rim.m,pos,sx,sy,edge.angle-localAngle,rim.pivot);
-        if(!contained(p,shape))continue;
-        const gain=score(p,grid,cells,white,threshold);
-        if(gain>=Math.max(2,12-Math.floor(round/6)))candidates.push({p,gain});
+      const maxAlongForEdge=Math.max(floorScale,(edge.len*0.96)/Math.max(1,rim.length));
+      const longScale=Math.min(normal*ratio,normal*4.9,maxAlongForEdge);
+      let sx=Math.max(floorScale,alongX?longScale:normal);
+      let sy=Math.max(floorScale,alongX?normal:longScale);
+      if(sx>sy*4.95)sx=sy*4.95;
+      if(sy>sx*4.95)sy=sx*4.95;
+      const localAngle=Math.atan2(sy*Math.sin(angle),sx*Math.cos(angle));
+      const span=rim.length*Math.hypot(sx*Math.cos(angle),sy*Math.sin(angle));
+
+      // Project same-tier aligned existing strips into this edge's local (along, dist) frame
+      // to avoid diagonal world-AABB false positives.
+      const edgeExisting:{along:number;dist:number}[]=[];
+      if(existingMeta.length){
+        const maxDist=normal*6+0.5;
+        for(let ei=0;ei<existingMeta.length;ei++){
+          const em=existingMeta[ei];
+          if(Math.abs(em.thick-normal)>normal*0.35)continue;
+          if(em.m!==rim.m && Math.abs(em.cos*cos+em.sin*sin)<=0.92)continue;
+          const eAlong=(em.cx-edge.a.x)*cos+(em.cy-edge.a.y)*sin;
+          const eDist=(em.cy-edge.a.y)*cos-(em.cx-edge.a.x)*sin;
+          if(eAlong>=-span && eAlong<=edge.len+span && eDist>=-0.2 && eDist<=maxDist){
+            edgeExisting.push({along:eAlong,dist:eDist});
+          }
+        }
+      }
+
+      // Gap-anchored interval detection along this edge: only cover uncovered/seam spans.
+      const binCount=Math.max(1,Math.min(120,Math.ceil(edge.len/Math.max(grid.step*4,0.05))));
+      const binSize=edge.len/binCount;
+      const hasGap=new Uint8Array(binCount);
+      let anyGap=false;
+      for(let bi=0;bi<binCount;bi++){
+        const along=(bi+0.5)*binSize;
+        for(let di=0;di<depthSamples.length;di++){
+          const d=depthSamples[di];
+          const wx=edge.a.x+cos*along-sin*d;
+          const wy=edge.a.y+sin*along+cos*d;
+          const col=Math.floor((wx-grid.x)/grid.step);
+          const row=Math.floor((wy-grid.y)/grid.step);
+          if(col<0||col>=grid.width||row<0||row>=grid.height)continue;
+          const cv=cells[row*grid.width+col];
+          if(cv===1||cv===4){hasGap[bi]=1;anyGap=true;break;}
+        }
+      }
+      if(!anyGap)continue;
+      const mergeTol=span*0.35;
+      const intervals:[number,number][]=[];
+      let start=-1,end=-1;
+      for(let bi=0;bi<binCount;bi++){
+        if(!hasGap[bi])continue;
+        const bStart=bi*binSize,bEnd=(bi+1)*binSize;
+        if(start<0){start=bStart;end=bEnd;}
+        else if(bStart-end<=mergeTol){end=bEnd;}
+        else{intervals.push([start,end]);start=bStart;end=bEnd;}
+      }
+      if(start>=0)intervals.push([start,end]);
+
+      const alongTol=span*0.25;
+      const distTol=Math.max(0.05,normal*0.5);
+      for(let ii=0;ii<intervals.length;ii++){
+        const [segStart,segEnd]=intervals[ii];
+        const segLen=Math.max(span*0.5,segEnd-segStart);
+        const count=Math.max(1,Math.ceil(segLen/(span*0.88)));
+        for(let j=0;j<count;j++){
+          const frac=round<3?(j+0.5)/count:(j+0.2+phase*0.6)/count;
+          const rawAlong=segStart+frac*(segEnd-segStart);
+          const along=Math.min(Math.max(span*0.505,rawAlong),edge.len-span*0.505);
+          for(let ki=0;ki<insetList.length;ki++){
+            const insetVal=insetList[ki];
+            const pos={x:edge.a.x+cos*along-sin*insetVal,y:edge.a.y+sin*along+cos*insetVal};
+            const p=place(rim.m,pos,sx,sy,edge.angle-localAngle,rim.pivot);
+            if(existingKeys.has(poseKey(p)))break;
+            if(!contained(p,shape))continue;
+            const pm=p.m;
+            const pcx=p.x+(pm.originX+pm.width/2)*p.sx*p.cos-(pm.originY+pm.height/2)*p.sy*p.sin;
+            const pcy=p.y+(pm.originX+pm.width/2)*p.sx*p.sin+(pm.originY+pm.height/2)*p.sy*p.cos;
+            if(edgeExisting.length){
+              const pAlong=(pcx-edge.a.x)*cos+(pcy-edge.a.y)*sin;
+              const pDist=(pcy-edge.a.y)*cos-(pcx-edge.a.x)*sin;
+              let dupExisting=false;
+              for(let ei=0;ei<edgeExisting.length;ei++){
+                const ex=edgeExisting[ei];
+                if(Math.abs(pAlong-ex.along)<alongTol && Math.abs(pDist-ex.dist)<distTol){
+                  dupExisting=true;
+                  break;
+                }
+              }
+              if(dupExisting)break;
+            }
+            const gain=score(p,grid,cells,white,threshold);
+            if(gain>=minScore){
+              candidates.push({p,gain,cx:pcx,cy:pcy,span});
+              break;
+            }
+          }
+        }
       }
     }
     candidates.sort((a,b)=>b.gain-a.gain);
-    return candidates.slice(0,Math.min(room,64)).map(c=>c.p);
+    const picked:Pose[]=[];
+    const pickedMeta:{cx:number;cy:number;span:number;p:Pose}[]=[];
+    const maxPick=Math.min(room,32);
+    for(let ci=0;ci<candidates.length && picked.length<maxPick;ci++){
+      const c=candidates[ci];
+      const p=c.p;
+      let heavilyOverlaps=false;
+      for(let bi=0;bi<pickedMeta.length;bi++){
+        const pb=pickedMeta[bi];
+        if(pb.p.m!==p.m)continue;
+        if(Math.abs(Math.cos((pb.p.deg-p.deg)*Math.PI/180))<=0.92)continue;
+        const distCenters=Math.hypot(c.cx-pb.cx,c.cy-pb.cy);
+        if(distCenters<Math.min(c.span,pb.span)*0.28){heavilyOverlaps=true;break;}
+      }
+      if(!heavilyOverlaps){
+        picked.push(p);
+        pickedMeta.push({cx:c.cx,cy:c.cy,span:c.span,p});
+      }
+    }
+    return picked;
   };
 }
 
 // Failed groups are retried in halves, so one exposed coloured core cannot
 // exclude every other edge. Interleave general repairs after the first wave.
-export function bandSearch(shape:Shape,pool:Material[],grid:Grid,white:boolean,threshold:number){
-  const plan=edgePlanner(shape,pool,grid,white,threshold);
+export function bandSearch(
+  shape:Shape,
+  pool:Material[],
+  grid:Grid,
+  white:boolean,
+  threshold:number,
+  minScale=ORIGINAL_DECO_MIN_SCALE,
+  minGain=0
+){
+  const plan=edgePlanner(shape,pool,grid,white,threshold,minScale,minGain);
   let round=0;
   const retry:Pose[][]=[];
   let previous:Pose[]|undefined;
@@ -141,7 +285,7 @@ export function bandSearch(shape:Shape,pool:Material[],grid:Grid,white:boolean,t
     }
     previous=undefined;
     if(seed%4===3 || (round>=12 && seed%2===1))return null;
-    const group=retry.pop()??plan(cells,round++,room);
+    const group=retry.pop()??plan(cells,round++,room,stack);
     if(!group.length)return null;
     previous=group.slice(0,room);
     base=stack;
@@ -162,7 +306,9 @@ export function finishRim(
   round:number,
   white=false,
   existing?:readonly Pose[],
-  cyanLimit=0
+  cyanLimit=0,
+  minScale=ORIGINAL_DECO_MIN_SCALE,
+  minGain=0
 ){
   const rims=findRims(pool,white,threshold);
   if(!rims.length || room<=0)return [];
@@ -170,11 +316,12 @@ export function finishRim(
   const edges=sides(shape);
   const existingKeys=new Set<string>(existing?existing.map(poseKey):[]);
   const limit=Math.min(room,96);
+  const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   const alongX=Math.abs(Math.cos(rim.angle))>0.7;
   const rgba=new Float64Array(4);
   const whiteChroma=Math.max(8,threshold);
   const useTight=round%4>=2;
-  const wideFactor=[4.5,3.0,1.8,1.0][round%4];
+  const wideFactor=[4.8,4.0,3.0,2.0][round%4];
   const insetBase=white?0.0002:0.00012;
   const group:Pose[]=[];
   const last=new Map<number,number[]>();
@@ -188,9 +335,9 @@ export function finishRim(
       const along=(x-edge.a.x)*c+(y-edge.a.y)*s;
       if(along<0 || along>edge.len)continue;
       const thin=useTight
-        ? ORIGINAL_DECO_MIN_SCALE
-        : Math.max(ORIGINAL_DECO_MIN_SCALE,Math.min(dist/Math.max(1.05,rim.solidOffset*1.08),shape.extent*0.002));
-      const wide=Math.min(thin*4.9,Math.max(ORIGINAL_DECO_MIN_SCALE,thin*wideFactor));
+        ? floorScale
+        : Math.max(floorScale,Math.min(dist/Math.max(1.05,rim.solidOffset*1.08),shape.extent*0.002));
+      const wide=Math.min(thin*4.9,Math.max(floorScale,thin*wideFactor));
       const sx=alongX?wide:thin;
       const sy=alongX?thin:wide;
       const angle=Math.atan2(sy*Math.sin(rim.angle),sx*Math.cos(rim.angle));
@@ -216,7 +363,8 @@ export function finishRim(
         const lo=Math.min(rgba[0],rgba[1],rgba[2]),hi=Math.max(rgba[0],rgba[1],rgba[2]);
         const err=white?255-lo:hi;
         if(err>threshold || (white && hi-lo>whiteChroma))continue;
-        if(score(p,grid,cells,white,threshold,cyanLimit)<=0)continue;
+        const sVal=score(p,grid,cells,white,threshold,cyanLimit);
+        if(sVal<=0 || (minGain>=64 && sVal<minGain*0.5))continue;
         const isSolid=rgba[3]>=245;
         const bestSolid=bestAlpha>=245;
         if((isSolid && !bestSolid) || (isSolid===bestSolid && (inset<closest || (inset===closest && rgba[3]>bestAlpha)))){
@@ -240,7 +388,9 @@ export function rimFinisher(
   grid:Grid,
   white:boolean,
   threshold:number,
-  cyanLimit=0
+  cyanLimit=0,
+  minScale=ORIGINAL_DECO_MIN_SCALE,
+  minGain=0
 ){
   let round=0;
   const retry:Pose[][]=[];
@@ -258,7 +408,7 @@ export function rimFinisher(
         retry.push(previous.slice(mid),previous.slice(0,mid));
       }
       previous=undefined;
-      const group=retry.pop()??finishRim(shape,pool,grid,cells,threshold,room,round++,white,stack,cyanLimit);
+      const group=retry.pop()??finishRim(shape,pool,grid,cells,threshold,room,round++,white,stack,cyanLimit,minScale,minGain);
       if(!group.length)return null;
       previous=group.slice(0,room);
       base=stack;

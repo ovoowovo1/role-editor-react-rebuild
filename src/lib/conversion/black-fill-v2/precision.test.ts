@@ -223,7 +223,7 @@ it('excludes unreachable boundary cells while keeping zero spill and foreground 
   const p=place(m,{x:2,y:2},0.1,0.1,0);
   const g=precisionGrid(shape,8);
   const beforeTotal=g.total;
-  const excluded=markUnreachableBoundary(g,shape,{edgeDeadZone:0.05,minCaliperWidth:10});
+  const excluded=markUnreachableBoundary(g,shape,{edgeDeadZone:0.05,minCaliperWidth:10,minScale:0.001});
   expect(excluded).toBeGreaterThan(0);
   expect(g.total).toBe(beforeTotal-excluded);
   expect(g.zone.some(z=>z===3)).toBe(true);
@@ -262,4 +262,279 @@ it('compacts exact duplicates and redundant layers with binary-split fallback',a
     }
   }
   expect(best.stack.length).toBe(1);
+},20000);
+
+it('enforces pixel-exact lossless lock when compact=true even below target coverage',async()=>{
+  const {request,shape,m}=fixture(false);
+  const p1=place(m,{x:2,y:2},0.1,0.1,0);
+  const p2=place(m,{x:-2,y:-2},0.1,0.1,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([p1,p2]);
+  if(typeof initial==='string')throw Error(initial);
+  expect(initial.result.coveredRatio).toBeLessThan(1);
+
+  // Removing p2 drops covered cells -> MUST be rejected with noGain under compact=true.
+  const dropResult=await verifier.check([p1],initial,true);
+  expect(dropResult).toBe('noGain');
+  expect(improves({...initial.result,coveredRatio:initial.result.coveredRatio-0.01,decorations:[initial.result.decorations[0]]},initial.result,1,true)).toBe(false);
+  expect(improves({...initial.result,decorations:[initial.result.decorations[0]]},initial.result,1,true)).toBe(true);
+},20000);
+
+it('supports setMode, setPaused, and resumeDecorations in precision session client',()=>{
+  const workers:MockWorker[]=[];
+  class MockWorker {
+    constructor(){workers.push(this);}
+    postMessage=vi.fn();
+    terminate=vi.fn();
+    onmessage=vi.fn();
+  }
+  vi.stubGlobal('Worker',MockWorker);
+  vi.stubGlobal('navigator',{hardwareConcurrency:2});
+  try{
+    const {request}=fixture(false);
+    request.options.precisionSearch=true;
+    const update=vi.fn();
+    const session=startBlackFillV2(request,update,vi.fn(),{
+      initialMode:'compact',
+      resumeDecorations:[{id:'x',assetId:'x',code:'x',name:'x',x:0,y:0,scaleX:0.1,scaleY:0.1,rotation:0,visible:true,opacity:1}]
+    });
+    // Only the precision verifier worker should spawn when resuming directly into compact mode.
+    expect(workers).toHaveLength(1);
+    const [verifier]=workers;
+    expect(verifier.postMessage).toHaveBeenCalledWith(expect.objectContaining({initialMode:'compact'}));
+    session.setPaused?.(true);
+    expect(verifier.postMessage).toHaveBeenCalledWith({control:'pause'});
+    session.setPaused?.(false);
+    expect(verifier.postMessage).toHaveBeenCalledWith({control:'resume'});
+    session.setMode?.('coverage');
+    expect(verifier.postMessage).toHaveBeenCalledWith({control:'setMode',mode:'coverage'});
+    session.cancel();
+  }finally{vi.unstubAllGlobals();}
+});
+
+it('absorbs overlapping neighbor layers via compaction absorb stage',async()=>{
+  const {request,shape,m}=fixture(false);
+  const host=place(m,{x:2,y:2},0.12,0.12,0);
+  const tiny=place(m,{x:2.3,y:2},0.06,0.06,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([tiny,host]);
+  if(typeof initial==='string')throw Error(initial);
+  const compactor=createCompactor(shape,0.05);
+  let best=initial;
+  for(let i=0;i<24;i++){
+    const trial=compactor.next(best);
+    if(!trial)break;
+    const checked=await verifier.check(trial,best,true);
+    if(typeof checked!=='string' && improves(checked.result,best.result,1,true)){
+      best=checked;
+      compactor.onAccepted(best,compactor.getStage()==='absorb');
+    }
+  }
+  expect(best.stack.length).toBeLessThanOrEqual(initial.stack.length);
+  expect(best.result.coveredRatio).toBeGreaterThanOrEqual(initial.result.coveredRatio);
+},20000);
+
+it('uses incremental dirty-tile diff identically to full eval and unlocks z===3 pruning via rankRedundancy',async()=>{
+  const {request,shape,m}=fixture(false);
+  const big=place(m,{x:2,y:2},0.16,0.16,0);
+  const buried=place(m,{x:2,y:2},0.06,0.06,0);
+  const other=place(m,{x:-2,y:-2},0.12,0.12,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([buried,big,other]);
+  if(typeof initial==='string')throw Error(initial);
+
+  const report=verifier.rankRedundancy(initial);
+  expect(report.soleSolid[0]).toBe(0);
+  expect(report.soleSolid[1]).toBeGreaterThan(0);
+  expect(report.soleSolid[2]).toBeGreaterThan(0);
+
+  // Incremental deletion check matches fresh check.
+  const inc=await verifier.check([big,other],initial,true);
+  const fresh=await verifier.check([big,other]);
+  if(typeof inc==='string'||typeof fresh==='string')throw Error('Expected valid check');
+  expect(inc.result.verification).toEqual(fresh.result.verification);
+  expect(inc.result.leakSamples).toBe(fresh.result.leakSamples);
+
+  const compactor=createCompactor(shape,0.05,verifier.rankRedundancy);
+  let best=initial;
+  for(let i=0;i<16;i++){
+    const trial=compactor.next(best);
+    if(!trial)break;
+    const checked=await verifier.check(trial,best,true);
+    if(typeof checked!=='string' && improves(checked.result,best.result,1,true)){
+      best=checked;
+      compactor.onAccepted(best,compactor.getStage()==='absorb');
+    }
+  }
+  expect(best.stack.length).toBe(2);
+  expect(best.result.coveredRatio).toBe(initial.result.coveredRatio);
+},20000);
+
+it('enforces minLayerGainCells in coverage mode and supports 4x prescreenCompact',async()=>{
+  const {request,shape,m}=fixture(false);
+  const big=place(m,{x:2,y:2},0.16,0.16,0);
+  const buried=place(m,{x:2,y:2},0.06,0.06,0);
+  const other=place(m,{x:-2,y:-2},0.12,0.12,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([buried,big,other]);
+  if(typeof initial==='string')throw Error(initial);
+
+  // Adding a layer with tiny gain (< 256 cells) should be rejected when minLayerGainCells=256.
+  const baseRes=initial.result;
+  const tinyAdd={
+    ...baseRes,
+    decorations:[...baseRes.decorations,baseRes.decorations[0]],
+    coveredRatio:baseRes.coveredRatio+0.0001,
+    verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)+10,total:baseRes.verification?.total??1000}
+  };
+  expect(improves(tinyAdd,baseRes,1,false,0.0002,256)).toBe(false);
+  const bigAdd={
+    ...tinyAdd,
+    verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)+300,total:baseRes.verification?.total??1000}
+  };
+  expect(improves(bigAdd,baseRes,1,false,0.0002,256)).toBe(true);
+
+  // 4x prescreen passes dropping buried layer, rejects dropping essential layer `other`.
+  expect(await verifier.prescreenCompact([big,other],initial)).toBe(true);
+  expect(await verifier.prescreenCompact([buried,big],initial)).toBe(false);
+
+  // Compactor starts directly at trim_dupes for instant duplicate-group binary trimming.
+  const compactor=createCompactor(shape,0.05,verifier.rankRedundancy,{pool:[m],white:false,threshold:4});
+  expect(compactor.getStage()).toBe('trim_dupes');
+},20000);
+
+it('enforces bounded compactFloorCells without drifting and trims duplicate groups',async()=>{
+  const {request,shape,m}=fixture(false);
+  const a=place(m,{x:2,y:2},0.16,0.16,0);
+  const b=place(m,{x:-2,y:-2},0.16,0.16,0);
+  const c=place(m,{x:-2,y:2},0.10,0.10,0);
+  const dupes=[a,a,a,a,b,c].map(p=>({...p}));
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check(dupes);
+  if(typeof initial==='string')throw Error(initial);
+
+  // Measure exact covered cells without `c` to verify floor enforcement precisely.
+  const withoutC=await verifier.check(dupes.slice(0,5));
+  if(typeof withoutC==='string')throw Error(withoutC);
+  const floorCells=withoutC.result.verification!.covered;
+  const floorRatio=floorCells/initial.result.verification!.total;
+  const dropped=await verifier.check(dupes.slice(0,5),initial,true,floorCells);
+  expect(typeof dropped).not.toBe('string');
+  if(typeof dropped!=='string'){
+    expect(improves(dropped.result,initial.result,1,true,0.0002,0,floorRatio)).toBe(true);
+    // Tightening floor by 1 cell rejects the same drop.
+    expect(await verifier.check(dupes.slice(0,5),initial,true,floorCells+1)).toBe('noGain');
+    // Strict zero-drop rejects dropping an essential layer.
+    expect(await verifier.check(dupes.slice(0,5),initial,true)).toBe('noGain');
+  }
+
+  // Compactor stage 0 trims a genuinely redundant 10x duplicate group buried under `cover` under strict 0-drop.
+  const opaqueRgba=new Uint8Array(m.rgba.length);
+  for(let i=0;i<opaqueRgba.length;i+=4){opaqueRgba[i]=0;opaqueRgba[i+1]=0;opaqueRgba[i+2]=0;opaqueRgba[i+3]=255;}
+  const opaqueM={...m,rgba:opaqueRgba};
+  const solidA=place(opaqueM,{x:2,y:2},0.10,0.10,0);
+  const cover=place(opaqueM,{x:2,y:2},0.22,0.22,0);
+  const stack10=[...Array.from({length:10},()=>({...solidA})),cover,b];
+  const init10=await verifier.check(stack10);
+  if(typeof init10==='string')throw Error(init10);
+  const compactor=createCompactor(shape,0.05,verifier.rankRedundancy,{pool:[opaqueM],white:false,threshold:4});
+  expect(compactor.getStage()).toBe('trim_dupes');
+  let accepted:typeof init10|null=null;
+  for(let step=0;step<4;step++){
+    const trial=compactor.next(init10);
+    if(!trial)break;
+    const res=await verifier.check(trial,init10,true);
+    if(typeof res!=='string'){accepted=res;break;}
+  }
+  expect(accepted).not.toBeNull();
+  expect(accepted!.stack.length).toBeLessThan(stack10.length);
+},20000);
+
+it('allows leak headroom only when compactMaxDropRatio > 0 and never deadlocks Pass 1A->1B',async()=>{
+  const {request,shape,m}=fixture(false);
+  const a=place(m,{x:2,y:2},0.16,0.16,0);
+  const b=place(m,{x:-2,y:-2},0.12,0.12,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([a,b]);
+  if(typeof initial==='string')throw Error(initial);
+
+  // Strict 0% compact rejects even +1 leakSample.
+  const baseRes=initial.result;
+  const leakyDrop={
+    ...baseRes,
+    decorations:[baseRes.decorations[0]],
+    coveredRatio:baseRes.coveredRatio-0.0001,
+    leakSamples:baseRes.leakSamples+5,
+    visibleColorSamples:(baseRes.visibleColorSamples??0)+5,
+    verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)-10,total:baseRes.verification?.total??100000}
+  };
+  expect(improves(leakyDrop,baseRes,1,true,0.0002,0)).toBe(false);
+  // With drop budget > 0 and leaks still under maxLeakRatio (0.02%), accept!
+  const floorRatio=baseRes.coveredRatio-0.001;
+  expect(improves(leakyDrop,baseRes,1,true,0.0002,0,floorRatio)).toBe(true);
+  // Still reject if leaks exceed maxLeakRatio.
+  const tooLeaky={...leakyDrop,leakSamples:Math.ceil((baseRes.verification?.total??100000)*0.0002)+10};
+  expect(improves(tooLeaky,baseRes,1,true,0.0002,0,floorRatio)).toBe(false);
+
+  // Compactor must advance from failed Pass 1A singleton to Pass 1B budget prune instead of deadlocking.
+  const fakeRank=()=>({
+    soleSolid:Uint32Array.of(0,5),
+    soleMask:Uint32Array.of(0,0),
+    gridScale:2 as const
+  });
+  const compactor=createCompactor(shape,0.05,fakeRank,{pool:[m],white:false,threshold:4},()=>({
+    allowDrop:true,
+    remainingCells4x:100
+  }));
+  // Step through trim_dupes (none) into ranked_prune Pass 1A (drops `a`, keeps `[b]`).
+  const t1=compactor.next(initial);
+  expect(t1).not.toBeNull();
+  expect(t1![0]).toBe(b);
+  // After repeated failures, compactor MUST mark failed poses tried and advance out of Pass 1A.
+  let sawDropB=false;
+  for(let step=0;step<5;step++){
+    const t=compactor.next(initial);
+    if(t && t.length===1 && t[0]===a){sawDropB=true;break;}
+  }
+  expect(sawDropB).toBe(true);
+},20000);
+
+it('enforces 2x minLayerGainCells for tiny (<0.08) additions and protects structural layers via Silhouette Guard',async()=>{
+  const {request,shape,m}=fixture(false);
+  const big=place(m,{x:2,y:2},0.16,0.16,0);
+  const tiny=place(m,{x:-2,y:-2},0.06,0.06,0);
+  const verifier=createVerifier(request,shape,128,[m]);
+  const initial=await verifier.check([big]);
+  if(typeof initial==='string')throw Error(initial);
+
+  // Adding a < 0.08 micro-layer requires 2x minLayerGainCells (512 cells when minLayerGainCells=256).
+  const baseRes=initial.result;
+  const tinyDeco={...baseRes.decorations[0],scaleX:0.06,scaleY:0.06};
+  const addTinySmall={
+    ...baseRes,
+    decorations:[...baseRes.decorations,tinyDeco],
+    coveredRatio:baseRes.coveredRatio+0.001,
+    verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)+300,total:baseRes.verification?.total??100000}
+  };
+  expect(improves(addTinySmall,baseRes,1,false,0.0002,256)).toBe(false);
+  const addTinyBig={
+    ...addTinySmall,
+    verification:{scale:8 as const,covered:(baseRes.verification?.covered??0)+600,total:baseRes.verification?.total??100000}
+  };
+  expect(improves(addTinyBig,baseRes,1,false,0.0002,256)).toBe(true);
+
+  // Silhouette Guard must skip structural (>=0.12) layer exceeding maxSingleLayerDrop2x while still pruning tiny layer.
+  const initBoth=await verifier.check([big,tiny]);
+  if(typeof initBoth==='string')throw Error(initBoth);
+  const rank=()=>({soleSolid:Uint32Array.of(80,10),soleMask:Uint32Array.of(0,0),gridScale:2 as const});
+  const compactor=createCompactor(shape,0.05,rank,{pool:[m],white:false,threshold:4},()=>({
+    allowDrop:true,
+    remainingCells4x:500,
+    maxSingleLayerDrop2x:30
+  }));
+  const trial=compactor.next(initBoth);
+  expect(trial).not.toBeNull();
+  expect(trial!.length).toBe(1);
+  // Must keep `big` (structural) and drop `tiny`!
+  expect(trial![0]).toBe(big);
 },20000);

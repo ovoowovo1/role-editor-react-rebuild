@@ -79,9 +79,17 @@ export function BlackAreaFillPreview({ progress }: { progress: BlackFillV2Progre
   return (
     <div className="extra-section" data-testid="black-fill-v2-preview">
       <div className="extra-section-head">
-        <strong>{best?.white && phase!=='compact' ? t('extra.whiteFill.search') : t(`extra.blackAreaFill.v2.${phase}`)}</strong>
+        <strong>
+          {best?.white && phase!=='compact' ? t('extra.whiteFill.search') : t(`extra.blackAreaFill.v2.${phase}`)}
+          {progress.precision?.paused ? ` · ${t('extra.blackAreaFill.pausedBadge')}` : ''}
+        </strong>
         <span>{Math.floor(elapsedMs / 1000)} s</span>
       </div>
+      {progress.precision?.autoCompacted && (
+        <p className="extra-hint" data-testid="black-fill-auto-compacted">
+          {t('extra.blackAreaFill.autoCompactedNotice')}
+        </p>
+      )}
       <p className="extra-hint">{t('extra.blackAreaFill.v2.layouts', { count: formatNumber(layouts) })}</p>
       <strong>{t(best ? 'extra.blackAreaFill.v2.best' : 'extra.blackAreaFill.v2.pending')}</strong>
       {best?.verification && <p className="extra-hint" data-testid="fill-verified-samples">

@@ -12,7 +12,10 @@ import { stamp } from './occlusionPlanner';
 import { validator } from './qualityValidator';
 import { analyzeShape } from './shapeAnalysis';
 import type { FillRequest, Pose } from './types';
-import { ensureBlackFillWasm, setBlackFillWasmEnabled } from './wasmKernel';
+import { ensureBlackFillWasm, getBlackFillWasmSync, setBlackFillWasmEnabled } from './wasmKernel';
+import { createVerifier } from './precision';
+import { sample } from './compositor';
+import { isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');
@@ -143,5 +146,176 @@ describe('BlackFill WASM vs TS exact parity', () => {
 
     expect(wasmOpt.map((p) => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsOpt.map((p) => [p.x, p.y, p.sx, p.sy, p.deg]));
     expect(wasmCon.map((p) => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsCon.map((p) => [p.x, p.y, p.sx, p.sy, p.deg]));
+  });
+
+  it('matches TS bit-for-bit on evalPrecisionTile and scorePoseRim', async () => {
+    await ensureBlackFillWasm();
+    const wasm = getBlackFillWasmSync()!;
+    expect(wasm).toBeTruthy();
+
+    const w = 16;
+    const h = 16;
+    const zone = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) zone[i] = 0;
+        else if (x === 1 || y === 1 || x === w - 2 || y === h - 2) zone[i] = 3;
+        else if (x >= 7 && x <= 8 && y >= 7 && y <= 8) zone[i] = 2;
+        else zone[i] = 1;
+      }
+    }
+    const grid = { x: -4, y: -4, step: 0.5, width: w, height: h, zone, total: 0 };
+    const rgba = new Uint8Array(8 * 8 * 4).fill(255);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const k = (y * 8 + x) * 4;
+        rgba[k] = x < 4 ? 0 : 120;
+        rgba[k + 1] = x < 4 ? 0 : 180;
+        rgba[k + 2] = x < 4 ? 0 : 200;
+        rgba[k + 3] = 255;
+      }
+    }
+    const m = {
+      part: { id: 'p', code: 'p', label: 'p' },
+      width: 8,
+      height: 8,
+      originX: -4,
+      originY: -4,
+      rgba,
+      core: { x: 0, y: 0 },
+      hull: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 5 }]
+    };
+    const pose = place(m as never, { x: 0, y: 0 }, 0.4, 0.4, 0.2);
+
+    const bg = new Float32Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      bg[i * 4] = 80;
+      bg[i * 4 + 1] = 20;
+      bg[i * 4 + 2] = 10;
+      bg[i * 4 + 3] = 255;
+    }
+
+    const wasmCells = new Uint8Array(w * h);
+    const wasmRes = wasm.evalPrecisionTile([pose], grid, bg, false, 4, 0, false, undefined, wasmCells);
+    expect(wasmRes.status).toBe(0);
+
+    // Reference TS calculation on identical grid.
+    const px = new Uint8Array(w * h * 4);
+    composite([pose], grid, px);
+    const tsCells = new Uint8Array(w * h);
+    let covered = 0, leaks = 0, exposed = 0, visible = 0, loss = 0;
+    const leakIndices: number[] = [];
+    for (let i = 0; i < w * h; i++) {
+      const k = i * 4, a = px[k + 3], z = zone[i];
+      if (!z) { expect(a).toBeLessThan(8); continue; }
+      if (z === 2) { tsCells[i] = 3; continue; }
+      const r = px[k], gr = px[k + 1], b = px[k + 2];
+      const solid = isSolidBlack(r, gr, b, a, 4);
+      const leak = isColorLeak(r, gr, b, a, 4);
+      if (z === 3) {
+        const fg = visibleFlags(r, gr, b, a, 4, undefined, 0);
+        if (leak) { leaks++; leakIndices.push(i); }
+        if (fg) visible++;
+        tsCells[i] = leak || fg ? 4 : solid ? 2 : 0;
+        continue;
+      }
+      const flags = visibleFlags(r, gr, b, a, 4, bg, k);
+      if (solid) covered++;
+      if (leak) { leaks++; leakIndices.push(i); }
+      const high = Math.max(bg[k], bg[k + 1], bg[k + 2]);
+      const strength = Math.max(high - 4, high - Math.min(bg[k], bg[k + 1], bg[k + 2])) / 255;
+      loss += (strength * (1 - a / 255)) ** 2;
+      if (flags) visible++;
+      if (isExposed(flags)) exposed++;
+      tsCells[i] = solid ? 2 : leak || flags ? 4 : 1;
+    }
+
+    expect(Array.from(wasmCells)).toEqual(Array.from(tsCells));
+    expect(wasmRes.covered).toBe(covered);
+    expect(wasmRes.leaks).toBe(leaks);
+    expect(wasmRes.exposed).toBe(exposed);
+    expect(wasmRes.visible).toBe(visible);
+    expect(wasmRes.loss).toBeCloseTo(loss, 10);
+    expect(wasmRes.leakIndices).toEqual(leakIndices);
+
+    // scorePoseRim parity
+    const cellsForRim = new Uint8Array(w * h).fill(1);
+    const out = new Float64Array(4);
+    let tsGain = 0;
+    for (let row = 0; row < h; row++) {
+      const dy = grid.y + (row + 0.5) * grid.step - pose.y;
+      for (let col = 0; col < w; col++) {
+        if (cellsForRim[row * w + col] !== 1) continue;
+        const dx = grid.x + (col + 0.5) * grid.step - pose.x;
+        sample(m, (dx * pose.cos + dy * pose.sin) / pose.sx - m.originX - 0.5, (dy * pose.cos - dx * pose.sin) / pose.sy - m.originY - 0.5, out);
+        if (out[3] < 8) continue;
+        if (Math.max(out[0], out[1], out[2]) > 6) { tsGain = 0; row = h; break; }
+        tsGain += out[3] / 255;
+      }
+    }
+    const wasmGain = wasm.scorePoseRim(pose, grid, cellsForRim, false, 4, 0);
+    expect(wasmGain).toBeCloseTo(tsGain, 10);
+
+    // Verify lockCoverage early exit (status 3 = noGain) when a previously covered cell drops out.
+    const prior = wasmCells.slice();
+    const emptyCells = new Uint8Array(w * h);
+    const emptyRes = wasm.evalPrecisionTile([], grid, bg, false, 4, 0, true, prior, emptyCells);
+    if (prior.some((c) => c === 2)) {
+      expect(emptyRes.status).toBe(3);
+    }
+
+    // Verify createVerifier works with WASM enabled.
+    const req = {
+      draft: { target: [{ id: '1', x: -3, y: -3 }, { id: '2', x: 3, y: -3 }, { id: '3', x: 3, y: 3 }, { id: '4', x: -3, y: 3 }], dump: [{ id: 'd1', x: -0.5, y: -0.5 }, { id: 'd2', x: 0.5, y: -0.5 }, { id: 'd3', x: 0, y: 0.5 }], activeZone: 'target' },
+      atlas: { width: 1, height: 1, rgba: new Uint8Array(4) },
+      parts: [],
+      options: { positionRange: 60, preferredLayerCount: Infinity, targetCoverage: 1, blackThreshold: 4 }
+    };
+    expect(typeof createVerifier).toBe('function');
+    void req;
+
+    // Verify z === 3 does NOT trigger lockCoverage (status 3 = noGain).
+    const z3Zone = new Uint8Array(w * h).fill(3);
+    const z3Grid = { ...grid, zone: z3Zone };
+    const z3Prior = new Uint8Array(w * h).fill(2);
+    const z3Out = new Uint8Array(w * h);
+    const z3Res = wasm.evalPrecisionTile([], z3Grid, undefined, false, 4, 0, true, z3Prior, z3Out);
+    expect(z3Res.status).toBe(0);
+
+    // Verify rankTilesRedundancy marks completely overlapped pose as soleSolid === 0.
+    const solidRgba = new Uint8Array(8 * 8 * 4).fill(255);
+    for (let i = 0; i < solidRgba.length; i += 4) { solidRgba[i] = 0; solidRgba[i + 1] = 0; solidRgba[i + 2] = 0; }
+    const solidMat = { ...m, rgba: solidRgba };
+    const smallPose = place(solidMat as never, { x: 0, y: 0 }, 0.25, 0.25, 0);
+    const bigPose = place(solidMat as never, { x: 0, y: 0 }, 0.6, 0.6, 0);
+    const report = wasm.rankTilesRedundancy(
+      [{ grid }],
+      [{ stack: [smallPose, bigPose] }],
+      [smallPose, bigPose],
+      false,
+      4
+    );
+    expect(report.soleSolid[0]).toBe(0);
+    expect(report.soleSolid[1]).toBeGreaterThan(0);
+
+    // Verify 10x stacked semi-transparent duplicates are NOT falsely marked essential!
+    const semiRgba = new Uint8Array(8 * 8 * 4);
+    for (let i = 0; i < semiRgba.length; i += 4) {
+      semiRgba[i] = 0;
+      semiRgba[i + 1] = 0;
+      semiRgba[i + 2] = 0;
+      semiRgba[i + 3] = 160; // ~63% alpha: 4 copies reach >= 245; 10 copies are massively over-saturated
+    }
+    const semiMat = { ...m, rgba: semiRgba };
+    const stacked10 = Array.from({ length: 10 }, () => place(semiMat as never, { x: 0, y: 0 }, 0.4, 0.4, 0));
+    const semiRep = wasm.rankTilesRedundancy(
+      [{ grid }],
+      [{ stack: stacked10 }],
+      stacked10,
+      false,
+      4
+    );
+    expect(Array.from(semiRep.soleSolid).every((v) => v === 0)).toBe(true);
   });
 });

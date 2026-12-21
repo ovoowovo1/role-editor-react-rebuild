@@ -6,6 +6,15 @@ import type { Grid, Material, Shape } from './types';
 export interface BoundarySpec {
   edgeDeadZone: number;
   minCaliperWidth: number;
+  minScale: number;
+}
+
+export function resolveEffectiveMinScale(minDecoScale?: number, shapeExtent?: number): number {
+  const req = Math.max(ORIGINAL_DECO_MIN_SCALE, minDecoScale ?? ORIGINAL_DECO_MIN_SCALE);
+  if (shapeExtent && Number.isFinite(shapeExtent)) {
+    return Math.min(req, Math.max(ORIGINAL_DECO_MIN_SCALE, shapeExtent / 150));
+  }
+  return req;
 }
 
 export function measureMaterialInset(
@@ -85,7 +94,9 @@ export function measureMaterialInset(
 export function computeBoundarySpec(
   pool: readonly Material[],
   white: boolean,
-  threshold: number
+  threshold: number,
+  minDecoScale?: number,
+  shapeExtent?: number
 ): BoundarySpec {
   let minInset = Infinity;
   let minCaliper = Infinity;
@@ -97,9 +108,12 @@ export function computeBoundarySpec(
   if (!Number.isFinite(minInset)) minInset = white ? 2.0 : 1.0;
   if (!Number.isFinite(minCaliper)) minCaliper = 12;
 
+  const minScale = resolveEffectiveMinScale(minDecoScale, shapeExtent);
+  const snapPad = minScale >= 0.01 ? 0.0012 : 0.00025;
   return {
-    edgeDeadZone: ORIGINAL_DECO_MIN_SCALE * minInset + 0.00025,
-    minCaliperWidth: minCaliper
+    edgeDeadZone: minScale * minInset + snapPad,
+    minCaliperWidth: minCaliper,
+    minScale
   };
 }
 
@@ -156,48 +170,48 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
   if (!(edgeDeadZone > 0) || width === 0 || height === 0) return 0;
 
   const edgeMarginSq = edgeDeadZone * edgeDeadZone;
-  const r = Math.ceil(edgeDeadZone / step) + 1;
+  const maxDist = Math.ceil((edgeDeadZone / step) * Math.SQRT2) + 1;
   const polygon = shape.polygon;
   const edges = shape.edges;
   const edgeCount = polygon.length;
   let excluded = 0;
 
-  const isNearOutside = (x: number, y: number): boolean => {
-    if (r === 1) {
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) return true;
-      const row = y * width;
-      return (
-        zone[row - width + x - 1] === 0 ||
-        zone[row - width + x] === 0 ||
-        zone[row - width + x + 1] === 0 ||
-        zone[row + x - 1] === 0 ||
-        zone[row + x + 1] === 0 ||
-        zone[row + width + x - 1] === 0 ||
-        zone[row + width + x] === 0 ||
-        zone[row + width + x + 1] === 0
-      );
-    }
-    const y0 = y - r;
-    const y1 = y + r;
-    const x0 = x - r;
-    const x1 = x + r;
-    if (x0 < 0 || y0 < 0 || x1 >= width || y1 >= height) return true;
-    for (let ny = y0; ny <= y1; ny++) {
-      const nRow = ny * width;
-      for (let nx = x0; nx <= x1; nx++) {
-        if (zone[nRow + nx] === 0) return true;
+  // Fast 2-pass Manhattan distance transform to outside (zone === 0) cells.
+  const dist = new Uint16Array(width * height);
+  const INF = 65535;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const i = row + x;
+      if (zone[i] === 0) {
+        dist[i] = 0;
+      } else {
+        const top = y > 0 ? dist[i - width] : 0;
+        const left = x > 0 ? dist[i - 1] : 0;
+        const m = (top < left ? top : left) + 1;
+        dist[i] = m < INF ? m : INF;
       }
     }
-    return false;
-  };
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    const row = y * width;
+    for (let x = width - 1; x >= 0; x--) {
+      const i = row + x;
+      const cur = dist[i];
+      if (cur === 0) continue;
+      const bot = y + 1 < height ? dist[i + width] : 0;
+      const right = x + 1 < width ? dist[i + 1] : 0;
+      const m = (bot < right ? bot : right) + 1;
+      if (m < cur) dist[i] = m;
+    }
+  }
 
   for (let y = 0; y < height; y++) {
     const row = y * width;
     const wy = gy0 + (y + 0.5) * step;
     for (let x = 0; x < width; x++) {
       const i = row + x;
-      if (zone[i] !== 1) continue;
-      if (!isNearOutside(x, y)) continue;
+      if (zone[i] !== 1 || dist[i] > maxDist) continue;
       const wx = gx0 + (x + 0.5) * step;
       let hit = false;
       for (let e = 0; e < edgeCount; e++) {
@@ -234,8 +248,8 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
       area2 += p0.x * p1.y - p1.x * p0.y;
     }
     const orientation = area2 >= 0 ? 1 : -1;
-    const tMin = spec.minCaliperWidth * ORIGINAL_DECO_MIN_SCALE;
-    const maxCornerR = edgeDeadZone * 8;
+    const tMin = spec.minCaliperWidth * spec.minScale;
+    const maxCornerR = Math.min(edgeDeadZone * 4, Math.max(edgeDeadZone * 2, tMin * 0.8));
 
     for (let i = 0; i < sides.length; i++) {
       const prev = sides[(i + sides.length - 1) % sides.length];

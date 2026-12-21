@@ -1,11 +1,20 @@
-import type {PrecisionOutput} from '../../workers/precisionFill.worker';
+import type { PrecisionControlMode, PrecisionOutput } from '../../workers/precisionFill.worker';
 import type { FillResponse } from '../../workers/blackAreaFill.worker';
-import {PreviewGate} from './black-fill-v2/previewProof';
+import { PreviewGate } from './black-fill-v2/previewProof';
+import type { DecorationLayer } from '../../types/role';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
 
 export interface FillSession {
   cancel(): void;
   stopAndApply(): BlackFillV2Result | null;
+  setMode?(mode: PrecisionControlMode): void;
+  setCompactDropBudget?(maxDropRatio: number): void;
+  setPaused?(paused: boolean): void;
+}
+
+export interface PrecisionSessionControl {
+  initialMode?: PrecisionControlMode;
+  resumeDecorations?: readonly DecorationLayer[];
 }
 
 function hasRepairableDefects(result: BlackFillV2Result, targetCoverage: number): boolean {
@@ -70,9 +79,10 @@ export function isBetterWhiteResult(
 export function startBlackFillV2(
   request: FillRequest,
   onProgress: (progress: BlackFillV2Progress) => void,
-  onFailure: (message: string | null) => void
+  onFailure: (message: string | null) => void,
+  precisionControl?: PrecisionSessionControl
 ): FillSession {
-  if(request.options.precisionSearch)return startPrecisionSession(request,onProgress,onFailure);
+  if(request.options.precisionSearch)return startPrecisionSession(request,onProgress,onFailure,precisionControl);
   const workerCount = resolveSearchWorkerCount();
   const penalizeWhiteColor =
     request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
@@ -254,8 +264,12 @@ export function startBlackFillV2(
   };
 }
 
-function startPrecisionSession(request:FillRequest,onProgress:(p:BlackFillV2Progress)=>void,
-  onFailure:(message:string|null)=>void):FillSession{
+function startPrecisionSession(
+  request:FillRequest,
+  onProgress:(p:BlackFillV2Progress)=>void,
+  onFailure:(message:string|null)=>void,
+  control?:PrecisionSessionControl
+):FillSession{
   const verifier=new Worker(new URL('../../workers/precisionFill.worker.ts',import.meta.url),{type:'module'});
   let closed=false;
   let search:FillSession|undefined;
@@ -264,11 +278,32 @@ function startPrecisionSession(request:FillRequest,onProgress:(p:BlackFillV2Prog
   let diagnostic:BlackFillV2Progress['diagnostic'];
   let precision:BlackFillV2Progress['precision'];
   let latest:BlackFillV2Progress={phase:'analyze',pass:0,layouts:0,elapsedMs:0,best:null};
+  let currentMode:PrecisionControlMode=control?.initialMode??'coverage';
+  let isPaused=false;
   const started=performance.now();
+  function stopSearch(){
+    search?.cancel();
+    search=undefined;
+  }
+  function startSearchIfNeeded(){
+    if(closed || search || isPaused || currentMode==='compact')return;
+    if(best && best.coveredRatio>=request.options.targetCoverage)return;
+    search=startBlackFillV2({...request,options:{...request.options,precisionSearch:false}},progress=>{
+      if(closed)return;
+      latest=progress;
+      if(progress.best && submitted!==progress.best){
+        submitted=progress.best;
+        if(request.whiteCamp || !best || submitted.coveredRatio>best.coveredRatio+0.002){
+          verifier.postMessage({candidate:submitted});
+        }
+      }
+      publish();
+    },fail);
+  }
   function cancel(){
     if(closed)return;
     closed=true;
-    search?.cancel();
+    stopSearch();
     verifier.terminate();
   }
   function fail(message:string|null){
@@ -277,33 +312,71 @@ function startPrecisionSession(request:FillRequest,onProgress:(p:BlackFillV2Prog
     onFailure(message);
   }
   function publish(){
+    const isCompact=currentMode==='compact' || precision?.mode==='compact' ||
+      !!(best && best.coveredRatio>=request.options.targetCoverage);
     onProgress({...latest,best,diagnostic,precision,elapsedMs:Math.round(performance.now()-started),
       layouts:latest.layouts+(precision?.attempts??0),
-      phase:best && best.coveredRatio>=request.options.targetCoverage?'compact':latest.phase});
+      phase:isCompact?'compact':latest.phase});
   }
   verifier.onerror=e=>fail(e.message);
   verifier.onmessage=({data}:MessageEvent<PrecisionOutput>)=>{
     if(closed)return;
     if('error' in data){fail(data.error);return;}
     precision=data.stats;
+    if(precision?.mode==='compact'){
+      currentMode='compact';
+      stopSearch();
+    }
     if(data.best){
       best=data.best;
       diagnostic=data.diagnostic;
-      if(best.coveredRatio>=request.options.targetCoverage)search?.cancel();
+      if(best.coveredRatio>=request.options.targetCoverage){
+        currentMode='compact';
+        stopSearch();
+      }else if(!request.whiteCamp && best.coveredRatio>=0.94 && best.spillSamples===0){
+        stopSearch();
+      }
     }
     publish();
   };
   try{
-    verifier.postMessage({request});
-    search=startBlackFillV2({...request,options:{...request.options,precisionSearch:false}},progress=>{
+    verifier.postMessage({
+      request,
+      initialMode:control?.initialMode,
+      resumeDecorations:control?.resumeDecorations
+    });
+    if(!control?.resumeDecorations?.length && currentMode==='coverage'){
+      startSearchIfNeeded();
+    }
+  }catch(e){cancel();throw e;}
+  return {
+    cancel,
+    stopAndApply(){if(closed||!best)return null;cancel();return best;},
+    setMode(mode:PrecisionControlMode){
       if(closed)return;
-      latest=progress;
-      if(progress.best && submitted!==progress.best){
-        submitted=progress.best;
-        verifier.postMessage({candidate:submitted});
+      currentMode=mode;
+      verifier.postMessage({control:'setMode',mode});
+      if(mode==='compact'){
+        stopSearch();
+      }else if(!isPaused && !best){
+        startSearchIfNeeded();
       }
       publish();
-    },fail);
-  }catch(e){cancel();throw e;}
-  return {cancel,stopAndApply(){if(closed||!best)return null;cancel();return best;}};
+    },
+    setCompactDropBudget(maxDropRatio:number){
+      if(closed)return;
+      verifier.postMessage({control:'setCompactDropBudget',maxDropRatio:Math.max(0,maxDropRatio)});
+    },
+    setPaused(paused:boolean){
+      if(closed)return;
+      isPaused=paused;
+      verifier.postMessage({control:paused?'pause':'resume'});
+      if(paused){
+        stopSearch();
+      }else if(!best && currentMode==='coverage'){
+        startSearchIfNeeded();
+      }
+      publish();
+    }
+  };
 }
