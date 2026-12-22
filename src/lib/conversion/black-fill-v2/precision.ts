@@ -245,7 +245,7 @@ export function createVerifier(
     let last = performance.now();
     const allowLeakHeadroom = !white && lockCoverage && maxLeakRatio > 0;
     const allowedLeaks = maxLeakRatio <= 0 ? 0 : Math.floor(total * maxLeakRatio);
-    const leakBudget = !white && (!lockCoverage || allowLeakHeadroom) && prior
+    const leakBudget = (!lockCoverage || allowLeakHeadroom) && prior
       ? Math.max(prior.result.leakSamples, allowedLeaks)
       : prior?.result.leakSamples;
     const visibleBudget = !white && (!lockCoverage || allowLeakHeadroom) && prior

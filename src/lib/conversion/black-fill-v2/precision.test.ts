@@ -632,3 +632,18 @@ it('optimizeLayout and repack enforce minScale and shrink redundant layers clean
   expect(res!.stack.length).toBeLessThan(initial.stack.length);
   expect(res!.result.spillSamples).toBe(0);
 },25000);
+
+it('allows a verified white fan to replace a spotless seed within the selected leak budget', async () => {
+  const { improvesWhite } = await import('./whitePrecision');
+  const { request, shape, m } = fixture(true);
+  const verifier = createVerifier(request,shape);
+  const seed = await verifier.check([place(m,{x:2,y:2},0.1,0.1,0)]);
+  if (typeof seed === 'string') throw Error(seed);
+  const old = seed.result;
+  const next = {...old, leakSamples:1, coveredRatio:0.83,
+    verification:{...old.verification!,covered:Math.floor(old.verification!.total*0.83)}};
+  expect(improvesWhite(next,old,0.0002)).toBe(true);
+  expect(improvesWhite(next,old,0)).toBe(false);
+  expect(improvesWhite({...next,spillSamples:1},old,0.0002)).toBe(false);
+  expect(improvesWhite(old,next,0.0002)).toBe(false);
+});

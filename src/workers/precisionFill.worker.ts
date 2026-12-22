@@ -1,3 +1,4 @@
+import { improvesWhite, whitePatchSearch } from '../lib/conversion/black-fill-v2/whitePrecision';
 import { screenFan, whiteFan } from '../lib/conversion/black-fill-v2/whiteFan';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from '../lib/conversion/black-fill-v2/fringeRepair';
 import { bandSearch, rimFinisher } from '../lib/conversion/black-fill-v2/edgeBands';
@@ -114,8 +115,9 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     paused: false,
     autoCompacted: false
   };
-  const bandsFor = bandSearch(shape, pool, verifier.grid, isWhite, blackThreshold, effectiveMinScale, minLayerGainCells);
-  const finishFor = rimFinisher(shape, pool, verifier.grid, isWhite, blackThreshold, cyanLimit, effectiveMinScale, minLayerGainCells);
+  const whitePatch = isWhite ? whitePatchSearch(shape, pool, verifier.grid, blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount) : null;
+  const bandsFor = isWhite ? null : bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells);
+  const finishFor = isWhite ? null : rimFinisher(shape, pool, verifier.grid, false, blackThreshold, cyanLimit, effectiveMinScale, minLayerGainCells);
   let cells = new Uint8Array(0) as Uint8Array;
   let best: Checked | undefined;
   let compactMaxDropRatio = Math.max(0, request.options.compactMaxDropRatio ?? 0);
@@ -181,7 +183,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   // The fan is specific to the slanted white lip of the third-camp material.
   // Larger grids use a smaller screening buffer, never a smaller acceptance grid.
   const allowFan = request.whiteCamp === 'third' && !!pool.length;
-  const fanGrid = allowFan && width * height > 12_000_000 ? precisionGrid(shape, 4) : verifier.grid;
+  const fanGrid = allowFan && width * height > 4_000_000 ? precisionGrid(shape, 4) : verifier.grid;
   const localTrial = (current: Checked, seed: number, compact: boolean) => {
     const stack = current.stack;
     if (compact) {
@@ -189,14 +191,11 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       if (batched) return { stack: batched, viaPropose: compactor.getStage() === 'absorb' };
       return { stack: propose(stack, shape, pool, null, seed, maxLayerCount, isWhite, blackThreshold, effectiveMinScale), viaPropose: true };
     }
+    if (whitePatch) return { stack: whitePatch(current, cells, gaps, seed), viaPropose: false };
     const room = maxLayerCount - stack.length;
     if (room > 0) {
-      const hasColor = isWhite ? current.result.leakSamples > 0 : (current.result.visibleColorSamples ?? 0) > 0;
-      const tryFringe = isWhite
-        ? (seed % 16 === 12 && hasColor)
-        : (seed % 32 === 12 && current.result.coveredRatio > 0.97 && hasColor);
-      if (tryFringe) {
-        const ids = fringeCandidates(stack, verifier.grid, cells, isWhite, blackThreshold);
+      if (seed % 32 === 12 && current.result.coveredRatio > 0.97 && (current.result.visibleColorSamples ?? 0) > 0) {
+        const ids = fringeCandidates(stack, verifier.grid, cells, false, blackThreshold);
         if (ids.length) {
           const turn = fringeRound++ % (ids.length + 1);
           return { stack: reinforce(stack, turn ? [ids[turn - 1]] : ids, room), viaPropose: false };
@@ -207,7 +206,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
           pool,
           verifier.grid,
           cells,
-          isWhite,
+          false,
           blackThreshold,
           room,
           opaqueRound++,
@@ -215,17 +214,17 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         );
         if (seamFix) return { stack: seamFix, viaPropose: false };
       }
-      if (finishFor.hasPending() || (current.result.coveredRatio > 0.975 && seed % 4 === 2)) {
-        const rimTrial = finishFor.next(stack, cells, maxLayerCount);
+      if (finishFor!.hasPending() || (current.result.coveredRatio > 0.975 && seed % 4 === 2)) {
+        const rimTrial = finishFor!.next(stack, cells, maxLayerCount);
         if (rimTrial) return { stack: rimTrial, viaPropose: false };
       }
       if (current.result.coveredRatio >= 0.80 || seed % 2 === 0) {
-        const bands = bandsFor(stack, cells, seed, maxLayerCount);
+        const bands = bandsFor!(stack, cells, seed, maxLayerCount);
         if (bands) return { stack: bands, viaPropose: false };
       }
     }
     const gap = !gaps.length ? null : gaps[seed % 2](Math.floor(seed / 2));
-    return { stack: propose(stack, shape, pool, gap, seed, maxLayerCount, isWhite, blackThreshold, effectiveMinScale), viaPropose: true };
+    return { stack: propose(stack, shape, pool, gap, seed, maxLayerCount, false, blackThreshold, effectiveMinScale), viaPropose: true };
   };
 
   for (;;) {
@@ -396,7 +395,9 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       checked = await verifier.check(stack, best, compact);
     }
     if (typeof checked === 'string') stats[checked]++;
-    else if (improves(checked.result, best?.result, targetCoverage, compact, maxLeakRatio, minLayerGainCells, compactFloor.ratio)) {
+    else if (isWhite && !compact
+      ? improvesWhite(checked.result, best?.result, maxLeakRatio)
+      : improves(checked.result, best?.result, targetCoverage, compact, maxLeakRatio, minLayerGainCells, compactFloor.ratio)) {
       let accepted = checked;
       // Post-batch free-rider strip: remove newly-prepended layers that contribute
       // virtually zero unique black coverage (and zero sole mask) before committing `best`.

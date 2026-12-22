@@ -243,3 +243,14 @@ for(const mode of ['black','white']){
     expect(verified.result.leakSamples).toBe(0);
   },180000);
 }
+
+it('starts the third-camp fan inside a small triangular pocket at the editor scale floor', () => {
+  const target = outline([[-4.05,-17.55],[-13.55,-12.15],[-16.25,-5.85],[-17.35,-0.45],
+    [-17.35,4.15],[-15.45,9.35],[-12.15,13.05],[-8.45,16.05],[-3.55,17.55],[5.55,0.35]]);
+  const dump = outline([[-8.05,-1.85],[-1.45,-2.25],[-5.15,3.95]],'s');
+  const small = analyzeShape({target,dump,activeZone:'target'},60)!;
+  const fan = whiteFan(small,white,1500,16,0.05);
+  expect(fan.length).toBe(1500);
+  expect(fan.every(p => Math.min(p.sx,p.sy) >= 0.05)).toBe(true);
+  expect(screenFan(fan,small.grid,15).length).toBeGreaterThan(0);
+});

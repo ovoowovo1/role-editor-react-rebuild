@@ -27,13 +27,15 @@ export function whiteFan(shape:Shape,m:Material,cap:number,seed:number,minScale=
     const pocketLimit=stack.length+Math.ceil((cap-stack.length)/(pockets.length-pIdx));
     let missStreak=0;
     for(let r=pocket.radius*0.86;r<=maxR && stack.length<pocketLimit;r*=1+spacing*taper){
-      if(Math.min(r*depth,r*width)<floorScale)continue;
+      // Keep the first spokes inside the pocket. Skipping small rings exposes
+      // the cyan body of every subsequent stroke to the screening pass.
+      const sx=Math.max(floorScale,r*depth),sy=Math.max(floorScale,r*width);
       let added=0;
       for(let j=0;j<steps;j++){
         const a=phase+j*2*Math.PI/steps+Math.log(r)*twist;
         const c=Math.cos(a),s=Math.sin(a);
         const at={x:pocket.focus.x+r*c,y:pocket.focus.y+r*s};
-        const q=place(m,at,r*depth,r*width,a+Math.PI+Math.atan(0.16*depth/width),{x:-5.5,y:0});
+        const q=place(m,at,sx,sy,a+Math.PI+Math.atan(0.16*sx/sy),{x:-5.5,y:0});
         if(!contained(q,shape))continue;
         stack.push(q);
         added++;
