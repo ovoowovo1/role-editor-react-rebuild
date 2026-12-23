@@ -10,6 +10,7 @@ export interface EditControlsProps {
   bodyAnimationPlaying: boolean;
   playbackToolVisible: boolean;
   headGlowAlwaysOn: boolean;
+  stageDecoClickSelect: boolean;
   facingQuarterTurns: number;
   stageScale: number;
   positionRange: number;
@@ -38,6 +39,7 @@ export interface EditControlsProps {
   onRestartWeaponAnimation(): void;
   onTogglePlaybackTool(): void;
   onToggleHeadGlowAlwaysOn(): void;
+  onToggleStageDecoClickSelect(): void;
   onStageScaleChange(scale: number): void;
   onReferenceImageBeginTransform?(): void;
   onReferenceImageCommitTransform?(): void;

@@ -20,6 +20,7 @@ export function usePlaybackUiState() {
   const [playbackToolVisible, setPlaybackToolVisible] = useState(readPlaybackToolVisiblePreference);
   const [facingQuarterTurns, setFacingQuarterTurns] = useState(0);
   const [headGlowAlwaysOn, setHeadGlowAlwaysOn] = useState(false);
+  const [stageDecoClickSelect, setStageDecoClickSelect] = useState(true);
 
   useEffect(() => {
     try {
@@ -32,6 +33,7 @@ export function usePlaybackUiState() {
   const rotateFacing = useCallback(() => setFacingQuarterTurns((turns) => (turns + 1) % 4), []);
   const togglePlaybackToolVisible = useCallback(() => setPlaybackToolVisible((visible) => !visible), []);
   const toggleHeadGlowAlwaysOn = useCallback(() => setHeadGlowAlwaysOn((visible) => !visible), []);
+  const toggleStageDecoClickSelect = useCallback(() => setStageDecoClickSelect((enabled) => !enabled), []);
   const restartBodyAnimation = useCallback(() => {
     setBodyAnimationRestartKey((key) => key + 1);
     setBodyAnimationPlaying(false);
@@ -50,6 +52,8 @@ export function usePlaybackUiState() {
     rotateFacing,
     headGlowAlwaysOn,
     toggleHeadGlowAlwaysOn,
+    stageDecoClickSelect,
+    toggleStageDecoClickSelect,
     restartBodyAnimation
   };
 }

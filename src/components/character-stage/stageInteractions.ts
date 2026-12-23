@@ -137,6 +137,10 @@ export function createStagePointerHandlers(
     if (hasActivePointerOperation()) return;
     const scene = refs.sceneRef.current;
     if (!scene || !scene.decorationInteractionEnabled) return;
+    if (refs.stageDecoClickSelectRef?.current === false) {
+      clearHover();
+      return;
+    }
 
     const hitId = hitTestStageDecoration(
       scene,
@@ -274,6 +278,13 @@ export function createStagePointerHandlers(
     );
     if (!hitId) {
       marquee = beginMarqueeSelection(local.x, local.y, additive);
+      return;
+    }
+    const clickSelectDisabled = refs.stageDecoClickSelectRef?.current === false;
+    if (clickSelectDisabled && (additive || !refs.selectedIdsRef.current.includes(hitId))) {
+      // Click-to-select disabled: an unselected deco cannot be picked on stage. Keep the current selection.
+      // Already-selected decos still fall through below so they can be dragged.
+      pointerDown.emptyStageTarget = false;
       return;
     }
 

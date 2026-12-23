@@ -16,6 +16,7 @@ export const EditControls = memo(function EditControls({
   bodyAnimationPlaying,
   playbackToolVisible,
   headGlowAlwaysOn,
+  stageDecoClickSelect,
   facingQuarterTurns,
   stageScale,
   positionRange,
@@ -42,6 +43,7 @@ export const EditControls = memo(function EditControls({
   onRestartWeaponAnimation,
   onTogglePlaybackTool,
   onToggleHeadGlowAlwaysOn,
+  onToggleStageDecoClickSelect,
   onStageScaleChange,
   onReferenceImageBeginTransform,
   onReferenceImageCommitTransform,
@@ -61,6 +63,7 @@ export const EditControls = memo(function EditControls({
         bodyAnimationPlaying={bodyAnimationPlaying}
         playbackToolVisible={playbackToolVisible}
         headGlowAlwaysOn={headGlowAlwaysOn}
+        stageDecoClickSelect={stageDecoClickSelect}
         facingQuarterTurns={facingQuarterTurns}
         stageScale={stageScale}
         stageMinScale={stageMinScale}
@@ -78,6 +81,7 @@ export const EditControls = memo(function EditControls({
         onRestartWeaponAnimation={onRestartWeaponAnimation}
         onTogglePlaybackTool={onTogglePlaybackTool}
         onToggleHeadGlowAlwaysOn={onToggleHeadGlowAlwaysOn}
+        onToggleStageDecoClickSelect={onToggleStageDecoClickSelect}
         onStageScaleChange={onStageScaleChange}
       />
 

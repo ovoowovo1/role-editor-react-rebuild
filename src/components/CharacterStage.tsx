@@ -54,6 +54,7 @@ interface CharacterStageProps {
   pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
   pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   headGlowAlwaysOn?: boolean;
+  stageDecoClickSelect?: boolean;
   onBrushFillMaskChange?(mask: BrushFillMask): void;
   onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
   motion?: import('../types/collab').PeerMotionSource;
@@ -89,6 +90,7 @@ export function CharacterStage({
   pinOutlineOutOfBoundsPinIds,
   pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn = false,
+  stageDecoClickSelect = true,
   onBrushFillMaskChange,
   onPinOutlineDraftChange,
   motion,
@@ -120,6 +122,7 @@ export function CharacterStage({
     pinOutlineOutOfBoundsPinIds,
     pinOutlineOutOfBoundsEdgePinIds,
     headGlowAlwaysOn,
+    stageDecoClickSelect,
     referenceImages,
     layerOrder,
     onCommitDrag,
@@ -151,6 +154,7 @@ export function CharacterStage({
     roleRef: stageRuntime.roleRef,
     selectedIdsRef: stageRuntime.selectedIdsRef,
     headGlowAlwaysOnRef: stageRuntime.headGlowAlwaysOnRef,
+    stageDecoClickSelectRef: stageRuntime.stageDecoClickSelectRef,
     brushFillRef: stageRuntime.brushFillRef,
     dragRef: stageRuntime.dragRef,
     sceneRef: stageRuntime.sceneRef,

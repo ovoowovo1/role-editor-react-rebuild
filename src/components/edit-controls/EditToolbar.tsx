@@ -9,6 +9,7 @@ interface EditToolbarProps {
   bodyAnimationPlaying: boolean;
   playbackToolVisible: boolean;
   headGlowAlwaysOn: boolean;
+  stageDecoClickSelect: boolean;
   facingQuarterTurns: number;
   stageScale: number;
   stageMinScale: number;
@@ -26,6 +27,7 @@ interface EditToolbarProps {
   onRestartWeaponAnimation(): void;
   onTogglePlaybackTool(): void;
   onToggleHeadGlowAlwaysOn(): void;
+  onToggleStageDecoClickSelect(): void;
   onStageScaleChange(scale: number): void;
 }
 
@@ -37,6 +39,7 @@ export function EditToolbar({
   bodyAnimationPlaying,
   playbackToolVisible,
   headGlowAlwaysOn,
+  stageDecoClickSelect,
   facingQuarterTurns,
   stageScale,
   stageMinScale,
@@ -54,10 +57,13 @@ export function EditToolbar({
   onRestartWeaponAnimation,
   onTogglePlaybackTool,
   onToggleHeadGlowAlwaysOn,
+  onToggleStageDecoClickSelect,
   onStageScaleChange
 }: EditToolbarProps) {
   const playbackToggleLabel = playbackToolVisible ? t('edit.hidePlaybackTool') : t('edit.showPlaybackTool');
   const headGlowToggleLabel = headGlowAlwaysOn ? t('edit.disableHeadGlowAlwaysOn') : t('edit.enableHeadGlowAlwaysOn');
+
+  const stageSelectToggleLabel = stageDecoClickSelect ? t('edit.disableStageDecoClickSelect') : t('edit.enableStageDecoClickSelect');
 
   return (
     <div className="tool-row" aria-label={t('edit.iconToolbar')}>
@@ -86,6 +92,19 @@ export function EditToolbar({
         >
           <span className="material-icons" aria-hidden="true">
             highlight
+          </span>
+        </button>
+        <button
+          type="button"
+          className="tool-icon-btn"
+          data-testid="toolbar-stage-select-toggle-button"
+          aria-pressed={stageDecoClickSelect}
+          onClick={onToggleStageDecoClickSelect}
+          aria-label={stageSelectToggleLabel}
+          title={stageSelectToggleLabel}
+        >
+          <span className="material-icons" aria-hidden="true">
+            {stageDecoClickSelect ? 'near_me' : 'near_me_disabled'}
           </span>
         </button>
         <button

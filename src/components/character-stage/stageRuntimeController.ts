@@ -43,6 +43,7 @@ interface StageRuntimeControllerOptions {
   pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
   pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   headGlowAlwaysOn: boolean;
+  stageDecoClickSelect?: boolean;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
   onCommitDrag(selectionIds: readonly string[], dx: number, dy: number): void;
@@ -74,6 +75,7 @@ export function useStageRuntimeController({
   pinOutlineOutOfBoundsPinIds,
   pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn,
+  stageDecoClickSelect = true,
   referenceImages,
   layerOrder,
   onCommitDrag,
@@ -98,6 +100,7 @@ export function useStageRuntimeController({
   const selectedIdsRef = useRef(selectedIds);
   const selectedReferenceImageIdRef = useRef(selectedReferenceImageId);
   const headGlowAlwaysOnRef = useRef(headGlowAlwaysOn);
+  const stageDecoClickSelectRef = useRef(stageDecoClickSelect);
   const referenceImagesRef = useRef(referenceImages);
   const layerOrderRef = useRef(layerOrder);
   const callbacksRef = useRef<StageCallbacks>({
@@ -142,6 +145,7 @@ export function useStageRuntimeController({
     selectedIdsRef.current = selectedIds;
     selectedReferenceImageIdRef.current = selectedReferenceImageId;
     headGlowAlwaysOnRef.current = headGlowAlwaysOn;
+    stageDecoClickSelectRef.current = stageDecoClickSelect;
     referenceImagesRef.current = referenceImages;
     layerOrderRef.current = layerOrder;
     callbacksRef.current = {
@@ -197,6 +201,7 @@ export function useStageRuntimeController({
     pinOutlineOutOfBoundsPinIds,
     pinOutlineOutOfBoundsEdgePinIds,
     headGlowAlwaysOn,
+    stageDecoClickSelect,
     onCollabDragPreview,
     onCollabCursorMove,
     onCommitReferenceImageDrag,
@@ -231,7 +236,8 @@ export function useStageRuntimeController({
       brushDrawRef,
       referenceImagesRef,
       layerOrderRef,
-      headGlowAlwaysOnRef
+      headGlowAlwaysOnRef,
+      stageDecoClickSelectRef
     }),
     []
   );
@@ -260,6 +266,7 @@ export function useStageRuntimeController({
     selectedIdsRef,
     selectedReferenceImageIdRef,
     headGlowAlwaysOnRef,
+    stageDecoClickSelectRef,
     brushFillRef,
     stageBuildGenerationRef,
     stageTeardownRef,

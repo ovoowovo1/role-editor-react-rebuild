@@ -214,4 +214,5 @@ export interface StageRuntimeRefs {
   referenceImagesRef?: MutableRefObject<ReferenceImageLayer[]>;
   layerOrderRef?: MutableRefObject<string[]>;
   headGlowAlwaysOnRef?: MutableRefObject<boolean>;
+  stageDecoClickSelectRef?: MutableRefObject<boolean>;
 }

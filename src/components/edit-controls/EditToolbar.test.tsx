@@ -11,6 +11,7 @@ function renderToolbar(headGlowAlwaysOn: boolean, facingQuarterTurns = 0): strin
       bodyAnimationPlaying={false}
       playbackToolVisible={false}
       headGlowAlwaysOn={headGlowAlwaysOn}
+      stageDecoClickSelect
       facingQuarterTurns={facingQuarterTurns}
       stageScale={1}
       stageMinScale={0.5}
@@ -28,10 +29,18 @@ function renderToolbar(headGlowAlwaysOn: boolean, facingQuarterTurns = 0): strin
       onRestartWeaponAnimation={vi.fn()}
       onTogglePlaybackTool={vi.fn()}
       onToggleHeadGlowAlwaysOn={vi.fn()}
+      onToggleStageDecoClickSelect={vi.fn()}
       onStageScaleChange={vi.fn()}
     />
   );
 }
+
+describe('EditToolbar stage select toggle', () => {
+  it('renders a pressed stage select toggle', () => {
+    const html = renderToolbar(false);
+    expect(html).toContain('data-testid="toolbar-stage-select-toggle-button"');
+  });
+});
 
 describe('EditToolbar head glow toggle', () => {
   it('renders an enabled toggle independently of selection state', () => {

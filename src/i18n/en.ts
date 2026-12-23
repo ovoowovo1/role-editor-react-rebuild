@@ -67,6 +67,8 @@ export const en: Record<string, string> = {
   'edit.showPlaybackTool': 'Show playback controls',
   'edit.enableHeadGlowAlwaysOn': 'Turn on always-on head green outline',
   'edit.disableHeadGlowAlwaysOn': 'Turn off always-on head green outline',
+  'edit.enableStageDecoClickSelect': 'Enable click-to-select decos on stage',
+  'edit.disableStageDecoClickSelect': 'Disable click-to-select decos on stage',
   'edit.iconToolbar': 'Icon toolbar',
   'edit.controls': 'Edit controls',
   'edit.start': 'Start',

@@ -67,6 +67,8 @@ export const zhTW: Record<string, string> = {
   'edit.showPlaybackTool': '顯示播放工具',
   'edit.enableHeadGlowAlwaysOn': '開啟頭部長亮綠邊',
   'edit.disableHeadGlowAlwaysOn': '關閉頭部長亮綠邊',
+  'edit.enableStageDecoClickSelect': '開啟點選舞台裝飾',
+  'edit.disableStageDecoClickSelect': '關閉點選舞台裝飾',
   'edit.iconToolbar': '圖示工具列',
   'edit.controls': '編輯控制項',
   'edit.start': '開始',
