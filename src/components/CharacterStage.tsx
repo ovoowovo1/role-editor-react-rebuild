@@ -154,7 +154,6 @@ export function CharacterStage({
     roleRef: stageRuntime.roleRef,
     selectedIdsRef: stageRuntime.selectedIdsRef,
     headGlowAlwaysOnRef: stageRuntime.headGlowAlwaysOnRef,
-    stageDecoClickSelectRef: stageRuntime.stageDecoClickSelectRef,
     brushFillRef: stageRuntime.brushFillRef,
     dragRef: stageRuntime.dragRef,
     sceneRef: stageRuntime.sceneRef,
