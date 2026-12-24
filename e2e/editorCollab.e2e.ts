@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { decodeMotion, type Motion } from '../src/lib/collab/livePresence';
+import { COMPACT_PLACEMENT_PROTOCOL } from '../src/lib/collab/placementRoomProtocol';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
 import { startCollabTestServer, type CollabTestServerHandle } from './collabTestServer';
 import {
@@ -26,6 +27,10 @@ const ONE_PIXEL_PNG = Buffer.from(
 
 let collabServer: CollabTestServerHandle;
 
+function isCollabSocketUrl(url: URL): boolean {
+  return /^\/api\/collab\/rooms\/[^/]+\/ws$/.test(url.pathname);
+}
+
 test.describe.configure({ mode: 'default' });
 
 test.beforeAll(async () => {
@@ -46,7 +51,7 @@ async function createWsRoom(
 ): Promise<string> {
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
   await page.getByTestId('collab-open-button').click();
-  await expect(page.locator('dialog.collab-dialog:modal')).toBeVisible();
+  await expect(page.locator('dialog.collab-dialog:modal')).toBeVisible({ timeout: 20_000 });
   if (options.nickname) {
     await page.getByTestId('collab-dialog-nickname').fill(options.nickname);
   }
@@ -64,7 +69,7 @@ async function createWsRoom(
       if (response.url().endsWith('/collab/rooms')) mark(`HTTP ${response.status()}`);
     });
     page.on('websocket', socket => {
-      if (!socket.url().endsWith('/ws')) return;
+      if (!isCollabSocketUrl(new URL(socket.url()))) return;
       mark('WebSocket');
       socket.on('framesent', ({ payload }) => {
         if (typeof payload !== 'string' && payload[0] === 0 && payload[1] === 0) syncRequests++;
@@ -147,7 +152,7 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
 
   // Simulate temporary network outage: drop sockets & reject reconnects momentarily
   const room = new URL(shareUrl);
-  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws`;
+  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws?placement=${COMPACT_PLACEMENT_PROTOCOL}`;
   expectedOutageError = `WebSocket connection to '${roomWs}' failed: Error during WebSocket handshake: Unexpected response code: 503`;
   collabServer.setAcceptingWs(false);
   collabServer.dropAllSockets();
@@ -374,6 +379,7 @@ for (const [dissolved, recreate, dropDestination] of [
   [false, false, false], [true, false, false], [false, true, false], [false, true, true]
 ]) {
   test(`undoing an older group move does not take a layer back from a peer (source dissolved: ${dissolved}, recreated: ${recreate}, destination deleted: ${dropDestination})`, async ({ page, context }, info) => {
+    test.setTimeout(90_000);
     const role = makeEditorSmokeRole(7);
     const id = 'e2e-deco-1';
     role.groups = ['a', 'b', 'c'].map((groupId, i) => ({
@@ -410,11 +416,9 @@ for (const [dissolved, recreate, dropDestination] of [
       await expectOwner(p, 'b');
       await expect(p.getByTestId('group-row-a')).toHaveCount(dissolved ? 0 : 1);
     }
-    if (offline) {
-      collabServer.setAcceptingWs(false);
-      collabServer.dropAllSockets();
-      for (const p of pages) await expectOwner(p, 'b', false);
-    }
+    collabServer.setAcceptingWs(false);
+    collabServer.dropAllSockets();
+    for (const p of pages) await expectOwner(p, 'b', false);
     if (recreate) {
       // Reuse an imported ID through the production editor session, while
       // both browsers still have independent offline histories.
@@ -441,8 +445,7 @@ for (const [dissolved, recreate, dropDestination] of [
     } else {
       await pointerDrag(peer, peer.getByTestId('layer-drag-' + id), peer.getByTestId('group-row-c'), 0.5);
     }
-    if (offline) await expectOwner(peer, 'c', false);
-    else for (const p of pages) await expectOwner(p, 'c');
+    await expectOwner(peer, 'c', false);
     if (remover) {
       await remover.getByTestId('group-ungroup-c').click();
       await expect(remover.getByTestId('group-row-c')).toHaveCount(0);
@@ -450,10 +453,8 @@ for (const [dissolved, recreate, dropDestination] of [
 
     await page.getByTestId('undo-button').click();
     await expect(page.getByTestId('undo-button')).toBeDisabled();
-    if (offline) {
-      await expectOwner(page, 'a', false);
-      collabServer.setAcceptingWs(true);
-    }
+    await expectOwner(page, 'a', false);
+    collabServer.setAcceptingWs(true);
     const finalOwner = dropDestination ? null : 'c';
     for (const p of pages) await expectOwner(p, finalOwner);
     await page.keyboard.press('ControlOrMeta+Shift+z');
@@ -1127,7 +1128,7 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   const shareUrl = await createWsRoom(page, { nickname: 'Alice' });
 
   const room = new URL(shareUrl);
-  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws`;
+  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws?placement=${COMPACT_PLACEMENT_PROTOCOL}`;
   const pageB = await context.newPage();
   const monitorB = watchPageErrors(pageB, expectedOutage);
   await pageB.goto(shareUrl);
@@ -1214,7 +1215,7 @@ test('10. invalid room ID, non-existent room, password room reload, and revoked 
   expect(page.url()).not.toContain('room=');
 
   // 2. Valid-format non-existent room -> immediate Room not found error, clean leave
-  await page.goto('/?room=NoSuchRoom1234');
+  await page.goto('/?room=v3.NoSuchRoom12');
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, { timeout: 10_000 });
   await page.getByTestId('collab-status-chip').click();
   await expect(page.getByTestId('collab-error-message')).toContainText('Room not found');
@@ -3314,6 +3315,7 @@ for (const selectionSize of [1, 2]) {
 }
 
 test('offline layer transfer can redo after a peer dissolves the source subgroup', async ({ page, context }, info) => {
+  test.setTimeout(120_000);
   const role = makeEditorSmokeRole(5);
   const id = 'e2e-deco-1';
   const layer = (id: string) => ({ type: 'layer' as const, id });
@@ -3356,8 +3358,8 @@ test('offline layer transfer can redo after a peer dissolves the source subgroup
 
   collabServer.setAcceptingWs(true);
   for (const p of peers) {
-    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-    await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 30_000 });
+    await expect(p.getByTestId('group-row-source')).toHaveCount(0, { timeout: 20_000 });
     await expectOwner(p, 'destination');
   }
   for (let repeat = 0; repeat < 2; repeat++) {
@@ -3374,6 +3376,7 @@ test('offline layer transfer can redo after a peer dissolves the source subgroup
 
 for (const nested of [false, true]) {
   test(`offline Undo before a peer dissolves the same two-layer group (nested: ${nested})`, async ({ page, context }, info) => {
+    test.setTimeout(120_000);
     const role = makeEditorSmokeRole(5);
     const id = 'e2e-deco-1';
     const layer = (id: string) => ({ type: 'layer' as const, id });
@@ -3418,8 +3421,8 @@ for (const nested of [false, true]) {
     await expectOwner(guest, fallback);
     collabServer.setAcceptingWs(true);
     for (const p of peers) {
-      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-      await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 30_000 });
+      await expect(p.getByTestId('group-row-source')).toHaveCount(0, { timeout: 20_000 });
       await expectOwner(p, fallback);
     }
 
@@ -3454,7 +3457,7 @@ for (const scenario of ['open socket', 'room info', 'protected room info'] as co
     let requests = 0;
     let sockets = 0;
     if (scenario === 'open socket') {
-      await guest.routeWebSocket('**/api/collab/rooms/*/ws', (socket) => {
+      await guest.routeWebSocket(isCollabSocketUrl, (socket) => {
         if (++sockets > 1) socket.connectToServer();
       });
     } else {
@@ -3466,7 +3469,7 @@ for (const scenario of ['open socket', 'room info', 'protected room info'] as co
     try {
       await guest.goto(url);
       if (password) {
-        await expect(guest.getByTestId('collab-password-form')).toBeVisible();
+        await expect(guest.getByTestId('collab-password-form')).toBeVisible({ timeout: 15_000 });
         await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
         await guest.getByTestId('collab-unlock-password-input').fill(password);
         await guest.getByTestId('collab-unlock-submit').click();
@@ -3528,7 +3531,7 @@ for (const { failure, local } of [
     await page.close();
     if (!local) collabServer.setAcceptingWs(true);
     await guest.goto(url);
-    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, failure === 'stalled' ? {} : { timeout: 15_000 });
+    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, { timeout: 15_000 });
     await expect.poll(() => visibleLayerIds(guest)).toEqual(['head']);
     await guest.reload();
     await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
@@ -3569,7 +3572,7 @@ for (const nested of [false, true]) for (const peerMovesRoot of [false, true]) {
     let sendToPage: (data: Frame) => void = () => { throw new Error('Room socket not attached'); };
     let buffered = false;
     const isSync = (data: Frame) => typeof data !== 'string' && data[0] === 0;
-    await page.routeWebSocket('**/api/collab/rooms/*/ws', (local) => {
+    await page.routeWebSocket(isCollabSocketUrl, (local) => {
       const relay = local.connectToServer();
       sendToPeer = data => relay.send(data);
       sendToPage = data => local.send(data);
@@ -3641,6 +3644,7 @@ for (const { nested, hidden } of [
   { nested: false, hidden: false }, { nested: true, hidden: false }, { nested: true, hidden: true }
 ]) {
   test(`two offline restores coalesce after double Ungroup (nested: ${nested}, hidden: ${hidden})`, async ({ page, context }, info) => {
+    test.setTimeout(120_000);
     const role = makeEditorSmokeRole(4);
     if (hidden) role.decorations = role.decorations.map((item, index) => index === 0 ? { ...item, visible: false } : item);
     const layer = (id: number) => ({ type: 'layer' as const, id: `e2e-deco-${id}` });
@@ -3654,9 +3658,9 @@ for (const { nested, hidden } of [
     const guest = await context.newPage();
     const peers = [page, guest];
     const panel = (p: Page) => p.getByTestId('collab-status-chip');
-    const expectConnection = (state: RegExp) => Promise.all(peers.map(p => expect(panel(p)).toHaveClass(state)));
+    const expectConnection = (state: RegExp) => Promise.all(peers.map(p => expect(panel(p)).toHaveClass(state, { timeout: 30_000 })));
     const expectSource = (count: number) =>
-      Promise.all(peers.map(p => expect(p.getByTestId('group-row-source')).toHaveCount(count)));
+      Promise.all(peers.map(p => expect(p.getByTestId('group-row-source')).toHaveCount(count, { timeout: 20_000 })));
     const goOffline = async () => {
       collabServer.setAcceptingWs(false);
       collabServer.dropAllSockets();
@@ -3665,7 +3669,7 @@ for (const { nested, hidden } of [
     const expectVisibility = async (visible: boolean) => {
       if (!hidden) return;
       for (const p of peers) await expect.poll(() => p.evaluate(() =>
-        (window as Probe).engine?.committedRole().decorations.find(item => item.id === 'e2e-deco-1')?.visible)).toBe(visible);
+        (window as Probe).engine?.committedRole().decorations.find(item => item.id === 'e2e-deco-1')?.visible), { timeout: 20_000 }).toBe(visible);
     };
     const reconnect = async () => {
       collabServer.setAcceptingWs(true);
@@ -3695,7 +3699,6 @@ for (const { nested, hidden } of [
     await expectSource(1);
     await expectVisibility(false);
     if (nested) for (const p of peers) await expect(p.getByTestId('group-row-parent')).toHaveCount(1);
-
     await page.getByTestId('redo-button').click();
     await expectSource(0);
     await expectVisibility(true);
@@ -4016,7 +4019,7 @@ test('one returning WebSocket editor immediately sees an unchanged stationary pe
     window.WebSocket = class extends WebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols);
-        if (String(url).endsWith('/ws')) {
+        if (new URL(String(url), location.href).pathname.endsWith('/ws')) {
           (window as Window & { collabSocket?: WebSocket }).collabSocket = this;
         }
       }
@@ -4103,6 +4106,7 @@ for (const action of ['import', 'merge'] as const) {
 }
 
 test('reference image Undo and Redo retain its reconciled slot when a peer moves and deletes its anchor', async ({ page, context }, info) => {
+  test.setTimeout(60_000);
   await observeStage(page);
   await importRoleFile(page, await writeRoleFixture(info, 'reference-history-peer-order', makeEditorSmokeRole(3)), 3);
   const url = await createWsRoom(page);

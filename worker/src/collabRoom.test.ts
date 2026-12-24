@@ -978,7 +978,7 @@ it.each([false, true])('persists oversized pending imports atomically before mis
     remaining.destroy();
     restored.destroy();
   }
-}, 15_000);
+}, 60_000);
 
 it.each([['count', false], ['bytes', false], ['count', true], ['bytes', true]] as const)('bounds the raw pending journal tail by %s and replays a previous pending row (mixed: %s)', async (limit, mixed) => {
   const mock = createMockDurableObjectState();

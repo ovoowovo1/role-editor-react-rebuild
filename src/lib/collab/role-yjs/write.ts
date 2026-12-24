@@ -580,7 +580,7 @@ export function applyRoleDiffToYDoc(
   let acknowledgements: UngroupAck[] = [];
   doc.transact((transaction) => {
     const transactionStart = Y.getState(doc.store, doc.clientID);
-    const target = directLayerUngroup && !hasPlacementMode(doc) && explicitUngroup !== undefined && !staleGroup(explicitUngroup)
+    const target = directLayerUngroup && explicitUngroup !== undefined && !staleGroup(explicitUngroup)
       ? groupMap.get(explicitUngroup)?._item : undefined;
     const generation = target ? groupGeneration(target) : undefined;
     const ungroupedMembers = target && explicitMembers ? explicitMembers.flatMap(member => {
