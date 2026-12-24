@@ -63,7 +63,8 @@ export function syncReferenceImageDisplayRecords(
   records: Map<string, ReferenceImageDisplayRecord>,
   options: ReferenceImageOptions,
   interactionEnabled: boolean,
-  reorder = true
+  reorder = true,
+  lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
   const byId = new Map(images.map((image) => [image.id, image]));
   for (const [id, record] of records) {
@@ -75,13 +76,14 @@ export function syncReferenceImageDisplayRecords(
   }
 
   for (const image of images) {
+    const interactive = interactionEnabled && !lockedReferenceImageIds?.has(image.id);
     let record = records.get(image.id);
     if (!record) {
-      record = createReferenceImageDisplay(image, root, options, interactionEnabled);
+      record = createReferenceImageDisplay(image, root, options, interactive);
       records.set(image.id, record);
     }
-    record.container.eventMode = interactionEnabled ? 'static' : 'none';
-    record.container.cursor = interactionEnabled ? 'pointer' : 'default';
+    record.container.eventMode = interactive ? 'static' : 'none';
+    record.container.cursor = interactive ? 'pointer' : 'default';
     const key = imageTransformKey(image);
     if (record.appliedImage !== image && (!record.appliedImage || imageTransformKey(record.appliedImage) !== key)) {
       applyReferenceImageDisplayTransform(record, image);

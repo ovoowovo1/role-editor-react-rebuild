@@ -7,6 +7,7 @@ import { settingsForScope } from '../../lib/editor/editorInsertSettings';
 import { reconcileReferenceImageLayerOrder } from '../../lib/editor/referenceImageModel';
 import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import type { DragPreview, CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
+import { applySoloVisibilityToRole, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { EditControls } from '../EditControls';
 import type { useEditorShellUiState } from './useEditorShellUiState';
@@ -22,6 +23,7 @@ interface EditorStagePanelProps {
   editor: EditorApi;
   shell: ShellState;
   reference: ReferenceState;
+  layerView?: ResolvedLayerViewState;
   onClearSelection(): void;
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
   motion?: import('../../types/collab').PeerMotionSource;
@@ -30,7 +32,7 @@ interface EditorStagePanelProps {
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
-export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
+export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, layerView, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
   const blackFillActive = shell.blackAreaFillMode !== 'off';
   const dumpDrafts = useMemo(
     () => getDumpDrafts(shell.blackAreaFillDraft),
@@ -91,17 +93,31 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
   const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsEdgePinIds : undefined;
   const activePinChange = blackFillActive ? shell.updateBlackAreaFillActiveZoneDraft : shell.setPinOutlineDraft;
 
+  const soloStageRole = useMemo(
+    () => (layerView ? applySoloVisibilityToRole(editor.role, layerView) : editor.role),
+    [editor.role, layerView]
+  );
   const stageRole = useMemo(() => {
     const preview = shell.blackAreaFillPreview;
-    if (!preview || preview.decorations.length === 0) return editor.role;
+    if (!preview || preview.decorations.length === 0) return soloStageRole;
     const settings=editor.insertDraftSettings;
-    return replaceDecorationGroupBatchIntoRole(editor.role,preview.hideGroupId,preview.decorations,'',
-      settingsForScope(settings,settings.scopes.mergeBatch))?.role ?? editor.role;
-  }, [editor.role, editor.insertDraftSettings, shell.blackAreaFillPreview]);
-  const stageOrder=useMemo(()=>stageRole===editor.role?reference.layerOrder:
+    return replaceDecorationGroupBatchIntoRole(soloStageRole,preview.hideGroupId,preview.decorations,'',
+      settingsForScope(settings,settings.scopes.mergeBatch))?.role ?? soloStageRole;
+  }, [soloStageRole, editor.insertDraftSettings, shell.blackAreaFillPreview]);
+  const stageOrder=useMemo(()=>stageRole===soloStageRole?reference.layerOrder:
     reconcileReferenceImageLayerOrder(reference.layerOrder,layerIdsForRole(stageRole).reverse(),
       new Set(reference.images.map(image=>image.id))),
-    [stageRole,editor.role,reference.layerOrder,reference.images]);
+    [stageRole,soloStageRole,reference.layerOrder,reference.images]);
+  const lockedLayerIds = layerView?.effectiveLockedLayerIds;
+  const lockedReferenceImageIds = layerView?.activeLockedReferenceImageIds;
+  const allSelectedRoleLocked = Boolean(
+    lockedLayerIds?.size &&
+    editor.selectedDecorationIds.length > 0 &&
+    editor.selectedDecorationIds.every((id) => lockedLayerIds.has(id))
+  );
+  const selectedReferenceImageLocked = Boolean(
+    reference.selectedImage && lockedReferenceImageIds?.has(reference.selectedImage.id)
+  );
 
   return (
     <section className="edit-block">
@@ -134,6 +150,8 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           pinOutlineOutOfBoundsEdgePinIds={pinOutlineOutOfBoundsEdgePinIds}
           headGlowAlwaysOn={shell.headGlowAlwaysOn}
           stageDecoClickSelect={shell.stageDecoClickSelect}
+          lockedLayerIds={lockedLayerIds}
+          lockedReferenceImageIds={lockedReferenceImageIds}
           onBrushFillMaskChange={shell.setBrushFillMask}
           onPinOutlineDraftChange={activePinChange}
           motion={motion}
@@ -144,6 +162,8 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
       </Suspense>
       <EditControls
         disabled={!editor.selectedDecorationIds.length}
+        selectionLocked={allSelectedRoleLocked}
+        referenceImageLocked={selectedReferenceImageLocked}
         faceAlwaysEnabled
         bodyAnimationLabel={shell.bodyAnimationLabel}
         bodyAnimationPlaying={shell.bodyAnimationPlaying}

@@ -1,0 +1,248 @@
+@layer utilities {
+@media (max-width: 45em) {
+  .range-box, .position-row {
+    grid-template-columns: 1fr;
+  }
+
+  .range-box {
+    gap: 0.25rem;
+  }
+
+  .editor-footer {
+    flex-direction: column;
+  }
+
+  .menu-bar {
+    gap: 0.75rem;
+    padding: 0.625rem;
+  }
+
+  .menu-command-area {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .menu-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .menu-actions .primary-button {
+    width: 100%;
+  }
+
+  .icon-actions {
+    width: 100%;
+    padding: 0;
+    border-left: 0;
+  }
+
+  .icon-actions button {
+    flex: 1 1 auto;
+  }
+
+  .menu-context-area {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .status-pill {
+    width: 100%;
+    max-width: none;
+  }
+
+  .menu-selects {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .select-label {
+    min-width: 0;
+  }
+
+  .top-bar {
+    padding-inline: 0.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+  }
+
+  .top-bar-button {
+    min-width: 6.75rem;
+    flex: 0 0 auto;
+  }
+
+  .bottom-body {
+    gap: 0.5625rem;
+    margin: 0.5625rem;
+  }
+
+  .choice-list {
+    height: 20.625rem;
+  }
+
+  .edit-block {
+    min-height: 41.25rem;
+  }
+
+  .stage-panel {
+    height: 22.5rem;
+  }
+
+  .extra-controls label, .extra-group-name, .auto-create-controls label, .python-gui-controls label, .auto-create-group-name {
+    grid-template-columns: minmax(0, 1fr) !important;
+    align-items: start;
+  }
+
+  .extra-controls output {
+    text-align: left;
+  }
+
+  .extra-segmented {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  dialog.modal, dialog.modal.modal--small, dialog.modal.modal--large {
+    width: calc(100vw - 1.25rem);
+    max-height: calc(100dvh - 1.25rem);
+    margin-bottom: 0.625rem;
+    border-radius: 16px 16px 10px 10px;
+  }
+
+  .modal-header {
+    padding: 0.875rem;
+  }
+
+  .modal-content {
+    padding: 0.875rem;
+  }
+
+  .shortcut-grid, .weapon-animation-list {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: calc(100dvh - 10.625rem);
+  }
+}
+
+@media (max-width: 77.5em) {
+  .menu-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .menu-context-area {
+    justify-content: space-between;
+  }
+
+  .status-pill {
+    max-width: none;
+    flex: 1 1 16.25rem;
+  }
+}
+
+@media (max-width: 68.75em) {
+  html, body, #root {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  .role-editor-page {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .editor-window {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .bottom-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
+  }
+
+  .choice-list, .edit-list, .edit-block {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    resize: none;
+  }
+
+  .choice-list {
+    height: clamp(18.75rem, 44vh, 26.875rem);
+  }
+
+  .edit-block {
+    min-height: 40.625rem;
+    overflow: visible;
+  }
+
+  .stage-panel {
+    height: 26.875rem;
+    flex: none;
+  }
+
+  .edit-list {
+    height: 23.75rem;
+  }
+}
+
+@media (max-width: 30em) {
+  .menu-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .menu-selects {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auto-create-filter-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auto-create-progress-grid, .auto-create-stats, .extra-stats {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .modal-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .modal-header-actions {
+    width: 100%;
+  }
+
+  .modal-header-actions .button {
+    flex: 1 1 auto;
+  }
+
+  .layer-row {
+    grid-template-columns: 1.375rem 1.625rem 2.875rem minmax(0, 1fr) auto;
+    gap: 0.3125rem;
+    padding: 0.3125rem;
+  }
+
+  .layer-row.reference-image-row {
+    grid-template-columns: 1.375rem 2.75rem minmax(0, 1fr) auto;
+  }
+
+  .layer-thumb {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pin-outline-disclosure > summary::before {
+    transition: rotate 160ms ease;
+  }
+}
+}

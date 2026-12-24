@@ -35,6 +35,7 @@ interface OrderCache {
 const referenceSyncCache = new WeakMap<StageSceneState, {
   images: readonly ReferenceImageLayer[];
   options: ReferenceImageOptions;
+  lockedReferenceImageIds?: ReadonlySet<string>;
 }>();
 const orderCache = new WeakMap<StageSceneState, OrderCache>();
 const hitIndexSources = new WeakMap<DecorationHitIndex, readonly DecorationLayer[]>();
@@ -194,16 +195,18 @@ export function syncDisguiseChildOrder(
 
 export function setDecorationInteractionEnabled(
   scene: StageSceneState,
-  enabled: boolean
+  enabled: boolean,
+  lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
   if (scene.decorationInteractionEnabled === enabled) return;
   scene.decorationInteractionEnabled = enabled;
   if (!enabled) {
     hideHoverHighlight(scene);
   }
-  for (const { container } of scene.referenceImageDisplays?.values?.() ?? []) {
-    container.eventMode = enabled ? 'static' : 'none';
-    container.cursor = enabled ? 'pointer' : 'default';
+  for (const [id, { container }] of scene.referenceImageDisplays?.entries?.() ?? []) {
+    const interactive = enabled && !lockedReferenceImageIds?.has(id);
+    container.eventMode = interactive ? 'static' : 'none';
+    container.cursor = interactive ? 'pointer' : 'default';
   }
 }
 
@@ -390,10 +393,15 @@ export function syncDecorationDisplayRecords(
 export function syncReferenceImages(
   scene: StageSceneState,
   images: readonly ReferenceImageLayer[],
-  options: ReferenceImageOptions
+  options: ReferenceImageOptions,
+  lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
   const previous = referenceSyncCache.get(scene);
-  if (previous?.images === images && previous.options === options) return;
+  if (
+    previous?.images === images &&
+    previous.options === options &&
+    previous.lockedReferenceImageIds === lockedReferenceImageIds
+  ) return;
   if (!previous || previous.images.length !== images.length || images.some((image) =>
     scene.referenceImageDisplays.get(image.id)?.displayKey !== image.src)) {
     orderCache.delete(scene);
@@ -406,7 +414,8 @@ export function syncReferenceImages(
     scene.referenceImageDisplays,
     options,
     scene.decorationInteractionEnabled,
-    false
+    false,
+    lockedReferenceImageIds
   );
-  referenceSyncCache.set(scene, { images, options });
+  referenceSyncCache.set(scene, { images, options, lockedReferenceImageIds });
 }

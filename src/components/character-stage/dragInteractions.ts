@@ -66,6 +66,7 @@ export function beginReferenceImageDrag(
 ): void {
   if (refs.brushFillRef.current.active || refs.dragRef.current) return;
   if (refs.selectedReferenceImageIdRef.current !== id) return;
+  if (refs.lockedReferenceImageIdsRef?.current.has(id)) return;
   const scene = refs.sceneRef.current;
   const record = scene?.referenceImageDisplays.get(id);
   if (!scene || !record) return;

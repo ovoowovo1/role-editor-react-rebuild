@@ -36,6 +36,8 @@ interface UseRoleDecorationCommandsOptions {
   applySilentTransformUpdate(updater: (current: RoleDocument) => RoleDocument): void;
   updateBaseRoleAppearance(update: BaseRoleAppearanceUpdate): void;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
+  lockedLayerIds?: ReadonlySet<string>;
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
 export function useRoleDecorationCommands({
@@ -55,7 +57,9 @@ export function useRoleDecorationCommands({
   commitDirectToggleVisibility,
   applySilentTransformUpdate,
   updateBaseRoleAppearance,
-  withTransformHistory
+  withTransformHistory,
+  lockedLayerIds,
+  lockedLayerIdsRef
 }: UseRoleDecorationCommandsOptions) {
   const transformCommands = useRoleTransformCommands({
     role,
@@ -67,13 +71,16 @@ export function useRoleDecorationCommands({
     selectedIdsRef,
     commitDirectDecorationPatch,
     applySilentTransformUpdate,
-    withTransformHistory
+    withTransformHistory,
+    lockedLayerIds,
+    lockedLayerIdsRef
   });
   const dragCommands = useRoleDragCommands({
     roleRef,
     stableSelectedIds,
     selectedIdsRef,
-    commitDirectTranslate
+    commitDirectTranslate,
+    lockedLayerIdsRef
   });
 
   const choosePart = useCallback(
@@ -114,15 +121,20 @@ export function useRoleDecorationCommands({
 
   const deleteDecoration = useCallback(
     (id: string) => {
+      if (lockedLayerIdsRef?.current.has(id)) return;
       const nextRole = roleWithDeletedDecoration(roleRef.current, id);
       commitRole(nextRole, selectedIdsRef.current.filter((item) => item !== id));
     },
-    [commitRole, roleRef, selectedIdsRef]
+    [commitRole, lockedLayerIdsRef, roleRef, selectedIdsRef]
   );
 
   const deleteSelected = useCallback(() => {
-    commitSelectedDeletion(selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current));
-  }, [commitSelectedDeletion, selectedIdsRef, stableSelectedIds]);
+    const locked = lockedLayerIdsRef?.current;
+    const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
+    const unlockedIds = locked?.size ? ids.filter((id) => !locked.has(id)) : ids;
+    if (!unlockedIds.length) return;
+    commitSelectedDeletion(unlockedIds);
+  }, [commitSelectedDeletion, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
 
   return {
     ...transformCommands,

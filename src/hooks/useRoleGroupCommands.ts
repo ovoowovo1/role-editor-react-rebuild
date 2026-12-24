@@ -21,6 +21,7 @@ interface UseRoleGroupCommandsOptions {
   commitRolePreservingSelection(nextRole: RoleDocument): void;
   updateGroupRole(update: GroupRoleUpdate): void;
   toggleGroupCollapsed(groupId: string): void;
+  lockedGroupIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
 export function useRoleGroupCommands({
@@ -30,7 +31,8 @@ export function useRoleGroupCommands({
   commitRole,
   commitRolePreservingSelection,
   updateGroupRole,
-  toggleGroupCollapsed
+  toggleGroupCollapsed,
+  lockedGroupIdsRef
 }: UseRoleGroupCommandsOptions) {
   const groupSelected = useCallback(() => {
     const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
@@ -58,6 +60,7 @@ export function useRoleGroupCommands({
 
   const ungroup = useCallback(
     (groupId: string) => {
+      if (lockedGroupIdsRef?.current.has(groupId)) return;
       const group = role.groups?.find((item) => item.id === groupId);
       if (group && groupContainsHeadLayer(roleRef.current, groupId)) {
         commitRole(rememberExplicitUngroup(ungroupIncludingHead(roleRef.current, groupId), groupId));
@@ -65,7 +68,7 @@ export function useRoleGroupCommands({
       }
       if (group) commitRolePreservingSelection(rememberExplicitUngroup(roleWithUngrouped(roleRef.current, groupId), groupId));
     },
-    [commitRole, commitRolePreservingSelection, role.groups, roleRef]
+    [commitRole, commitRolePreservingSelection, lockedGroupIdsRef, role.groups, roleRef]
   );
 
   return {

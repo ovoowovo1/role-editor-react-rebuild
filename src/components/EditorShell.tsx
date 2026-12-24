@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { LayerList, type LayerListHandle } from './layers/LayerList';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
+import { useLayerViewStateStore, useResolvedLayerViewState } from '../hooks/useLayerViewState';
 import { useCollabSession } from '../hooks/useCollabSession';
 import { useRoleEditor } from '../hooks/useRoleEditor';
 import { useRoleFileActions } from '../hooks/useRoleFileActions';
@@ -50,7 +51,8 @@ export function EditorShell() {
       collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
     }
   }), []);
-  const editor = useRoleEditor({ history, collabBridge });
+  const layerViewStore = useLayerViewStateStore();
+  const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const [status, setStatus] = useState(t('status.ready'));
   const [collabDialogOpen, setCollabDialogOpen] = useState(false);
   const collab = useCollabSession({
@@ -61,8 +63,23 @@ export function EditorShell() {
     setStatus,
     bridgeRef: collabBridgeRef
   });
+  const previousRoomIdRef = useRef<string | null>(collab.state.roomId);
+  useEffect(() => {
+    if (previousRoomIdRef.current !== collab.state.roomId) {
+      previousRoomIdRef.current = collab.state.roomId;
+      layerViewStore.resetViewState();
+    }
+  }, [collab.state.roomId, layerViewStore.resetViewState]);
   const shell = useEditorShellUiState(editor.selectedTab, editor.setSelectedTab, history);
-  const session = useEditorSessionController({ editor, shell, history, collabBridge, setStatus });
+  const session = useEditorSessionController({
+    editor,
+    shell,
+    history,
+    collabBridge,
+    onResetLayerView: layerViewStore.resetViewState,
+    setStatus
+  });
+  const layerView = useResolvedLayerViewState(editor.role, session.reference.images, layerViewStore);
   const {
     reference,
     clearSelection,
@@ -123,7 +140,16 @@ export function EditorShell() {
     shell.pinOutlineMode
   ]);
 
-  useEditorShellShortcuts(editor, setStatus, reference, undo, redo, scrollToSelectedLayer, handleDeletePinShortcut);
+  useEditorShellShortcuts(
+    editor,
+    setStatus,
+    reference,
+    undo,
+    redo,
+    scrollToSelectedLayer,
+    handleDeletePinShortcut,
+    layerView.activeLockedReferenceImageIds
+  );
 
   const openShortcuts = useCallback(() => shell.setShortcutsOpen(true), [shell.setShortcutsOpen]);
   const closeShortcuts = useCallback(() => shell.setShortcutsOpen(false), [shell.setShortcutsOpen]);
@@ -207,6 +233,7 @@ export function EditorShell() {
             editor={editor}
             shell={shell}
             reference={reference}
+            layerView={layerView}
             onClearSelection={clearSelection}
             onCommitReferenceImageDrag={commitReferenceImageDrag}
             motion={collab.motion}
@@ -229,6 +256,28 @@ export function EditorShell() {
             layerOrder={reference.layerOrder}
             remotePeersByLayerId={collab.remotePeersByLayerId}
             canGroupSelected={editor.canGroupSelected}
+            isSoloActive={layerView.isSoloActive}
+            soloCount={layerView.soloCount}
+            activeSoloLayerIds={layerView.activeSoloLayerIds}
+            activeSoloGroupIds={layerView.activeSoloGroupIds}
+            effectiveSoloLayerIds={layerView.effectiveSoloLayerIds}
+            effectiveSoloGroupIds={layerView.effectiveSoloGroupIds}
+            hasAnyLocked={layerView.hasAnyLocked}
+            lockedCount={layerView.lockedCount}
+            activeLockedLayerIds={layerView.activeLockedLayerIds}
+            activeLockedGroupIds={layerView.activeLockedGroupIds}
+            effectiveLockedLayerIds={layerView.effectiveLockedLayerIds}
+            effectiveLockedGroupIds={layerView.effectiveLockedGroupIds}
+            inheritedLockedLayerIds={layerView.inheritedLockedLayerIds}
+            inheritedLockedGroupIds={layerView.inheritedLockedGroupIds}
+            lockedReferenceImageIds={layerView.activeLockedReferenceImageIds}
+            onToggleSoloLayer={layerViewStore.toggleSoloLayer}
+            onToggleSoloGroup={layerViewStore.toggleSoloGroup}
+            onClearAllSolo={layerViewStore.clearAllSolo}
+            onToggleLockLayer={layerViewStore.toggleLockLayer}
+            onToggleLockGroup={layerViewStore.toggleLockGroup}
+            onToggleLockReferenceImage={layerViewStore.toggleLockReferenceImage}
+            onUnlockAllLayers={layerViewStore.unlockAllLayers}
             onSelect={selectRole}
             onSelectMany={selectManyRole}
             onSelectGroup={selectGroup}

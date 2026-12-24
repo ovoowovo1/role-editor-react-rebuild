@@ -1,6 +1,11 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { EDITOR_STAGE_MAX_SCALE, EDITOR_STAGE_MIN_SCALE } from '../constants/editor';
 import type { RoleCollabBridge } from '../types/collab';
+import {
+  EMPTY_LOCK_RESOLUTION,
+  resolveEffectiveLocksForRole,
+  type LayerViewState
+} from '../lib/editor/layerViewState';
 import {
   type InsertDraftPlacement,
   type InsertDraftScopes,
@@ -16,12 +21,14 @@ export type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings };
 export interface UseRoleEditorOptions {
   history?: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
+  layerViewState?: LayerViewState;
 }
 
 export function useRoleEditor(options: UseRoleEditorOptions = {}) {
   const fallbackHistory = useGlobalHistory();
   const globalHistory = options.history ?? fallbackHistory;
   const collabBridge = options.collabBridge;
+  const layerViewState = options.layerViewState;
 
   const {
     role,
@@ -40,6 +47,19 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     setInsertDraftSettings
   } = useEditorState();
 
+  const lockResolution = useMemo(
+    () => (layerViewState ? resolveEffectiveLocksForRole(role, layerViewState) : EMPTY_LOCK_RESOLUTION),
+    [layerViewState, role]
+  );
+  const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedLayerIds);
+  const lockedGroupIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedGroupIds);
+  lockedLayerIdsRef.current = lockResolution.effectiveLockedLayerIds;
+  lockedGroupIdsRef.current = lockResolution.effectiveLockedGroupIds;
+  useLayoutEffect(() => {
+    lockedLayerIdsRef.current = lockResolution.effectiveLockedLayerIds;
+    lockedGroupIdsRef.current = lockResolution.effectiveLockedGroupIds;
+  }, [lockResolution.effectiveLockedGroupIds, lockResolution.effectiveLockedLayerIds]);
+
   const commands = useEditorCommands({
     globalHistory,
     collabBridge,
@@ -51,7 +71,10 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     replaceCollapsedGroupIds,
     addCollapsedGroupIds,
     insertDraftSettings,
-    setSelectedTab
+    setSelectedTab,
+    lockedLayerIds: lockResolution.effectiveLockedLayerIds,
+    lockedLayerIdsRef,
+    lockedGroupIdsRef
   });
 
   const derived = useEditorDerivedState({

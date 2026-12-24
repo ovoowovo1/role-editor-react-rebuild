@@ -57,7 +57,8 @@ function hitTestStageDecoration(
   scene: StageSceneState,
   role: RoleDocument,
   global: StagePointerPosition,
-  selectedIds?: readonly string[]
+  selectedIds?: readonly string[],
+  excludedIds?: ReadonlySet<string>
 ): string | null {
   const local = scene.disguiseRoot.toLocal(global);
   const wt = scene.disguiseRoot.worldTransform;
@@ -73,7 +74,7 @@ function hitTestStageDecoration(
     ensureDecorationHitIndex(scene, role),
     local.x,
     local.y,
-    { toleranceRadius, headOccluder, selectedIds, selectedBoundsPadding }
+    { toleranceRadius, headOccluder, selectedIds, selectedBoundsPadding, excludedIds }
   );
 }
 
@@ -140,7 +141,8 @@ export function createStagePointerHandlers(
       scene,
       refs.roleRef.current,
       position,
-      refs.selectedIdsRef.current
+      refs.selectedIdsRef.current,
+      refs.lockedLayerIdsRef?.current
     );
     const canvas = refs.canvasViewRef?.current;
     if (canvas) {
@@ -274,7 +276,8 @@ export function createStagePointerHandlers(
       scene,
       refs.roleRef.current,
       pointerPosition(event),
-      refs.selectedIdsRef.current
+      refs.selectedIdsRef.current,
+      refs.lockedLayerIdsRef?.current
     );
     if (!hitId) {
       marquee = beginMarqueeSelection(local.x, local.y, additive);
@@ -296,6 +299,9 @@ export function createStagePointerHandlers(
     }
     pointerDown.emptyStageTarget = false;
     const currentSelected = refs.selectedIdsRef.current;
+    const lockedIds = refs.lockedLayerIdsRef?.current;
+    const unlockedForDrag = (ids: readonly string[]) =>
+      lockedIds?.size ? ids.filter((id) => !lockedIds.has(id)) : [...ids];
 
     if (additive) {
       const nextSelected = currentSelected.includes(hitId)
@@ -304,13 +310,23 @@ export function createStagePointerHandlers(
       refs.selectedIdsRef.current = nextSelected;
       scheduleSelectDecoration(hitId, true);
       if (nextSelected.includes(hitId)) {
-        beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs, nextSelected);
+        const dragIds = unlockedForDrag(nextSelected);
+        if (dragIds.length) {
+          beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs, dragIds);
+        }
       }
       return;
     }
 
     if (currentSelected.includes(hitId)) {
-      beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs);
+      if (lockedIds?.size) {
+        const dragIds = unlockedForDrag(currentSelected);
+        if (dragIds.length) {
+          beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs, dragIds);
+        }
+      } else {
+        beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs);
+      }
       return;
     }
 

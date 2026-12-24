@@ -20,6 +20,7 @@ interface UseRoleSelectionOptions {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
 function useStableArray<T>(values: T[]): T[] {
@@ -44,7 +45,7 @@ export interface RoleSelectionState {
   selectGroup(groupId: string, additive?: boolean): void;
 }
 
-export function useRoleSelection({ role, roleRef, activeRoleTxRef }: UseRoleSelectionOptions): RoleSelectionState {
+export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerIdsRef }: UseRoleSelectionOptions): RoleSelectionState {
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
   const selectedIdsRef = useRef<string[]>([]);
   const previousIndex = useRef<DecorationSelectionIndex>();
@@ -133,8 +134,10 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef }: UseRoleSele
   }, []);
 
   const selectAllDecorations = useCallback(() => {
-    selectMultipleDecorations(layerIdsForRole(role));
-  }, [role, selectMultipleDecorations]);
+    const locked = lockedLayerIdsRef?.current;
+    const ids = layerIdsForRole(role);
+    selectMultipleDecorations(locked?.size ? ids.filter((id) => !locked.has(id)) : ids);
+  }, [lockedLayerIdsRef, role, selectMultipleDecorations]);
 
   const selectGroup = useCallback(
     (groupId: string, additive = false) => {

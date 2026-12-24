@@ -8,12 +8,14 @@ export function useRoleDragCommands({
   roleRef,
   stableSelectedIds,
   selectedIdsRef,
-  commitDirectTranslate
+  commitDirectTranslate,
+  lockedLayerIdsRef
 }: {
   roleRef: MutableRefObject<RoleDocument>;
   stableSelectedIds: string[];
   selectedIdsRef: MutableRefObject<string[]>;
   commitDirectTranslate(ids: readonly string[], dx: number, dy: number, selectionIds: string[]): void;
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }) {
   const commitDrag = useCallback(
     (draggedIds: readonly string[], dx: number, dy: number) => {
@@ -25,12 +27,13 @@ export function useRoleDragCommands({
         stableSelectedIds,
         selectedIdsRef.current
       );
-      const ids = selectionIds.filter((id) => id !== HEAD_LAYER_ID);
+      const locked = lockedLayerIdsRef?.current;
+      const ids = selectionIds.filter((id) => id !== HEAD_LAYER_ID && !locked?.has(id));
       if (!ids.length) return;
 
       commitDirectTranslate(ids, dx, dy, selectionIds);
     },
-    [commitDirectTranslate, roleRef, selectedIdsRef, stableSelectedIds]
+    [commitDirectTranslate, lockedLayerIdsRef, roleRef, selectedIdsRef, stableSelectedIds]
   );
 
   return { commitDrag };

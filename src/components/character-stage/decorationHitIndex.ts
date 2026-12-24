@@ -41,6 +41,8 @@ export interface DecorationHitTestOptions {
   selectedIds?: readonly string[];
   /** Extra disguiseRoot-local padding around selected decorations' tight oriented bounds (matching 4px selection glow). */
   selectedBoundsPadding?: number;
+  /** Decoration IDs excluded from hit testing (e.g. locked layers that should pass clicks through). */
+  excludedIds?: ReadonlySet<string>;
 }
 
 function cells(index: DecorationHitIndex, entry: DecorationHitEntry) {
@@ -252,10 +254,12 @@ function findRingHit(
   offsets: readonly (readonly [number, number])[],
   headOrderIndex: number,
   headOccluder: StageHeadOccluder | null | undefined,
-  alphaSampler: AlphaSampler | undefined
+  alphaSampler: AlphaSampler | undefined,
+  excludedIds?: ReadonlySet<string>
 ): string | null {
   for (let i = 0; i < candidates.length; i += 1) {
     const entry = candidates[i];
+    if (excludedIds?.has(entry.id)) continue;
     const behindHead = Boolean(headOccluder && entry.orderIndex < headOrderIndex);
     for (let j = 0; j < offsets.length; j += 1) {
       const sx = x + offsets[j][0] * radius;
@@ -285,6 +289,7 @@ export function hitTestDecorationAt(
 
   const headOccluder = options?.headOccluder;
   const alphaSampler = options?.alphaSampler;
+  const excludedIds = options?.excludedIds?.size ? options.excludedIds : undefined;
   let headOccludedAtCenter: boolean | null = null;
 
   const checkHeadAtCenter = (): boolean => {
@@ -302,7 +307,9 @@ export function hitTestDecorationAt(
   let blockingSelected: DecorationHitEntry | null = null;
   if (selectedIds?.length) {
     for (let i = 0; i < selectedIds.length; i += 1) {
-      const entry = index.entriesById.get(selectedIds[i]);
+      const id = selectedIds[i];
+      if (excludedIds?.has(id)) continue;
+      const entry = index.entriesById.get(id);
       if (!entry) continue;
       if (blockingSelected && entry.orderIndex <= blockingSelected.orderIndex) continue;
       if (!entryBlocksAsSelected(entry, x, y, selectedPad, alphaSampler)) continue;
@@ -315,6 +322,7 @@ export function hitTestDecorationAt(
   const candidates = collectPointCandidates(index, x, y);
   for (let i = 0; i < candidates.length; i += 1) {
     const entry = candidates[i];
+    if (excludedIds?.has(entry.id)) continue;
     if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) {
       break;
     }
@@ -346,7 +354,8 @@ export function hitTestDecorationAt(
     RING_1_OFFSETS,
     index.headOrderIndex,
     headOccluder,
-    alphaSampler
+    alphaSampler,
+    excludedIds
   );
   if (ring1Hit) return ring1Hit;
 
@@ -358,7 +367,8 @@ export function hitTestDecorationAt(
     RING_2_OFFSETS,
     index.headOrderIndex,
     headOccluder,
-    alphaSampler
+    alphaSampler,
+    excludedIds
   );
 }
 
@@ -371,7 +381,8 @@ export function hitTestDecorationsInRect(
   minX: number,
   minY: number,
   maxX: number,
-  maxY: number
+  maxY: number,
+  excludedIds?: ReadonlySet<string>
 ): string[] {
   if (!index) return [];
   const left = Math.min(minX, maxX);
@@ -382,6 +393,7 @@ export function hitTestDecorationsInRect(
     return [];
   }
 
+  const excluded = excludedIds?.size ? excludedIds : undefined;
   const minCellX = Math.floor(left / index.cellSize);
   const maxCellX = Math.floor(right / index.cellSize);
   const minCellY = Math.floor(top / index.cellSize);
@@ -397,7 +409,7 @@ export function hitTestDecorationsInRect(
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i += 1) {
         const entry = bucket[i];
-        if (matched.has(entry.id)) continue;
+        if (excluded?.has(entry.id) || matched.has(entry.id)) continue;
         if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
         matched.set(entry.id, entry.orderIndex);
       }
@@ -406,7 +418,7 @@ export function hitTestDecorationsInRect(
 
   for (let i = 0; i < index.wideEntries.length; i += 1) {
     const entry = index.wideEntries[i];
-    if (matched.has(entry.id)) continue;
+    if (excluded?.has(entry.id) || matched.has(entry.id)) continue;
     if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
     matched.set(entry.id, entry.orderIndex);
   }

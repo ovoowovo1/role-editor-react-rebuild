@@ -19,7 +19,8 @@ export function useEditorShellShortcuts(
   undoOverride?: () => void,
   redoOverride?: () => void,
   onScrollToSelected?: () => void,
-  onDeletePinOverride?: (() => boolean) | undefined
+  onDeletePinOverride?: (() => boolean) | undefined,
+  lockedReferenceImageIds?: ReadonlySet<string>
 ) {
   const shortcutActions = useMemo(
     () => ({
@@ -41,8 +42,10 @@ export function useEditorShellShortcuts(
       },
       deleteSelected: () => {
         if (onDeletePinOverride?.()) return;
-        if (reference?.selectedImage) reference.removeImage(reference.selectedImage.id);
-        else editor.deleteSelected();
+        if (reference?.selectedImage) {
+          if (lockedReferenceImageIds?.has(reference.selectedImage.id)) return;
+          reference.removeImage(reference.selectedImage.id);
+        } else editor.deleteSelected();
       },
       clearSelection: () => {
         editor.clearSelection();
@@ -51,6 +54,7 @@ export function useEditorShellShortcuts(
       moveSelectedToBoundary: editor.moveSelectedToBoundary,
       nudge: (dx: number, dy: number) => {
         if (reference?.selectedImage) {
+          if (lockedReferenceImageIds?.has(reference.selectedImage.id)) return;
           reference.updateImage(reference.selectedImage.id, { x: reference.selectedImage.x + dx, y: reference.selectedImage.y + dy });
         } else editor.nudgeSelected(dx, dy);
       },
@@ -59,7 +63,7 @@ export function useEditorShellShortcuts(
       ratioBy: editor.ratioSelectedBy,
       scrollToSelected: onScrollToSelected
     }),
-    [editor, onDeletePinOverride, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
+    [editor, lockedReferenceImageIds, onDeletePinOverride, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
   );
 
   useKeyboardShortcuts(shortcutActions);

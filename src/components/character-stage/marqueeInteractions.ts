@@ -86,7 +86,8 @@ export function commitMarqueeSelection(
     marquee.startX,
     marquee.startY,
     marquee.currentX,
-    marquee.currentY
+    marquee.currentY,
+    refs.lockedLayerIdsRef?.current
   );
   const nextIds = marquee.additive
     ? Array.from(new Set([...refs.selectedIdsRef.current, ...boxedIds]))

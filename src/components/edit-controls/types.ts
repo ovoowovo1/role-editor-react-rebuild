@@ -3,6 +3,8 @@ import type { ReferenceImageLayer } from '../../types/referenceImage';
 
 export interface EditControlsProps {
   disabled: boolean;
+  selectionLocked?: boolean;
+  referenceImageLocked?: boolean;
   faceAlwaysEnabled?: boolean;
   editValues: TransformValues;
   referenceImage?: ReferenceImageLayer | null;

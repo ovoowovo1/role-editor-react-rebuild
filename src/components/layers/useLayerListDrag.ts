@@ -32,6 +32,7 @@ interface UseLayerListDragOptions {
   draggableTargets: DraggableTarget[];
   groups: DecorationGroup[];
   collapsedGroupIds: ReadonlySet<string>;
+  isRowLocked?(rowId: string): boolean;
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }
 
@@ -44,6 +45,7 @@ export function useLayerListDrag({
   draggableTargets,
   groups,
   collapsedGroupIds,
+  isRowLocked,
   onReorder
 }: UseLayerListDragOptions) {
   const [dragState, setDragState] = useState<LayerDragState | null>(null);
@@ -101,38 +103,49 @@ export function useLayerListDrag({
   });
 
   const dragHandlePropsForRow = useCallback(
-    (rowId: string) => ({
-      'aria-pressed': dragState?.activeRowId === rowId,
-      tabIndex: 0,
-      onClick: (event: ReactMouseEvent<HTMLButtonElement>) => event.stopPropagation(),
-      onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => startPointerDrag(rowId, event),
-      onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-        if (!dragState) {
-          if (event.key === ' ' || event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            startKeyboardDrag(rowId);
-          }
-          return;
-        }
-
-        if (dragState.activeRowId !== rowId) return;
-        if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          moveKeyboardTarget(-1);
-        } else if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          moveKeyboardTarget(1);
-        } else if (event.key === 'Enter') {
-          event.preventDefault();
-          commitKeyboardDrag();
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          cancelKeyboardDrag();
-        }
+    (rowId: string) => {
+      if (isRowLocked?.(rowId)) {
+        return {
+          'aria-pressed': false,
+          disabled: true,
+          tabIndex: -1,
+          onClick: (event: ReactMouseEvent<HTMLButtonElement>) => event.stopPropagation()
+        };
       }
-    }),
-    [cancelKeyboardDrag, commitKeyboardDrag, dragState, moveKeyboardTarget, startKeyboardDrag, startPointerDrag]
+      return {
+        'aria-pressed': dragState?.activeRowId === rowId,
+        disabled: false,
+        tabIndex: 0,
+        onClick: (event: ReactMouseEvent<HTMLButtonElement>) => event.stopPropagation(),
+        onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => startPointerDrag(rowId, event),
+        onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+          if (!dragState) {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              startKeyboardDrag(rowId);
+            }
+            return;
+          }
+
+          if (dragState.activeRowId !== rowId) return;
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            moveKeyboardTarget(-1);
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            moveKeyboardTarget(1);
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            commitKeyboardDrag();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            cancelKeyboardDrag();
+          }
+        }
+      };
+    },
+    [cancelKeyboardDrag, commitKeyboardDrag, dragState, isRowLocked, moveKeyboardTarget, startKeyboardDrag, startPointerDrag]
   );
 
   const insertionIndicatorTop = useMemo(() => {

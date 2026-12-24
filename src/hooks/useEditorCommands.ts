@@ -24,7 +24,10 @@ export function useEditorCommands({
   replaceCollapsedGroupIds,
   addCollapsedGroupIds,
   insertDraftSettings,
-  setSelectedTab
+  setSelectedTab,
+  lockedLayerIds,
+  lockedLayerIdsRef,
+  lockedGroupIdsRef
 }: {
   globalHistory: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
@@ -37,9 +40,12 @@ export function useEditorCommands({
   addCollapsedGroupIds(ids?: readonly string[]): void;
   insertDraftSettings: InsertDraftSettings;
   setSelectedTab: Dispatch<SetStateAction<PartTab>>;
+  lockedLayerIds?: ReadonlySet<string>;
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
+  lockedGroupIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }) {
   const activeRoleTxRef = useRef<ActiveRoleTransaction | null>(null);
-  const selection = useRoleSelection({ role, roleRef, activeRoleTxRef });
+  const selection = useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerIdsRef });
   const {
     selectedLayerIds,
     setSelectedLayerIds,
@@ -113,7 +119,9 @@ export function useEditorCommands({
     commitDirectToggleVisibility,
     applySilentTransformUpdate,
     updateBaseRoleAppearance,
-    withTransformHistory
+    withTransformHistory,
+    lockedLayerIds,
+    lockedLayerIdsRef
   });
 
   const clipboardCommands = useRoleClipboardCommands({
@@ -132,7 +140,8 @@ export function useEditorCommands({
     commitRole,
     commitRolePreservingSelection,
     updateGroupRole,
-    toggleGroupCollapsed
+    toggleGroupCollapsed,
+    lockedGroupIdsRef
   });
 
   const layerCommands = useRoleLayerCommands({
@@ -141,7 +150,9 @@ export function useEditorCommands({
     selectedDecorationIds,
     selectedLayerIds,
     commitRole,
-    commitRolePreservingSelection
+    commitRolePreservingSelection,
+    lockedLayerIdsRef,
+    lockedGroupIdsRef
   });
 
   const mergeCommands = useRoleMergeCommands({

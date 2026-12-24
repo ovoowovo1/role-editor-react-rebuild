@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
+import { HEAD_LAYER_ID } from '../constants/layers';
 import type { RoleDocument } from '../types/role';
 import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
 import { rememberDraggedLayer } from '../lib/editor/ungroupCommandIntent';
@@ -16,6 +17,8 @@ interface UseRoleLayerCommandsOptions {
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
   commitRolePreservingSelection(nextRole: RoleDocument): void;
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
+  lockedGroupIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
 export function useRoleLayerCommands({
@@ -24,12 +27,17 @@ export function useRoleLayerCommands({
   selectedDecorationIds,
   selectedLayerIds,
   commitRole,
-  commitRolePreservingSelection
+  commitRolePreservingSelection,
+  lockedLayerIdsRef,
+  lockedGroupIdsRef
 }: UseRoleLayerCommandsOptions) {
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
       if (activeRowId === overRowId) return;
       const active = parseLayerDragTarget(activeRowId);
+      if (active.kind === 'head' && lockedLayerIdsRef?.current.has(HEAD_LAYER_ID)) return;
+      if (active.kind === 'item' && lockedLayerIdsRef?.current.has(active.id)) return;
+      if (active.kind === 'group' && lockedGroupIdsRef?.current.has(active.id)) return;
       const commitDrag = (next: RoleDocument) => commitRole(
         active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next
       );
@@ -59,17 +67,21 @@ export function useRoleLayerCommands({
       );
       if (baseNextRole) commitDrag(baseNextRole);
     },
-    [collapsedGroupIdsRef, commitRole, roleRef, selectedDecorationIds, selectedLayerIds]
+    [collapsedGroupIdsRef, commitRole, lockedGroupIdsRef, lockedLayerIdsRef, roleRef, selectedDecorationIds, selectedLayerIds]
   );
 
   const moveSelectedToBoundary = useCallback(
     (boundary: 'top' | 'bottom') => {
-      if (!selectedDecorationIds.length) return;
-      const moved = roleWithMovedSelectedToBoundary(roleRef.current, selectedDecorationIds, boundary);
+      const locked = lockedLayerIdsRef?.current;
+      const unlockedIds = locked?.size
+        ? selectedDecorationIds.filter((id) => !locked.has(id))
+        : selectedDecorationIds;
+      if (!unlockedIds.length) return;
+      const moved = roleWithMovedSelectedToBoundary(roleRef.current, unlockedIds, boundary);
       if (moved === roleRef.current) return;
       commitRolePreservingSelection(syncGroups(touch(moved)));
     },
-    [commitRolePreservingSelection, roleRef, selectedDecorationIds]
+    [commitRolePreservingSelection, lockedLayerIdsRef, roleRef, selectedDecorationIds]
   );
 
   return {

@@ -27,6 +27,8 @@ import type {
   StageSceneState
 } from './types';
 
+const EMPTY_LOCKED_IDS: ReadonlySet<string> = new Set();
+
 interface StageRuntimeControllerOptions {
   role: RoleDocument;
   selectedIds: string[];
@@ -46,6 +48,8 @@ interface StageRuntimeControllerOptions {
   pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
   headGlowAlwaysOn: boolean;
   stageDecoClickSelect?: boolean;
+  lockedLayerIds?: ReadonlySet<string>;
+  lockedReferenceImageIds?: ReadonlySet<string>;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
   onCommitDrag(selectionIds: readonly string[], dx: number, dy: number): void;
@@ -78,6 +82,8 @@ export function useStageRuntimeController({
   pinOutlineOutOfBoundsEdgePinIds,
   headGlowAlwaysOn,
   stageDecoClickSelect = true,
+  lockedLayerIds = EMPTY_LOCKED_IDS,
+  lockedReferenceImageIds = EMPTY_LOCKED_IDS,
   referenceImages,
   layerOrder,
   onCommitDrag,
@@ -103,6 +109,8 @@ export function useStageRuntimeController({
   const selectedReferenceImageIdRef = useRef(selectedReferenceImageId);
   const headGlowAlwaysOnRef = useRef(headGlowAlwaysOn);
   const stageDecoClickSelectRef = useRef(stageDecoClickSelect);
+  const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockedLayerIds);
+  const lockedReferenceImageIdsRef = useRef<ReadonlySet<string>>(lockedReferenceImageIds);
   const referenceImagesRef = useRef(referenceImages);
   const layerOrderRef = useRef(layerOrder);
   const callbacksRef = useRef<StageCallbacks>({
@@ -148,6 +156,8 @@ export function useStageRuntimeController({
     selectedReferenceImageIdRef.current = selectedReferenceImageId;
     headGlowAlwaysOnRef.current = headGlowAlwaysOn;
     stageDecoClickSelectRef.current = stageDecoClickSelect;
+    lockedLayerIdsRef.current = lockedLayerIds;
+    lockedReferenceImageIdsRef.current = lockedReferenceImageIds;
     referenceImagesRef.current = referenceImages;
     layerOrderRef.current = layerOrder;
     callbacksRef.current = {
@@ -204,6 +214,8 @@ export function useStageRuntimeController({
     pinOutlineOutOfBoundsEdgePinIds,
     headGlowAlwaysOn,
     stageDecoClickSelect,
+    lockedLayerIds,
+    lockedReferenceImageIds,
     onCollabDragPreview,
     onCollabCursorMove,
     onCommitReferenceImageDrag,
@@ -230,6 +242,13 @@ export function useStageRuntimeController({
     }
   }, [stageDecoClickSelect]);
 
+  useLayoutEffect(() => {
+    const hoveredId = sceneRef.current?.hoverHighlightDecoId;
+    if (hoveredId && lockedLayerIds.has(hoveredId) && clearStageDecorationHover(sceneRef.current, canvasViewRef.current)) {
+      requestStageRender(appRef.current);
+    }
+  }, [lockedLayerIds]);
+
   const stageRuntimeRefs = useMemo<StageRuntimeRefs>(
     () => ({
       roleRef,
@@ -248,7 +267,9 @@ export function useStageRuntimeController({
       referenceImagesRef,
       layerOrderRef,
       headGlowAlwaysOnRef,
-      stageDecoClickSelectRef
+      stageDecoClickSelectRef,
+      lockedLayerIdsRef,
+      lockedReferenceImageIdsRef
     }),
     []
   );
@@ -257,6 +278,7 @@ export function useStageRuntimeController({
     () => ({
       onPointerDown: (id: string, global: { x: number; y: number }, root: import('pixi.js').Container) => {
         if (stageRuntimeRefs.selectedReferenceImageIdRef.current !== id) return;
+        if (stageRuntimeRefs.lockedReferenceImageIdsRef?.current.has(id)) return;
         beginReferenceImageDrag(id, global, root, stageRuntimeRefs);
       }
     }),

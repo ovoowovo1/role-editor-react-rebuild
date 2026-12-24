@@ -52,6 +52,7 @@ interface StageDisplaySyncOptions {
   facingQuarterTurns: number;
   headGlowAlwaysOn: boolean;
   referenceImages: ReferenceImageLayer[];
+  lockedReferenceImageIds?: ReadonlySet<string>;
   layerOrder: string[];
   motion?: import('../../types/collab').PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
@@ -89,6 +90,7 @@ export function useStageDisplaySync({
   facingQuarterTurns,
   headGlowAlwaysOn,
   referenceImages,
+  lockedReferenceImageIds,
   layerOrder,
   motion,
   remotePeers = [],
@@ -112,7 +114,7 @@ export function useStageDisplaySync({
     if (!scene) return;
     const pinActive = pinOutlineMode !== 'off';
     const toolActive = brushFillActive || pinActive;
-    setDecorationInteractionEnabled(scene, !toolActive && !dragRef.current);
+    setDecorationInteractionEnabled(scene, !toolActive && !dragRef.current, lockedReferenceImageIds);
     const canvas = appRef.current?.view as HTMLCanvasElement | undefined;
     if (canvas) {
       canvas.style.cursor = brushFillActive || pinOutlineMode === 'add'
@@ -121,7 +123,7 @@ export function useStageDisplaySync({
           ? 'default'
           : '';
     }
-  }, [appRef, brushFillActive, pinOutlineMode, dragRef, sceneRef, sceneVersion]);
+  }, [appRef, brushFillActive, pinOutlineMode, dragRef, lockedReferenceImageIds, sceneRef, sceneVersion]);
 
   const hasDecorations = role.decorations.length > 0;
   useEffect(() => {
@@ -182,7 +184,7 @@ export function useStageDisplaySync({
         currentRole,
         activeDecorationDragIds(activeDrag)
       );
-      syncReferenceImages(currentScene, referenceImages, referenceImageOptions);
+      syncReferenceImages(currentScene, referenceImages, referenceImageOptions, lockedReferenceImageIds);
 
       // Selection/order effects may have run before a deferred display update.
       // Repair them from current refs without turning ordinary selection changes
@@ -236,6 +238,7 @@ export function useStageDisplaySync({
     dragRef,
     role.decorations,
     referenceImages,
+    lockedReferenceImageIds,
     layerOrder,
     referenceImageOptions,
     role.headLayer,

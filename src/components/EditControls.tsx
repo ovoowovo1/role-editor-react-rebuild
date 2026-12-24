@@ -9,6 +9,8 @@ const NOOP = () => undefined;
 
 export const EditControls = memo(function EditControls({
   disabled,
+  selectionLocked = false,
+  referenceImageLocked = false,
   faceAlwaysEnabled = false,
   editValues,
   referenceImage = null,
@@ -50,7 +52,8 @@ export const EditControls = memo(function EditControls({
   onReferenceImageTransformChange
 }: EditControlsProps) {
   const imageSelected = Boolean(referenceImage);
-  const roleDisabled = disabled || imageSelected;
+  const roleDisabled = disabled || imageSelected || selectionLocked;
+  const transformDisabled = disabled || selectionLocked;
   const faceDisabled = faceAlwaysEnabled ? false : roleDisabled;
 
   return (
@@ -89,13 +92,14 @@ export const EditControls = memo(function EditControls({
         <ReferenceImageControls
           image={referenceImage}
           positionRange={positionRange}
+          disabled={referenceImageLocked}
           onBegin={onReferenceImageBeginTransform ?? NOOP}
           onCommit={onReferenceImageCommitTransform ?? NOOP}
           onChange={onReferenceImageTransformChange ?? NOOP}
         />
       ) : (
         <TransformRangePanel
-          disabled={disabled}
+          disabled={transformDisabled}
           editValues={editValues}
           positionRange={positionRange}
           selectionScaleMin={selectionScaleMin}

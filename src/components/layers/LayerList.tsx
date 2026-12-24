@@ -11,7 +11,7 @@ import {
   type UIEvent as ReactUIEvent
 } from 'react';
 import { t } from '../../i18n';
-import { HEAD_LAYER_ID } from '../../constants/layers';
+import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
@@ -52,6 +52,28 @@ interface LayerListProps {
   layerOrder?: readonly string[];
   remotePeersByLayerId?: ReadonlyMap<string, readonly RemotePeerPresence[]>;
   canGroupSelected: boolean;
+  isSoloActive?: boolean;
+  soloCount?: number;
+  activeSoloLayerIds?: ReadonlySet<string>;
+  activeSoloGroupIds?: ReadonlySet<string>;
+  effectiveSoloLayerIds?: ReadonlySet<string>;
+  effectiveSoloGroupIds?: ReadonlySet<string>;
+  hasAnyLocked?: boolean;
+  lockedCount?: number;
+  activeLockedLayerIds?: ReadonlySet<string>;
+  activeLockedGroupIds?: ReadonlySet<string>;
+  effectiveLockedLayerIds?: ReadonlySet<string>;
+  effectiveLockedGroupIds?: ReadonlySet<string>;
+  inheritedLockedLayerIds?: ReadonlySet<string>;
+  inheritedLockedGroupIds?: ReadonlySet<string>;
+  lockedReferenceImageIds?: ReadonlySet<string>;
+  onToggleSoloLayer?(id: string): void;
+  onToggleSoloGroup?(groupId: string): void;
+  onClearAllSolo?(): void;
+  onToggleLockLayer?(id: string): void;
+  onToggleLockGroup?(groupId: string): void;
+  onToggleLockReferenceImage?(id: string): void;
+  onUnlockAllLayers?(): void;
   onSelect(id: string, additive: boolean): void;
   onSelectMany?(ids: string[]): void;
   onSelectGroup(groupId: string, additive: boolean): void;
@@ -72,6 +94,7 @@ interface LayerListProps {
 const EMPTY_REFERENCE_IMAGES: ReferenceImageLayer[] = [];
 const EMPTY_LAYER_ORDER: readonly string[] = [];
 const EMPTY_COLLAPSED_GROUP_IDS: ReadonlySet<string> = new Set();
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const LAYER_SPACER: VirtualLayerRow = {
   key: 'layer-spacer',
   rowId: 'layer-spacer',
@@ -96,6 +119,26 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   layerOrder = EMPTY_LAYER_ORDER,
   remotePeersByLayerId,
   canGroupSelected,
+  isSoloActive = false,
+  soloCount = 0,
+  activeSoloLayerIds = EMPTY_ID_SET,
+  activeSoloGroupIds = EMPTY_ID_SET,
+  effectiveSoloLayerIds = EMPTY_ID_SET,
+  effectiveSoloGroupIds = EMPTY_ID_SET,
+  hasAnyLocked = false,
+  lockedCount = 0,
+  effectiveLockedLayerIds = EMPTY_ID_SET,
+  effectiveLockedGroupIds = EMPTY_ID_SET,
+  inheritedLockedLayerIds = EMPTY_ID_SET,
+  inheritedLockedGroupIds = EMPTY_ID_SET,
+  lockedReferenceImageIds = EMPTY_ID_SET,
+  onToggleSoloLayer,
+  onToggleSoloGroup,
+  onClearAllSolo,
+  onToggleLockLayer,
+  onToggleLockGroup,
+  onToggleLockReferenceImage,
+  onUnlockAllLayers,
   onSelect,
   onSelectMany,
   onSelectGroup,
@@ -172,6 +215,20 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     updateWindow(scrollTop, clientHeight);
   }, [updateWindow]);
 
+  const isRowLocked = useCallback((rowId: string): boolean => {
+    if (rowId === HEAD_ROW_ID) return effectiveLockedLayerIds.has(HEAD_LAYER_ID);
+    if (rowId.startsWith(GROUP_ROW_PREFIX)) {
+      return effectiveLockedGroupIds.has(rowId.slice(GROUP_ROW_PREFIX.length));
+    }
+    if (rowId.startsWith(ITEM_ROW_PREFIX)) {
+      return effectiveLockedLayerIds.has(rowId.slice(ITEM_ROW_PREFIX.length));
+    }
+    if (rowId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX)) {
+      return lockedReferenceImageIds.has(rowId.slice(REFERENCE_IMAGE_LAYER_PREFIX.length));
+    }
+    return false;
+  }, [effectiveLockedGroupIds, effectiveLockedLayerIds, lockedReferenceImageIds]);
+
   const {
     dragState,
     insertionIndicatorTop,
@@ -186,6 +243,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     draggableTargets,
     groups,
     collapsedGroupIds,
+    isRowLocked,
     onReorder
   });
   const visibleStructureItems = useMemo(
@@ -326,6 +384,34 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
         </button>
         <small>{groups.length ? t('layers.hintGroups', { count: groups.length, plural: groups.length === 1 ? '' : 's' }) : t('layers.hintNoGroups')}</small>
       </div>
+      {isSoloActive || hasAnyLocked ? (
+        <div className="layer-view-banner" role="status" aria-live="polite">
+          {isSoloActive ? (
+            <div className="layer-view-banner-item solo">
+              <span>{t('layers.soloActiveCount', { count: soloCount })}</span>
+              <button
+                type="button"
+                data-testid="clear-all-solo-button"
+                onClick={onClearAllSolo}
+              >
+                {t('layers.clearAllSolo')}
+              </button>
+            </div>
+          ) : null}
+          {hasAnyLocked ? (
+            <div className="layer-view-banner-item lock">
+              <span>{t('layers.lockedCount', { count: lockedCount })}</span>
+              <button
+                type="button"
+                data-testid="unlock-all-layers-button"
+                onClick={onUnlockAllLayers}
+              >
+                {t('layers.unlockAll')}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Blank-space deselection on the scroll surface; child controls remain interactive. */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: The global Escape shortcut already provides keyboard deselection. */}
@@ -357,20 +443,29 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                 <ReferenceImageRow
                   row={row}
                   isDragging={dragState?.activeRowId === row.rowId}
+                  isLocked={lockedReferenceImageIds.has(row.referenceImage.id)}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
                   onSelect={onSelectReferenceImage}
                   onToggleVisibility={onToggleReferenceImageVisibility}
+                  onToggleLock={onToggleLockReferenceImage}
                   onDelete={onDeleteReferenceImage}
                 />
-              ) : row.type === 'group' ? (
+              ) : row.type === 'group' && row.group ? (
                 <GroupHeaderRow
                   row={row}
                   isDragging={dragState?.activeRowId === row.rowId}
-                  isJoinTarget={joinTargetGroupId === row.group?.id}
+                  isJoinTarget={joinTargetGroupId === row.group.id}
+                  isSoloed={activeSoloGroupIds.has(row.group.id)}
+                  isEffectiveSolo={effectiveSoloGroupIds.has(row.group.id)}
+                  isSoloDimmed={isSoloActive && !effectiveSoloGroupIds.has(row.group.id)}
+                  isLocked={effectiveLockedGroupIds.has(row.group.id)}
+                  isInheritedLock={inheritedLockedGroupIds.has(row.group.id)}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
                   onSelectGroup={onSelectGroup}
                   onToggleGroupCollapsed={onToggleGroupCollapsed}
                   onToggleGroupVisibility={onToggleGroupVisibility}
+                  onToggleGroupSolo={onToggleSoloGroup}
+                  onToggleGroupLock={onToggleLockGroup}
                   onRenameGroup={onRenameGroup}
                   onUngroup={onUngroup}
                 />
@@ -380,19 +475,33 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   headLayer={headLayer}
                   headOptionId={headOptionId}
                   isDragging={dragState?.activeRowId === row.rowId}
+                  isSoloed={activeSoloLayerIds.has(HEAD_LAYER_ID)}
+                  isEffectiveSolo={effectiveSoloLayerIds.has(HEAD_LAYER_ID)}
+                  isSoloDimmed={isSoloActive && !effectiveSoloLayerIds.has(HEAD_LAYER_ID)}
+                  isLocked={effectiveLockedLayerIds.has(HEAD_LAYER_ID)}
+                  isInheritedLock={inheritedLockedLayerIds.has(HEAD_LAYER_ID)}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
                   remotePeers={remotePeersByLayerId?.get(HEAD_LAYER_ID)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}
+                  onToggleSolo={onToggleSoloLayer}
+                  onToggleLock={onToggleLockLayer}
                 />
               ) : row.type === 'item' && row.deco ? (
                 <LayerItemRow
                   row={row}
                   isDragging={dragState?.activeRowId === row.rowId}
+                  isSoloed={activeSoloLayerIds.has(row.deco.id)}
+                  isEffectiveSolo={effectiveSoloLayerIds.has(row.deco.id)}
+                  isSoloDimmed={isSoloActive && !effectiveSoloLayerIds.has(row.deco.id)}
+                  isLocked={effectiveLockedLayerIds.has(row.deco.id)}
+                  isInheritedLock={inheritedLockedLayerIds.has(row.deco.id)}
                   dragHandleProps={dragHandlePropsForRow(row.rowId)}
                   remotePeers={remotePeersByLayerId?.get(row.deco.id)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}
+                  onToggleSolo={onToggleSoloLayer}
+                  onToggleLock={onToggleLockLayer}
                   onDelete={onDelete}
                 />
               ) : null}

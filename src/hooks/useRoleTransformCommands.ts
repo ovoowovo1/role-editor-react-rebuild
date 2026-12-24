@@ -19,7 +19,9 @@ export function useRoleTransformCommands({
   selectedIdsRef,
   commitDirectDecorationPatch,
   applySilentTransformUpdate,
-  withTransformHistory
+  withTransformHistory,
+  lockedLayerIds,
+  lockedLayerIdsRef
 }: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
@@ -36,11 +38,31 @@ export function useRoleTransformCommands({
   ): void;
   applySilentTransformUpdate: SilentRoleUpdater;
   withTransformHistory(action: () => void, restoreIds?: string[]): void;
+  lockedLayerIds?: ReadonlySet<string>;
+  lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }) {
   const updateTransformRoleSilent = useCallback(
     (updater: (current: RoleDocument) => RoleDocument) => applySilentTransformUpdate(updater),
     [applySilentTransformUpdate]
   );
+
+  const editableSelectedDecorationIds = useMemo(
+    () => (lockedLayerIds?.size
+      ? selectedDecorationIds.filter((id) => !lockedLayerIds.has(id))
+      : selectedDecorationIds),
+    [lockedLayerIds, selectedDecorationIds]
+  );
+  const editableBaseSelectedDecorations = useMemo(
+    () => (lockedLayerIds?.size
+      ? baseSelectedDecorations.filter((deco) => !lockedLayerIds.has(deco.id))
+      : baseSelectedDecorations),
+    [baseSelectedDecorations, lockedLayerIds]
+  );
+  const hasUnlockedSelection = useCallback(() => {
+    const locked = lockedLayerIdsRef?.current;
+    const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
+    return ids.some((id) => id !== HEAD_LAYER_ID && !locked?.has(id));
+  }, [lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
 
   const {
     editValues: editValuesRaw,
@@ -59,8 +81,8 @@ export function useRoleTransformCommands({
     role,
     roleRef,
     activeRoleTxRef,
-    selectedDecorationIds,
-    selectedDecorations: baseSelectedDecorations,
+    selectedDecorationIds: editableSelectedDecorationIds,
+    selectedDecorations: editableBaseSelectedDecorations,
     updateRole: updateTransformRoleSilent
   });
 
@@ -75,50 +97,70 @@ export function useRoleTransformCommands({
 
   const updateDecoration = useCallback(
     (id: string, patch: Partial<DecorationLayer>, commit?: boolean) => {
+      if (lockedLayerIdsRef?.current.has(id)) return;
       const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
       const selectedIds = selectionIdsForCommand(selectionBefore, selectedIdsRef.current);
       commitDirectDecorationPatch(id, patch, selectedIds, Boolean(commit));
     },
-    [commitDirectDecorationPatch, selectedIdsRef, stableSelectedIds]
+    [commitDirectDecorationPatch, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]
   );
 
   const updateSelectedTransform = useCallback(
     (patch: Partial<TransformValues>, commit?: boolean) => {
+      if (!hasUnlockedSelection()) return;
       const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
       if (commit) withTransformHistory(() => updateSelectedTransformRaw(patch, false), selectionBefore);
       else updateSelectedTransformRaw(patch, commit);
     },
-    [selectedIdsRef, stableSelectedIds, updateSelectedTransformRaw, withTransformHistory]
+    [hasUnlockedSelection, selectedIdsRef, stableSelectedIds, updateSelectedTransformRaw, withTransformHistory]
   );
 
   const nudgeSelected = useCallback(
-    (dx: number, dy: number) => withTransformHistory(() => nudgeSelectedRaw(dx, dy, false)),
-    [nudgeSelectedRaw, withTransformHistory]
+    (dx: number, dy: number) => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => nudgeSelectedRaw(dx, dy, false));
+    },
+    [hasUnlockedSelection, nudgeSelectedRaw, withTransformHistory]
   );
 
   const rotateSelectedBy = useCallback(
-    (degrees: number) => withTransformHistory(() => rotateSelectedByRaw(degrees, false)),
-    [rotateSelectedByRaw, withTransformHistory]
+    (degrees: number) => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => rotateSelectedByRaw(degrees, false));
+    },
+    [hasUnlockedSelection, rotateSelectedByRaw, withTransformHistory]
   );
 
   const scaleSelectedBy = useCallback(
-    (amount: number) => withTransformHistory(() => scaleSelectedByRaw(amount, false)),
-    [scaleSelectedByRaw, withTransformHistory]
+    (amount: number) => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => scaleSelectedByRaw(amount, false));
+    },
+    [hasUnlockedSelection, scaleSelectedByRaw, withTransformHistory]
   );
 
   const ratioSelectedBy = useCallback(
-    (amount: number) => withTransformHistory(() => ratioSelectedByRaw(amount, false)),
-    [ratioSelectedByRaw, withTransformHistory]
+    (amount: number) => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => ratioSelectedByRaw(amount, false));
+    },
+    [hasUnlockedSelection, ratioSelectedByRaw, withTransformHistory]
   );
 
   const flipSelected = useCallback(
-    () => withTransformHistory(() => flipSelectedRaw(false)),
-    [flipSelectedRaw, withTransformHistory]
+    () => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => flipSelectedRaw(false));
+    },
+    [flipSelectedRaw, hasUnlockedSelection, withTransformHistory]
   );
 
   const flipSelectedVertical = useCallback(
-    () => withTransformHistory(() => flipSelectedVerticalRaw(false)),
-    [flipSelectedVerticalRaw, withTransformHistory]
+    () => {
+      if (!hasUnlockedSelection()) return;
+      withTransformHistory(() => flipSelectedVerticalRaw(false));
+    },
+    [flipSelectedVerticalRaw, hasUnlockedSelection, withTransformHistory]
   );
 
   return {

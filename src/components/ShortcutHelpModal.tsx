@@ -27,6 +27,7 @@ export function getShortcutItems(): ShortcutItem[] {
     { keys: ['Shift', 'Z'], description: t('shortcuts.ratioUp') },
     { keys: ['Shift', 'X'], description: t('shortcuts.ratioDown') },
     { keys: ['F'], description: t('shortcuts.scrollToSelected') },
+    { keys: ['Alt', '◉'], description: t('shortcuts.soloLayer') },
     { keys: ['Delete / Backspace'], description: t('shortcuts.deleteSelected') }
   ];
 }

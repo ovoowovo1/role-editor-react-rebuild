@@ -393,3 +393,25 @@ it('moves only dirty hit shapes and drops stale point and marquee cells', () => 
   expect(hitTestDecorationsInRect(index,80,-140,120,-100)).toEqual(['a','b']);
   expect(index.rows.has(0)).toBe(false);
 });
+
+it('passes clicks through excluded (locked) decorations and skips them in marquee selection', () => {
+  const upper = makeDeco({ id: 'upper-locked', x: 0, y: 0 });
+  const lower = makeDeco({ id: 'lower-open', x: 0, y: 0 });
+  const displays = new Map<string, DecoDisplayRecord>([
+    ['upper-locked', makeRecord(new Rectangle(-10, -10, 20, 20))],
+    ['lower-open', makeRecord(new Rectangle(-10, -10, 20, 20))]
+  ]);
+  const index = buildDecorationHitIndex([upper, lower], displays, ['lower-open', 'upper-locked']);
+  const locked = new Set(['upper-locked']);
+
+  expect(hitTestDecorationAt(index, 0, 0)).toBe('upper-locked');
+  expect(hitTestDecorationAt(index, 0, 0, { excludedIds: locked })).toBe('lower-open');
+  expect(
+    hitTestDecorationAt(index, 0, 0, {
+      selectedIds: ['upper-locked'],
+      selectedBoundsPadding: 4,
+      excludedIds: locked
+    })
+  ).toBe('lower-open');
+  expect(hitTestDecorationsInRect(index, -15, -15, 15, 15, locked)).toEqual(['lower-open']);
+});

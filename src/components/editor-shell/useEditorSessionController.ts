@@ -24,6 +24,7 @@ interface UseEditorSessionControllerOptions {
   shell: ShellDraftHistoryTarget;
   history: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
+  onResetLayerView?(): void;
   setStatus(message: string): void;
 }
 
@@ -32,6 +33,7 @@ export function useEditorSessionController({
   shell,
   history,
   collabBridge,
+  onResetLayerView,
   setStatus
 }: UseEditorSessionControllerOptions) {
   const reference = useReferenceImageLayers({
@@ -125,9 +127,10 @@ export function useEditorSessionController({
       collapsedGroupIds?: Parameters<EditorApi['importRole']>[1]
     ) => {
       reference.clear();
+      onResetLayerView?.();
       editor.importRole(nextRole, collapsedGroupIds);
     },
-    [editor.importRole, reference.clear]
+    [editor.importRole, onResetLayerView, reference.clear]
   );
 
   const addReferenceImage = useCallback(async (file: File) => {
