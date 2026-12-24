@@ -1,4 +1,0 @@
-{"n":100,"stats":[{"version":"base","sendP50P95":[0.0842,0.1801],"projectP50P95":[0.092,0.1992],"bytes":21860},{"version":"fixed","sendP50P95":[0.0163,0.0413],"projectP50P95":[0.001,0.0015],"bytes":20660}]}
-{"n":1000,"stats":[{"version":"base","sendP50P95":[0.6183,0.9801],"projectP50P95":[0.6031,1.1322],"bytes":21860},{"version":"fixed","sendP50P95":[0.0191,0.0452],"projectP50P95":[0.001,0.0027],"bytes":21860}]}
-{"n":5000,"stats":[{"version":"base","sendP50P95":[5.3787,9.2727],"projectP50P95":[10.1682,15.9509],"bytes":23060},{"version":"fixed","sendP50P95":[0.017,0.0426],"projectP50P95":[0.0009,0.0022],"bytes":23060}]}
-{"n":10000,"stats":[{"version":"base","sendP50P95":[11.9653,20.1121],"projectP50P95":[16.2304,25.6714],"bytes":23060},{"version":"fixed","sendP50P95":[0.0162,0.0546],"projectP50P95":[0.0011,0.0026],"bytes":23060}]}

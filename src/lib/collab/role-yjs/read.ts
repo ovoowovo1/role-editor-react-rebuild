@@ -1,3 +1,4 @@
+import { GROUP_LINEAGE, DEFERRED_UNGROUP, UNGROUP_INTENTS, hasActiveDeferredReveal, liveUngroupIntents, suppressDeferredMember } from '../ungroupIntent';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import { createDefaultRole } from '../../../mock/options';
@@ -11,8 +12,12 @@ import type {
 } from '../../../types/role';
 import { normalizeGroupsForRole } from '../../editor/groupTree';
 import { compareOrderKeys } from '../fractionalIndex';
+import { placementOverlay } from '../rolePlacementOverlay';
+import { hasCompactPlacementMode, hasPlacementMode, placements } from '../rolePlacementSlots';
 import {
   BODY_PARTS,
+  type RoleRoots,
+  type SnapshotSource,
   UNKNOWN_UPDATED_AT,
   asBoolean,
   asNumber,
@@ -36,7 +41,7 @@ export function readHeadLayer(headMap: Y.Map<unknown> | undefined, fallback: Hea
   };
 }
 
-export function readDecoration(id: string, map: Y.Map<unknown>): DecorationLayer {
+export function readDecoration(id: string, map: Y.Map<unknown>, activeGenerations?: () => ReadonlySet<string>): DecorationLayer {
   return {
     id,
     code: asString(map.get('code'), ''),
@@ -47,15 +52,28 @@ export function readDecoration(id: string, map: Y.Map<unknown>): DecorationLayer
     scaleX: asNumber(map.get('scaleX'), 1),
     scaleY: asNumber(map.get('scaleY'), 1),
     rotation: asNumber(map.get('rotation'), 0),
-    visible: asBoolean(map.get('visible'), true),
+    visible: asBoolean(map.get('visible'), true) || hasActiveDeferredReveal(map, activeGenerations),
     opacity: asNumber(map.get('opacity'), 1)
   };
 }
 
-export function readGroup(id: string, map: Y.Map<unknown>): DecorationGroup {
-  const rawMembers = map.get('members');
+// Only shared within one synchronous projection read; never cache history
+// across transactions, where an Undo/Redo can delete or restore an intent.
+export function createDecorationReader(doc: Y.Doc) {
+  const intentRoot = doc.share.get(UNGROUP_INTENTS);
+  if (!intentRoot || (intentRoot instanceof Y.Array && intentRoot.length < 16)) return readDecoration;
+  let generations: Set<string> | undefined;
+  const activeGenerations = () => {
+    generations ??= new Set([...liveUngroupIntents(doc)].map(intent => intent.generation));
+    return generations;
+  };
+  return (id: string, map: Y.Map<unknown>) => readDecoration(id, map, activeGenerations);
+}
+
+function readGroup(id: string, map: Y.Map<unknown>, overlay?: Map<string, string>): DecorationGroup {
+  const rawMembers = overlay ?? map.get('members');
   const memberEntries: Array<{ key: string; orderKey: string; member: DecorationGroupMember }> = [];
-  if (rawMembers instanceof Y.Map) {
+  if (rawMembers instanceof Map || rawMembers instanceof Y.Map) {
     rawMembers.forEach((value, key) => {
       const parsed = parseMemberKey(key);
       if (!parsed) return;
@@ -78,7 +96,61 @@ export function readGroup(id: string, map: Y.Map<unknown>): DecorationGroup {
 // Concurrent moves can leave multiple membership keys for a single child.
 // Resolve them independently of display order, packet order and Y.Map iteration.
 // Keep reads pure so loading a snapshot cannot generate a new sync update.
-export function conflictingMemberships(groups: Y.Map<Y.Map<unknown>>, layers: Y.Map<Y.Map<unknown>>) {
+export function conflictingMemberships(
+  doc: Y.Doc,
+  groups: Y.Map<Y.Map<unknown>>,
+  layers: Y.Map<Y.Map<unknown>>,
+  head: Y.Map<unknown> | undefined,
+  overlay?: Map<string, Map<string, string>>
+) {
+  const enabled = !overlay && hasPlacementMode(doc);
+  const preferred = new Map<string, Set<string> | undefined>();
+  const viable = new Map<string, boolean>();
+  function viableParent(parent: string, target: string): boolean {
+    const group = groups.get(parent);
+    const members = group instanceof Y.Map && group.get('members');
+    if (!(members instanceof Y.Map) || !members.has(target)) return false;
+    const cached = viable.get(parent);
+    if (cached !== undefined) return cached;
+    let count = 0;
+    for (const key of members.keys()) {
+      const child = parseMemberKey(key);
+      if (!child) continue;
+      if (child.type === 'group' ? groups.has(child.id) && child.id !== parent
+        : (child.id === HEAD_LAYER_ID || layers.has(child.id)) && ++count >= 2) {
+        viable.set(parent, true);
+        return true;
+      }
+    }
+    viable.set(parent, false);
+    return false;
+  }
+
+  function accepts(parent: string, key: string): boolean {
+    if (!enabled) return true;
+    if (!preferred.has(key)) {
+      const member = parseMemberKey(key);
+      const entity = member?.type === 'group' ? groups.get(member.id)
+        : member?.id === HEAD_LAYER_ID ? head : member && layers.get(member.id);
+      let winners: Set<string> | undefined;
+      let sequence = 0;
+      if (entity instanceof Y.Map) {
+        for (const claim of placements(entity)) {
+          if (claim.sequence < sequence || (claim.parent !== null && !viableParent(claim.parent, key))) continue;
+          if (!winners || claim.sequence > sequence) {
+            winners = new Set();
+            sequence = claim.sequence;
+          }
+          // True concurrent explicit assignments have the same sequence.
+          // Keep the existing deterministic, cycle-aware resolver for them.
+          if (claim.parent !== null) winners.add(claim.parent);
+        }
+      }
+      preferred.set(key, winners);
+    }
+    return preferred.get(key)?.has(parent) ?? true;
+  }
+
   const owners = new Set<string>();
   const conflicts = new Map<string, Set<string>>();
   const valid = new Map<string, boolean>();
@@ -89,48 +161,61 @@ export function conflictingMemberships(groups: Y.Map<Y.Map<unknown>>, layers: Y.
 
   // Resolve children first. A valid nested group already has two descendants.
   // A singleton left by concurrent deletes must not reserve its last layer.
-  function visit(id: string): boolean {
-    if (valid.has(id)) return valid.get(id)!;
+  type VisitFrame = { id: string; keys: string[]; next: number };
+  const stack: VisitFrame[] = [];
+  const push = (id: string) => {
+    if (valid.has(id)) return;
     valid.set(id, false);
     const entry = groups.get(id);
-    const members = entry instanceof Y.Map && entry.get('members');
-    if (!(members instanceof Y.Map)) return false;
-    const keys = [...members.keys()].sort(compareOrderKeys);
-    // Visit all subtrees before claiming direct members. This prevents
-    // an ancestor and its descendant from both taking the same child.
-    for (const key of keys) {
-      if (key.startsWith('g:')) visit(key.slice(2));
-    }
-    const accepted: string[] = [];
-    let nested = false;
-    for (const key of keys) {
-      const member = parseMemberKey(key);
-      if (!member) continue;
-      if (member.type === 'group') {
-        if (!valid.get(member.id)) {
-          reject(id, key);
+    const members = overlay?.get(id) ?? (entry instanceof Y.Map && entry.get('members'));
+    if (!(members instanceof Map || members instanceof Y.Map)) return;
+    stack.push({ id, keys: [...members.keys()].sort(compareOrderKeys), next: 0 });
+  };
+  for (const root of [...groups.keys()].sort(compareOrderKeys)) {
+    push(root);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      // Resolve every child first; marking an active frame false retains the
+      // previous deterministic cycle behavior without recursive calls.
+      if (frame.next < frame.keys.length) {
+        const key = frame.keys[frame.next++];
+        if (key.startsWith('g:') && accepts(frame.id, key)) push(key.slice(2));
+        continue;
+      }
+      const accepted: string[] = [];
+      let nested = false;
+      for (const key of frame.keys) {
+        const member = parseMemberKey(key);
+        if (!member) continue;
+        if (!accepts(frame.id, key)) {
+          reject(frame.id, key);
           continue;
         }
-      } else if (member.id !== HEAD_LAYER_ID && !layers.has(member.id)) {
-        reject(id, key);
-        continue;
+        if (member.type === 'group') {
+          if (!valid.get(member.id)) {
+            reject(frame.id, key);
+            continue;
+          }
+        } else if (member.id !== HEAD_LAYER_ID && !layers.has(member.id)) {
+          reject(frame.id, key);
+          continue;
+        }
+        if (owners.has(key)) {
+          reject(frame.id, key);
+          continue;
+        }
+        nested ||= member.type === 'group';
+        accepted.push(key);
       }
-      if (owners.has(key)) {
-        reject(id, key);
-        continue;
+      if (!nested && accepted.length < 2) {
+        for (const key of accepted) reject(frame.id, key);
+      } else {
+        for (const key of accepted) owners.add(key);
+        valid.set(frame.id, true);
       }
-      nested ||= member.type === 'group';
-      accepted.push(key);
+      stack.pop();
     }
-    if (!nested && accepted.length < 2) {
-      for (const key of accepted) reject(id, key);
-      return false;
-    }
-    for (const key of accepted) owners.add(key);
-    valid.set(id, true);
-    return true;
   }
-  for (const id of [...groups.keys()].sort(compareOrderKeys)) visit(id);
   return conflicts;
 }
 
@@ -183,12 +268,20 @@ export function layerOrderKey(
     : 'V';
 }
 
-export function yDocToRoleDocument(
-  doc: Y.Doc,
-  decoCache?: WeakMap<object, DecorationLayer>
-): RoleDocument {
-  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
-  const headMap = meta.get('headLayer') as Y.Map<unknown> | undefined;
+export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
+  return projectRoleDocument(doc);
+}
+
+export function readUpdatedAt(meta: Y.Map<unknown>, overlayTime = ''): string {
+  const metadataTime = asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT);
+  return overlayTime > metadataTime ? overlayTime : metadataTime;
+}
+
+type LayerProjection = Pick<RoleDocument, 'layerOrder' | 'decorations'>;
+
+export function readOrderedLayers(
+  decoMap: RoleRoots['decorations'], headMap: Y.Map<unknown> | undefined, readLayer: typeof readDecoration
+): LayerProjection {
   const headOrderKey = headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
     ? (headMap.get('orderKey') as string)
     : 'V';
@@ -200,21 +293,14 @@ export function yDocToRoleDocument(
   decoMap.forEach((entry, id) => {
     if (!(entry instanceof Y.Map) || id === HEAD_LAYER_ID) return;
     const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
-    let deco = decoCache?.get(entry);
-    if (!deco) {
-      deco = readDecoration(id, entry);
-      decoCache?.set(entry, deco);
-    }
     sortableLayers.push({
       id,
       orderKey,
-      deco
+      deco: readLayer(id, entry)
     });
   });
 
-  sortableLayers.sort((a, b) =>
-    a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-  );
+  sortableLayers.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
 
   const layerOrder: string[] = [];
   const decorations: DecorationLayer[] = [];
@@ -223,41 +309,163 @@ export function yDocToRoleDocument(
     layerOrder.push(entry.id);
     if (entry.deco) decorations.push(entry.deco);
   }
+  return { layerOrder, decorations };
+}
 
-  let groups: DecorationGroup[] = [];
-  if (groupMap.size) {
-    const sortableGroups: Array<{ id: string; orderKey: string; group: DecorationGroup }> = [];
-    groupMap.forEach((entry, id) => {
-      if (!(entry instanceof Y.Map)) return;
-      const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
-      sortableGroups.push({
-        id,
-        orderKey,
-        group: readGroup(id, entry)
-      });
-    });
-    sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
-    const conflicts = conflictingMemberships(groupMap, decoMap);
-    if (conflicts.size) {
-      for (const { group } of sortableGroups) {
-        const keys = conflicts.get(group.id);
-        if (keys) group.members = group.members.filter(member => !keys.has(memberKey(member)));
+// The full resolver is only needed if a projected forest
+// could actually change: missing or multiply owned members, cycles, or
+// groups with fewer than two descendant layers.
+function groupsAlreadyCanonical(
+  groups: DecorationGroup[], layers: LayerProjection, source?: Pick<RoleRoots['decorations'], 'get'>
+): boolean {
+  if (groups.length === 0) return true;
+  // In sparse forests, looking up just the claimed members avoids building
+  // a Set from every unrelated layer. Dense forests retain the original path.
+  let sparse = false;
+  if (source) {
+    let count = 0;
+    for (const group of groups) {
+      count += group.members.length;
+      if (count * 4 >= layers.layerOrder.length) break;
+    }
+    sparse = count * 4 < layers.layerOrder.length;
+  }
+  let unclaimedLayers: { delete(id: string): boolean };
+  if (sparse && source) {
+    const claimed = new Set<string>();
+    unclaimedLayers = {
+      delete(id) {
+        if (claimed.has(id) || (id !== HEAD_LAYER_ID && !(source.get(id) instanceof Y.Map))) return false;
+        claimed.add(id);
+        return true;
+      }
+    };
+  } else unclaimedLayers = new Set(layers.layerOrder);
+  const byId = new Map(groups.map(group => [group.id, group]));
+  const unclaimedGroups = new Set(byId.keys());
+  const counts = new Map<string, number>();
+  type CountFrame = { group: DecorationGroup; next: number; total: number };
+  const stack: CountFrame[] = [];
+  const push = (group: DecorationGroup) => {
+    counts.set(group.id, 0);
+    stack.push({ group, next: 0, total: 0 });
+  };
+  for (const group of groups) {
+    const cached = counts.get(group.id);
+    if (cached !== undefined) {
+      if (cached < 2) return false;
+      continue;
+    }
+    push(group);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame.next >= frame.group.members.length) {
+        if (frame.total < 2) return false;
+        counts.set(frame.group.id, frame.total);
+        stack.pop();
+        if (stack.length) stack[stack.length - 1].total += frame.total;
+        continue;
+      }
+      const { type, id } = frame.group.members[frame.next++];
+      if (!id) return false;
+      if (type === 'layer') {
+        if (!unclaimedLayers.delete(id)) return false;
+        frame.total++;
+      } else {
+        const child = byId.get(id);
+        if (!child || !unclaimedGroups.delete(id)) return false;
+        const childCount = counts.get(child.id);
+        if (childCount === undefined) push(child);
+        else {
+          if (childCount < 2) return false;
+          frame.total += childCount;
+        }
       }
     }
-    groups = sortableGroups.map((entry) => entry.group);
+  }
+  return true;
+}
+
+export function projectRoleDocument(
+  doc: Y.Doc,
+  readLayer = createDecorationReader(doc),
+  recordOverlayTime?: (time: string | undefined) => void,
+  previous?: { layers: LayerProjection; sources?: SnapshotSource['layers'] }
+): RoleDocument {
+  const { meta, decorations: decoMap, groups: groupMap } = getRoleYRoots(doc);
+  const headMap = meta.get('headLayer') as Y.Map<unknown> | undefined;
+  const layers = previous?.layers ?? readOrderedLayers(decoMap, headMap, readLayer);
+  const overlay = hasCompactPlacementMode(doc) ? placementOverlay(groupMap, decoMap, headMap) : undefined;
+  recordOverlayTime?.(overlay?.timestamp);
+  const sortableGroups: Array<{ id: string; orderKey: string; group: DecorationGroup }> = [];
+  let intents: Set<string> | undefined;
+  const dissolved = new Set<string>();
+  groupMap.forEach((entry, id) => {
+    if (!(entry instanceof Y.Map)) return;
+    const original = entry.get(GROUP_LINEAGE);
+    if (typeof original === 'string') {
+      intents ??= new Set([...liveUngroupIntents(doc)].map(intent => intent.generation));
+      if (intents.has(original)) {
+        dissolved.add(id);
+        return;
+      }
+    }
+    const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
+    const group = readGroup(id, entry, overlay?.memberships.get(id));
+    if (!overlay && typeof original === 'string') group.members = group.members.filter(member =>
+      member.type !== 'layer' || !suppressDeferredMember(entry, memberKey(member), decoMap.get(member.id))
+    );
+    sortableGroups.push({id, orderKey, group});
+  });
+  sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
+  const projectedGroups = sortableGroups.map((entry) => entry.group);
+  if (dissolved.size) {
+    const claimed = new Set(projectedGroups.flatMap(group => group.members.map(memberKey)));
+    for (const group of projectedGroups) {
+      group.members = group.members.flatMap(member => {
+        if (member.type !== 'group' || !dissolved.has(member.id)) return [member];
+        const hidden = groupMap.get(member.id);
+        if (!hidden || hidden.get(DEFERRED_UNGROUP) !== true) return [];
+        // A winning promotion may have been undone while another ungroup
+        // still survives. Its latent children remain visible in the parent.
+        return readGroup(member.id, hidden).members.filter(child => {
+          const key = memberKey(child);
+          if (child.type !== 'layer' || claimed.has(key) ||
+              suppressDeferredMember(hidden, key, decoMap.get(child.id))) return false;
+          claimed.add(key);
+          return true;
+        });
+      });
+    }
+  }
+  // A retained layer projection must be checked against its own sources.
+  // Without a matching map (including malformed entries), use its exact order.
+  const layerSource = previous
+    ? previous.sources?.size === layers.decorations.length ? previous.sources : undefined
+    : decoMap;
+  const canonical = !hasPlacementMode(doc) && groupsAlreadyCanonical(projectedGroups, layers, layerSource);
+  const conflicts = canonical ? undefined : conflictingMemberships(doc, groupMap, decoMap, headMap, overlay?.memberships);
+  if (conflicts?.size) {
+    for (const { group } of sortableGroups) {
+      const keys = conflicts.get(group.id);
+      if (keys) group.members = group.members.filter(member => !keys.has(memberKey(member)));
+    }
   }
 
   const roleDraft: RoleDocument = {
     schemaVersion: 1,
     ...readMetadata(meta),
-    layerOrder,
-    decorations,
-    groups,
-    updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)
+    ...layers,
+    groups: projectedGroups,
+    updatedAt: readUpdatedAt(meta, overlay?.timestamp)
   };
 
-  return rememberSource(doc, meta, groupMap.size ? {
+  return rememberSource(doc, meta, {
     ...roleDraft,
-    groups: normalizeGroupsForRole(roleDraft)
-  } : roleDraft);
+    // Compact placements have already materialized their winning edges. Skip
+    // cloning the forest only when conflict resolution found nothing to remove
+    // and the existing validator proves every projected membership is canonical.
+    groups: canonical || (overlay && !conflicts?.size && groupsAlreadyCanonical(projectedGroups, layers, layerSource))
+      ? projectedGroups : normalizeGroupsForRole(roleDraft)
+  }, previous?.sources && { meta, layers: previous.sources, groups: new Map(groupMap.entries()) });
 }

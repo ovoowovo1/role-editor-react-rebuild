@@ -3,7 +3,7 @@ import { composite, contained, footprint, layer, place, toWorld } from './compos
 import { MAX_LEAK, MAX_PATCH, BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
 import { makeGrid, nearestFocus } from './shapeAnalysis';
 import { resolveMaxOutsideCyan } from './whiteFillGeometry';
-import { backdropPixels } from './backdrop';
+import { createBackdropSampler } from './backdrop';
 import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
 import { screenFan } from './whiteFan';
 import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
@@ -30,6 +30,24 @@ interface Tile {
   loss: number;
   leakIndices: number[];
 }
+// With neither a foreground pose nor a sampled backdrop, the transparent
+// pixel classification is determined only by the zone. Avoid registering
+// and compositing a full empty tile in WASM (or allocating RGBA in JS).
+// Both the 8x verifier and 4x prescreen use exactly these cell values.
+function transparentTile(g: Grid, white: boolean, cells: Uint8Array, stack: Pose[]): Tile {
+  let exposed = 0;
+  for (let i = 0; i < cells.length; i++) {
+    const zone = g.zone[i];
+    if (zone === 1) {
+      cells[i] = 1;
+      if (white) exposed++;
+    } else if (zone === 2) {
+      cells[i] = 3;
+    }
+  }
+  return { stack, cells, covered: 0, leaks: 0, exposed, visible: 0, loss: 0, leakIndices: [] };
+}
+
 export interface Checked {
   stack: Pose[];
   tiles: Tile[];
@@ -115,6 +133,19 @@ function tileIntersectsAny(g: Grid, step: number, dirtyBoxes: readonly Box[]): b
   return false;
 }
 
+/** A successfully verified partial black seed may be followed immediately
+ * by a materially stronger coarse seed. A rejection or small gain falls
+ * back to the normal alternating local refinement schedule. */
+export function shouldPreferCoarseSeed(
+  white: boolean,
+  previousIncomingImproved: boolean,
+  bestCoverage: number | undefined,
+  pendingCoverage: number | undefined
+): boolean {
+  return !white && previousIncomingImproved && bestCoverage !== undefined && pendingCoverage !== undefined &&
+    pendingCoverage > bestCoverage + 0.03;
+}
+
 export function improves(
   next: BlackFillV2Result,
   old: BlackFillV2Result | undefined,
@@ -186,11 +217,14 @@ export function createVerifier(
   request: FillRequest,
   shape: Shape,
   tileSize = 128,
-  pool?: readonly Material[]
+  pool?: readonly Material[],
+  yieldTask: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 0))
 ) {
   const grid = precisionGrid(shape, 8);
   const threshold = request.options.blackThreshold;
   const white = !!request.whiteCamp;
+  // WASM receives an i32 threshold; do not shortcut invalid/overflowing inputs.
+  const transparentThreshold = Number.isFinite(threshold) && threshold >= 0 && threshold <= 0x7fffffff;
   const cyan = resolveMaxOutsideCyan(threshold, request.whiteCamp === 'third' && request.options.concentrateCyan !== false);
   const maxLeakRatio = Math.max(0, request.options.maxLeakRatio ?? MAX_LEAK);
   const boundarySpec = pool?.length
@@ -216,6 +250,8 @@ export function createVerifier(
   for (let i = blocks.length - 2; i >= 0; i--) {
     remainingZone1[i] = remainingZone1[i + 1] + blockZone1[i + 1];
   }
+  // A missing backdrop and a zero RGBA tile have the same evaluator inputs at a nonnegative threshold.
+  const backdropForTile = createBackdropSampler(request, threshold >= 0);
   const tileBgs: (Float32Array | undefined | null)[] = new Array(blocks.length).fill(null);
   const safe = new WeakSet<Pose>();
 
@@ -296,12 +332,14 @@ export function createVerifier(
         const evalLocal = local!;
         let bg = tileBgs[index];
         if (bg === null) {
-          bg = white ? undefined : await backdropPixels(request, g, () => undefined);
+          bg = white ? undefined : await backdropForTile(g, () => undefined);
           tileBgs[index] = bg;
         }
         const cells = new Uint8Array(g.zone.length);
         const wasm = getBlackFillWasmSync();
-        if (wasm) {
+        if (!evalLocal.length && !bg && transparentThreshold && !strictPixelLock) {
+          tile = transparentTile(g, white, cells, evalLocal);
+        } else if (wasm) {
           const res = wasm.evalPrecisionTile(
             evalLocal,
             g,
@@ -387,7 +425,7 @@ export function createVerifier(
       }
       if (prior && leakBudget !== undefined && leaks > leakBudget) return 'color';
       if (prior && !white && visible > visibleBudget) return 'color';
-      if (performance.now() - last > 40) { await new Promise(resolve => setTimeout(resolve, 0)); last = performance.now(); }
+      if (performance.now() - last > 40) { await yieldTask(); last = performance.now(); }
     }
 
     if (!covered) return 'empty';
@@ -690,11 +728,13 @@ export function createVerifier(
         const evalLocal = local!;
         let bg = bg4[index];
         if (bg === null) {
-          bg = white ? undefined : await backdropPixels(request, g, () => undefined);
+          bg = white ? undefined : await backdropForTile(g, () => undefined);
           bg4[index] = bg;
         }
         const cells = new Uint8Array(g.zone.length);
-        if (wasm) {
+        if (!evalLocal.length && !bg && transparentThreshold && !strictLock) {
+          tile = transparentTile(g, white, cells, evalLocal);
+        } else if (wasm) {
           const res = wasm.evalPrecisionTile(evalLocal, g, bg, white, threshold, cyan, strictLock, before?.cells, cells);
           if (res.status !== 0) return null;
           tile = { stack: evalLocal, cells, covered: res.covered, leaks: res.leaks, visible: res.visible };

@@ -98,37 +98,70 @@ function normalizeMembersFromLegacyGroup(group: LegacyDecoGroupInput, lookup: Le
 
 function legacyMembersForExport(
   group: DecorationGroup,
-  indexByLayerId: Map<string, number>
+  indexByLayerId: Map<string, number>,
+  projectedSingleton?: (groupId: string) => string[] | null
 ): LegacyDecoGroupMember[] {
   const members: LegacyDecoGroupMember[] = [];
   const seen = new Set<string>();
-  for (const member of membersForGroup(group)) {
+  const append = (member: DecorationGroupMember) => {
     const key = `${member.type}\u0000${member.id}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     if (member.type === 'group') {
       members.push({ type: 'group', id: member.id });
-      continue;
+      return;
     }
     const itemIndex = indexByLayerId.get(member.id);
+    if (projectedSingleton && itemIndex === undefined) return;
     members.push({
       type: 'layer',
       id: member.id,
       ...(typeof itemIndex === 'number' ? { itemIndex } : {})
     });
+  };
+  for (const member of membersForGroup(group)) {
+    if (projectedSingleton && member.type === 'group') {
+      const remaining = projectedSingleton(member.id);
+      // The importer cannot restore groups with fewer than two layers.
+      // Promote a surviving singleton into its parent instead of losing it.
+      if (remaining !== null) {
+        for (const id of remaining) append({ type: 'layer', id });
+        continue;
+      }
+    }
+    append(member);
   }
   return members;
 }
 
 export function exportLegacyDecoGroups(
   role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  projectedLayerIds?: readonly string[]
 ): LegacyDecoGroup[] {
   const groups = role.groups ?? [];
   if (!groups.length) return [];
   const indexByLayerId = new Map<string, number>();
-  bottomToTopLayerIds(role).forEach((id, index) => indexByLayerId.set(id, index));
+  (projectedLayerIds ?? bottomToTopLayerIds(role)).forEach((id, index) => { indexByLayerId.set(id, index); });
   const groupIndex = createGroupTreeIndex(groups);
+  // Cache only singleton/empty results (or null for a retained group);
+  // avoid storing a second full descendant list for large nested groups.
+  const projectedCache = new Map<string, string[] | null>();
+  const projectedSingleton = (id: string): string[] | null => {
+    const cached = projectedCache.get(id);
+    if (cached !== undefined) return cached;
+    const remaining: string[] = [];
+    for (const layerId of groupIndex.descendantLayerIds(id)) {
+      if (!indexByLayerId.has(layerId)) continue;
+      remaining.push(layerId);
+      if (remaining.length === 2) {
+        projectedCache.set(id, null);
+        return null;
+      }
+    }
+    projectedCache.set(id, remaining);
+    return remaining;
+  };
 
   return groups
     .map((group): LegacyDecoGroup | null => {
@@ -142,7 +175,7 @@ export function exportLegacyDecoGroups(
         name: group.name,
         visible: group.visible !== false,
         collapsed: Boolean(collapsedGroupIds?.has(group.id)),
-        ...(group.members ? { members: legacyMembersForExport(group, indexByLayerId) } : {}),
+        ...(group.members ? { members: legacyMembersForExport(group, indexByLayerId, projectedLayerIds ? projectedSingleton : undefined) } : {}),
         itemIndexes
       };
     })

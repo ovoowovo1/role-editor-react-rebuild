@@ -132,3 +132,43 @@ export function updateDecorationArray(
   const baseState = vectorStates.get(items) ?? buildVectorState(items);
   return createPersistentProxy(batchSetVector(baseState, updates));
 }
+
+function sameTrie(
+  left: TrieNode,
+  right: TrieNode,
+  shift: number,
+  sameItem: (left: DecorationLayer, right: DecorationLayer) => boolean
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  if (shift === 0) {
+    const a = left as DecorationLayer[];
+    const b = right as DecorationLayer[];
+    for (let index = 0; index < a.length; index++) {
+      if (a[index] !== b[index] && !sameItem(a[index], b[index])) return false;
+    }
+  } else {
+    const a = left as TrieNode[];
+    const b = right as TrieNode[];
+    for (let index = 0; index < a.length; index++) {
+      if (!sameTrie(a[index], b[index], shift - BITS, sameItem)) return false;
+    }
+  }
+  return true;
+}
+
+/** Exact equality for two persistent snapshots, including non-adjacent
+ * versions. Shared immutable subtrees cannot contain different items.
+ * Return undefined for arrays without an internal vector representation. */
+export function samePersistentDecorationArray(
+  left: readonly DecorationLayer[],
+  right: readonly DecorationLayer[],
+  sameItem: (left: DecorationLayer, right: DecorationLayer) => boolean
+): boolean | undefined {
+  const a = vectorStates.get(left);
+  const b = vectorStates.get(right);
+  if (!a || !b) return undefined;
+  if (a.length !== b.length) return false;
+  if (a.shift !== b.shift) return undefined;
+  return sameTrie(a.root, b.root, a.shift, sameItem);
+}

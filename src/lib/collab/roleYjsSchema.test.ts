@@ -1,6 +1,9 @@
+import { enablePlacementSlots } from './rolePlacementSlots';
+import { createRoleUndoManager } from './roleUndo';
 import { applyTranslateDelta, applyDecorationTransformTarget } from '../editor/editorTransformUtils';
 import * as Y from 'yjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as groupTree from '../editor/groupTree';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
@@ -13,6 +16,8 @@ import {
   retainYjsDecorationIds,
   yDocToRoleDocument
 } from './roleYjsSchema';
+import { projectRoleDocument } from './role-yjs/read';
+import { getSnapshotSource } from './role-yjs/roots';
 import { createRoleTransactionDraft } from '../editor/roleTransactionDraft';
 
 describe('Yjs role document schema', () => {
@@ -53,6 +58,284 @@ describe('Yjs role document schema', () => {
     expect(restored.layerOrder).toEqual(['d1', HEAD_LAYER_ID, 'd2', 'd3']);
     expect(restored.decorations).toEqual(initial.decorations);
     expect(restored.groups).toEqual(initial.groups);
+  });
+
+  describe('incremental deletion outside raw group memberships', () => {
+    function setup(mode: 'standard' | 'slots' | 'compact' = 'standard', extraCount = 0, grouped = true) {
+      const extraIds = Array.from({ length: extraCount }, (_, i) => `extra-${i}`);
+      const author = new Y.Doc();
+      const receiver = new Y.Doc();
+      if (mode !== 'standard') {
+        enablePlacementSlots(author, mode === 'compact');
+        enablePlacementSlots(receiver, mode === 'compact');
+      }
+      replaceYDocFromRole(author, makeRoleDocument({
+        decorations: ['a', 'b', 'c', 'target', 'extra', ...extraIds].map(id => makeDecorationLayer(id)),
+        layerOrder: ['a', 'target', HEAD_LAYER_ID, 'b', 'c', 'extra', ...extraIds],
+        groups: grouped ? [
+          makeDecorationGroup('child', { members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] }),
+          makeDecorationGroup('parent', { members: [{ type: 'group', id: 'child' }, { type: 'layer', id: 'c' }] })
+        ] : []
+      }));
+      const sync = () => Y.applyUpdate(receiver, Y.encodeStateAsUpdate(author, Y.encodeStateVector(receiver)));
+      sync();
+      const read = createRoleProjection(receiver);
+      const roots = getRoleYRoots(author);
+      return { author, receiver, sync, read, roots, close: () => { receiver.destroy(); author.destroy(); } };
+    }
+
+    it('keeps existing nested groups and HEAD order when an unrelated layer is removed', () => {
+      const { receiver, sync, read, roots, close } = setup();
+      try {
+        const before = read();
+        roots.decorations.delete('target');
+        sync();
+        const after = read();
+        expect(after).toEqual(yDocToRoleDocument(receiver));
+        expect(after.layerOrder).toEqual(['a', HEAD_LAYER_ID, 'b', 'c', 'extra']);
+        expect(after.groups).toBe(before.groups);
+        expect(after.decorations[0]).toBe(before.decorations[0]);
+      } finally { close(); }
+    });
+
+    it.each([2, 4, 16, 17, 64, 256, 1024, 1025])('retains valid grouped projection only for bounded batch deletion (%i)', count => {
+      const extraCount = Math.max(20, count + 4);
+      const { author, receiver, sync, read, close } = setup('standard', extraCount);
+      try {
+        const before = read();
+        const ids = new Set(Array.from({ length: count }, (_, i) => `extra-${i}`));
+        const prior = yDocToRoleDocument(author);
+        expect(applyRoleDiffToYDoc(author, prior, {
+          ...prior, decorations: prior.decorations.filter(layer => !ids.has(layer.id)),
+          layerOrder: prior.layerOrder.filter(id => !ids.has(id))
+        })).toBe(true);
+        sync();
+        const next = read();
+        expect(next).toEqual(yDocToRoleDocument(receiver));
+        expect(next.decorations).toHaveLength(extraCount + 5 - count);
+        expect(next.layerOrder).toEqual(before.layerOrder.filter(id => !ids.has(id)));
+        if (count <= 1024) expect(next.groups).toBe(before.groups);
+        else expect(next.groups).not.toBe(before.groups);
+        expect(next.decorations[0]).toBe(before.decorations[0]);
+      } finally { close(); }
+    });
+
+    it.each([17, 64, 256, 257])('retains ungrouped projection for bounded pure deletion (%i)', count => {
+      const { author, receiver, sync, read, close } = setup('standard', count + 4, false);
+      try {
+        const before = read();
+        const ids = new Set(Array.from({ length: count }, (_, i) => `extra-${i}`));
+        const prior = yDocToRoleDocument(author);
+        expect(applyRoleDiffToYDoc(author, prior, {
+          ...prior, decorations: prior.decorations.filter(layer => !ids.has(layer.id)),
+          layerOrder: prior.layerOrder.filter(id => !ids.has(id))
+        })).toBe(true);
+        sync();
+        const next = read();
+        expect(next).toEqual(yDocToRoleDocument(receiver));
+        expect(next.layerOrder).toEqual(before.layerOrder.filter(id => !ids.has(id)));
+        expect(next.decorations).toHaveLength(9);
+        if (count <= 256) expect(next.groups).toBe(before.groups);
+        else expect(next.groups).not.toBe(before.groups);
+      } finally { close(); }
+    });
+
+    it.each(['small claim', 'dense claim', 'dense unrelated', 'hidden claim', 'head change', 'replacement', 'group change', 'queued scalar', 'queued insertion', 'queued second deletion', 'slots', 'compact'] as const)(
+      'large batch deletion preserves projection with %s',
+      mode => {
+        const { author, receiver, sync, read, roots, close } = setup(mode === 'slots' || mode === 'compact' ? mode : 'standard', 150);
+        try {
+          if (mode === 'small claim' || mode === 'dense claim' || mode === 'dense unrelated' || mode === 'hidden claim') {
+            const members = new Y.Map<string>();
+            const group = new Y.Map<unknown>();
+            if (mode === 'dense claim' || mode === 'dense unrelated') {
+              for (let i = 64; i < 140; i++) members.set(`l:extra-${i}`, `a${i}`);
+            } else if (mode === 'small claim') members.set('l:extra-149', 'V');
+            if (mode !== 'dense unrelated') members.set('l:extra-0', 'a0');
+            group.set('members', members);
+            roots.groups.set('Raw', group);
+            sync();
+          }
+          const before = read();
+          author.transact(() => {
+            for (let i = 0; i < 64; i++) roots.decorations.delete(`extra-${i}`);
+            if (mode === 'head change') (roots.meta.get('headLayer') as Y.Map<unknown>).set('orderKey', 'a0');
+            if (mode === 'group change') roots.groups.get('child')?.set('name', 'Renamed');
+            if (mode === 'replacement') {
+              const copy = roots.decorations.get('extra')?.clone();
+              if (copy) { copy.set('x', 123); roots.decorations.set('extra', copy); }
+            }
+          });
+          sync();
+          if (mode === 'queued scalar') roots.decorations.get('a')?.set('x', 77);
+          if (mode === 'queued insertion') {
+            const restored = new Y.Map<unknown>();
+            restored.set('orderKey', 'V');
+            restored.set('x', 66);
+            roots.decorations.set('extra-0', restored);
+          }
+          if (mode === 'queued second deletion') roots.decorations.delete('extra-149');
+          sync();
+          const next = read();
+          expect(next).toEqual(yDocToRoleDocument(receiver));
+          if (mode === 'dense unrelated') expect(next.groups).toBe(before.groups);
+          else if (mode !== 'queued scalar') expect(next.groups).not.toBe(before.groups);
+          if (mode === 'queued scalar') expect(next.decorations.find(layer => layer.id === 'a')?.x).toBe(77);
+          if (mode === 'queued insertion') expect(next.decorations.find(layer => layer.id === 'extra-0')?.x).toBe(66);
+          if (mode === 'queued second deletion') expect(next.decorations.find(layer => layer.id === 'extra-149')).toBeUndefined();
+          const fresh = new Y.Doc();
+          if (mode === 'slots' || mode === 'compact') enablePlacementSlots(fresh, mode === 'compact');
+          Y.applyUpdate(fresh, Y.encodeStateAsUpdate(receiver));
+          expect(yDocToRoleDocument(fresh)).toEqual(next);
+          fresh.destroy();
+        } finally { close(); }
+      }
+    );
+
+    it.each([[false, 16], [true, 16], [false, 500], [true, 500]] as const)('batch removal undo/redo converges after offline peer edits (reverse: %s, count: %i)', (reverse, count) => {
+      const extraCount = count + 4;
+      const { author, receiver, sync, read, close } = setup('standard', extraCount);
+      const peer = new Y.Doc();
+      const undo = createRoleUndoManager(author);
+      try {
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(author));
+        const before = read();
+        const ids = new Set(Array.from({ length: count }, (_, i) => `extra-${i}`));
+        const prior = yDocToRoleDocument(author);
+        undo.beginTaggedTransaction('batch-delete');
+        expect(applyRoleDiffToYDoc(author, prior, {
+          ...prior, decorations: prior.decorations.filter(layer => !ids.has(layer.id)),
+          layerOrder: prior.layerOrder.filter(id => !ids.has(id))
+        })).toBe(true);
+        undo.endTaggedTransaction();
+        const local = Y.encodeStateAsUpdate(author, Y.encodeStateVector(receiver));
+        const peerBefore = yDocToRoleDocument(peer);
+        expect(applyRoleDiffToYDoc(peer, peerBefore, {
+          ...peerBefore, decorations: peerBefore.decorations.map(layer => layer.id === 'a' ? { ...layer, x: 87 } : layer)
+        })).toBe(true);
+        const remote = Y.encodeStateAsUpdate(peer, Y.encodeStateVector(receiver));
+        for (const packet of reverse ? [remote, local] : [local, remote]) Y.applyUpdate(receiver, packet);
+        Y.applyUpdate(author, remote);
+        Y.applyUpdate(peer, local);
+        const deleted = read();
+        expect(deleted).toEqual(yDocToRoleDocument(receiver));
+        expect(deleted.decorations).toHaveLength(9);
+        expect(deleted.decorations.find(layer => layer.id === 'a')?.x).toBe(87);
+        expect(deleted.groups).toEqual(before.groups);
+        expect(undo.undoByTxId('batch-delete')).toBe('applied');
+        sync();
+        const restored = read();
+        expect(restored.decorations).toHaveLength(extraCount + 5);
+        expect(restored.decorations.find(layer => layer.id === 'a')?.x).toBe(87);
+        expect(restored.groups).toEqual(before.groups);
+        expect(undo.redoByTxId('batch-delete')).toBe('applied');
+        sync();
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(author, Y.encodeStateVector(peer)));
+        expect(read()).toEqual(yDocToRoleDocument(peer));
+        expect(read().decorations).toEqual(deleted.decorations);
+        expect(read().groups).toEqual(deleted.groups);
+      } finally { undo.destroy(); peer.destroy(); close(); }
+    });
+
+    it.each(['hidden claim', 'nested member', 'head changed', 'group changed', 'slots', 'compact', 'reinsert', 'second deletion', 'queued scalar', 'replacement', 'metadata'] as const)(
+      'batch deletion preserves full projection when %s',
+      mode => {
+        const { author, receiver, sync, read, roots, close } = setup(mode === 'slots' || mode === 'compact' ? mode : 'standard', 5);
+        try {
+          if (mode === 'hidden claim') {
+            const hidden = new Y.Map<unknown>();
+            const members = new Y.Map<string>();
+            members.set('l:target', 'V');
+            hidden.set('members', members);
+            roots.groups.set('hidden', hidden);
+            sync();
+          }
+          const before = read();
+          if (mode === 'queued scalar') {
+            roots.decorations.get('a')!.set('x', 57);
+            sync();
+          }
+          author.transact(() => {
+            roots.decorations.delete(mode === 'nested member' ? 'b' : 'target');
+            roots.decorations.delete('extra-0');
+            if (mode === 'head changed') (roots.meta.get('headLayer') as Y.Map<unknown>).set('orderKey', 'a0');
+            if (mode === 'group changed') roots.groups.get('child')?.set('name', 'Renamed');
+            if (mode === 'metadata') roots.meta.set('name', 'Updated');
+            if (mode === 'replacement') {
+              const restored = roots.decorations.get('extra')!.clone();
+              restored.set('x', 123);
+              roots.decorations.set('extra', restored);
+            }
+          });
+          sync();
+          if (mode === 'reinsert') {
+            const restored = new Y.Map<unknown>();
+            restored.set('orderKey', 'V');
+            restored.set('x', 123);
+            roots.decorations.set('target', restored);
+            sync();
+          }
+          if (mode === 'second deletion') {
+            roots.decorations.delete('extra');
+            sync();
+          }
+          const next = read();
+          expect(next).toEqual(yDocToRoleDocument(receiver));
+          if (mode === 'reinsert' || mode === 'replacement') expect(next.decorations.find(row => row.id === (mode === 'reinsert' ? 'target' : 'extra'))?.x).toBe(123);
+          if (mode === 'queued scalar') expect(next.decorations.find(row => row.id === 'a')?.x).toBe(57);
+          if (mode === 'second deletion') expect(next.decorations).toHaveLength(7);
+          if (mode === 'hidden claim' || mode === 'nested member' || mode === 'slots' || mode === 'compact' || mode === 'replacement') expect(next.groups).not.toBe(before.groups);
+          const fresh = new Y.Doc();
+          if (mode === 'slots' || mode === 'compact') enablePlacementSlots(fresh, mode === 'compact');
+          Y.applyUpdate(fresh, Y.encodeStateAsUpdate(receiver));
+          expect(yDocToRoleDocument(fresh)).toEqual(next);
+          fresh.destroy();
+        } finally { close(); }
+      }
+    );
+
+    it.each(['hidden claim', 'nested member', 'head changed', 'group changed', 'slots', 'compact', 'reinsert', 'second deletion'] as const)(
+      'matches a fresh read for %s',
+      mode => {
+        const { author, receiver, sync, read, roots, close } = setup(mode === 'slots' || mode === 'compact' ? mode : 'standard');
+        try {
+          if (mode === 'hidden claim') {
+            const hidden = new Y.Map<unknown>();
+            const members = new Y.Map<string>();
+            members.set('l:target', 'V');
+            hidden.set('members', members);
+            roots.groups.set('hidden', hidden);
+            sync();
+          }
+          const before = read();
+          expect(before.groups?.some(group => group.id === 'hidden')).toBe(false);
+          author.transact(() => {
+            roots.decorations.delete(mode === 'nested member' ? 'b' : 'target');
+            if (mode === 'head changed') (roots.meta.get('headLayer') as Y.Map<unknown>).set('orderKey', 'a0');
+            if (mode === 'group changed') roots.groups.get('child')?.set('name', 'Renamed');
+          });
+          sync();
+          if (mode === 'reinsert') {
+            const restored = new Y.Map<unknown>();
+            restored.set('orderKey', 'V');
+            restored.set('x', 123);
+            roots.decorations.set('target', restored);
+            sync();
+          }
+          if (mode === 'second deletion') {
+            roots.decorations.delete('extra');
+            sync();
+          }
+          const next = read();
+          expect(next).toEqual(yDocToRoleDocument(receiver));
+          if (mode === 'reinsert') expect(next.decorations.find(row => row.id === 'target')?.x).toBe(123);
+          if (mode === 'second deletion') expect(next.decorations).toHaveLength(3);
+          if (mode === 'hidden claim' || mode === 'nested member' || mode === 'slots' || mode === 'compact') {
+            expect(next.groups).not.toBe(before.groups);
+          }
+        } finally { close(); }
+      }
+    );
   });
 
   it('uses LIS minimal-move so dragging 1 of 200 layers mutates only 1 orderKey', () => {
@@ -253,7 +536,7 @@ describe('incremental collaboration transforms', () => {
     expect(yDocToRoleDocument(a).groups).toEqual([g1, g4, g2, g3]);
     undo.redo();
     expect(yDocToRoleDocument(a)).toEqual(merged);
-    docs.forEach(doc => doc.destroy());
+    for (const doc of docs) doc.destroy();
   });
 
   it('uses a surviving successor for prefix inserts and splits a concurrent key tie locally', () => {
@@ -388,6 +671,49 @@ it('projects a remote group rename without rebuilding layers or changing members
       .toBe(before.groups!.find(group => group.id === 'inner')!.members);
     expect(after.groups!.find(group => group.id === 'outer'))
       .toBe(before.groups!.find(group => group.id === 'outer'));
+  } finally {
+    sender.destroy();
+    receiver.destroy();
+  }
+});
+
+it('projects a grouped transform batch and observes group-root empty/nonempty transitions', () => {
+  const sender = new Y.Doc();
+  const receiver = new Y.Doc();
+  const sync = () => Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender, Y.encodeStateVector(receiver)), 'remote');
+  try {
+    const ids = Array.from({ length: 201 }, (_, i) => 'grouped-' + i);
+    const groups = Array.from({ length: 100 }, (_, i) => makeDecorationGroup('g-' + i, {
+      members: ids.slice(i * 2, i * 2 + 2).map(id => ({ type: 'layer' as const, id }))
+    }));
+    replaceYDocFromRole(sender, makeRoleDocument({ decorations: ids.map(id => makeDecorationLayer(id)), groups }));
+    sync();
+    const project = createRoleProjection(receiver);
+    const before = project();
+    let current = yDocToRoleDocument(sender);
+    expect(applyRoleDiffToYDoc(sender, current, {
+      ...current,
+      decorations: current.decorations.map((d, i) => i < 200 ? { ...d, x: d.x + 2, rotation: 10 } : d),
+      groups: current.groups!.map((g, i) => i === 0 ? { ...g, name: 'Renamed' } : g)
+    })).toBe(true);
+    sync();
+    const after = project();
+    expect(after).toEqual(yDocToRoleDocument(receiver));
+    expect(after.layerOrder).toBe(before.layerOrder);
+    expect(after.decorations[200]).toBe(before.decorations[200]);
+    expect(after.groups![0].members).toBe(before.groups![0].members);
+    expect(after.groups![99]).toBe(before.groups![99]);
+
+    for (const nextGroups of [[], groups]) {
+      current = yDocToRoleDocument(sender);
+      expect(applyRoleDiffToYDoc(sender, current, {
+        ...current, groups: nextGroups,
+        decorations: current.decorations.map((d, i) => i === 0 ? { ...d, y: d.y + 3 } : d)
+      })).toBe(true);
+      sync();
+      expect(project()).toEqual(yDocToRoleDocument(receiver));
+      expect(project().groups).toHaveLength(nextGroups.length);
+    }
   } finally {
     sender.destroy();
     receiver.destroy();
@@ -542,6 +868,319 @@ it('keeps incremental projection identical to yDocToRoleDocument across randomiz
       current = project();
       expect(current).toEqual(yDocToRoleDocument(doc));
     }
+  } finally {
+    doc.destroy();
+  }
+});
+
+it.each([false, true])('keeps batched order, HEAD fields and group renames in sync (compact: %s)', compact => {
+  const remote = new Y.Doc();
+  const peer = new Y.Doc();
+  const sync = () => Y.applyUpdate(peer, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(peer)), 'remote');
+  try {
+    if (compact) {
+      enablePlacementSlots(remote, true);
+      enablePlacementSlots(peer, true);
+    }
+    replaceYDocFromRole(remote, makeRoleDocument({
+      decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
+      groups: [makeDecorationGroup('g', { members: ['a', 'b'].map(id => ({ type: 'layer', id })) })],
+      layerOrder: [HEAD_LAYER_ID, 'a', 'b', 'c']
+    }));
+    sync();
+    const project = createRoleProjection(peer);
+    const seed = project();
+    const roots = getRoleYRoots(remote);
+    roots.decorations.get('a')!.set('orderKey', 'zz');
+    sync();
+    remote.transact(() => {
+      const head = roots.meta.get('headLayer') as Y.Map<unknown>;
+      head.set('orderKey', 'zzz');
+      head.set('rotation', 19);
+      roots.groups.get('g')!.set('name', 'New group name');
+      roots.decorations.get('b')!.set('rotation', 13);
+    });
+    sync();
+    const next = project();
+    expect(next).toEqual(yDocToRoleDocument(peer));
+    expect(next.groups[0].members).toBe(seed.groups[0].members);
+    expect(next.layerOrder.at(-1)).toBe(HEAD_LAYER_ID);
+    expect(next.headLayer.rotation).toBe(19);
+    roots.decorations.get('a')!.set('rotation', 31);
+    sync();
+    expect(project()).toEqual(yDocToRoleDocument(peer));
+  } finally {
+    remote.destroy();
+    peer.destroy();
+  }
+});
+
+describe.each(['standard', 'compact'] as const)('%s placement layer projection', mode => {
+  const member = (id: string) => ({ type: 'layer' as const, id });
+  const group = (id: string, ids: string) => makeDecorationGroup(id, { members: [...ids].map(member) });
+  const fixture = () => makeRoleDocument({
+    decorations: [...'abcdxy'].map(id => makeDecorationLayer(id)),
+    groups: [group('A', 'abx'), group('B', 'cd')],
+    layerOrder: [...'abcdxy', HEAD_LAYER_ID]
+  });
+  function pair() {
+    const sender = new Y.Doc(), receiver = new Y.Doc();
+    if (mode !== 'standard') {
+      for (const doc of [sender, receiver]) enablePlacementSlots(doc, true);
+    }
+    const sync = () => Y.applyUpdate(receiver, Y.encodeStateAsUpdate(sender, Y.encodeStateVector(receiver)), 'peer');
+    replaceYDocFromRole(sender, fixture());
+    sync();
+    const read = createRoleProjection(receiver);
+    const transfer = (to: string) => {
+      const before = yDocToRoleDocument(sender);
+      expect(applyRoleDiffToYDoc(sender, before, {
+        ...before, groups: [group('A', to === 'A' ? 'abx' : 'ab'), group('B', to === 'B' ? 'cdx' : 'cd')]
+      })).toBe(true);
+      sync();
+    };
+    return { sender, receiver, sync, read, transfer };
+  }
+
+  it('reuses layer identities and order for a remote group move, but still reads queued scalar writes', () => {
+    const { sender, receiver, sync, read, transfer } = pair();
+    try {
+      const before = read();
+      transfer('B');
+      const grouped = read();
+      expect(grouped).toEqual(yDocToRoleDocument(receiver));
+      expect(grouped.decorations).toBe(before.decorations);
+      expect(grouped.layerOrder).toBe(before.layerOrder);
+      const maps = getRoleYRoots(sender).decorations;
+      maps.get('x')!.set('rotation', 20);
+      sync();
+      transfer('A');
+      maps.get('y')!.set('opacity', 0.5);
+      sync();
+      const merged = read();
+      expect(merged).toEqual(yDocToRoleDocument(receiver));
+      expect(merged.layerOrder).toBe(before.layerOrder);
+      expect(merged.decorations[0]).toBe(grouped.decorations[0]);
+      expect(merged.decorations.find(layer => layer.id === 'x')?.rotation).toBe(20);
+      expect(merged.decorations.find(layer => layer.id === 'y')?.opacity).toBe(0.5);
+      expect(before.decorations.find(layer => layer.id === 'x')?.rotation).toBe(0);
+    } finally {
+      sender.destroy();
+      receiver.destroy();
+    }
+  });
+
+  it('invalidates retained layer order for coalesced reorder, HEAD order, same-ID replacement and full import', () => {
+    const { sender, receiver, sync, read, transfer } = pair();
+    try {
+      const before = read();
+      transfer('B');
+      const { meta, decorations } = getRoleYRoots(sender);
+      decorations.get('x')!.set('orderKey', 'zz');
+      sync();
+      sender.transact(() => {
+        const replacement = decorations.get('a')!.clone();
+        replacement.set('rotation', 77);
+        decorations.set('a', replacement);
+        (meta.get('headLayer') as Y.Map<unknown>).set('orderKey', 'zzz');
+      });
+      sync();
+      const merged = read();
+      expect(merged).toEqual(yDocToRoleDocument(receiver));
+      expect(merged.layerOrder).not.toBe(before.layerOrder);
+      expect(merged.layerOrder.slice(-2)).toEqual(['x', HEAD_LAYER_ID]);
+      expect(merged.decorations.find(layer => layer.id === 'a')?.rotation).toBe(77);
+      expect(merged.decorations.find(layer => layer.id === 'b')).toBe(before.decorations[1]);
+      transfer('A');
+      replaceYDocFromRole(sender, { ...fixture(), name: 'new import' });
+      sync();
+      const imported = read();
+      expect(imported).toEqual(yDocToRoleDocument(receiver));
+      expect(imported.name).toBe('new import');
+      expect(imported.decorations[0]).not.toBe(merged.decorations[0]);
+    } finally {
+      sender.destroy();
+      receiver.destroy();
+    }
+  });
+});
+
+it('rebuilds layer order when a queued sparse reorder is followed by group creation', () => {
+  const doc = new Y.Doc();
+  try {
+    const fixture = makeRoleDocument({
+      decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
+      layerOrder: ['a', 'b', 'c', HEAD_LAYER_ID]
+    });
+    replaceYDocFromRole(doc, fixture);
+    const project = createRoleProjection(doc);
+    const previous = project();
+    getRoleYRoots(doc).decorations.get('a')!.set('orderKey', 'zz');
+    const reordered = yDocToRoleDocument(doc);
+    expect(reordered.layerOrder).not.toEqual(previous.layerOrder);
+    expect(applyRoleDiffToYDoc(doc, reordered, {
+      ...reordered,
+      groups: [makeDecorationGroup('new', { members: [
+        { type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }
+      ] })]
+    })).toBe(true);
+    expect(project()).toEqual(yDocToRoleDocument(doc));
+    expect(project().layerOrder).toEqual(reordered.layerOrder);
+  } finally {
+    doc.destroy();
+  }
+});
+
+it('does not project a queued transform onto a replacement with the same layer ID', () => {
+  const doc = new Y.Doc();
+  try {
+    const fixture = makeRoleDocument({ decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)) });
+    replaceYDocFromRole(doc, fixture, 'seed');
+    const read = createRoleProjection(doc);
+    const initial = read();
+    const { decorations } = getRoleYRoots(doc);
+    const removed = decorations.get('b')!;
+    const data = removed.toJSON();
+    removed.set('rotation', 90);
+    decorations.delete('b');
+    const replacement = new Y.Map<unknown>();
+    for (const [key, value] of Object.entries(data)) replacement.set(key, value);
+    replacement.set('rotation', 45);
+    decorations.set('b', replacement);
+    const next = read();
+    expect(next).toEqual(yDocToRoleDocument(doc));
+    expect(next.decorations.find(item => item.id === 'b')?.rotation).toBe(45);
+    expect(next.decorations.find(item => item.id === 'a')).toBe(initial.decorations.find(item => item.id === 'a'));
+    expect(applyRoleDiffToYDoc(doc, initial, {
+      ...initial,
+      decorations: initial.decorations.map(item => item.id === 'b' ? { ...item, rotation: 180 } : item)
+    })).toBe(false);
+    expect(read().decorations.find(item => item.id === 'b')?.rotation).toBe(45);
+  } finally {
+    doc.destroy();
+  }
+});
+
+
+describe('canonical group membership validation with sparse and dense layers', () => {
+  it.each([
+    [64, false], [6, false], [64, true], [6, true]
+  ] as const)('matches full membership validation after group and layer edits (%i layers, compact: %s)', (layerCount, compact) => {
+    const doc = new Y.Doc();
+    try {
+      if (compact) enablePlacementSlots(doc, true);
+      const ids = Array.from({ length: layerCount }, (_, i) => `d${i}`);
+      replaceYDocFromRole(doc, makeRoleDocument({
+        decorations: ids.map(id => makeDecorationLayer(id)),
+        layerOrder: [HEAD_LAYER_ID, ...ids],
+        groups: [
+          makeDecorationGroup('A', { members: [{ type: 'layer', id: HEAD_LAYER_ID }, { type: 'layer', id: 'd0' }, { type: 'layer', id: 'd1' }] }),
+          makeDecorationGroup('B', { members: [{ type: 'group', id: 'A' }, { type: 'layer', id: 'd2' }] }),
+          makeDecorationGroup('C', { members: [{ type: 'layer', id: 'd3' }, { type: 'layer', id: 'd4' }, { type: 'layer', id: 'd5' }] })
+        ]
+      }));
+      const read = createRoleProjection(doc);
+      const roots = getRoleYRoots(doc);
+      const members = (id: string) => roots.groups.get(id)!.get('members') as Y.Map<string>;
+      const check = () => {
+        const before = Y.encodeStateAsUpdate(doc);
+        const fresh = yDocToRoleDocument(doc);
+        const layers = { decorations: fresh.decorations, layerOrder: fresh.layerOrder };
+        // Omitting retained sources forces the original exact-order Set path.
+        const exact = projectRoleDocument(doc, undefined, undefined, { layers });
+        expect(fresh).toEqual(exact);
+        expect(read()).toEqual(exact);
+        expect(projectRoleDocument(doc, undefined, undefined, { layers, sources: getSnapshotSource(doc, fresh)?.layers })).toEqual(exact);
+        expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+      };
+      const normalize = vi.spyOn(groupTree, 'normalizeGroupsForRole');
+      try {
+        const valid = yDocToRoleDocument(doc);
+        expect(normalize).not.toHaveBeenCalled();
+        expect(valid.groups).toEqual(groupTree.normalizeGroupsForRole(valid));
+        if (compact) {
+          normalize.mockClear();
+          members('C').set('l:missing', 'z');
+          const invalid = yDocToRoleDocument(doc);
+          expect(normalize).toHaveBeenCalled();
+          expect(invalid.groups).toEqual(valid.groups);
+          members('C').delete('l:missing');
+        }
+      } finally { normalize.mockRestore(); }
+      check();
+      // Competing claims, missing member, and cyclic ancestry must use the
+      // same resolver regardless of whether the sparse membership check runs.
+      members('C').set('l:d0', 'z');
+      check();
+      members('C').delete('l:d0');
+      members('C').set('l:missing', 'z');
+      check();
+      members('C').delete('l:missing');
+      members('A').set('g:B', 'z');
+      check();
+      members('A').delete('g:B');
+      roots.decorations.set('malformed', 'invalid' as unknown as Y.Map<unknown>);
+      members('C').set('l:malformed', 'z');
+      check();
+      roots.decorations.delete('malformed');
+      members('C').delete('l:malformed');
+      roots.decorations.delete('d1');
+      check();
+      roots.decorations.set('d1', roots.decorations.get('d2')!.clone());
+      check();
+      roots.decorations.get('d1')!.set('orderKey', 'zz');
+      check();
+    } finally {
+      doc.destroy();
+    }
+  });
+});
+
+it('reuses grouped standard-room projection for pure layer moves and invalidates it for subsequent structure changes', () => {
+  const doc = new Y.Doc();
+  try {
+    const ids = Array.from({ length: 100 }, (_, i) => 'grouped-sort-' + i);
+    replaceYDocFromRole(doc, makeRoleDocument({
+      decorations: ids.map(id => makeDecorationLayer(id)),
+      layerOrder: [...ids, HEAD_LAYER_ID],
+      groups: [makeDecorationGroup('group', {
+        members: ids.slice(0, 3).map(id => ({ type: 'layer', id }))
+      })]
+    }));
+    const project = createRoleProjection(doc);
+    const original = project();
+    const applyMove = (id: string, offset: number) => {
+      const before = yDocToRoleDocument(doc);
+      const layerOrder = before.layerOrder.filter(key => key !== id);
+      layerOrder.splice(offset, 0, id);
+      expect(applyRoleDiffToYDoc(doc, before, { ...before, layerOrder })).toBe(true);
+    };
+    // Move both an unrelated layer and a grouped member. Group order and
+    // membership are independent of the global layerOrder key.
+    applyMove(ids[99], 4);
+    const moved = project();
+    expect(moved).toEqual(yDocToRoleDocument(doc));
+    expect(moved.groups).toBe(original.groups);
+    expect(moved.decorations.find(d => d.id === ids[50])).toBe(original.decorations[50]);
+    applyMove(ids[1], 12);
+    expect(project()).toEqual(yDocToRoleDocument(doc));
+
+    // Do not read between a pure move and subsequent scalar/group/structural
+    // updates: the accumulated projection must still match a full read.
+    applyMove(ids[98], 4);
+    const roots = getRoleYRoots(doc);
+    roots.decorations.get(ids[50])?.set('x', 33);
+    roots.groups.get('group')?.set('name', 'Renamed');
+    expect(project()).toEqual(yDocToRoleDocument(doc));
+    applyMove(ids[97], 5);
+    roots.decorations.delete(ids[0]);
+    expect(project()).toEqual(yDocToRoleDocument(doc));
+    applyMove(ids[96], 7);
+    const before = yDocToRoleDocument(doc);
+    const layerOrder = before.layerOrder.filter(id => id !== HEAD_LAYER_ID);
+    layerOrder.splice(3, 0, HEAD_LAYER_ID);
+    applyRoleDiffToYDoc(doc, before, { ...before, layerOrder });
+    expect(project()).toEqual(yDocToRoleDocument(doc));
   } finally {
     doc.destroy();
   }

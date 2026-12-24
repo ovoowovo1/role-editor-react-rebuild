@@ -1,3 +1,7 @@
+import {
+  COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE,
+  placementRoomId, supportsPlacementRoom
+} from '../src/lib/collab/placementRoomProtocol';
 import { QUEUED_LIVE, isQueueableMotion } from '../src/lib/collab/liveBatch';
 import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 import http from 'node:http';
@@ -22,7 +26,6 @@ import {
   generateSaltHex,
   generateSecureToken,
   hashRoomPassword,
-  isValidRoomId,
   verifyRoomPassword
 } from '../worker/src/collabProtocol';
 
@@ -153,7 +156,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     if (pathname === '/api/collab/rooms' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const roomId = generateRoomId();
+        const roomId = placementRoomId(generateRoomId());
         const room = getOrCreateRoom(roomId);
         const password = typeof body.password === 'string' ? body.password.trim() : '';
         if (password) {
@@ -165,7 +168,8 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
         const authToken = generateSecureToken();
         room.tokens.add(authToken);
-        writeJson(res, 201, { roomId, hasPassword: Boolean(room.passwordHash), authToken });
+        writeJson(res, 201, { roomId, hasPassword: Boolean(room.passwordHash), authToken,
+          placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
       } catch {
         writeJson(res, 400, { error: 'Invalid JSON body' });
       }
@@ -175,8 +179,12 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     const match = /^\/api\/collab\/rooms\/([^/]+)\/(info|auth)$/.exec(pathname);
     if (match) {
       const [, roomId, action] = match;
-      if (!isValidRoomId(roomId)) {
+      if (!isPlacementRoomId(roomId)) {
         writeJson(res, 400, { error: 'Invalid room ID' });
+        return;
+      }
+      if (!supportsPlacementRoom(url, roomId)) {
+        writeJson(res, 426, { error: PLACEMENT_UPGRADE_MESSAGE });
         return;
       }
       const room = rooms.get(roomId);
@@ -214,12 +222,17 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     const match = /^\/api\/collab\/rooms\/([^/]+)\/ws$/.exec(url.pathname);
-    if (!match || !isValidRoomId(match[1]) || !acceptingWs) {
+    if (!match || !isPlacementRoomId(match[1]) || !acceptingWs) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
       return;
     }
     const roomId = match[1];
+    if (!supportsPlacementRoom(url, roomId)) {
+      socket.end('HTTP/1.1 426 Upgrade Required\r\n\r\n');
+      return;
+    }
+    const capability = { placementProtocol: COMPACT_PLACEMENT_PROTOCOL };
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = getOrCreateRoom(roomId);
       const hasPassword = Boolean(room.passwordHash);
@@ -229,7 +242,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       if (hasPassword) {
         ws.send(encodeControlFrame({ type: 'auth-required' }));
       } else {
-        ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: false }));
+        ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: false, ...capability }));
         sendSyncStep1(room, peer);
       }
 
@@ -261,7 +274,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
             return;
           }
           peer.authed = true;
-          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: Boolean(room.passwordHash) }));
+          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: Boolean(room.passwordHash), ...capability }));
           sendSyncStep1(room, peer);
           return;
         }

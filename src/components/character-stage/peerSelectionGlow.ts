@@ -52,6 +52,10 @@ function sameGlowSelection(left: RemotePeerPresence, right: RemotePeerPresence) 
   return sameIds(ids(left), ids(right));
 }
 
+function isGlowVisible(deco: DecorationLayer) {
+  return !(deco.visible === false || deco.opacity <= 0);
+}
+
 export function clearPeerGlows(scene: StageSceneState) {
   const layer = scene.peerGlowLayer;
   if (!layer) return;
@@ -67,7 +71,10 @@ export function syncPeerGlows(
 ): void {
   const layer = scene.peerGlowLayer;
   if (!layer) return;
-  if (!peers.length) return clearPeerGlows(scene);
+  if (!peers.length) {
+    clearPeerGlows(scene);
+    return;
+  }
   const decorations = scene.displaySync?.decorations;
   const previous = glowInputs.get(scene);
   if (decorations) glowInputs.set(scene, { decorations, selected, peers });
@@ -75,7 +82,15 @@ export function syncPeerGlows(
       previous.peers.length === peers.length && previous.peers.every((peer, i) => sameGlowSelection(peer, peers[i]))) {
     if (previous.decorations === decorations) return;
     const changes = decorationTransformsBetween(previous.decorations, decorations);
-    if (changes) {
+    // Point-edit history also tracks visibility, opacity and asset edits.
+    // These may add/remove a glow or replace its silhouette, not simply
+    // transform an existing visual. Fall back to the normal reconciliation.
+    if (changes && changes.every(index => {
+      const before = previous.decorations[index];
+      const after = decorations[index];
+      return isGlowVisible(before) === isGlowVisible(after) &&
+        before.assetId === after.assetId && before.code === after.code;
+    })) {
       for (const index of changes) {
         const deco = decorations[index];
         const dimensions = scene.remoteTransformPositions?.get(deco.id);
@@ -96,7 +111,7 @@ export function syncPeerGlows(
     const ids = peer.dragPreview?.items.map(item => item.id) ?? peer.selectedIds;
     for (const id of new Set(ids)) {
       const deco = scene.decorationsById.get(id);
-      if (!deco || deco.visible === false || deco.opacity <= 0) continue;
+      if (!deco || !isGlowVisible(deco)) continue;
       const rank = depth.get(id) ?? 0;
       depth.set(id, rank + 1);
       const key = peer.clientId + ':' + rank;

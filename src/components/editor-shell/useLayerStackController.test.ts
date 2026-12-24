@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
 import type { DecorationGroup } from '../../types/role';
+import { createGroupTreeIndex } from '../../lib/editor/groupTree';
 import {
   resolveGroupBoundaryTarget,
   resolveLayerStackReorderAction,
@@ -68,6 +69,25 @@ describe('layer stack reorder resolver', () => {
       'group:nested',
       { placement: 'after' },
       context
+    )).toEqual({ imageId: 'one', targetToken: 'b', placement: 'before' });
+  });
+
+  it('resolves deep group boundaries using the existing tree without repeated ancestor scans', () => {
+    const depth = 3500;
+    const nestedGroups: DecorationGroup[] = Array.from({ length: depth }, (_, index) => ({
+      id: `depth-${index}`,
+      name: `Depth ${index}`,
+      visible: true,
+      members: index + 1 < depth
+        ? [{ type: 'group', id: `depth-${index + 1}` }]
+        : [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
+    }));
+    const tree = createGroupTreeIndex(nestedGroups);
+    const deepContext = { groups: nestedGroups, roleLayerOrder: context.roleLayerOrder, tree };
+    expect(resolveGroupBoundaryTarget(`depth-${depth - 1}`, 'before', deepContext))
+      .toEqual({ token: 'a', placement: 'after' });
+    expect(resolveReferenceImageReorderTarget(
+      'reference-image:one', 'item:b', { placement: 'after' }, deepContext
     )).toEqual({ imageId: 'one', targetToken: 'b', placement: 'before' });
   });
 

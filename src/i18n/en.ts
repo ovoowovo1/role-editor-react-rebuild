@@ -2,6 +2,7 @@
 export const en: Record<string, string> = {
   // EditorShell status bar
   'status.ready': 'Ready',
+  'status.fileScopeChanged': 'Skipped {name}: the room changed. Choose the file again in the intended room.',
   'status.importing': 'Importing {name}...',
   'status.imported': 'Imported {name}',
   'status.importFailed': 'Import failed: {message}',
@@ -252,6 +253,7 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.warning.partialCoverage': 'Coverage is below target ({coverage}%).',
   'status.blackAreaFillGenerated': 'Inserted {count} black-fill layers ({coverage}% coverage).',
   'status.blackAreaFillCancelled': 'Cancelled black area fill.',
+  'status.blackAreaFillSourceChanged': 'The document changed. Generate a new black area fill preview.',
   'status.blackAreaFillEmpty': 'No layout passed the outline and color checks. No layers applied.',
   'status.blackAreaFillFailed': 'Black area fill failed: {message}',
   'extra.pinOutline.defaultGroupName': 'Pin Outline',

@@ -1,13 +1,14 @@
 import { mergeUpdates } from 'yjs';
-import { appendCollabRoomUpdate, COLLAB_CACHE_COMPACT_COUNT, loadCollabRoomState } from './indexedDbStore';
+import { appendCollabRoomUpdate, collabCacheCompactCount, loadCollabRoomState } from './indexedDbStore';
 
 const running = new Map<string, Promise<void>>();
 
 export type CacheWorkerJob =
   | { kind: 'merge'; updates: Uint8Array[] }
-  | { kind: 'compact'; roomId: string };
+  | { kind: 'compact'; roomId: string; minimum: number }
+  | { kind: 'sync'; snapshot: Uint8Array; vector: Uint8Array };
 
-function runCacheJob(job: CacheWorkerJob): Promise<Uint8Array | null> {
+function runCacheJob(job: CacheWorkerJob, timeoutMs = 2_000): Promise<Uint8Array | null> {
   let worker: Worker;
   try {
     worker = new Worker(new URL('./collabCache.worker.ts', import.meta.url), { type: 'module' });
@@ -20,18 +21,18 @@ function runCacheJob(job: CacheWorkerJob): Promise<Uint8Array | null> {
       worker.terminate();
       resolve(result);
     };
-    const deadline = setTimeout(() => finish(null), 2_000);
+    const deadline = setTimeout(() => finish(null), timeoutMs);
     worker.onmessage = event => finish(event.data instanceof Uint8Array ? event.data : null);
     worker.onerror = () => finish(null);
     worker.onmessageerror = () => finish(null);
-    try { worker.postMessage(job); } catch { finish(null); }
+    try { worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []); } catch { finish(null); }
   });
 }
 
-function requestCompaction(roomId: string): Promise<void> {
+function requestCompaction(roomId: string, minimum: number): Promise<void> {
   const existing = running.get(roomId);
   if (existing) return existing;
-  const completion = runCacheJob({ kind: 'compact', roomId }).then(() => undefined)
+  const completion = runCacheJob({ kind: 'compact', roomId, minimum }).then(() => undefined)
     .finally(() => running.delete(roomId));
   running.set(roomId, completion);
   return completion;
@@ -46,8 +47,17 @@ export function restoreCollabRoomCache(roomId: string): Promise<Uint8Array | nul
   });
 }
 
-export async function writeCollabRoomUpdate(roomId: string, update: Uint8Array): Promise<boolean> {
+export async function writeCollabRoomUpdate(
+  roomId: string, update: Uint8Array, onCommitted?: () => void
+): Promise<boolean> {
   const count = await appendCollabRoomUpdate(roomId, update);
-  if (count >= COLLAB_CACHE_COMPACT_COUNT) await requestCompaction(roomId);
+  if (count > 0) onCommitted?.();
+  const minimum = collabCacheCompactCount(update.byteLength);
+  if (count >= minimum) await requestCompaction(roomId, minimum);
   return count > 0;
+}
+
+// Limit time spent blocking the reconnect handshake on a slow/unavailable worker.
+export function tryCompactSyncUpdate(snapshot: Uint8Array, vector: Uint8Array): Promise<Uint8Array | null> {
+  return runCacheJob({ kind: 'sync', snapshot, vector }, 400);
 }

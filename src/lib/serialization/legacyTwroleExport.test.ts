@@ -5,6 +5,7 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { buildLegacyCompactPayload, createRoleJsonBlobWithThumb, createTwroleBlobWithThumb } from './legacyTwroleExport';
 import { md5Hex } from './md5';
+import { normalizeImportedRole } from './roleSerializationImport';
 import { captureRoleThumbnail, type RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 
 const { encodeSourcePng } = vi.hoisted(() => ({
@@ -87,6 +88,41 @@ describe('legacy twrole export', () => {
     expect(payload.data.cr.deco.map((item) => item.c)).toEqual(['b', 'head', 'a']);
     expect(payload.data.cr.deco[1].r).toBeCloseTo(Math.PI / 4);
     expect(payload.decoGroups).toHaveLength(1);
+  });
+
+  it.each([true, false])('rebases visible group indices when HEAD visible is %s', (headVisible) => {
+    const doc = role({ headLayer: { ...role().headLayer, visible: headVisible } });
+    const payload = buildLegacyCompactPayload(doc, new Set(['g1']));
+    const order = payload.data.cr.deco.map(entry => entry.c);
+    if (!headVisible) order.unshift('head'); // virtual HEAD in legacy import
+    expect(payload.decoGroups[0].itemIndexes.map(index => order[index]).sort()).toEqual(['a', 'head']);
+    const imported = normalizeImportedRole(payload);
+    const codes = new Map(imported.role.decorations.map(deco => [deco.id, deco.code]));
+    codes.set(HEAD_LAYER_ID, 'head');
+    expect(imported.role.groups[0].members.map(member => codes.get(member.id)).sort()).toEqual(['a', 'head']);
+    expect(imported.collapsedGroupIds).toEqual(['g1']);
+  });
+
+  it('promotes a surviving singleton through nested groups without importing unrelated layers', () => {
+    const doc = role({
+      layerOrder: ['a', 'hidden', 'b', 'c', 'd', HEAD_LAYER_ID],
+      decorations: [layer('a'), layer('hidden', { visible: false }), layer('b'), layer('c'), layer('d')],
+      groups: [
+        { id: 'leaf', name: 'Leaf', visible: true, members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'hidden' }] },
+        { id: 'middle', name: 'Middle', visible: true, members: [{ type: 'group', id: 'leaf' }] },
+        { id: 'root', name: 'Root', visible: true, members: [{ type: 'group', id: 'middle' }, { type: 'layer', id: 'b' }] },
+        { id: 'other', name: 'Other', visible: true, members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: 'd' }] }
+      ]
+    });
+    const payload = buildLegacyCompactPayload(doc, new Set(['root', 'leaf']));
+    expect(payload.decoGroups.map(group => group.id)).toEqual(['root', 'other']);
+    expect(payload.decoGroups[0].members).toEqual([
+      { type: 'layer', id: 'a', itemIndex: 4 }, { type: 'layer', id: 'b', itemIndex: 3 }
+    ]);
+    const imported = normalizeImportedRole(payload);
+    const codes = new Map(imported.role.decorations.map(deco => [deco.id, deco.code]));
+    expect(imported.role.groups.map(group => group.members.map(member => codes.get(member.id)))).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(imported.collapsedGroupIds).toEqual(['root']);
   });
 
   it('exports JSON with a rendered thumb and hash', async () => {

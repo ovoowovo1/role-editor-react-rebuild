@@ -72,12 +72,14 @@ function pointerEvent(
   x: number,
   y: number,
   target: object,
-  currentTarget: object
+  currentTarget: object,
+  pointerId?: number
 ): FederatedPointerEvent {
   return {
     global: { x, y },
     target,
-    currentTarget
+    currentTarget,
+    pointerId
   } as unknown as FederatedPointerEvent;
 }
 
@@ -150,6 +152,51 @@ describe('stage pointer interactions', () => {
     expect(mocks.updateDecorationDrag).toHaveBeenCalledTimes(2);
     expect(mocks.updateDecorationDrag).toHaveBeenLastCalledWith({ x: 12, y: 13 }, refs);
     expect(mocks.commitDecorationDrag).toHaveBeenCalledOnce();
+  });
+
+  it('cancels only the active decoration pointer and discards its scheduled movement', () => {
+    const refs = makeRuntimeRefs();
+    refs.dragRef.current = { visual: { kind: 'direct' } } as DragState;
+    const render = vi.fn();
+    const handlers = createStagePointerHandlers(refs, render);
+    const stage = {};
+    handlers.handlePointerDown(pointerEvent(0, 0, stage, stage, 1));
+    handlers.handleMove(pointerEvent(10, 11, stage, stage, 1));
+    expect(raf.pendingCount()).toBe(1);
+    handlers.handlePointerDown(pointerEvent(5, 6, stage, stage, 2));
+    handlers.handleNativeCancel({ pointerId: 2 } as PointerEvent);
+    expect(mocks.commitDecorationDrag).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(1);
+    handlers.handleNativeCancel({ pointerId: 1 } as PointerEvent);
+    expect(mocks.commitDecorationDrag).toHaveBeenCalledExactlyOnceWith(refs, true);
+    expect(mocks.updateDecorationDrag).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(0);
+    expect(render).toHaveBeenCalledOnce();
+    handlers.handleNativeCancel({ pointerId: 1 } as PointerEvent);
+    expect(mocks.commitDecorationDrag).toHaveBeenCalledOnce();
+  });
+
+  it('ignores movement and release from another pointer during a drag', () => {
+    const refs = makeRuntimeRefs();
+    refs.dragRef.current = { visual: { kind: 'direct' } } as DragState;
+    const handlers = createStagePointerHandlers(refs);
+    const stage = {};
+    handlers.handlePointerDown(pointerEvent(0, 0, stage, stage, 1));
+    handlers.handleMove(pointerEvent(8, 9, stage, stage, 1));
+    const other = pointerEvent(80, 90, stage, stage, 2);
+    handlers.handlePointerDown(other);
+    handlers.handleMove(other);
+    handlers.handleUp(other);
+    handlers.handleUpOutside(other);
+    handlers.handleCancel(other);
+    expect(mocks.commitDecorationDrag).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(1);
+    raf.runNext();
+    expect(mocks.updateDecorationDrag).toHaveBeenCalledExactlyOnceWith({ x: 8, y: 9 }, refs);
+    handlers.handleUp(pointerEvent(10, 11, stage, stage, 1));
+    expect(mocks.updateDecorationDrag).toHaveBeenLastCalledWith({ x: 10, y: 11 }, refs);
+    expect(mocks.commitDecorationDrag).toHaveBeenCalledOnce();
+    expect(raf.pendingCount()).toBe(0);
   });
 
   it('pairs the latest cursor with the drag frame and flushes the final position on pointer-up', () => {

@@ -8,6 +8,7 @@ import type {
 export const Y_ROOT_META = 'meta';
 export const Y_ROOT_DECOS = 'decorations';
 export const Y_ROOT_GROUPS = 'groups';
+export const Y_ROOT_IMPORTS = 'roleImports';
 export const LOCAL_YJS_ORIGIN = 'local-editor';
 
 export const BODY_PARTS: readonly BodyPartTab[] = ['head', 'hand', 'foot', 'cape'];
@@ -37,7 +38,7 @@ export interface RoleRoots {
 // A replacement is one sequence item. Concurrent imports are ordered by Yjs
 // as whole documents, so undoing one cannot resurrect layers in another.
 export function imports(doc: Y.Doc) {
-  return doc.getArray<Y.Map<unknown>>('roleImports');
+  return doc.getArray<Y.Map<unknown>>(Y_ROOT_IMPORTS);
 }
 
 // A delayed command can carry the same layer IDs as a newly imported role.
@@ -56,7 +57,10 @@ export function getSnapshotSource(doc: Y.Doc, snapshot: RoleDocument): SnapshotS
 
 export function rememberSource(doc: Y.Doc, meta: Y.Map<unknown>, role: RoleDocument, source?: SnapshotSource) {
   let versions = sources.get(doc);
-  if (!versions) sources.set(doc, versions = new WeakMap());
+  if (!versions) {
+    versions = new WeakMap();
+    sources.set(doc, versions);
+  }
   if (!source) {
     const roots = getRoleYRoots(doc);
     source = { meta, layers: new Map(roots.decorations.entries()), groups: new Map(roots.groups.entries()) };
@@ -114,6 +118,34 @@ export function asBoolean(value: unknown, fallback: boolean): boolean {
 
 export function memberKey(member: DecorationGroupMember): string {
   return member.type === 'group' ? `g:${member.id}` : `l:${member.id}`;
+}
+
+// Include raw, hidden and invalid groups: a projected group may hide a claim.
+// Choose a bounded traversal without counting live entries in every group.
+export function rawGroupsExcludeLayers(
+  groups: RoleRoots['groups'],
+  ids: string | readonly string[]
+): boolean {
+  if (groups.keys().next().done) return true;
+  const keys = typeof ids === 'string' ? [memberKey({ type: 'layer', id: ids })] : ids.map(id => memberKey({ type: 'layer', id }));
+  const largeKeys = keys.length > 16 ? new Set(keys) : undefined;
+  for (const entry of groups.values()) {
+    const members = entry instanceof Y.Map && entry.get('members');
+    if (!(members instanceof Y.Map)) return false;
+    // The internal count includes tombstones, but choosing by it is O(1).
+    // Scan only if the raw map is bounded by four times the number of probes.
+    // Y.Map.keys()/has() likewise accept only nondeleted current items.
+    const raw = members._map;
+    if (largeKeys && raw.size <= largeKeys.size * 4) {
+      for (const [key, item] of raw) if (!item.deleted && largeKeys.has(key)) return false;
+    } else {
+      for (const key of keys) {
+        const item = raw.get(key);
+        if (item && !item.deleted) return false;
+      }
+    }
+  }
+  return true;
 }
 
 export function parseMemberKey(key: string): DecorationGroupMember | null {

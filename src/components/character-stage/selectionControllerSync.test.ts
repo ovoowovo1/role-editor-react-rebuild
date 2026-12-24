@@ -29,6 +29,7 @@ vi.mock('./stageOverlayVisuals', () => ({
 }));
 
 import {
+  clearStageDecorationHover,
   hideHoverHighlight,
   hideSelectionDragController,
   syncHeadLayerSelection,
@@ -320,4 +321,25 @@ describe('selection controller visuals', () => {
     syncHeadLayerSelection(scene, [], true);
     expect(scene.headLayerSelectionOverlay.visible).toBe(true);
   });
+});
+
+it('clears decoration hover immediately without clearing selection or another tool cursor', () => {
+  const scene = makeScene();
+  scene.decorationInteractionEnabled = true;
+  syncSelectionDragController(scene, [makeDecorationLayer('selected')], false);
+  syncHoverHighlight(scene, makeDecorationLayer('hovered'));
+  const canvas = { style: { cursor: 'pointer' } } as HTMLCanvasElement;
+  expect(clearStageDecorationHover(scene, canvas)).toBe(true);
+  expect(scene.hoverHighlightDecoId).toBeNull();
+  expect(scene.hoverHighlightOverlay?.visible).toBe(false);
+  expect(scene.selectionDragController.visible).toBe(true);
+  expect(canvas.style.cursor).toBe('');
+  expect(clearStageDecorationHover(scene, canvas)).toBe(false);
+  canvas.style.cursor = 'crosshair';
+  expect(clearStageDecorationHover(scene, canvas)).toBe(false);
+  expect(canvas.style.cursor).toBe('crosshair');
+  scene.decorationInteractionEnabled = false;
+  canvas.style.cursor = 'pointer';
+  expect(clearStageDecorationHover(scene, canvas)).toBe(false);
+  expect(canvas.style.cursor).toBe('pointer');
 });

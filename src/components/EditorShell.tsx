@@ -88,6 +88,7 @@ export function EditorShell() {
     role: editor.role,
     committedRole: collabBridge.committedTransformRole,
     collapsedGroupIds: editor.collapsedGroupIds,
+    captureFileScope: collab.captureFileScope,
     importRole: session.importRole,
     mergeImportedRole: editor.mergeImportedRole,
     setStatus

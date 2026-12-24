@@ -12,6 +12,7 @@ import {
 import { clamp } from '../math';
 import { normalizeLayerOrder } from './layerOrdering';
 import { cloneGroup, normalizeGroupsForRole } from './groupTree';
+import { cachedLayerIndex } from './decorationEdits';
 
 export function cloneRole(role: RoleDocument): RoleDocument {
   return {
@@ -37,6 +38,20 @@ export function orderedSelectedDecorations(role: RoleDocument, selectedIds: stri
 
 export function getFirstSelected(role: RoleDocument, selectedIds: string[]): DecorationLayer | undefined {
   if (selectedIds.length === 0) return undefined;
+  const items = role.decorations;
+  // Reuse the point-edit index if it already exists; don't build a full
+  // map just to find a first selection. Duplicates must keep first-wins.
+  if (selectedIds.length < items.length / 4) {
+    const index = cachedLayerIndex(items);
+    if (index?.size === items.length) {
+      let first = items.length;
+      for (const id of selectedIds) {
+        const position = index.get(id);
+        if (position !== undefined && position < first) first = position;
+      }
+      return items[first];
+    }
+  }
   if (selectedIds.length === 1) {
     const id = selectedIds[0];
     return role.decorations.find((deco) => deco.id === id);

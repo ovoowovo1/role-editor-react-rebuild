@@ -1,7 +1,7 @@
 import { releaseDragBatch } from './dragBatch';
 import { clearPeerGlows } from './peerSelectionGlow';
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import type { Application } from 'pixi.js';
+import { Assets, type Application } from 'pixi.js';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
 import { weaponAtlasNeedsLoad } from '../../lib/runtime/weaponAtlasAvailability';
 import {
@@ -24,6 +24,7 @@ import { gafSources } from '../../mock/gafManifest';
 import { destroyReferenceImageDisplay } from './referenceImageVisuals';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { buildStageScene } from './stageSceneBuilder';
+import { failedStageAtlasImage } from './stageAtlasResources';
 import type {
   BrushFillState,
   DragState,
@@ -70,6 +71,7 @@ export function useStageSceneLifecycle({
   cancelDeferredStageSync(): void;
   setSceneVersion: Dispatch<SetStateAction<number>>;
 }): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sceneKey intentionally triggers scene rebuilds; read current refs after async texture loads.
   useEffect(() => {
     const app = appRef.current;
     const stage = app?.stage;
@@ -80,7 +82,17 @@ export function useStageSceneLifecycle({
     const buildRole = roleRef.current;
     const urls = collectAtlasTextureUrlsForRole(buildRole);
 
-    partitionAtlasTextureUrls(urls).then(({ failed: failedTextures }) => {
+    partitionAtlasTextureUrls(urls).then(async ({ ok, failed: failedTextures }) => {
+      if (cancelled || buildId !== stageBuildGenerationRef.current) return;
+      const retries: Promise<unknown>[] = [];
+      for (const url of ok) {
+        // A new probe can succeed while Texture.from still holds the failed
+        // Pixi image. Let Assets replace that cache entry without destroying
+        // textures referenced by existing displays.
+        if (!failedStageAtlasImage(url)) continue;
+        retries.push(Assets.load(url).catch(() => { failedTextures.add(url); }));
+      }
+      if (retries.length) await Promise.all(retries);
       if (cancelled || buildId !== stageBuildGenerationRef.current) return;
       const { stageScale, facingQuarterTurns, bodyAnimationLabel } = sceneBuildConfigRef.current;
 
@@ -166,10 +178,12 @@ export function useStageSceneLifecycle({
       };
       canvasView?.addEventListener('contextmenu', handleContextMenu);
       canvasView?.addEventListener('pointerleave', pointerHandlers.handlePointerLeave);
+      window.addEventListener('pointercancel', pointerHandlers.handleNativeCancel, true);
 
       stageTeardownRef.current = () => {
         canvasView?.removeEventListener('contextmenu', handleContextMenu);
         canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
+        window.removeEventListener('pointercancel', pointerHandlers.handleNativeCancel, true);
         cleanupTextureListeners();
         pointerHandlers.dispose();
         releaseDragBatch(scene);
@@ -216,6 +230,7 @@ export function useStageSceneLifecycle({
   }, [
     appRef,
     brushFillRef,
+    headGlowAlwaysOnRef,
     cancelDeferredStageSync,
     referenceImageOptions,
     dragRef,

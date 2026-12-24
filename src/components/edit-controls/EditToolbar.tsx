@@ -66,7 +66,8 @@ export function EditToolbar({
   const stageSelectToggleLabel = stageDecoClickSelect ? t('edit.disableStageDecoClickSelect') : t('edit.enableStageDecoClickSelect');
 
   return (
-    <div className="tool-row" aria-label={t('edit.iconToolbar')}>
+    // biome-ignore lint/a11y/useSemanticElements: Non-form controls use a named group without fieldset layout defaults.
+    <div className="tool-row" role="group" aria-label={t('edit.iconToolbar')}>
       <div className="tool">
         <button
           type="button"
@@ -230,7 +231,8 @@ export function EditToolbar({
         </button>
       </div>
       {playbackToolVisible ? (
-        <div className="tool playback-tool" aria-label={t('edit.weaponPlayback')}>
+        // biome-ignore lint/a11y/useSemanticElements: Playback controls form a named non-form group.
+        <div className="tool playback-tool" role="group" aria-label={t('edit.weaponPlayback')}>
           <button
             type="button"
             className="tool-icon-btn"

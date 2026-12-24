@@ -139,7 +139,8 @@ export function useCollabSession({
         if (!engine?.canEdit() || activeTransform.current?.cancelled) return;
         let draft = createTransformDraft(before, after);
         if (!activeTransform.current && !draft.size) return;
-        const session = activeTransform.current ??= { preview: null, before, draft, sourceRole: engine.committedRole() };
+        activeTransform.current ??= { preview: null, before, draft, sourceRole: engine.committedRole() };
+        const session = activeTransform.current;
         // Another input event from the same gesture must not re-add a target
         // that was removed or replaced by a peer after the gesture began.
         const discarded = session.discardedIds;
@@ -169,6 +170,21 @@ export function useCollabSession({
     engineRef.current?.setLocalSelection(selectedIds);
   }, [selectedIds]);
 
+  // A late create reply or lazy import must not override a newer room choice.
+  const roomAttempt = useRef(0);
+  const mounted = useRef(true);
+  const isCurrentAttempt = useCallback((attempt: number) =>
+    mounted.current && attempt === roomAttempt.current, []);
+
+  // A file can take time to read and parse. Keep it bound to the room
+  // attempt and editor access that existed when the user chose the file.
+  const captureFileScope = useCallback(() => {
+    const attempt = roomAttempt.current;
+    const engine = engineRef.current;
+    const editable = engine?.canEdit();
+    return () => isCurrentAttempt(attempt) && engineRef.current === engine && engine?.canEdit() === editable;
+  }, [isCurrentAttempt]);
+
   const teardownEngine = useCallback(() => {
     finishTransformPreview(false);
     if (engineRef.current) {
@@ -188,7 +204,7 @@ export function useCollabSession({
       password?: string;
       hasPassword?: boolean;
       fallbackRole?: RoleDocument;
-    }) => {
+    }, attempt = ++roomAttempt.current) => {
       teardownEngine();
       previousRole.current = roleRef.current;
       clearHistory();
@@ -203,6 +219,7 @@ export function useCollabSession({
       syncRoomQueryUrl(options.roomId, options.transportMode);
 
       const { CollabSessionEngine } = await loadCollabRuntime();
+      if (!isCurrentAttempt(attempt)) return false;
       const engine = new CollabSessionEngine({
         roomId: options.roomId,
         transportMode: options.transportMode,
@@ -257,7 +274,8 @@ export function useCollabSession({
             const baseline = captureDecorationTransforms(nextRole, retained);
             if (baseline.length !== targetIds.length) {
               const remaining = new Set(baseline.map(item => item.id));
-              const discarded = session.discardedIds ??= new Set();
+              session.discardedIds ??= new Set();
+              const discarded = session.discardedIds;
               for (const id of targetIds) if (!remaining.has(id)) discarded.add(id);
               session.draft = new Map([...session.draft].filter(([id]) => remaining.has(id)));
               if (!remaining.size) session.cancelled = true;
@@ -288,37 +306,42 @@ export function useCollabSession({
 
       engineRef.current = engine;
       engine.setLocalSelection(selectedIdsRef.current);
+      return true;
     },
-    [clearHistory, motion, roleRef, sendTransformDraft, setRoleDirect, setStatus, teardownEngine]
+    [clearHistory, isCurrentAttempt, motion, roleRef, sendTransformDraft, setRoleDirect, setStatus, teardownEngine]
   );
 
   const createRoom = useCallback(
     async (options: CreateRoomOptions = {}) => {
+      const attempt = ++roomAttempt.current;
       const transportMode: CollabTransportMode = options.transportMode ?? 'websocket';
       setState((prev) => ({ ...prev, status: 'connecting', errorMessage: null }));
       try {
         const { createCollabRoomOnServer } = await loadCollabRuntime();
+        if (!isCurrentAttempt(attempt)) return null;
         const created = await createCollabRoomOnServer(roleRef.current, {
           password: options.password,
           transportMode
         });
-        await connectEngine({
+        if (!isCurrentAttempt(attempt)) return null;
+        const connected = await connectEngine({
           roomId: created.roomId,
           transportMode,
           authToken: created.authToken,
           password: transportMode === 'local' ? options.password : undefined,
           hasPassword: created.hasPassword,
           fallbackRole: roleRef.current
-        });
-        return created.roomId;
+        }, attempt);
+        return connected ? created.roomId : null;
       } catch (error) {
+        if (!isCurrentAttempt(attempt)) return null;
         const message = error instanceof Error ? error.message : String(error);
         setState((prev) => ({ ...prev, status: 'error', errorMessage: message }));
         setStatus(message);
         return null;
       }
     },
-    [connectEngine, roleRef, setStatus]
+    [connectEngine, isCurrentAttempt, roleRef, setStatus]
   );
 
   const joinRoom = useCallback(
@@ -342,6 +365,7 @@ export function useCollabSession({
   }, []);
 
   const leaveRoom = useCallback(() => {
+    roomAttempt.current += 1;
     teardownEngine();
     if (state.hasPassword && previousRole.current) setRoleDirect(previousRole.current);
     previousRole.current = null;
@@ -371,7 +395,11 @@ export function useCollabSession({
 
   const updateDragPreview = useCallback((preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
     engineRef.current?.setLocalDragPreview(preview, cursor);
-  }, []);
+    // Pointer release relinquishes the local canvas override even if a
+    // no-op/cancel produced no role update. Still-active remote previews
+    // must be redrawn without waiting for their owners to move again.
+    if (!preview && motion.current.some(peer => peer.dragPreview)) motion.draw?.(true);
+  }, [motion]);
 
   const updateCursor = useCallback((point: CollabCursorPoint | null) => {
     engineRef.current?.setLocalCursor(point);
@@ -405,12 +433,14 @@ export function useCollabSession({
   // Navigation can still be cancelled at beforeunload. Only pagehide means
   // the page actually left, and a cached page can later resume in place.
   useEffect(() => {
+    mounted.current = true;
     const handleUnload = (event: PageTransitionEvent) => {
-      engineRef.current?.checkpointForReload();
+      engineRef.current?.checkpointForReload(!event.persisted);
       if (event.persisted) {
         engineRef.current?.suspendForPageCache();
         return;
       }
+      roomAttempt.current += 1;
       engineRef.current?.destroy();
       engineRef.current = null;
     };
@@ -420,6 +450,7 @@ export function useCollabSession({
     window.addEventListener('pagehide', handleUnload);
     window.addEventListener('pageshow', handleShow);
     return () => {
+      mounted.current = false;
       window.removeEventListener('pagehide', handleUnload);
       window.removeEventListener('pageshow', handleShow);
       teardownEngine();
@@ -444,6 +475,7 @@ export function useCollabSession({
     remotePeers,
     remotePeersByLayerId,
     departureNotice: departure.length ? t('collab.peerLeft', { name: departure.join(', ') }) : '',
+    captureFileScope,
     createRoom,
     joinRoom,
     submitPassword,

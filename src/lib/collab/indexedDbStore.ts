@@ -1,19 +1,52 @@
 import * as Y from 'yjs';
+import { equalBytes } from './byteEquality';
 
 const DB_NAME = 'tw-role-editor-collab-v1';
 const STORE_NAME = 'rooms';
+const ROOM_CACHE_OPEN_TIMEOUT_MS = 8_000;
+const cacheReadError = () => new Error('Cannot read local room cache');
 export const COLLAB_CACHE_COMPACT_COUNT = 65;
+const COLLAB_CACHE_LARGE_BATCH_COUNT = 8;
+const COLLAB_CACHE_LARGE_BATCH_BYTES = 128 * 1024;
 
-function openCollabDb(): Promise<IDBDatabase | null> {
+// Several debounced journals can hold megabytes long before reaching 65
+// entries. Keep the normal cadence for small edits and compact heavy batches
+// sooner, without reading each record just to count bytes on every write.
+export function collabCacheCompactCount(appendedBytes: number): number {
+  return appendedBytes >= COLLAB_CACHE_LARGE_BATCH_BYTES
+    ? COLLAB_CACHE_LARGE_BATCH_COUNT : COLLAB_CACHE_COMPACT_COUNT;
+}
+
+function openCollabDb(requireCacheRead: boolean): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const settle = (db: IDBDatabase | null) => {
+      // An available API that fails to open may conceal durable offline edits.
+      if (!db && requireCacheRead) reject(cacheReadError());
+      else resolve(db);
+    };
+    // A stalled open must release a pending save so the idle retry can run.
+    // No transaction has started yet, so a late handle can be closed safely.
+    const timeout = setTimeout(() => {
+      expired = true;
+      settle(null);
+    }, ROOM_CACHE_OPEN_TIMEOUT_MS);
+    const finish = (db: IDBDatabase | null) => {
+      clearTimeout(timeout);
+      if (expired) db?.close();
+      else settle(db);
+    };
     try {
       const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onupgradeneeded = () => {
+        if (expired) request.transaction?.abort();
+        else request.result.createObjectStore(STORE_NAME);
+      };
+      request.onsuccess = () => finish(request.result);
+      request.onerror = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -33,10 +66,12 @@ function bytes(value: unknown): Uint8Array | null {
 async function accessRoom<T>(
   mode: IDBTransactionMode,
   fallback: T,
-  run: (store: IDBObjectStore, setResult: (value: T) => void) => void
+  run: (store: IDBObjectStore, setResult: (value: T) => void) => void,
+  unavailable = fallback,
+  requireCacheRead = false
 ): Promise<T> {
-  const db = await openCollabDb();
-  if (!db) return fallback;
+  const db = await openCollabDb(requireCacheRead);
+  if (!db) return unavailable;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, mode);
@@ -56,13 +91,12 @@ async function accessRoom<T>(
   });
 }
 
-function readUpdates(store: IDBObjectStore, roomId: string, receive: (updates: Uint8Array[]) => void) {
+function readUpdates(store: IDBObjectStore, roomId: string, receive: (base: Uint8Array | null, entries: Uint8Array[]) => void) {
   const snapshot = store.get(roomId);
   const updates = store.getAll(journal(roomId));
   updates.onsuccess = () => {
-    const base = bytes(snapshot.result);
     const entries = (updates.result as unknown[]).map(bytes).filter((entry): entry is Uint8Array => !!entry);
-    receive(base ? [base, ...entries] : entries);
+    receive(bytes(snapshot.result), entries);
   };
 }
 
@@ -70,9 +104,11 @@ export async function loadCollabRoomState(
   roomId: string,
   merge: (updates: Uint8Array[]) => Uint8Array | Promise<Uint8Array> = Y.mergeUpdates
 ): Promise<Uint8Array | null> {
-  const updates = await accessRoom<Uint8Array[]>('readonly', [], (store, setResult) => {
-    readUpdates(store, roomId, setResult);
-  });
+  const updates = await accessRoom<Uint8Array[] | null>('readonly', null, (store, setResult) => {
+    readUpdates(store, roomId, (base, entries) => setResult(base ? [base, ...entries] : entries));
+  }, [], true);
+  // A database that opened but aborted the read might contain offline edits.
+  if (!updates) throw cacheReadError();
   if (updates.length < 2) return updates[0] ?? null;
   // Only an absent cache is empty. A failed merge may contain unsynced edits.
   return merge(updates);
@@ -96,23 +132,48 @@ export function appendCollabRoomUpdate(roomId: string, update: Uint8Array): Prom
   });
 }
 
-// Executed in a worker. The readwrite transaction keeps the snapshot and
-// journal consistent across tabs even while another tab appends updates.
-export function compactCollabRoomUpdates(roomId: string): Promise<void> {
-  return accessRoom<void>('readwrite', undefined, store => {
-    const count = store.count(journal(roomId));
-    count.onsuccess = () => {
-      if (count.result < COLLAB_CACHE_COMPACT_COUNT) return;
-      readUpdates(store, roomId, updates => {
-        const doc = new Y.Doc();
-        try {
-          Y.applyUpdate(doc, Y.mergeUpdates(updates));
-          store.put(Y.encodeStateAsUpdate(doc), roomId);
-          store.delete(journal(roomId));
-        } finally {
-          doc.destroy();
-        }
-      });
+
+// Executed in a worker. Compute outside the shared object-store lock.
+// Journal records are immutable after append; a reset or another compaction
+// removes their keys, while newly appended keys are safe to leave untouched.
+export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_CACHE_COMPACT_COUNT): Promise<void> {
+  const range = journal(roomId);
+  const capture = await accessRoom<{ base: Uint8Array | null; entries: Uint8Array[]; keys: IDBValidKey[] } | null>(
+    'readonly', null, (store, setResult) => {
+      const keys = store.getAllKeys(range);
+      keys.onsuccess = () => {
+        if (!keys.result.length || keys.result.length < minimum) return;
+        readUpdates(store, roomId, (base, entries) => {
+          // Avoid deleting an unrecognized record that wasn't in the merge.
+          if (keys.result.length === entries.length) setResult({base, entries, keys: keys.result});
+        });
+      };
+    }
+  );
+  if (!capture) return;
+  const doc = new Y.Doc();
+  let next: Uint8Array;
+  try {
+    Y.applyUpdate(doc, Y.mergeUpdates(capture.base ? [capture.base, ...capture.entries] : capture.entries));
+    next = Y.encodeStateAsUpdate(doc);
+  } finally {
+    doc.destroy();
+  }
+
+  await accessRoom<void>('readwrite', undefined, store => {
+    const currentBase = store.get(roomId);
+    const keys = store.getAllKeys(range);
+    keys.onsuccess = () => {
+      if (!equalBytes(capture.base, bytes(currentBase.result))) return;
+      let matched = 0;
+      for (const key of keys.result) {
+        if (indexedDB.cmp(key, capture.keys[matched]) === 0) matched++;
+        if (matched === capture.keys.length) break;
+      }
+      if (matched !== capture.keys.length) return;
+      store.put(next, roomId);
+      if (matched === keys.result.length) store.delete(range);
+      else for (const key of capture.keys) store.delete(key);
     };
   });
 }

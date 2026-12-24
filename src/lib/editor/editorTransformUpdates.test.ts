@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument, makeDecorationGroup } from '../../test/roleFixtures';
 import { applyTransformUpdate } from './editorTransformUpdates';
+import { decorationTransformsBetween, editDecorationArray } from './decorationEdits';
+import { getFirstSelected } from './editorRoleUtils';
 import { applySingleTransformPatchToSelectedRole, nudgeSelectedRole, flipSelectedRole, applyGroupTransformToSelectedRole } from './editorGroupTransformCommands';
 import { snapshotGroupSelection, DECO_GROUP_IDENTITY } from './decoGroupTransform';
 import { createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
@@ -43,6 +45,34 @@ describe('immutable transform updates', () => {
     }
     const boundary = makeRoleDocument({ positionRange: 60, decorations: [makeDecorationLayer('a', { x: 60 })] });
     expect(applyTransformUpdate(boundary, r => nudgeSelectedRole(r, ['a'], 10, 0))).toBe(boundary);
+  });
+
+  it('keeps sparse large transforms exact, including duplicate selections and legacy repeated IDs', () => {
+    const decorations = Array.from({ length: 1000 }, (_, i) => makeDecorationLayer(String(i)));
+    const role = makeRoleDocument({ decorations });
+    const ids = ['999', '500', '999', 'missing'];
+    const next = nudgeSelectedRole(role, ids, 2, -1);
+    expect(next.updatedAt).toBe(role.updatedAt);
+    expect(next.decorations[999]).toEqual({ ...decorations[999], x: 2, y: -1 });
+    expect(next.decorations[500]).toEqual({ ...decorations[500], x: 2, y: -1 });
+    expect(next.decorations[0]).toBe(decorations[0]);
+    expect(decorationTransformsBetween(decorations, next.decorations)).toEqual([999, 500]);
+    expect(getFirstSelected(next, ids)).toBe(next.decorations[500]);
+    expect(getFirstSelected(next, ['missing'])).toBeUndefined();
+    expect(nudgeSelectedRole(next, ids, 0, 0)).toBe(next);
+    expect(nudgeSelectedRole(next, ['missing'], 2, 1)).toBe(next);
+    const replaced = { ...next, decorations: editDecorationArray(next.decorations, ['999'], layer => ({ ...layer, id: 'replacement' })) };
+    expect(getFirstSelected(replaced, ['999'])).toBeUndefined();
+    expect(nudgeSelectedRole(replaced, ['999'], 1, 0)).toBe(replaced);
+    expect(nudgeSelectedRole(replaced, ['replacement'], 1, 0).decorations[999].x).toBe(3);
+    const duplicate = makeRoleDocument({ decorations: [...decorations, makeDecorationLayer('999')] });
+    const flipped = flipSelectedRole(duplicate, ['999'], 'vertical');
+    expect(flipped.decorations[999].scaleY).toBe(-1);
+    expect(flipped.decorations[1000].scaleY).toBe(-1);
+    expect(getFirstSelected(duplicate, ['999'])).toBe(duplicate.decorations[999]);
+    expect(flipped.decorations[0]).toBe(decorations[0]);
+    const dense = nudgeSelectedRole(role, decorations.map(layer => layer.id), 1, 0);
+    expect(dense.decorations.every(layer => layer.x === 1)).toBe(true);
   });
 
   it('supports group transforms and flipping while retaining unselected layers', () => {

@@ -1,11 +1,8 @@
-import { expect, test } from '@playwright/test';
-import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoPageErrors, watchPageErrors, writeRoleFixture, importRoleFile, makeEditorSmokeRole } from './editorSmoke.helpers';
+import { makeDecorationLayer, makeRoleDocument } from '../src/test/roleFixtures';
 
-test('black area fill workflow: V3 verified preview, cancel, apply and replace', async ({
-  page
-}) => {
-  test.setTimeout(180_000); // Three separate searches, each with its own 8× verifier.
-  const monitor = watchPageErrors(page);
+async function setup(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
   // 1. Open Extra -> Black Area Fill
@@ -65,6 +62,16 @@ test('black area fill workflow: V3 verified preview, cancel, apply and replace',
   }
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
 
+}
+
+test('black area fill workflow: V3 verified preview, cancel, apply and replace', async ({
+  page
+}) => {
+  test.setTimeout(180_000);
+  const monitor = watchPageErrors(page);
+  await setup(page);
+  const budget = page.getByTestId('black-fill-preferred-layers');
+  const unlimited = page.getByTestId('black-fill-unlimited-budget');
   // Nothing should appear in the document until a verified layout is applied.
   await page.getByTestId('black-fill-generate-button').click();
   await expect(page.getByTestId('black-fill-v2-preview')).toBeVisible({ timeout: 20_000 });
@@ -205,6 +212,39 @@ test('black area fill workflow: multiple non-black dump areas', async ({ page })
   expectNoPageErrors(monitor);
 });
 
+test('Black Area Fill: importing a new document invalidates a verified old preview', async ({page},info)=>{
+ const monitor=watchPageErrors(page);
+ await setup(page);
+ const rows=page.locator('[data-testid^="layer-row-"]');
+ const stop=page.getByTestId('black-fill-stop-apply');
+ await page.getByTestId('black-fill-generate-button').click();
+ await expect(stop).toBeEnabled({timeout:25_000});
+ await expect(rows).toHaveCount(1);
+ const file=await writeRoleFixture(info,'fill-other-document',makeRoleDocument({name:'replacement role',decorations:[makeDecorationLayer('fresh-after-fill',{x:27})]}));
+ await page.getByTestId('import-file-input').setInputFiles(file);
+ await expect(rows).toHaveCount(2);
+ await expect(stop).toHaveCount(0);
+ await expect(page.getByTestId('black-fill-v2-preview')).toHaveCount(0);
+ await expect(rows).toHaveCount(2);
+ expectNoPageErrors(monitor);
+});
+test('Black Area Fill: normal apply can be undone and redone atomically',async({page})=>{
+ const monitor=watchPageErrors(page);
+ await setup(page);
+ const rows=page.locator('[data-testid^="layer-row-"]');
+ await page.getByTestId('black-fill-generate-button').click();
+ const stop=page.getByTestId('black-fill-stop-apply');
+ await expect(stop).toBeEnabled({timeout:25_000});
+ await stop.click();
+ await expect.poll(()=>rows.count()).toBeGreaterThan(1);
+ const applied=await rows.count();
+ await page.getByTestId('undo-button').click();
+ await expect(rows).toHaveCount(1);
+ await page.getByTestId('redo-button').click();
+ await expect(rows).toHaveCount(applied);
+ expectNoPageErrors(monitor);
+});
+
 test('white fill applies a verified two-pocket preview within the layer limit', async ({page}) => {
   const monitor = watchPageErrors(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -236,4 +276,95 @@ test('white fill applies a verified two-pocket preview within the layer limit', 
   expect(layers).toBeGreaterThan(0);
   expect(layers).toBeLessThanOrEqual(180);
   expectNoPageErrors(monitor);
+});
+
+
+async function observe(
+	p: Page,
+	glob: string,
+	rewrite: (source: string) => string,
+) {
+	await p.route(glob, async (route) => {
+		const response = await route.fetch({ maxRetries: 2 });
+		const src = await response.text(),
+			body = rewrite(src);
+		expect(body).not.toBe(src);
+		await route.fulfill({ response, body });
+	});
+}
+test("black fill samples an individually re-shown layer in a hidden group", async ({
+	page,
+}, info) => {
+	const monitor = watchPageErrors(page);
+	await observe(page, "**/character-stage/stageSceneLifecycle.ts*", (src) =>
+		src.replace(/sceneRef\.current\s*=\s*scene;/, "$& window.scene = scene;"),
+	);
+	await observe(page, "**/conversion/blackAreaFillWorkerClient.ts*", (src) =>
+		src.replace(
+			"return request.options.precisionSearch",
+			"window.underlayIds = request.underlay?.map(d => d.id) ?? []; return request.options.precisionSearch",
+		),
+	);
+	const fixture = await writeRoleFixture(
+		info,
+		"hidden-group-visible-member",
+		makeEditorSmokeRole(2, { grouped: true }),
+	);
+	await importRoleFile(page, fixture, 2);
+	await page.getByTestId("group-visibility-e2e-group-1").click();
+	const group = page.getByTestId("group-row-e2e-group-1");
+	await expect(group).toHaveClass(/muted/);
+	await expect(page.getByTestId("layer-visibility-e2e-deco-1")).toHaveText("○");
+	await page.getByTestId("layer-visibility-e2e-deco-1").click();
+	await expect(group).toHaveClass(/muted/);
+	await expect(page.getByTestId("layer-visibility-e2e-deco-1")).toHaveText("◉");
+	const rendered = () =>
+		page.evaluate(() => {
+			const scene = (
+				window as unknown as {
+					scene: {
+						decoDisplays: Map<string, { container: { visible: boolean } }>;
+					};
+				}
+			).scene;
+			return ["e2e-deco-1", "e2e-deco-2"].map(
+				(id) => scene?.decoDisplays.get(id)?.container.visible,
+			);
+		});
+	await expect.poll(rendered).toEqual([true, false]);
+	await page.locator('[data-tab-mode="extra"]').click();
+	await page.getByTestId("extra-entry-black-area-fill-button").click();
+	const canvas = page.locator(".pixi-host canvas");
+	await expect(canvas).toBeVisible();
+	const box = (await canvas.boundingBox())!;
+	const cx = box.x + box.width / 2,
+		cy = box.y + box.height / 2;
+	for (const [x, y] of [
+		[-75, -60],
+		[75, -60],
+		[75, 60],
+		[-75, 60],
+	])
+		await page.mouse.click(cx + x, cy + y);
+	await page.getByTestId("black-fill-zone-dump").click();
+	for (const [x, y] of [
+		[-44, -20],
+		[-10, -20],
+		[-10, 20],
+		[-44, 20],
+	])
+		await page.mouse.click(cx + x, cy + y);
+	await expect(page.getByTestId("black-fill-generate-button")).toBeEnabled();
+	await page.getByTestId("black-fill-generate-button").click();
+	await expect
+		.poll(
+			() =>
+				page.evaluate(
+					() => (window as unknown as { underlayIds?: string[] }).underlayIds,
+				),
+			{ timeout: 5000 },
+		)
+		.toEqual(["e2e-deco-1"]);
+	await page.getByTestId("black-fill-cancel").click();
+	expectNoPageErrors(monitor);
 });

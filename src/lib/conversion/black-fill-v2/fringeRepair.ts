@@ -6,20 +6,28 @@ import type { Grid, Material, Pose, Shape } from './types';
 
 const MAX_REINFORCE_COPIES = 2;
 
-// Opaque but off-colour pixels cannot be repaired from below the entire stack.
-// Reinforce the partially transparent, clean lip already covering each seam
-// at its own depth (capped at MAX_REINFORCE_COPIES identical poses).
-export function fringeCandidates(stack:Pose[],grid:Grid,cells:Uint8Array,white:boolean,threshold:number){
+function countPoseKeys(stack:readonly Pose[]){
   const keyCounts=new Map<string,number>();
   for(let j=0;j<stack.length;j++){
     const k=poseKey(stack[j]);
     keyCounts.set(k,(keyCounts.get(k)??0)+1);
   }
+  return keyCounts;
+}
+
+// Opaque but off-colour pixels cannot be repaired from below the entire stack.
+// Reinforce the partially transparent, clean lip already covering each seam
+// at its own depth (capped at MAX_REINFORCE_COPIES identical poses).
+export function fringeCandidates(stack:Pose[],grid:Grid,cells:Uint8Array,white:boolean,threshold:number){
+  const keyCounts=countPoseKeys(stack);
   const hits=new Map<number,number>();
   const c=new Float64Array(4);
   let tested=0;
   for(let i=0;i<cells.length && tested<4096;i++){
-    if(cells[i]!==4)continue;
+    if(cells[i]!==4){
+      i=cells.indexOf(4,i+1);
+      if(i<0)break;
+    }
     tested++;
     const x=grid.x+(i%grid.width+0.5)*grid.step;
     const y=grid.y+(Math.floor(i/grid.width)+0.5)*grid.step;
@@ -39,11 +47,7 @@ export function fringeCandidates(stack:Pose[],grid:Grid,cells:Uint8Array,white:b
 }
 
 export function reinforce(stack:Pose[],indices:number[],room:number){
-  const keyCounts=new Map<string,number>();
-  for(let j=0;j<stack.length;j++){
-    const k=poseKey(stack[j]);
-    keyCounts.set(k,(keyCounts.get(k)??0)+1);
-  }
+  const keyCounts=countPoseKeys(stack);
   const picked:number[]=[];
   for(let i=0;i<indices.length && picked.length<room;i++){
     const j=indices[i];
@@ -103,7 +107,10 @@ export function opaqueSeamRepairs(
   let tested = 0;
 
   for (let i = 0; i < cells.length && tested < 4096; i++) {
-    if (cells[i] !== 4) continue;
+    if (cells[i] !== 4) {
+      i = cells.indexOf(4, i + 1);
+      if (i < 0) break;
+    }
     tested++;
     const x = grid.x + ((i % grid.width) + 0.5) * grid.step;
     const y = grid.y + (Math.floor(i / grid.width) + 0.5) * grid.step;

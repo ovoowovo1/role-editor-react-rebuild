@@ -1,5 +1,6 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
+import { editDecorationArray } from '../../lib/editor/decorationEdits';
 import { makeDecorationLayer } from '../../test/roleFixtures';
 import { alignPeerGlows, createPeerGlowLayer, syncPeerGlows } from './peerSelectionGlow';
 import type { StageSceneState } from './types';
@@ -63,4 +64,31 @@ describe('peer selection glow', () => {
     syncPeerGlows(scene, [{ ...bob, selectedIds: [] }], []);
     expect(layer.groups.size).toBe(0);
   });
+});
+
+it('refreshes an unchanged peer selection across point-edited visibility, alpha and asset changes', () => {
+  const { scene, layer } = setup();
+  let decorations = [...scene.decorationsById.values()];
+  scene.displaySync = { decorations, pending: new Set() };
+  const update = (patch: Partial<(typeof decorations)[number]>) => {
+    decorations = editDecorationArray(decorations, ['a'], deco => ({ ...deco, ...patch }));
+    scene.displaySync = { decorations, pending: new Set() };
+    scene.decorationsById.set('a', decorations[0]);
+    syncPeerGlows(scene, [bob], []);
+  };
+  update({ visible: false });
+  expect(layer.byId.has('a')).toBe(false);
+  update({ visible: true });
+  expect(layer.byId.get('a')).toHaveLength(1);
+  const first = layer.byId.get('a')?.[0];
+  update({ x: 20 });
+  expect(layer.byId.get('a')?.[0]).toBe(first);
+  update({ opacity: 0 });
+  expect(layer.byId.has('a')).toBe(false);
+  update({ opacity: 100 });
+  const second = layer.byId.get('a')?.[0];
+  expect(second).toBeDefined();
+  update({ assetId: 'changed-asset', code: 'changed-code' });
+  expect(second?.destroyed).toBe(true);
+  expect(layer.byId.get('a')?.[0]).not.toBe(second);
 });

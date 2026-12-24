@@ -1,20 +1,26 @@
 import * as Y from 'yjs';
+import { DEFERRED_VISIBILITY, UNGROUP_INTENTS, isRootExitField } from '../ungroupIntent';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../../types/role';
 import { rememberDecorationTransforms } from '../../editor/decorationEdits';
+import { hasCompactPlacementMode, hasPlacementMode, hasPlacementSlot, isPlacementSlot } from '../rolePlacementSlots';
 import {
   TRANSFORM_KEYS,
-  UNKNOWN_UPDATED_AT,
+  asBoolean,
   asString,
   getRoleYRoots,
   getSnapshotSource,
+  rawGroupsExcludeLayers,
   rememberSource
 } from './roots';
 import {
   layerOrderKey,
-  readDecoration,
+  createDecorationReader,
+  type readDecoration,
+  readOrderedLayers,
   readMetadata,
-  yDocToRoleDocument
+  projectRoleDocument,
+  readUpdatedAt
 } from './read';
 
 function applyIncrementalLayerMutations(
@@ -23,7 +29,7 @@ function applyIncrementalLayerMutations(
   decorations: Y.Map<Y.Map<unknown>>,
   structIds: ReadonlySet<string>,
   positions: WeakMap<object, number>,
-  decoCache: WeakMap<object, DecorationLayer>
+  readLayer: typeof readDecoration
 ): { layerOrder: string[]; decorations: DecorationLayer[] } | null {
   const deleted = new Set<string>();
   const added: string[] = [];
@@ -64,8 +70,7 @@ function applyIncrementalLayerMutations(
     const entry = decorations.get(id);
     if (!(entry instanceof Y.Map)) return null;
     const key = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
-    const deco = decoCache.get(entry) ?? readDecoration(id, entry);
-    decoCache.set(entry, deco);
+    const deco = readLayer(id, entry);
 
     let lo = 0;
     let hi = nextOrder.length;
@@ -91,69 +96,135 @@ function applyIncrementalLayerMutations(
   return { layerOrder: nextOrder, decorations: nextDecos };
 }
 
+// A visible group can omit raw claims (for example an invalid singleton).
+// Check the raw keys before retaining the projected groups across a deletion.
+function canKeepGroupsForDeletion(
+  transaction: Y.Transaction,
+  ids: string | readonly string[],
+  meta: Y.Map<unknown>,
+  decorations: Y.Map<Y.Map<unknown>>,
+  groups: Y.Map<Y.Map<unknown>>
+): boolean {
+  if (typeof ids === 'string' ? decorations.has(ids) : ids.some(id => decorations.has(id))) return false;
+  for (const [target, keys] of transaction.changed) {
+    if (Object.is(target, decorations)) continue;
+    if (!Object.is(target, meta) || keys.size !== 1 || !keys.has('updatedAt')) return false;
+  }
+  return rawGroupsExcludeLayers(groups, ids);
+}
+
+function canKeepGroupsForChangedEntries(
+  transaction: Y.Transaction, changedEntries: ReadonlySet<string | null>,
+  source: ReadonlyMap<string, Y.Map<unknown>> | undefined, meta: Y.Map<unknown>,
+  decorations: Y.Map<Y.Map<unknown>>, groups: Y.Map<Y.Map<unknown>>
+): boolean {
+  if (!source) return false;
+  if (changedEntries.size === 1) {
+    const id = changedEntries.values().next().value;
+    return typeof id === 'string' && id !== HEAD_LAYER_ID && source.has(id) &&
+      canKeepGroupsForDeletion(transaction, id, meta, decorations, groups);
+  }
+  const ids: string[] = [];
+  for (const id of changedEntries) {
+    if (typeof id !== 'string' || id === HEAD_LAYER_ID || !source.has(id)) return false;
+    ids.push(id);
+  }
+  return canKeepGroupsForDeletion(transaction, ids, meta, decorations, groups);
+}
+
 // Keep the last canonical projection separate from transient UI state.
 // Only structural changes invalidate the layer index.
 export function createRoleProjection(doc: Y.Doc) {
   let { meta, decorations, groups } = getRoleYRoots(doc);
   let current: RoleDocument | undefined;
+  let previous: RoleDocument | undefined;
+  let layerOrderDirty = false;
   let positions = new WeakMap<object, number>();
-  const decoCache = new WeakMap<object, DecorationLayer>();
   const pending = new Set<number>();
+  const deferredVisibility = new Set<Y.Map<unknown>>();
   const pendingStructIds = new Set<string>();
   let groupPositions = new WeakMap<object, number>();
-  const pendingGroupNames = new Set<number>();
+  const pendingGroupFields = new Set<number>();
   let onlyTransforms = true;
   let metadataDirty = false;
   let nameDirty = false;
+  let overlayTime: string | undefined;
 
   function invalidateAll() {
+    previous = current ?? previous;
     current = undefined;
-    pending.clear();
+    // A sparse insert, removal or reorder may not have been read yet.
+    // Once we discard that list the retained layer order is no longer usable.
+    if (pendingStructIds.size) layerOrderDirty = true;
     pendingStructIds.clear();
-    pendingGroupNames.clear();
+    pendingGroupFields.clear();
     onlyTransforms = true;
   }
 
-  function rebuildIndex(snapshot: RoleDocument) {
-    positions = new WeakMap();
-    snapshot.decorations.forEach((layer, i) => {
-      const entry = decorations.get(layer.id);
-      if (entry) positions.set(entry, i);
-    });
-    groupPositions = new WeakMap();
-    snapshot.groups?.forEach((group, i) => {
-      const entry = groups.get(group.id);
-      if (entry) groupPositions.set(entry, i);
-    });
-  }
-
   function observe(transaction: Y.Transaction) {
-    for (const [type] of transaction.changed) {
-      decoCache.delete(type);
-    }
-    if (!current) return;
-
-    const decoChangedKeys = (transaction.changed as Map<object, Set<string | null>>).get(decorations);
-    let newEntries: Set<object> | undefined;
-    if (decoChangedKeys) {
-      if (groups.size > 0 || pendingStructIds.size + decoChangedKeys.size > 16) {
-        invalidateAll();
-        return;
-      }
-      newEntries = new Set();
-      for (const key of decoChangedKeys) {
-        if (typeof key !== 'string' || key === HEAD_LAYER_ID) {
-          invalidateAll();
-          return;
+    if (!current && !previous) return;
+    // Y.Map.size traverses all live group entries. The observer only needs
+    // existence; its transaction-local roots and placement mode do not change.
+    const hasGroups = current !== undefined && !groups.keys().next().done;
+    const placementMode = hasPlacementMode(doc);
+    const compactMode = placementMode && hasCompactPlacementMode(doc);
+    const sparse = current && !hasGroups && !placementMode;
+    const changedEntries = current ? (transaction.changed as Map<object, Set<string | null>>).get(decorations) : undefined;
+    const boundedDeletion = current && changedEntries && (!sparse || changedEntries.size > 16) &&
+      changedEntries.size > 0 && changedEntries.size <= (sparse ? 256 : 1024) &&
+      !layerOrderDirty && !pendingStructIds.size && !pending.size &&
+      !pendingGroupFields.size && !metadataDirty && !nameDirty && !placementMode &&
+      canKeepGroupsForChangedEntries(transaction, changedEntries, getSnapshotSource(doc, current)?.layers, meta, decorations, groups);
+    const newEntries = new Set<object>();
+    if (changedEntries && (boundedDeletion || (sparse && pendingStructIds.size + changedEntries.size <= 16)) &&
+        [...changedEntries].every(key => typeof key === 'string' && key !== HEAD_LAYER_ID)) {
+      for (const id of changedEntries as Set<string>) {
+        pendingStructIds.add(id);
+        const entry = decorations.get(id);
+        if (entry instanceof Y.Map && !positions.has(entry)) {
+          newEntries.add(entry);
+          if (entry.has(DEFERRED_VISIBILITY)) deferredVisibility.add(entry);
         }
-        pendingStructIds.add(key);
-        const entry = decorations.get(key);
-        if (entry instanceof Y.Map && !positions.has(entry)) newEntries.add(entry);
       }
+    } else if (changedEntries) {
+      layerOrderDirty = true;
+      invalidateAll();
     }
-
     for (const [type, keys] of transaction.changed) {
-      if (Object.is(type, decorations) || newEntries?.has(type)) continue;
+      if (Object.is(type, doc.share.get(UNGROUP_INTENTS))) {
+        for (const entity of deferredVisibility) {
+          const i = positions.get(entity);
+          if (i !== undefined && !entity._item?.deleted) pending.add(i);
+          else deferredVisibility.delete(entity);
+        }
+      }
+      if (type instanceof Y.Map && keys.has(DEFERRED_VISIBILITY)) {
+        if (type.has(DEFERRED_VISIBILITY) && !type._item?.deleted) deferredVisibility.add(type);
+        else deferredVisibility.delete(type);
+      }
+      if ((changedEntries && current && Object.is(type, decorations)) || newEntries.has(type)) continue;
+      const index = positions.get(type);
+      // Order keys are not part of DecorationLayer. Keep collecting scalar
+      // changes even after a structural invalidation and across transactions.
+      const orderChanged = keys.has('orderKey');
+      const placementChanged = placementMode && hasPlacementSlot(keys);
+      const headChanged = Object.is(type, meta.get('headLayer'));
+      // A pure layer-order key cannot change standard-room group membership.
+      // If another structural change follows, the existing invalidation path
+      // still discards this pending move before a full projection.
+      if (current && !placementMode && !layerOrderDirty && orderChanged && keys.size === 1 && index !== undefined &&
+          pendingStructIds.size === 0 && !headChanged) {
+        pendingStructIds.add(current.decorations[index].id);
+        continue;
+      }
+      if (Object.is(type, decorations) || (Object.is(type, meta) && keys.has('headLayer')) ||
+          (orderChanged && (index !== undefined || headChanged))) {
+        layerOrderDirty = true;
+        pendingStructIds.clear();
+      }
+      if (index !== undefined && (!orderChanged || keys.size > 1) &&
+          !(placementChanged && compactMode && [...keys].every(isPlacementSlot))) pending.add(index);
+      if (!current) continue;
       if (Object.is(type, meta) && !keys.has('headLayer')) {
         for (const key of keys) {
           if (key === 'name') nameDirty = true;
@@ -161,111 +232,137 @@ export function createRoleProjection(doc: Y.Doc) {
         }
         continue;
       }
-      if (Object.is(type, meta.get('headLayer')) && !keys.has('orderKey')) {
+      if (headChanged && !orderChanged && !placementChanged) {
         metadataDirty = true;
         continue;
       }
       const groupIndex = groupPositions.get(type);
-      if (groupIndex !== undefined && keys.size === 1 && keys.has('name')) {
-        pendingGroupNames.add(groupIndex);
+      // A group's presentation fields cannot change its membership or order.
+      if (groupIndex !== undefined && keys.size === Number(keys.has('name')) + Number(keys.has('visible'))) {
+        pendingGroupFields.add(groupIndex);
         continue;
       }
-      const index = positions.get(type);
-      if (index === undefined) {
-        invalidateAll();
-        return;
+      if (orderChanged && !placementChanged && (index !== undefined || headChanged)) {
+        if (headChanged && keys.size > 1) metadataDirty = true;
+        onlyTransforms = false;
+        continue;
       }
-      if (keys.has('orderKey')) {
-        if (groups.size === 0 && pendingStructIds.size === 0 && keys.size === 1 && current.decorations[index]) {
-          pendingStructIds.add(current.decorations[index].id);
-          continue;
-        }
+      if (index === undefined || placementChanged || (hasGroups && [...keys].some(isRootExitField))) {
         invalidateAll();
-        return;
-      }
-      pending.add(index);
-      if (onlyTransforms) onlyTransforms = [...keys].every(key => key !== null && TRANSFORM_KEYS.has(key));
+      } else if (onlyTransforms) onlyTransforms = [...keys].every(key => key !== null && TRANSFORM_KEYS.has(key));
     }
   }
 
-  function applyPendingMetadata(snapshot: RoleDocument): RoleDocument {
-    let next = snapshot;
-    if (metadataDirty) {
-      next = { ...next, ...readMetadata(meta) };
-    } else if (nameDirty) {
-      const name = meta.get('name');
-      next = { ...next, name: typeof name === 'string' ? name : readMetadata(meta).name };
+  function readPendingLayers(previousLayers: DecorationLayer[], readLayer: typeof readDecoration): DecorationLayer[] {
+    if (!pending.size) return previousLayers;
+    const next = previousLayers.slice();
+    for (const i of pending) {
+      const id = next[i].id;
+      const entry = decorations.get(id);
+      if (entry instanceof Y.Map) next[i] = readLayer(id, entry);
     }
-    nameDirty = metadataDirty = false;
     return next;
   }
 
-  function applyPendingDecorations(snapshot: RoleDocument): DecorationLayer[] {
-    const items = pending.size ? snapshot.decorations.slice() : snapshot.decorations;
-    for (const i of pending) {
-      const id = items[i].id;
-      const entry = decorations.get(id);
-      if (!(entry instanceof Y.Map)) continue;
-      const updated = readDecoration(id, entry);
-      decoCache.set(entry, updated);
-      items[i] = updated;
-    }
-    if (onlyTransforms && pending.size) rememberDecorationTransforms(snapshot.decorations, items, [...pending]);
-    pending.clear();
-    onlyTransforms = true;
-    return items;
+  function indexLayers(items: DecorationLayer[]): void {
+    positions = new WeakMap();
+    deferredVisibility.clear();
+    items.forEach((layer, i) => {
+      const entry = decorations.get(layer.id);
+      if (entry) {
+        positions.set(entry, i);
+        if (entry.has(DEFERRED_VISIBILITY)) deferredVisibility.add(entry);
+      }
+    });
   }
 
   function read(): RoleDocument {
+    const readLayer = createDecorationReader(doc);
     if (!current) {
       nameDirty = metadataDirty = false;
-      ({ meta, decorations, groups } = getRoleYRoots(doc));
-      current = yDocToRoleDocument(doc, decoCache);
-      rebuildIndex(current);
+      const roots = getRoleYRoots(doc);
+      const retained = roots.decorations === decorations ? previous : undefined;
+      const reuseOrder = retained !== undefined && roots.meta === meta && !layerOrderDirty &&
+        (!hasPlacementMode(doc) || hasCompactPlacementMode(doc));
+      ({ meta, decorations, groups } = roots);
+      const retainedLayers = reuseOrder && retained ? {
+        layers: { decorations: readPendingLayers(retained.decorations, readLayer), layerOrder: retained.layerOrder },
+        sources: getSnapshotSource(doc, retained)?.layers
+      } : undefined;
+      current = projectRoleDocument(doc, retained ? ((id, entry) => {
+        const i = positions.get(entry);
+        if (i !== undefined && !pending.has(i) && retained.decorations[i].id === id) return retained.decorations[i];
+        return readLayer(id, entry);
+      }) : readLayer, timestamp => { overlayTime = timestamp; }, retainedLayers);
+      previous = undefined;
+      layerOrderDirty = false;
+      pending.clear();
+      if (!retainedLayers) indexLayers(current.decorations);
+      groupPositions = new WeakMap();
+      current.groups?.forEach((group, i) => {
+        const entry = groups.get(group.id);
+        if (entry) groupPositions.set(entry, i);
+      });
       return current;
     }
-
-    const source = getSnapshotSource(doc, current);
-    current = applyPendingMetadata(current);
-    const items = applyPendingDecorations(current);
-
-    let nextLayerOrder = current.layerOrder;
-    let nextDecos = items;
-    if (pendingStructIds.size) {
-      const structIds = new Set(pendingStructIds);
-      pendingStructIds.clear();
-      const applied = applyIncrementalLayerMutations(
-        { ...current, decorations: items },
-        meta,
-        decorations,
-        structIds,
-        positions,
-        decoCache
-      );
-      if (!applied) {
-        current = undefined;
-        return read();
-      }
-      nextLayerOrder = applied.layerOrder;
-      nextDecos = applied.decorations;
+    let source = getSnapshotSource(doc, current);
+    if (metadataDirty) {
+      current = { ...current, ...readMetadata(meta) };
+    } else if (nameDirty) {
+      const name = meta.get('name');
+      current = { ...current, name: typeof name === 'string' ? name : readMetadata(meta).name };
     }
+    nameDirty = metadataDirty = false;
+    let { decorations: items, layerOrder } = current;
+    if (layerOrderDirty) {
+      pendingStructIds.clear();
+      const oldItems = items;
+      ({ decorations: items, layerOrder } = readOrderedLayers(
+        decorations, meta.get('headLayer') as Y.Map<unknown> | undefined,
+        (id, entry) => {
+          const i = positions.get(entry);
+          return i !== undefined && oldItems[i].id === id && !pending.has(i)
+            ? oldItems[i] : readLayer(id, entry);
+        }
+      ));
+      indexLayers(items);
+      layerOrderDirty = false;
+    } else {
+      items = readPendingLayers(items, readLayer);
+      if (pendingStructIds.size) {
+        const applied = applyIncrementalLayerMutations(
+          { ...current, decorations: items }, meta, decorations, pendingStructIds, positions, (id, entry) => {
+            const i = positions.get(entry);
+            return i !== undefined && items[i]?.id === id ? items[i] : readLayer(id, entry);
+          });
+        pendingStructIds.clear();
+        if (!applied) {
+          layerOrderDirty = true;
+          invalidateAll();
+          return read();
+        }
+        source = undefined;
+        ({ decorations: items, layerOrder } = applied);
+      } else if (onlyTransforms && pending.size) rememberDecorationTransforms(current.decorations, items, [...pending]);
+    }
+    pending.clear();
+    onlyTransforms = true;
 
     let projectedGroups = current.groups;
-    if (pendingGroupNames.size && projectedGroups) {
+    if (pendingGroupFields.size && projectedGroups) {
       projectedGroups = projectedGroups.slice();
-      for (const i of pendingGroupNames) {
+      for (const i of pendingGroupFields) {
         const group = projectedGroups[i];
-        projectedGroups[i] = { ...group, name: asString(groups.get(group.id)?.get('name'), group.id) };
+        const entry = groups.get(group.id);
+        projectedGroups[i] = {
+          ...group,
+          name: asString(entry?.get('name'), group.id),
+          visible: asBoolean(entry?.get('visible'), true)
+        };
       }
     }
-    pendingGroupNames.clear();
-    current = {
-      ...current,
-      layerOrder: nextLayerOrder,
-      decorations: nextDecos,
-      groups: projectedGroups,
-      updatedAt: asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)
-    };
+    pendingGroupFields.clear();
+    current = { ...current, decorations: items, layerOrder, groups: projectedGroups, updatedAt: readUpdatedAt(meta, overlayTime) };
     return rememberSource(doc, meta, current, source);
   }
 

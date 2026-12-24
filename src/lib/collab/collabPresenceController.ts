@@ -9,6 +9,7 @@ import type {
 } from '../../types/collab';
 import { encodePrefixedFrame, MSG_AWARENESS } from './collabFrameProtocol';
 import { isQueueableMotion, QUEUED_LIVE } from './liveBatch';
+import { encodeCompact } from './compactTransform';
 import { decodeMotion, encodeMotion, type Motion } from './livePresence';
 
 const PRESENCE_THROTTLE_MS = 33;
@@ -43,6 +44,34 @@ function validPreview(value: DragPreview | null | undefined): value is DragPrevi
   );
 }
 
+// A full snapshot can be repeated by a cursor-only packet or a keyframe.
+// Only a changed preview should acquire a newer overlap order. Relative
+// translations share their immutable origin list, so the hot path is O(1).
+function sameDragPreview(a: DragPreview, b: DragPreview): boolean {
+	if (a === b) return true;
+	if (
+		a.dragId !== b.dragId ||
+		a.transform !== b.transform ||
+		a.dx !== b.dx ||
+		a.dy !== b.dy ||
+		a.items.length !== b.items.length
+	)
+		return false;
+	if (a.items === b.items) return true;
+	return a.items.every((item, index) => {
+		const other = b.items[index];
+		return (
+			item.id === other.id &&
+			Object.is(item.x, other.x) &&
+			Object.is(item.y, other.y) &&
+			(!a.transform ||
+				(Object.is(item.rotation, other.rotation) &&
+					Object.is(item.scaleX, other.scaleX) &&
+					Object.is(item.scaleY, other.scaleY)))
+		);
+	});
+}
+
 export interface PresenceTransportBridge {
   isAuthed(): boolean;
   isDestroyed(): boolean;
@@ -56,6 +85,7 @@ export class CollabPresenceController {
   readonly awareness: awarenessProtocol.Awareness;
   supportsLive: boolean;
   supportsLiveBatch = false;
+  private supportsCompactTransform = false;
   live: boolean;
 
   private readonly doc: Y.Doc;
@@ -113,9 +143,10 @@ export class CollabPresenceController {
     this.publishLocalAwareness();
   }
 
-  applyAuthCapabilities(live: boolean, liveBatch: boolean): void {
+  applyAuthCapabilities(live: boolean, liveBatch: boolean, compactTransform = false): void {
     this.supportsLive = this.live = live;
     this.supportsLiveBatch = liveBatch;
+    this.supportsCompactTransform = live && compactTransform && this.transportMode === 'websocket';
     this.publishLocalAwareness();
   }
 
@@ -133,26 +164,23 @@ export class CollabPresenceController {
 
   handleIncomingLiveMotion(payload: Uint8Array): void {
     if (!this.supportsLive) return;
-    const motion = decodeMotion(payload, this.motions);
+    const motion = decodeMotion(payload, this.motions, this.supportsCompactTransform);
     if (!motion) return;
     const state = this.awareness.getStates().get(motion.client);
     if (state?.live !== 1 || 'cursor' in state) return;
     const index = this.peers.findIndex((peer) => peer.clientId === motion.client);
     if (index < 0) return;
-    this.motions.set(motion.client, motion);
     const peer = this.peers[index];
     const { cursor, dragPreview } = motion;
-    this.peers = this.peers.slice();
     const prev = peer.dragPreview;
-    const unchanged =
-      prev &&
-      dragPreview &&
-      prev.dragId === dragPreview.dragId &&
-      !dragPreview.transform &&
-      prev.dx === dragPreview.dx &&
-      prev.dy === dragPreview.dy;
+    const unchanged = !!prev && !!dragPreview && sameDragPreview(prev, dragPreview);
+    const nextPreview = unchanged ? prev : dragPreview;
+    // Reuse the immutable snapshot (and origin list) even when the wire sends
+    // it again. Preserve the latest sequence and cursor for subsequent deltas.
+    this.motions.set(motion.client, unchanged ? { ...motion, dragPreview: nextPreview } : motion);
+    this.peers = this.peers.slice();
     const dragOrder = unchanged ? peer.dragOrder : dragPreview ? ++this.dragOrder : undefined;
-    this.peers[index] = { ...peer, cursor, dragPreview, dragOrder };
+    this.peers[index] = { ...peer, cursor, dragPreview: nextPreview, dragOrder };
     if (
       !this.bridge.onMotion ||
       !!peer.cursor !== !!cursor ||
@@ -233,9 +261,15 @@ export class CollabPresenceController {
     this.pendingDrag = undefined;
     this.pendingCursor = this.pendingDragCursor = undefined;
     this.cursor = this.dragPreview = null;
-    this.supportsLive = this.live = this.congested = this.supportsLiveBatch = false;
+    this.supportsLive = this.live = this.congested = this.supportsLiveBatch = this.supportsCompactTransform = false;
     const peers = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
     awarenessProtocol.removeAwarenessStates(this.awareness, peers, this.remoteOrigin);
+    // A fresh WebSocket cannot receive frames from the closed socket. Peers
+    // that stayed connected can reply with their unchanged awareness clock.
+    // Forget only the states discarded by this reset, not prior departures.
+    if (this.transportMode === 'websocket') {
+      for (const id of peers) this.awareness.meta.delete(id);
+    }
   }
 
   suspend(): void {
@@ -291,7 +325,8 @@ export class CollabPresenceController {
       this.remoteDrags.delete(id);
       this.motions.delete(id);
     }
-    for (const id of [...added, ...updated]) {
+    const changed = [...added, ...updated];
+    for (const id of changed) {
       if (id === this.doc.clientID) continue;
       const state = states.get(id);
       if (state?.live === 1 && !('cursor' in state)) continue;
@@ -305,28 +340,42 @@ export class CollabPresenceController {
     }
     // Awareness retains clocks for removed clients. On reconnect it emits
     // "updated" instead of "added", so compare against visible membership.
-    const returning = [...added, ...updated].some(
+    const returning = changed.some(
       (id) =>
         id !== this.doc.clientID &&
         states.has(id) &&
         !this.peers.some((peer) => peer.clientId === id)
     );
+    const affected = new Set(changed);
     const peers: RemotePeerPresence[] = [];
     this.awareness.getStates().forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
       const state = rawState as AwarenessUserState | null;
       if (!state || typeof state.name !== 'string') return;
       const current = this.peers.find((peer) => peer.clientId === clientId);
+      if (current && !affected.has(clientId)) {
+        peers.push(current);
+        return;
+      }
       const motion = this.motions.get(clientId);
+      const previous = current?.selectedIds;
+      const rawIds = state.selectedIds;
+      let selectedIds: string[];
+      if (Array.isArray(rawIds) && previous?.length === rawIds.length &&
+          previous.every((id, index) => id === rawIds[index])) {
+        selectedIds = previous;
+      } else {
+        const sanitized = Array.isArray(rawIds) ? rawIds.filter((id): id is string => typeof id === 'string') : [];
+        selectedIds = previous?.length === sanitized.length &&
+          previous.every((id, index) => id === sanitized[index]) ? previous : sanitized;
+      }
       peers.push({
         clientId,
         name: state.name,
         dragPreview: motion ? motion.dragPreview : this.remoteDrags.get(clientId)?.preview,
         dragOrder: motion ? current?.dragOrder : this.remoteDrags.get(clientId)?.order,
         color: typeof state.color === 'string' ? state.color : '#38bdf8',
-        selectedIds: Array.isArray(state.selectedIds)
-          ? state.selectedIds.filter((id): id is string => typeof id === 'string')
-          : [],
+        selectedIds,
         cursor: motion
           ? motion.cursor
           : state.cursor &&
@@ -376,16 +425,19 @@ export class CollabPresenceController {
   }
 
   private sendMotion(start: boolean, replaceable = false): void {
-    if (!this.live) return this.publishLocalAwareness();
-    const frame = encodeMotion(
-      this.doc.clientID,
-      {
-        sequence: ++this.sequence,
-        cursor: this.cursor,
-        dragPreview: this.dragPreview
-      },
-      start
-    );
+    if (!this.live) {
+      this.publishLocalAwareness();
+      return;
+    }
+    const motion = {
+      sequence: ++this.sequence,
+      cursor: this.cursor,
+      dragPreview: this.dragPreview
+    };
+    const compact = this.supportsCompactTransform && this.dragPreview?.inspector
+      ? encodeCompact(this.doc.clientID, motion)
+      : null;
+    const frame = compact ?? encodeMotion(this.doc.clientID, motion, start);
     if (
       this.supportsLiveBatch &&
       replaceable &&
@@ -407,7 +459,10 @@ export class CollabPresenceController {
     const queued = this.bridge.bufferedAmount();
     this.congested = this.congested ? queued >= 16384 : queued > 65536;
     const replacesInspector = drag?.inspector && this.dragPreview?.inspector;
-    if (this.congested && (!start || replacesInspector)) return this.armPresenceTimer();
+    if (this.congested && (!start || replacesInspector)) {
+      this.armPresenceTimer();
+      return;
+    }
     this.pendingCursor = undefined;
     this.pendingDragCursor = undefined;
     this.pendingDrag = undefined;

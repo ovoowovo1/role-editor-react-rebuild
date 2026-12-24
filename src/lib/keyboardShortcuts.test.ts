@@ -34,6 +34,25 @@ describe('keyboard shortcut helpers', () => {
     }, selectable)).toBeNull();
   });
 
+  it('lets a focused range input use native value keys without disabling other shortcuts', () => {
+    const target = { tagName: 'INPUT', type: 'range' } as unknown as EventTarget;
+    for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']) {
+      expect(resolveKeyboardShortcutCommand({ key, target }, selectable)).toBeNull();
+    }
+    expect(resolveKeyboardShortcutCommand({ key: 'z', ctrlKey: true, target }, selectable)).toEqual({
+      action: 'undo',
+      preventDefault: true
+    });
+  });
+
+  it('respects keys consumed by nested controls without disabling ordinary canvas shortcuts', () => {
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Escape', 'Delete']) {
+      expect(resolveKeyboardShortcutCommand({ key, defaultPrevented: true }, selectable)).toBeNull();
+      expect(resolveKeyboardShortcutCommand({ key, defaultPrevented: false }, selectable)).not.toBeNull();
+    }
+    expect(resolveKeyboardShortcutCommand({ key: 'z', ctrlKey: true, defaultPrevented: true }, selectable)).toBeNull();
+  });
+
   it('resolves selection editing commands', () => {
     expect(resolveKeyboardShortcutCommand({ key: 'ArrowLeft' }, selectable)).toEqual({
       action: 'nudge',

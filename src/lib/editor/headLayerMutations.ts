@@ -16,6 +16,7 @@ import {
 import { applyGroupVisibilityToDraft, groupForItem } from './editorGroupMutations';
 import { syncGroups } from './editorRoleUtils';
 import {
+  createGroupTreeIndex,
   descendantLayerIdsForGroup,
   directParentGroup,
   groupsContainHead,
@@ -114,9 +115,12 @@ function syncGroupsForMovedAtoms(
   role.groups = removeMembersFromAllGroups(role.groups ?? [], movingMembers);
 
   if (!canJoinTargetGroup && active.kind === 'item' && over.kind === 'head' && movingAtoms.length === 1) {
-    const nextGroups = (role.groups ?? [])
-      .map((group) => withGroupMembers(group, membersForGroup(group).filter((member) => !(member.type === 'layer' && member.id === active.id))));
-    role.groups = nextGroups.filter((group) => descendantLayerIdsForGroup(nextGroups, group.id).length >= 2);
+    // The moving member has already been removed from every group above.
+    // Reuse the same graph for minimum-size checks instead of rebuilding
+    // and expanding the complete descendant roster for every group.
+    const nextGroups = role.groups ?? [];
+    const index = createGroupTreeIndex(nextGroups, 2);
+    role.groups = nextGroups.filter(group => index.descendantLayerIds(group.id).length >= 2);
   }
 }
 
@@ -188,7 +192,10 @@ function nextGroupName(role: RoleDocument): string {
 }
 
 export function nextGroupId(): string {
-  return `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  // Group IDs are opaque. Nine random bytes give a 72-bit identifier with
+  // no timestamp or padding to repeat in every collaborative placement.
+  const random = globalThis.crypto.getRandomValues(new Uint8Array(9));
+  return 'g-' + btoa(String.fromCharCode(...random)).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 interface GroupSelectionTarget {
@@ -244,10 +251,16 @@ export function hasGroupableSelectedLayerIds(
   const selected = new Set(selectedDecorationIds);
   if (selected.size < 2) return false;
 
-  const directParentByLayerId = new Map<string, string | null>();
+  // Only the selected direct parents can affect this answer. Read membership
+  // in the same order as before so a malformed duplicate still uses the last
+  // claim. Empty/non-string member IDs were ignored by membersForGroup.
+  const directParentByLayerId = new Map<string, string>();
   for (const group of groups) {
-    for (const member of membersForGroup(group)) {
-      if (member.type === 'layer') directParentByLayerId.set(member.id, group.id);
+    if (!Array.isArray(group.members)) continue;
+    for (const member of group.members) {
+      if (member && typeof member === 'object' && member.type === 'layer' && typeof member.id === 'string' && member.id && selected.has(member.id)) {
+        directParentByLayerId.set(member.id, group.id);
+      }
     }
   }
 
@@ -322,6 +335,13 @@ export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleD
   const ids = new Set(group ? descendantLayerIdsForGroup(groups, group.id) : []);
   const groupMembers = group ? membersForGroup(group) : [];
   const parent = group ? directParentGroup(groups, { type: 'group', id: groupId }) : undefined;
+  let decorations = role.decorations;
+  for (let index = 0; index < role.decorations.length; index += 1) {
+    const item = role.decorations[index];
+    if (item.visible === true || !ids.has(item.id)) continue;
+    if (decorations === role.decorations) decorations = role.decorations.slice();
+    decorations[index] = { ...item, visible: true };
+  }
   return {
     ...role,
     groups: groups
@@ -335,8 +355,9 @@ export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleD
         }
         return item;
       }),
-    decorations: role.decorations.map((item) => (ids.has(item.id) ? { ...item, visible: true } : item)),
-    headLayer: ids.has(HEAD_LAYER_ID) ? { ...role.headLayer, visible: true } : role.headLayer,
+    decorations,
+    headLayer: ids.has(HEAD_LAYER_ID) && role.headLayer.visible !== true
+      ? { ...role.headLayer, visible: true } : role.headLayer,
     updatedAt: new Date().toISOString()
   };
 }

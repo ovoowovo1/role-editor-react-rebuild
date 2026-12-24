@@ -1,4 +1,4 @@
-import { membersForGroup } from '../../lib/editor/groupTree';
+import { directParentGroup, membersForGroup } from '../../lib/editor/groupTree';
 import type { DecorationGroup } from '../../types/role';
 
 export interface LayerDragGroupQueries {
@@ -31,7 +31,8 @@ export function createLayerDragGroupQueries(groups: DecorationGroup[]): LayerDra
   let index: ReturnType<typeof buildIndex> | undefined;
   const memberIdsByGroup = new WeakMap<DecorationGroup, Set<string>>();
   function getIndex() {
-    return index ??= buildIndex();
+    index ??= buildIndex();
+    return index;
   }
 
   // Pointer drag queries one active ancestor against many target groups.
@@ -77,5 +78,21 @@ export function createLayerDragGroupQueries(groups: DecorationGroup[]): LayerDra
       }
       return descendants.has(candidateId);
     }
+  };
+}
+
+
+// A short ancestor walk is cheaper with direct lookup. Deep walks reuse the
+// same indexed parent resolution as dragging instead of scanning every group
+// once per ancestor. Match the first-parent semantics of directParentGroup.
+export function createAdaptiveGroupParentLookup(groups: DecorationGroup[]) {
+  let visits = 0;
+  let queries: LayerDragGroupQueries | undefined;
+  return (groupId: string): DecorationGroup | undefined => {
+    if (++visits >= 5 && groups.length >= 64) {
+      queries ??= createLayerDragGroupQueries(groups);
+      return queries.parentGroup(groupId);
+    }
+    return directParentGroup(groups, { type: 'group', id: groupId });
   };
 }

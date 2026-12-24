@@ -97,6 +97,39 @@ describe('remote drag rendering', () => {
     expect(root.children[0].x).toBe(0);
   });
 
+  it.each([false, true])('keeps remote transforms correct when overlap is %s', (overlaps) => {
+    const { root, scene, role, peer } = setup(2);
+    const drag = peer(1, 4, 1);
+    drag.dragPreview = { ...drag.dragPreview!, items: drag.dragPreview!.items.slice(0, 1) };
+    const transform = peer(2, 5, 2);
+    const origin = transform.dragPreview!.items[overlaps ? 0 : 1];
+    transform.dragPreview = {
+      ...transform.dragPreview!,
+      items: [{ ...origin, rotation: 90, scaleX: 2, scaleY: 3 }],
+      transform: true
+    };
+    syncRemoteDrags(scene, role, [drag, transform], null);
+    const transformed = root.children[overlaps ? 0 : 1];
+    const setPosition = vi.spyOn(transformed.position, 'set');
+    const moving = { ...drag, dragOrder: 3, dragPreview: { ...drag.dragPreview, dx: 9 } };
+    syncRemoteDrags(scene, role, [moving, transform], null, true);
+    expect(root.children[0].x).toBe(9);
+    if (!overlaps) expect(setPosition).not.toHaveBeenCalled();
+    expect(transformed.rotation).toBe(overlaps ? 0 : Math.PI / 2);
+    expect(transformed.scale.x).toBe(overlaps ? 1 : 2);
+
+    // Releasing the translation must restore the still-active transform.
+    syncRemoteDrags(scene, role, [transform], null);
+    expect(transformed.x).toBe(origin.x + 5);
+    expect(transformed.rotation).toBe(Math.PI / 2);
+    transformed.rotation = 0;
+    syncRemoteDrags(scene, role, [transform], null);
+    expect(transformed.rotation).toBe(Math.PI / 2);
+    syncRemoteDrags(scene, role, [], null);
+    expect(transformed.x).toBe(origin.x);
+    expect(transformed.rotation).toBe(0);
+  });
+
   it('keeps the same points while ownership changes between two active peers', () => {
     const { root, scene, role, peer } = setup(1);
     const a = peer(1, 6, 1), b = peer(2, -2, 2);

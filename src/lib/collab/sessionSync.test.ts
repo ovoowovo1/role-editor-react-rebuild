@@ -1,10 +1,14 @@
+import { encodeControlFrame } from './collabFrameProtocol';
+import { hasCompactPlacementMode, hasPlacementMode } from './rolePlacementSlots';
+import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE } from './placementRoomProtocol';
 import { expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as sync from 'y-protocols/sync';
 import { makeRoleDocument } from '../../test/roleFixtures';
 import { CollabSessionEngine } from './collabSession';
-import { isYDocInitialized, replaceYDocFromRole } from './roleYjsSchema';
+import { isYDocInitialized, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 import * as cache from './roomCacheWriter';
 
 it.each(['idle', 'closed'])('retries a failed cache write when the session is %s', async phase => {
@@ -126,10 +130,10 @@ it('restores in-flight edits on immediate rejoin without leaking them to another
     // Once both saves finish the store is authoritative again.
     expect((await join('rapid')).committedRole().name).toBe('before');
   } finally {
-    sessions.forEach(session => session.destroy());
-    finish.forEach(resolve => resolve(true));
+    for (const session of sessions) session.destroy();
+    for (const resolve of finish) resolve(true);
     await vi.advanceTimersByTimeAsync(500);
-    finish.forEach(resolve => resolve(true));
+    for (const resolve of finish) resolve(true);
     seed.destroy();
     restore.mockRestore();
     write.mockRestore();
@@ -176,7 +180,7 @@ it('backs off until sync and stops reconnecting on a damaged local journal', asy
   const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockRejectedValue(new Error('bad journal'));
   const status = vi.fn();
   const engine = new CollabSessionEngine({
-    roomId: 'broken-cache', transportMode: 'websocket', authToken: 'test',
+    roomId: 'v3.BROKENCACHE1', transportMode: 'websocket', authToken: 'test',
     profile: { name: 'Alice', color: '#ff0000' },
     callbacks: { onStatusChange: status, onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
   });
@@ -192,8 +196,8 @@ it('backs off until sync and stops reconnecting on a damaged local journal', asy
       expect(sockets).toHaveLength(count + 1);
     }
     sockets[2].onopen();
-    const auth = Uint8Array.of(2, ...new TextEncoder().encode('{"type":"auth-ok","hasPassword":false}'));
-    sockets[2].onmessage({ data: auth.buffer });
+    const auth = encodeControlFrame({ type: 'auth-ok', hasPassword: false, placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
+    sockets[2].onmessage({ data: auth.slice().buffer });
     await vi.advanceTimersByTimeAsync(30000);
     expect(sockets).toHaveLength(3);
     expect(status).toHaveBeenLastCalledWith('error', 'Cannot restore local room data', false);
@@ -206,7 +210,8 @@ it('backs off until sync and stops reconnecting on a damaged local journal', asy
   }
 });
 
-it('waits for initial state, accepts one handshake per socket and preserves offline edits', async () => {
+it.each(['v3', 'missing-v3-echo', 'wrong-v3-echo'] as const)(
+  'checks the %s handshake before cache access and preserves authorized offline edits', async mode => {
   vi.useFakeTimers();
   const sockets: Socket[] = [];
   class Socket {
@@ -227,16 +232,32 @@ it('waits for initial state, accepts one handshake per socket and preserves offl
   const stale = makeRoleDocument({ name: 'unrelated' });
   replaceYDocFromRole(server, makeRoleDocument({ name: 'shared' }));
   const status = vi.fn();
+  const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
   const engine = new CollabSessionEngine({
-    roomId: 'sync-test', transportMode: 'websocket', authToken: 'test',
+    roomId: 'v3.ABCDEFGHIJKL',
+    transportMode: 'websocket', authToken: 'test',
     profile: { name: 'Alice', color: '#ff0000' },
     callbacks: { onStatusChange: status, onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
   });
   try {
-    const auth = Uint8Array.of(2, ...new TextEncoder().encode('{"type":"auth-ok","hasPassword":false}'));
+    const auth = encodeControlFrame({ type: 'auth-ok', hasPassword: false,
+      ...(mode === 'wrong-v3-echo' ? { placementProtocol: 'slots-v1' as unknown as typeof COMPACT_PLACEMENT_PROTOCOL }
+        : mode === 'v3' ? { placementProtocol: COMPACT_PLACEMENT_PROTOCOL } : {}) });
     const socket = sockets[0];
     await socket.receive(auth);
+    if (mode === 'missing-v3-echo' || mode === 'wrong-v3-echo') {
+      expect(status).toHaveBeenLastCalledWith('error', PLACEMENT_UPGRADE_MESSAGE, false);
+      expect(socket.close).toHaveBeenCalledOnce();
+      expect(restore).not.toHaveBeenCalled();
+      expect(socket.send).not.toHaveBeenCalled();
+      expect(isYDocInitialized(engine.doc)).toBe(false);
+      expect(engine.canEdit()).toBe(false);
+      expect(hasPlacementMode(engine.doc)).toBe(false);
+      return;
+    }
     await socket.receive(auth);
+    expect(hasPlacementMode(engine.doc)).toBe(true);
+    expect(hasCompactPlacementMode(engine.doc)).toBe(true);
     expect(socket.send.mock.calls.filter(([frame]) => frame[0] === 0 && frame[1] === 0)).toHaveLength(1);
     expect(engine.isSynced()).toBe(false);
     expect(engine.canEdit()).toBe(false);
@@ -277,6 +298,7 @@ it('waits for initial state, accepts one handshake per socket and preserves offl
   } finally {
     engine.destroy();
     server.destroy();
+    restore.mockRestore();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
@@ -331,3 +353,217 @@ it('does not advertise a local room when its initial snapshot cannot be saved', 
     vi.unstubAllGlobals();
   }
 });
+
+it.each(['compacted', 'timeout', 'replaced', 'live-map-only'] as const)(
+  'safely handles an oversized reconnect response when the worker is %s', async mode => {
+    vi.useFakeTimers();
+    const sockets: Socket[] = [];
+    class Socket {
+      static OPEN = 1;
+      readyState = 1;
+      send = vi.fn<(frame: Uint8Array) => void>();
+      close = vi.fn();
+      onmessage!: (event: { data: ArrayBuffer }) => void;
+      onclose!: () => void;
+      constructor() { sockets.push(this); }
+      async receive(frame: Uint8Array) {
+        this.onmessage({ data: frame.slice().buffer });
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    }
+    const workers: SyncWorker[] = [];
+    class SyncWorker {
+      onmessage!: (event: { data: Uint8Array }) => void;
+      terminate = vi.fn();
+      job!: Extract<cache.CacheWorkerJob, { kind: 'sync' }>;
+      postMessage(job: SyncWorker['job']) { this.job = job; }
+      constructor() { workers.push(this); }
+      resolve() {
+        const copy = new Y.Doc();
+        Y.applyUpdate(copy, this.job.snapshot);
+        this.onmessage({ data: Y.encodeStateAsUpdate(copy, this.job.vector) });
+        copy.destroy();
+      }
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    vi.stubGlobal('Worker', SyncWorker);
+    const server = new Y.Doc();
+    const role = makeRoleDocument({ name: 'seed' });
+    replaceYDocFromRole(server, role);
+    const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(Y.encodeStateAsUpdate(server));
+    // Keep the scenarios independent. Failed storage is covered separately;
+    // reconnect here should start from only this scenario's relay snapshot.
+    const write = vi.spyOn(cache, 'writeCollabRoomUpdate').mockResolvedValue(true);
+    const engine = new CollabSessionEngine({
+      roomId: `v3.OVERSYNC${mode.slice(0, 4).toUpperCase().padEnd(4, '0')}`, transportMode: 'websocket', authToken: 'test',
+      profile: { name: 'Alice', color: '#ff0000' },
+      callbacks: { onStatusChange: vi.fn(), onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
+    });
+    try {
+      const auth = encodeControlFrame({ type: 'auth-ok', hasPassword: false, placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
+      await sockets[0].receive(auth);
+      expect(Y.encodeStateVector(engine.doc)).toEqual(Y.encodeStateVector(server));
+      sockets[0].onclose();
+      const large = 'large'.repeat(70_000);
+      if (mode === 'live-map-only') {
+        expect(engine.applyLocalDiff(engine.committedRole(), { ...role, name: large }, 'live')).toBe(true);
+      } else {
+        engine.replaceFromRole({ ...role, name: large }, 'large');
+        engine.replaceFromRole({ ...role, name: 'small' }, 'small');
+      }
+      const original = Y.encodeStateAsUpdate(engine.doc, Y.encodeStateVector(server));
+      expect(original.length).toBeGreaterThan(256 * 1024);
+      await vi.advanceTimersByTimeAsync(1000);
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, 0);
+      sync.writeSyncStep1(enc, server);
+      const request = encoding.toUint8Array(enc);
+      const first = sockets[1];
+      await first.receive(auth);
+      await first.receive(request);
+      const replies = (socket: Socket) => socket.send.mock.calls.map(([f]) => f).filter(f => f[0] === 0 && f[1] === 1);
+      if (mode === 'live-map-only') {
+        expect(workers).toHaveLength(0);
+        expect(replies(first)).toHaveLength(1);
+        const decoder = decoding.createDecoder(replies(first)[0].subarray(1));
+        expect(decoding.readVarUint(decoder)).toBe(sync.messageYjsSyncStep2);
+        expect(decoding.readVarUint8Array(decoder)).toEqual(original);
+        Y.applyUpdate(server, original);
+        expect(yDocToRoleDocument(server).name).toBe(large);
+        expect(Y.encodeStateVector(server)).toEqual(Y.encodeStateVector(engine.doc));
+        expect(engine.undoManager.undoByTxId('live')).toBe('applied');
+        expect(engine.committedRole().name).toBe('seed');
+        expect(engine.undoManager.redoByTxId('live')).toBe('applied');
+        expect(engine.committedRole().name).toBe(large);
+        return;
+      }
+      expect(workers).toHaveLength(1);
+      expect(replies(first)).toHaveLength(0);
+      let active = first;
+      if (mode === 'replaced') {
+        first.onclose();
+        await vi.advanceTimersByTimeAsync(2000);
+        active = sockets[2];
+        await active.receive(auth);
+        await active.receive(request);
+        expect(workers).toHaveLength(2);
+        workers[0].resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(replies(first)).toHaveLength(0);
+        expect(replies(active)).toHaveLength(0);
+      }
+      if (mode === 'timeout') await vi.advanceTimersByTimeAsync(400);
+      else {
+        workers.at(-1)!.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const frames = replies(active);
+      expect(frames).toHaveLength(1);
+      expect(workers.at(-1)!.terminate).toHaveBeenCalledOnce();
+      if (mode === 'timeout') expect(frames[0].length).toBeGreaterThan(original.length);
+      else expect(frames[0].length).toBeLessThan(original.length / 10);
+      const decoder = decoding.createDecoder(frames[0].subarray(1));
+      sync.readSyncMessage(decoder, encoding.createEncoder(), server, 'peer');
+      expect(yDocToRoleDocument(server).name).toBe('small');
+      expect(Y.encodeStateVector(server)).toEqual(Y.encodeStateVector(engine.doc));
+      if (mode !== 'replaced') {
+        expect(engine.undoManager.undoByTxId('small')).toBe('applied');
+        expect(engine.committedRole().name.length).toBe(350_000);
+        expect(engine.undoManager.redoByTxId('small')).toBe('applied');
+        expect(engine.committedRole().name).toBe('small');
+      }
+    } finally {
+      engine.destroy();
+      await vi.advanceTimersByTimeAsync(0);
+      server.destroy();
+      restore.mockRestore();
+      write.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  }
+);
+
+it.each(['no reply', 'no initial snapshot', 'password gate', 'destroyed'] as const)(
+  'handles a WebSocket initial sync with %s without stranding the room',
+  async (scenario) => {
+    vi.useFakeTimers();
+    const sockets: RoomSocket[] = [];
+    class RoomSocket {
+      static OPEN = 1;
+      readyState = RoomSocket.OPEN;
+      send = vi.fn();
+      close = vi.fn(() => this.onclose());
+      onclose!: () => void;
+      onmessage!: (event: { data: ArrayBuffer }) => void;
+      constructor() { sockets.push(this); }
+      receive(frame: Uint8Array) {
+        this.onmessage({ data: frame.slice().buffer });
+        return vi.advanceTimersByTimeAsync(0);
+      }
+    }
+    vi.stubGlobal('WebSocket', RoomSocket);
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: async () => init.method === 'POST'
+        ? { authToken: 'fixture-token' }
+        : { exists: true, hasPassword: scenario === 'password gate' }
+    })));
+    const status = vi.fn();
+    const restore = vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
+    const server = new Y.Doc();
+    replaceYDocFromRole(server, makeRoleDocument({ name: 'Recovered' }));
+    const engine = new CollabSessionEngine({
+      roomId: 'v3.STALLEDSOCK1', transportMode: 'websocket',
+      profile: { name: 'Alice', color: '#ff0000' },
+      callbacks: { onStatusChange: status, onRemoteRoleChange: vi.fn(), onPeersChange: vi.fn() }
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sockets).toHaveLength(1);
+      const first = sockets[0];
+      const hasPassword = scenario === 'password gate';
+      const auth = encodeControlFrame({ type: 'auth-ok', hasPassword, placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
+      if (scenario === 'password gate') {
+        await first.receive(encodeControlFrame({ type: 'auth-required' }));
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(first.close).not.toHaveBeenCalled();
+        expect(sockets).toHaveLength(1);
+        expect(status).toHaveBeenLastCalledWith('auth-required', null, true);
+        await expect(engine.submitPassword('test-password')).resolves.toBe(true);
+        expect(first.send).toHaveBeenCalledTimes(1);
+      }
+      if (scenario === 'destroyed') {
+        engine.destroy();
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(first.close).toHaveBeenCalledTimes(1);
+        expect(sockets).toHaveLength(1);
+        return;
+      }
+      if (scenario === 'no initial snapshot') await first.receive(auth);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(first.close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(first.close).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sockets).toHaveLength(2);
+      const retry = sockets[1];
+      await retry.receive(auth);
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0);
+      sync.writeSyncStep2(encoder, server);
+      await retry.receive(encoding.toUint8Array(encoder));
+      expect(engine.isSynced()).toBe(true);
+      expect(status).toHaveBeenLastCalledWith('connected', null, hasPassword);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(retry.close).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(2);
+    } finally {
+      engine.destroy();
+      server.destroy();
+      restore.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  }
+);

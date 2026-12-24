@@ -27,11 +27,21 @@ test('copy, paste, mirror copy, and delete selected update exported layer count'
   await page.getByTestId('toolbar-mirror-copy-horizontal-button').click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(4);
 
+  const layersBeforeVertical = await visibleLayerIds(page);
   await page.getByTestId('toolbar-mirror-copy-vertical-button').click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(5);
 
   await page.keyboard.press('Delete');
-  await expect.poll(() => visibleLayerIds(page)).toHaveLength(4);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(layersBeforeVertical);
+
+  await page.getByTestId('undo-button').click();
+  await expect.poll(() => visibleLayerIds(page)).toHaveLength(5);
+  const mirrorLayers = await visibleLayerIds(page);
+  const verticalCopyId = mirrorLayers.find((id) => !layersBeforeVertical.includes(id));
+  expect(verticalCopyId).toBeDefined();
+  await expect(page.getByTestId(`layer-row-${verticalCopyId}`)).toHaveClass(/selected/);
+  await page.getByTestId('redo-button').click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(layersBeforeVertical);
 
   const exportPath = await downloadJsonExport(page, testInfo, 'toolbar-export.json');
   expect(nonHeadDecoCodes(await readLegacyPayload(exportPath))).toHaveLength(3);

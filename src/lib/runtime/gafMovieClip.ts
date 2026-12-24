@@ -380,7 +380,7 @@ export class GafMovieClip extends Container {
         if (!el) continue;
         if (this._failedTextures.has(this._textureUrl)) continue;
 
-        const sprite = this._makeTextureSprite(el);
+        const sprite = makeTextureSprite(this._textureUrl, el);
         if (!sprite) continue;
         sprite.alpha = clamp01(inst.alpha, 1);
         if (this._alphaMask) {
@@ -424,40 +424,54 @@ export class GafMovieClip extends Container {
   }
 
   private _renderResolvedFrameOne(manifest: GafRuntimeManifest, timelineId: string): void {
-    if (this._failedTextures.has(this._textureUrl)) return;
-    const items = resolveGafFrameOneGeometry(manifest, timelineId, this._timelineScale);
-
-    for (const item of items) {
-      const element = manifest.elements[item.elementId];
-      if (!element) continue;
-      const sprite = this._makeTextureSprite(element);
-      if (!sprite) continue;
-      sprite.alpha = item.alpha;
-      if (this._alphaMask) sprite.filters = [getAlphaMaskColorFilter()];
-      applyMatrixToDisplayObject(sprite, new Matrix(
-        item.matrix.a,
-        item.matrix.b,
-        item.matrix.c,
-        item.matrix.d,
-        item.matrix.tx,
-        item.matrix.ty
-      ));
-      this.addChild(sprite);
-    }
+    drawGafFrameOne(this, this._failedTextures, manifest, timelineId, this._timelineScale, this._textureUrl, this._alphaMask);
   }
+}
 
-  private _makeTextureSprite(el: GafElementSerialized): Sprite | null {
-    try {
-      const baseTexture = Texture.from(this._textureUrl).baseTexture;
-      const tex = new Texture(
-        baseTexture,
-        new Rectangle(el.region.x, el.region.y, el.region.width, el.region.height)
-      );
-      const sprite = new Sprite(tex);
-      sprite.anchor.set(0, 0);
-      return sprite;
-    } catch {
-      return null;
-    }
+// Draw flattened frame-one sprites into an existing parent. Each clip still owns
+// its sprites and subtextures; sharing decoded geometry does not share disposal.
+export function drawGafFrameOne(
+  target: Container,
+  failedTextures: Set<string>,
+  manifest: GafRuntimeManifest,
+  timelineId: string,
+  timelineScale: number,
+  textureUrl: string,
+  alphaMask = false
+): void {
+  if (failedTextures.has(textureUrl)) return;
+  const items = resolveGafFrameOneGeometry(manifest, timelineId, timelineScale);
+
+  for (const item of items) {
+    const element = manifest.elements[item.elementId];
+    if (!element) continue;
+    const sprite = makeTextureSprite(textureUrl, element);
+    if (!sprite) continue;
+    sprite.alpha = item.alpha;
+    if (alphaMask) sprite.filters = [getAlphaMaskColorFilter()];
+    applyMatrixToDisplayObject(sprite, new Matrix(
+      item.matrix.a,
+      item.matrix.b,
+      item.matrix.c,
+      item.matrix.d,
+      item.matrix.tx,
+      item.matrix.ty
+    ));
+    target.addChild(sprite);
+  }
+}
+
+function makeTextureSprite(textureUrl: string, el: GafElementSerialized): Sprite | null {
+  try {
+    const baseTexture = Texture.from(textureUrl).baseTexture;
+    const tex = new Texture(
+      baseTexture,
+      new Rectangle(el.region.x, el.region.y, el.region.width, el.region.height)
+    );
+    const sprite = new Sprite(tex);
+    sprite.anchor.set(0, 0);
+    return sprite;
+  } catch {
+    return null;
   }
 }

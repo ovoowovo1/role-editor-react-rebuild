@@ -199,6 +199,20 @@ export function hideHoverHighlight(scene: StageSceneState): void {
   }
 }
 
+// Share pointer-leave and keyboard-toggle cleanup without disturbing
+// cursors owned by other tools when decoration interaction is disabled.
+export function clearStageDecorationHover(
+  scene: StageSceneState | null,
+  canvas: HTMLCanvasElement | null | undefined
+): boolean {
+  const hadHighlight = Boolean(scene?.hoverHighlightDecoId);
+  if (scene?.hoverHighlightDecoId) hideHoverHighlight(scene);
+  if (canvas && scene?.decorationInteractionEnabled && canvas.style.cursor === 'pointer') {
+    canvas.style.cursor = '';
+  }
+  return hadHighlight;
+}
+
 export function syncHoverHighlight(
   scene: StageSceneState,
   deco: DecorationLayer | null

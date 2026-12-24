@@ -10,7 +10,9 @@ const edits = new WeakMap<readonly DecorationLayer[], WeakMap<readonly Decoratio
 export function rememberDecorationTransforms(before: DecorationLayer[], after: DecorationLayer[], changes: readonly number[]) {
   if (before === after) return;
   const index = indexes.get(before);
-  if (index) indexes.set(after, index);
+  if (index && before.length === after.length && changes.every(i => before[i].id === after[i].id)) {
+    indexes.set(after, index);
+  }
   edits.set(after, new WeakMap([[before, changes]]));
 }
 
@@ -18,11 +20,15 @@ export function decorationTransformsBetween(before: readonly DecorationLayer[], 
   return edits.get(after)?.get(before) ?? edits.get(before)?.get(after);
 }
 
+export function cachedLayerIndex(items: DecorationLayer[]): ReadonlyMap<string, number> | undefined {
+  return indexes.get(items);
+}
+
 export function layerIndex(items: DecorationLayer[]) {
   let index = indexes.get(items);
   if (!index) {
     const built = new Map<string, number>();
-    items.forEach((layer, i) => built.set(layer.id, i));
+    items.forEach((layer, i) => { built.set(layer.id, i); });
     index = built;
     indexes.set(items, index);
   }

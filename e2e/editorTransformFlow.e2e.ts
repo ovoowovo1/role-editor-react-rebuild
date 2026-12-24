@@ -89,7 +89,6 @@ for (const resize of [false, true]) {
     const monitor = watchPageErrors(page);
     const sourceRole = makeEditorSmokeRole(2);
     const fixture = await writeRoleFixture(testInfo, 'stage-drag-source', sourceRole);
-    const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 
     await importRoleFile(page, fixture, 2);
     await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
@@ -105,6 +104,7 @@ for (const resize of [false, true]) {
     await page.mouse.move(startX, startY);
     await page.mouse.down();
     if (resize) {
+      await page.mouse.move(startX + 8, startY + 4, { steps: 2 });
       await page.setViewportSize({ width: 1280, height: 1100 });
       await expect.poll(async () => (await canvas.boundingBox())?.height).toBeGreaterThan(canvasBox.height);
     }

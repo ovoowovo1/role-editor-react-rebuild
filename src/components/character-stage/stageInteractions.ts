@@ -26,7 +26,7 @@ import {
   type MarqueeSelectionState
 } from './marqueeInteractions';
 import { ensureDecorationHitIndex } from './sceneSync';
-import { hideHoverHighlight, syncHoverHighlight } from './selectionControllerSync';
+import { clearStageDecorationHover, syncHoverHighlight } from './selectionControllerSync';
 import type { StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 
 export { beginDecorationDrag } from './dragInteractions';
@@ -82,7 +82,7 @@ export function createStagePointerHandlers(
   onRenderRequest?: () => void,
   combineDragPresence = true
 ) {
-  let pointerDown: { x: number; y: number; emptyStageTarget: boolean } | null = null;
+  let pointerDown: { x: number; y: number; pointerId: number; emptyStageTarget: boolean } | null = null;
   // The toolbar can reflow while dragging. Freeze the screen-to-role
   // transform at pointer-down so a canvas resize adds no pointer motion.
   let dragFromClient: ((client: StagePointerPosition) => StagePointerPosition) | null = null;
@@ -122,14 +122,8 @@ export function createStagePointerHandlers(
 
   const clearHover = () => {
     cancelScheduledHover();
-    const scene = refs.sceneRef.current;
-    if (scene?.hoverHighlightDecoId) {
-      hideHoverHighlight(scene);
+    if (clearStageDecorationHover(refs.sceneRef.current, refs.canvasViewRef?.current)) {
       onRenderRequest?.();
-    }
-    const canvas = refs.canvasViewRef?.current;
-    if (canvas && scene?.decorationInteractionEnabled && canvas.style.cursor === 'pointer') {
-      canvas.style.cursor = '';
     }
   };
 
@@ -239,7 +233,12 @@ export function createStagePointerHandlers(
     });
   };
 
+  // The active drag owns its initiating pointer until release or cancel.
+  const isOtherDragPointer = (event: FederatedPointerEvent): boolean =>
+    Boolean(refs.dragRef.current && pointerDown && pointerDown.pointerId !== event.pointerId);
+
   const handlePointerDown = (event: FederatedPointerEvent) => {
+    if (isOtherDragPointer(event)) return;
     clearHover();
     dragFromClient = null;
     const scene = refs.sceneRef.current;
@@ -249,6 +248,7 @@ export function createStagePointerHandlers(
     pointerDown = {
       x: event.global.x,
       y: event.global.y,
+      pointerId: event.pointerId,
       emptyStageTarget: isPassThroughTarget
     };
 
@@ -326,6 +326,7 @@ export function createStagePointerHandlers(
   };
 
   const handleMove = (event: FederatedPointerEvent) => {
+    if (isOtherDragPointer(event)) return;
     const combined = hasCombinedDragPresence();
     let cursor: CollabCursorPoint | undefined;
     const onCollabCursorMove = refs.callbacksRef.current.onCollabCursorMove;
@@ -382,6 +383,7 @@ export function createStagePointerHandlers(
   };
 
   const handleUp = (event: FederatedPointerEvent) => {
+    if (isOtherDragPointer(event)) return;
     const isEmptyUpTarget =
       event.target === event.currentTarget ||
       isUnselectedReferenceImageTarget(
@@ -400,17 +402,32 @@ export function createStagePointerHandlers(
   };
 
   const handleUpOutside = (event: FederatedPointerEvent) => {
+    if (isOtherDragPointer(event)) return;
     pointerDown = null;
     finishPointerOperation(event);
   };
 
-  const handleCancel = (event: FederatedPointerEvent) => {
+  const cancelDecorationDrag = (): boolean => {
     const drag = refs.dragRef.current;
-    if (!drag || drag.visual.kind === 'reference-image') return handleUpOutside(event);
+    if (!drag || drag.visual.kind === 'reference-image') return false;
     pointerDown = null;
+    dragFromClient = null;
     cancelScheduledMove();
     commitDecorationDrag(refs, true);
     onRenderRequest?.();
+    return true;
+  };
+
+  const handleCancel = (event: FederatedPointerEvent) => {
+    if (isOtherDragPointer(event)) return;
+    if (!cancelDecorationDrag()) handleUpOutside(event);
+  };
+
+  // Pixi's EventSystem does not map the native pointercancel event.
+  // Only abort our own decoration gesture; unrelated pointers and other
+  // editing tools must not be affected by this additional DOM listener.
+  const handleNativeCancel = (event: PointerEvent) => {
+    if (pointerDown?.pointerId === event.pointerId) cancelDecorationDrag();
   };
 
   const handlePointerLeave = () => {
@@ -436,6 +453,7 @@ export function createStagePointerHandlers(
     handleUp,
     handleUpOutside,
     handleCancel,
+    handleNativeCancel,
     handlePointerLeave,
     dispose
   };

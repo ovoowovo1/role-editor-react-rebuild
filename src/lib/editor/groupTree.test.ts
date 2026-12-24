@@ -4,6 +4,11 @@ import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types
 import {
   createGroupTreeIndex,
   descendantLayerIdsForGroup,
+  descendantLayerIdsFromIndex,
+  groupById,
+  directParentGroup,
+  directParentGroupId,
+  membersForGroup,
   isGroupDescendant,
   normalizeGroupsForRole,
   removeMembersFromAllGroups
@@ -193,3 +198,114 @@ it('does not walk all decoration IDs for a document with no groups', () => {
   expect(first).toEqual([]);
   expect(normalizeGroupsForRole(emptyGroups)).not.toBe(first);
 });
+
+it.each([1, 2])('propagates the minimum-size rule through 90 nested groups (%i leaves)', count => {
+  const leafIds = ['a', HEAD_LAYER_ID].slice(0, count);
+  const chain = Array.from({ length: 90 }, (_, i) => group(`g-${i}`, i === 89
+    ? leafIds.map(id => ({ type: 'layer' as const, id }))
+    : [{ type: 'group', id: `g-${i + 1}` }]));
+  expect(normalizeGroupsForRole(role(chain))).toEqual(count === 2 ? chain : []);
+});
+
+
+it('returns fresh sanitized member objects without losing valid duplicates or type distinctions', () => {
+  const raw = [
+    null, {}, {type: 'layer', id: 12}, {type: 'group', id: ''}, {type: 'other', id: 'x'},
+    {type: 'layer', id: 'same', extra: true}, {type: 'group', id: 'same'},
+    {type: 'layer', id: 'same'}
+  ];
+  raw.length = 10; // Sparse array holes must be ignored too.
+  const original = group('g', raw as unknown as DecorationGroup['members']);
+  const expected = [{type: 'layer', id: 'same'}, {type: 'group', id: 'same'}, {type: 'layer', id: 'same'}];
+  const first = membersForGroup(original);
+  const second = membersForGroup(original);
+  expect(first).toEqual(expected);
+  expect(second).toEqual(expected);
+  expect(first).not.toBe(second);
+  expect(first[0]).not.toBe(second[0]);
+  expect(first[0]).not.toBe(original.members[5]);
+  first[0].id = 'changed';
+  expect(second).toEqual(expected);
+  expect(original.members[5].id).toBe('same');
+  expect(membersForGroup({ ...original, members: null as unknown as DecorationGroup['members'] })).toEqual([]);
+});
+
+it('keeps first parent and first group identity with duplicate IDs and malformed members', () => {
+  const first = group('same-id', [{type: 'layer', id: 'other'}]);
+  const match = group('same-id', [null, {type: 'layer', id: 'target'}, {type: 'group', id: 'child'}] as unknown as DecorationGroup['members']);
+  const later = group('later', [{type: 'layer', id: 'target'}, {type: 'group', id: 'target'}]);
+  const groups = [first, match, later];
+  expect(directParentGroupId(groups, {type: 'layer', id: 'target'})).toBe('same-id');
+  expect(directParentGroup(groups, {type: 'layer', id: 'target'})).toBe(first);
+  expect(directParentGroup(groups, {type: 'group', id: 'target'})).toBe(later);
+  expect(directParentGroupId(groups, {type: 'layer', id: ''})).toBeNull();
+  expect(directParentGroupId(groups, {type: 'layer', id: 'missing'})).toBeNull();
+  expect(directParentGroupId(groups, {type: 'other', id: 'target'} as never)).toBeNull();
+});
+
+
+it.each([false, true])('bounded descendant results are the prefix of the full distinct traversal (cycle: %s)', cycle => {
+  const groups = [
+    group('root', [{type:'layer',id:'a'}, {type:'group',id:'branch'}, {type:'group',id:'other'}, {type:'layer',id:'z'}]),
+    group('branch', [{type:'layer',id:'a'}, {type:'layer',id:'a'}, {type:'layer',id:'b'}, {type:'layer',id:'c'}, {type:'group',id:'missing'}]),
+    group('other', [{type:'group',id:'branch'}, {type:'layer',id:HEAD_LAYER_ID}]),
+    group('duplicate', [{type:'layer',id:'stale'}]),
+    group('duplicate', [null, {type:'layer',id:'a'}, {type:'layer',id:'b'}, {type:'layer',id:'z'}] as unknown as DecorationGroup['members'])
+  ];
+  if (cycle) groups[1].members.push({type:'group',id:'root'});
+  const full = createGroupTreeIndex(groups);
+  for (const limit of [0, 1, 2, 3, 20]) {
+    const bounded = createGroupTreeIndex(groups, limit);
+    for (const id of ['root','branch','other','duplicate','missing']) {
+      expect(bounded.descendantLayerIds(id)).toEqual(full.descendantLayerIds(id).slice(0,limit));
+      expect(bounded.descendantLayerIds(id)).toEqual(full.descendantLayerIds(id).slice(0,limit));
+    }
+    expect(bounded.topLevelGroupIds).toEqual(full.topLevelGroupIds);
+  }
+});
+
+it('retains a complete default result after bounded lookup in a deep shared graph', () => {
+  const chain = Array.from({length:250}, (_,i)=>group(`g${i}`, i===249
+    ? Array.from({length:1000}, (_,j)=>({type:'layer' as const,id:`d${j}`}))
+    : [{type:'group',id:`g${i+1}`}, {type:'layer',id:'d0'}]));
+  const bounded = createGroupTreeIndex(chain,2);
+  expect(bounded.descendantLayerIds('g0')).toEqual(['d0','d1']);
+  for (let i=249;i>=0;i--) expect(bounded.descendantLayerIds(`g${i}`)).toEqual(['d0','d1']);
+  const full=createGroupTreeIndex(chain);
+  expect(full.descendantLayerIds('g0')).toEqual(Array.from({length:1000},(_,j)=>`d${j}`));
+});
+
+
+it.each([false,true])('unions multiple original roots in first-visit order with shared groups and duplicate ids (cycle: %s)', cycle => {
+  const groups=[
+    group('root',[{type:'layer',id:'a'},{type:'group',id:'shared'},{type:'layer',id:'c'}]),
+    group('second',[{type:'group',id:'shared'},{type:'layer',id:'d'},{type:'group',id:'missing'}]),
+    group('shared',[{type:'layer',id:'obsolete'}]),
+    group('shared',[{type:'layer',id:'b'},{type:'layer',id:'a'},{type:'layer',id:HEAD_LAYER_ID}])
+  ];
+  if(cycle)groups[3].members.push({type:'group',id:'second'});
+  const byId=groupById(groups),roots=['root','missing','second','shared','root'];
+  const expected=[...new Set(roots.flatMap(id=>descendantLayerIdsForGroup(groups,id)))];
+  expect(descendantLayerIdsFromIndex(byId, roots)).toEqual(expected);
+  expect(descendantLayerIdsFromIndex(byId, [])).toEqual([]);
+  for(const id of roots)expect(descendantLayerIdsFromIndex(byId,id)).toEqual(descendantLayerIdsForGroup(groups,id));
+});
+
+it('keeps exact descendants and normalization for 10,000 nested groups without a call stack overflow', () => {
+  const depth = 10_000;
+  const id = (i: number) => `deep-${i}`;
+  const groups = Array.from({ length: depth }, (_, i) => group(id(i), i + 1 < depth
+    ? [{ type: 'group', id: id(i + 1) }]
+    : [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]));
+  expect(normalizeGroupsForRole(role(groups))).toEqual(groups);
+  expect(descendantLayerIdsFromIndex(groupById(groups), id(0))).toEqual(['a', 'b']);
+  expect(createGroupTreeIndex(groups, 2).descendantLayerIds(id(0))).toEqual(['a', 'b']);
+  expect(isGroupDescendant(groups, id(0), id(depth - 1))).toBe(true);
+  expect(isGroupDescendant(groups, id(depth - 1), id(0))).toBe(false);
+  groups[depth - 1].members.push({ type: 'group', id: id(0) });
+  expect(createGroupTreeIndex(groups).descendantLayerIds(id(0))).toEqual(['a', 'b']);
+  expect(descendantLayerIdsFromIndex(groupById(groups), id(0))).toEqual(['a', 'b']);
+  const normalized = normalizeGroupsForRole(role(groups));
+  expect(normalized.length).toBeGreaterThan(0);
+  expect(normalized.some(g => g.members.some(m => m.type === 'group' && m.id === id(0)))).toBe(false);
+}, 20_000);

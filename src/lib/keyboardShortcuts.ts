@@ -12,6 +12,7 @@ export interface KeyboardEventLike {
   metaKey?: boolean;
   shiftKey?: boolean;
   target?: EventTarget | null;
+  defaultPrevented?: boolean;
 }
 
 export type KeyboardShortcutCommand =
@@ -29,6 +30,12 @@ export type KeyboardShortcutCommand =
   | { action: 'scaleBy'; amount: number; preventDefault: true }
   | { action: 'ratioBy'; amount: number; preventDefault: true }
   | { action: 'scrollToSelected'; preventDefault: true };
+
+const RANGE_VALUE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+
+export function isRangeValueKey(key: string): boolean {
+  return RANGE_VALUE_KEYS.has(key);
+}
 
 const TEXT_INPUT_TYPES = new Set([
   'date',
@@ -65,6 +72,12 @@ export function resolveKeyboardShortcutCommand(
   event: KeyboardEventLike,
   state: KeyboardShortcutState
 ): KeyboardShortcutCommand | null {
+  // A nested control (keyboard drag, tab navigation, etc.) already owns this key.
+  if (event.defaultPrevented) return null;
+  const target = event.target as EditableTargetLike | null | undefined;
+  // Native range adjustment must not also nudge a selected canvas layer.
+  if (isRangeValueKey(event.key) && target?.tagName?.toLowerCase() === 'input' && target.type === 'range') return null;
+
   const editable = isEditableShortcutTarget(event.target);
   const ctrl = Boolean(event.ctrlKey || event.metaKey);
   const key = event.key.toLowerCase();

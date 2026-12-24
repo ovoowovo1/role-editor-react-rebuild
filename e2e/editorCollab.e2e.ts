@@ -1,3 +1,4 @@
+import { HEAD_LAYER_ID } from '../src/constants/layers';
 import * as Y from 'yjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -113,7 +114,9 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
   page,
   context
 }) => {
-  const monitorA = watchPageErrors(page);
+  let expectedOutageError: string | undefined;
+  const fromTestOutage = (text: string) => text === expectedOutageError;
+  const monitorA = watchPageErrors(page, fromTestOutage);
   await page.goto('/');
 
   // Create real WebSocket room (NOT local mode) with password
@@ -129,7 +132,7 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
 
   // Page B opens share URL over real WebSocket -> password gate rejects wrong pw, accepts right pw
   const pageB = await context.newPage();
-  const monitorB = watchPageErrors(pageB);
+  const monitorB = watchPageErrors(pageB, fromTestOutage);
   await pageB.goto(shareUrl);
   await expect(pageB.getByTestId('collab-password-form')).toBeVisible();
 
@@ -143,6 +146,9 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
   await expect.poll(() => visibleLayerIds(pageB)).toEqual(initialOrder);
 
   // Simulate temporary network outage: drop sockets & reject reconnects momentarily
+  const room = new URL(shareUrl);
+  const roomWs = `ws://${room.host}/api/collab/rooms/${room.searchParams.get('room')}/ws`;
+  expectedOutageError = `WebSocket connection to '${roomWs}' failed: Error during WebSocket handshake: Unexpected response code: 503`;
   collabServer.setAcceptingWs(false);
   collabServer.dropAllSockets();
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-reconnecting/);
@@ -161,6 +167,7 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
   collabServer.setAcceptingWs(true);
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
   await expect(pageB.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  expectedOutageError = undefined;
   await expect.poll(() => visibleLayerIds(page), { timeout: 10_000 }).toHaveLength(5);
   await expect.poll(() => visibleLayerIds(pageB), { timeout: 10_000 }).toHaveLength(5);
 
@@ -328,7 +335,8 @@ test('offline overlapping groups keep one parent through ungroup, undo, redo and
   await importRoleFile(page, await writeRoleFixture(info, 'overlapping-groups', makeEditorSmokeRole(5)), 5);
   const url = await createWsRoom(page);
   await guest.goto(url);
-  await expect.poll(() => visibleLayerIds(guest)).toHaveLength(6);
+  await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  await expect.poll(() => visibleLayerIds(guest), { timeout: 15_000 }).toHaveLength(6);
   const owners = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().groups
     .filter(group => group.members.some(member => member.id === 'e2e-deco-5'))
     .map(group => group.id));
@@ -360,6 +368,155 @@ test('offline overlapping groups keep one parent through ungroup, undo, redo and
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   await expect(page.locator('[data-testid^="group-row-"]')).toHaveCount(1);
   expect(await owners(page)).toEqual([]);
+});
+
+for (const [dissolved, recreate, dropDestination] of [
+  [false, false, false], [true, false, false], [false, true, false], [false, true, true]
+]) {
+  test(`undoing an older group move does not take a layer back from a peer (source dissolved: ${dissolved}, recreated: ${recreate}, destination deleted: ${dropDestination})`, async ({ page, context }, info) => {
+    const role = makeEditorSmokeRole(7);
+    const id = 'e2e-deco-1';
+    role.groups = ['a', 'b', 'c'].map((groupId, i) => ({
+      id: groupId,
+      name: 'Group ' + groupId,
+      visible: true,
+      members: [
+        ...(i === 0 ? [{ type: 'layer' as const, id }] : []),
+        ...role.decorations.slice(i * 2 + 1, i === 0 && dissolved ? 2 : i * 2 + 3).map(layer => ({ type: 'layer' as const, id: layer.id }))
+      ]
+    }));
+    const peer = await context.newPage();
+    const remover = dropDestination ? await context.newPage() : undefined;
+    const pages = remover ? [page, peer, remover] : [page, peer];
+    for (const p of pages) {
+      await p.setViewportSize({ width: 1280, height: 1120 });
+      await observeStage(p);
+    }
+    await importRoleFile(page, await writeRoleFixture(info, 'undo-superseded-membership', role), 7);
+    const room = await createWsRoom(page);
+    for (const p of pages.slice(1)) await p.goto(room);
+    const expectOwner = async (p: Page, owner: string | null, online = true) => {
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(
+        online ? /collab-status-connected/ : /reconnecting/, { timeout: 15_000 });
+      await expect.poll(() => p.evaluate(id => (window as Probe).engine?.committedRole().groups
+        .filter(group => group.members.some(member => member.type === 'layer' && member.id === id))
+        .map(group => group.id), id)).toEqual(owner ? [owner] : []);
+      await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
+    };
+    for (const p of pages) await expectOwner(p, 'a');
+
+    await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-b'), 0.5);
+    for (const p of pages) {
+      await expectOwner(p, 'b');
+      await expect(p.getByTestId('group-row-a')).toHaveCount(dissolved ? 0 : 1);
+    }
+    if (offline) {
+      collabServer.setAcceptingWs(false);
+      collabServer.dropAllSockets();
+      for (const p of pages) await expectOwner(p, 'b', false);
+    }
+    if (recreate) {
+      // Reuse an imported ID through the production editor session, while
+      // both browsers still have independent offline histories.
+      expect(await peer.evaluate(layerId => {
+        const { engine } = window as Probe;
+        const before = engine.committedRole();
+        const groups = before.groups.map(group => ({
+          ...group, members: group.members.filter(member => member.type !== 'layer' || member.id !== layerId)
+        }));
+        engine.applyLocalDiff(before, {
+          ...before, groups,
+          decorations: before.decorations.filter(layer => layer.id !== layerId),
+          layerOrder: before.layerOrder.filter(current => current !== layerId)
+        });
+        const removed = engine.committedRole();
+        engine.applyLocalDiff(removed, {
+          ...before,
+          decorations: before.decorations.map(layer => layer.id === layerId ? { ...layer, x: 99 } : layer),
+          groups: groups.map(group => group.id === 'c'
+            ? { ...group, members: [...group.members, { type: 'layer', id: layerId }] } : group)
+        });
+        return engine.committedRole().decorations.find(layer => layer.id === layerId)?.x;
+      }, id)).toBe(99);
+    } else {
+      await pointerDrag(peer, peer.getByTestId('layer-drag-' + id), peer.getByTestId('group-row-c'), 0.5);
+    }
+    if (offline) await expectOwner(peer, 'c', false);
+    else for (const p of pages) await expectOwner(p, 'c');
+    if (remover) {
+      await remover.getByTestId('group-ungroup-c').click();
+      await expect(remover.getByTestId('group-row-c')).toHaveCount(0);
+    }
+
+    await page.getByTestId('undo-button').click();
+    await expect(page.getByTestId('undo-button')).toBeDisabled();
+    if (offline) {
+      await expectOwner(page, 'a', false);
+      collabServer.setAcceptingWs(true);
+    }
+    const finalOwner = dropDestination ? null : 'c';
+    for (const p of pages) await expectOwner(p, finalOwner);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    for (const p of pages) await expectOwner(p, finalOwner);
+
+    const fresh = await context.browser()!.newPage();
+    try {
+      await observeStage(fresh);
+      await fresh.goto(room);
+      await expectOwner(fresh, finalOwner);
+      if (recreate) {
+        for (const p of [...pages, fresh]) {
+          await expect.poll(() => p.evaluate(layerId => (window as Probe).engine.committedRole()
+            .decorations.find(layer => layer.id === layerId)?.x, id)).toBe(99);
+          if (dropDestination) await expect(p.getByTestId('group-row-c')).toHaveCount(0);
+        }
+      }
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
+test('compact-placement-v1 rooms retain password gating and require support before sync', async ({ page, context }, info) => {
+  await importRoleFile(page, await writeRoleFixture(info, 'placement-password', makeEditorSmokeRole(1)), 1);
+  const url = await createWsRoom(page, { password: 'fixture-room' });
+  const roomId = new URL(url).searchParams.get('room');
+  expect(roomId).toMatch(/^v3\.[A-Za-z0-9_-]{12}$/);
+
+  const oldClient = await context.request.get('/api/collab/rooms/' + roomId + '/info');
+  expect(oldClient.status()).toBe(426);
+  const guest = await context.newPage();
+  const password = guest.getByTestId('collab-unlock-password-input');
+  const submit = guest.getByTestId('collab-unlock-submit');
+  const layer = guest.getByTestId('layer-row-e2e-deco-1');
+  await guest.goto(url);
+  await expect(password).toBeVisible();
+  await expect(layer).toHaveCount(0);
+  await password.fill('incorrect');
+  await submit.click();
+  await expect(guest.getByTestId('collab-error-message')).toBeVisible();
+  await expect(layer).toHaveCount(0);
+  await password.fill('fixture-room');
+  await submit.click();
+  await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect(layer).toBeVisible();
+
+  await guest.reload();
+  await expect(password).toBeVisible();
+  await expect(layer).toHaveCount(0);
+  await password.fill('fixture-room');
+  await submit.click();
+  await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect(layer).toBeVisible();
+});
+
+test('an older room service does not silently create a legacy room', async ({ page }) => {
+  await page.route('**/collab/rooms', route => route.fulfill({ status: 404 }));
+  await page.goto('/');
+  await page.getByTestId('collab-open-button').click();
+  await page.getByTestId('collab-create-submit').click();
+  await expect(page.getByTestId('collab-error-message')).toContainText('compact sync');
+  await expect(page.getByTestId('collab-connected-summary')).toHaveCount(0);
 });
 
 test('offline imports select a single complete role through undo, redo and a fresh join', async ({ page, context }, info) => {
@@ -398,6 +555,64 @@ test('offline imports select a single complete role through undo, redo and a fre
   } finally {
     await fresh.close();
   }
+});
+
+test('a full offline import survives reload before reauth and reaches a fresh peer', async ({ page, context }, info) => {
+  test.setTimeout(80_000);
+  await importRoleFile(page, await writeRoleFixture(info, 'before-offline-import', makeEditorSmokeRole(1)), 1);
+  const url = await createWsRoom(page);
+  const b = await context.newPage();
+  await b.goto(url);
+  await expect(b.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+  const previous = ['e2e-deco-1', 'head'];
+  await expect.poll(() => visibleLayerIds(b)).toEqual(previous);
+
+  const imported = makeEditorSmokeRole(2, { grouped: true });
+  imported.decorations[0].id = 'recovered-a';
+  imported.decorations[1].id = 'recovered-b';
+  imported.groups = [{ id: 'offline-import-group', name: 'Recovered group', visible: true,
+    members: imported.decorations.map(layer => ({ type: 'layer', id: layer.id })) }];
+  const file = await writeRoleFixture(info, 'offline-import-before-reload', imported);
+  const recovered = ['recovered-a', 'recovered-b', 'head'];
+  const expectImported = async (p: Page) => {
+    await expect.poll(() => visibleLayerIds(p)).toEqual(recovered);
+    await expect(p.getByTestId('group-row-offline-import-group').locator('strong')).toHaveText('Recovered group');
+  };
+
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const p of [page, b]) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  // Keep the IndexedDB write pending so this reload must use the same-tab checkpoint.
+  await page.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name, version) => name === 'tw-role-editor-collab-v1'
+      ? {} as IDBOpenDBRequest : open(name, version);
+  });
+  await page.getByTestId('import-file-input').setInputFiles(file);
+  await expectImported(page);
+  await expect.poll(() => visibleLayerIds(b)).toEqual(previous);
+
+  await page.reload();
+  await expect.poll(() => page.evaluate(() =>
+    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(true);
+  // A WebSocket room must reauthenticate before displaying its cached role.
+  await expect(page.getByTestId('group-row-offline-import-group')).toHaveCount(0);
+  collabServer.setAcceptingWs(true);
+
+  for (const p of [page, b]) {
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+    await expectImported(p);
+  }
+  const fresh = await context.browser()!.newPage();
+  try {
+    await fresh.goto(url);
+    await expect(fresh.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+    await expectImported(fresh);
+  } finally {
+    await fresh.close();
+  }
+  await expect.poll(() => page.evaluate(() =>
+    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
 });
 
 test('4. camp, gender, body parts, and in-room role file import sync atomically across peers', async ({
@@ -629,45 +844,64 @@ test('7. full page reload restores room state from IndexedDB offline cache with 
   expectNoPageErrors(monitor);
 });
 
-test('an idle local room persists a pending edit after two IndexedDB write failures', async ({ page, context }) => {
-  await page.goto('/');
-  const url = await createWsRoom(page, { nickname: 'CacheRetry', local: true });
-  const room = new URL(url).searchParams.get('room')!;
-  await page.evaluate(() => {
-    const original = IDBDatabase.prototype.transaction;
-    let failures = 2;
-    IDBDatabase.prototype.transaction = function (...args) {
-      if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && failures > 0) {
-        failures -= 1;
-        throw new DOMException('Simulated temporary storage error', 'UnknownError');
+for (const stalled of [false, true]) {
+  test(`an idle local room persists a pending edit after ${stalled ? 'one stalled IndexedDB write open' : 'two IndexedDB write failures'}`, async ({ page, context }) => {
+    await page.goto('/');
+    const url = await createWsRoom(page, { nickname: 'CacheRetry', local: true });
+    const room = new URL(url).searchParams.get('room')!;
+    await page.evaluate(stalled => {
+      if (stalled) {
+        const open = indexedDB.open.bind(indexedDB);
+        let stallOnce = true;
+        indexedDB.open = (name, version) => {
+          if (name === 'tw-role-editor-collab-v1' && stallOnce) {
+            stallOnce = false;
+            sessionStorage.setItem('fixture-idb-write-open-stalled', '1');
+            return {} as IDBOpenDBRequest;
+          }
+          return open(name, version);
+        };
+        return;
       }
-      return original.apply(this, args);
-    };
+      const original = IDBDatabase.prototype.transaction;
+      let failures = 2;
+      IDBDatabase.prototype.transaction = function (...args) {
+        if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && failures > 0) {
+          failures -= 1;
+          throw new DOMException('Simulated temporary storage error', 'UnknownError');
+        }
+        return original.apply(this, args);
+      };
+    }, stalled);
+    await page.locator('.choice-block').nth(0).click();
+    await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
+    const order = await visibleLayerIds(page);
+    if (stalled) {
+      // Wait for the first attempted save, not a diagnostic journal read, to consume the stall.
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('fixture-idb-write-open-stalled'))).toBe('1');
+    }
+
+    // Check the journal before closing, reloading or making another edit: those
+    // actions could flush the queue and mask the missing idle retry.
+    await expect.poll(() => page.evaluate(roomId => new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open('tw-role-editor-collab-v1', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('rooms', 'readonly');
+        const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
+        tx.oncomplete = () => { db.close(); resolve(count.result); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }), room), { timeout: stalled ? 14_000 : 7000 }).toBeGreaterThan(0);
+
+    await page.close();
+    const restored = await context.newPage();
+    await restored.goto(url);
+    await expect(restored.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect.poll(() => visibleLayerIds(restored)).toEqual(order);
   });
-  await page.locator('.choice-block').nth(0).click();
-  await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
-  const order = await visibleLayerIds(page);
-
-  // Check the journal before closing, reloading or making another edit: those
-  // actions could flush the queue and mask the missing idle retry.
-  await expect.poll(() => page.evaluate(roomId => new Promise<number>((resolve, reject) => {
-    const request = indexedDB.open('tw-role-editor-collab-v1', 1);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('rooms', 'readonly');
-      const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
-      tx.oncomplete = () => { db.close(); resolve(count.result); };
-      tx.onabort = () => { db.close(); reject(tx.error); };
-    };
-  }), room), { timeout: 7000 }).toBeGreaterThan(0);
-
-  await page.close();
-  const restored = await context.newPage();
-  await restored.goto(url);
-  await expect(restored.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-  await expect.poll(() => visibleLayerIds(restored)).toEqual(order);
-});
+}
 
 function makeLargeCollabRole(decoCount: number): RoleDocument {
   const manifestPath = path.resolve(process.cwd(), 'src/generated/gafManifest.json');
@@ -934,11 +1168,12 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
     0.15
   );
 
-  // Reconnect and verify exact deterministic convergence of both order and fields
-  outage = false;
+  // A rejected handshake issued during the outage can log after reopening the server.
+  // End the expected-error window once both peers have a successful connection.
   collabServer.setAcceptingWs(true);
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
   await expect(pageB.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  outage = false;
 
   await expect
     .poll(async () => {
@@ -1321,14 +1556,9 @@ test('14. peers see live Pixi positions before release, including multi-drag and
   const monitors = [watchPageErrors(page), watchPageErrors(peer)];
 
   // Observe Pixi containers in the test browser only. Cursor motion alone must not pass.
-  await peer.route('**/character-stage/stageSceneLifecycle.ts*', async route => {
-    const response = await route.fetch();
-    const source = await response.text();
-    const body = source.replace(/sceneRef\.current\s*=\s*scene;/,
-      '$& window.readDecoPositions = () => [1, 2].map(i => { const c = scene.decoDisplays.get("e2e-deco-" + i)?.container; return c && [c.x, c.y]; });');
-    expect(body).not.toEqual(source);
-    await route.fulfill({ response, body });
-  });
+  await instrumentModule(peer, '**/character-stage/stageSceneLifecycle.ts*', source =>
+    source.replace(/sceneRef\.current\s*=\s*scene;/,
+      '$& window.readDecoPositions = () => [1, 2].map(i => { const c = scene.decoDisplays.get("e2e-deco-" + i)?.container; return c && [c.x, c.y]; });'));
   await peer.goto(url);
   await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   const positions = () => peer.evaluate(() =>
@@ -1379,7 +1609,7 @@ test('14. peers see live Pixi positions before release, including multi-drag and
   await page.close();
   await expect.poll(positions).toEqual(initial);
   expect(await exported(peer, 'disconnect')).toEqual(initial);
-  monitors.forEach(monitor => expectNoPageErrors(monitor));
+  for (const monitor of monitors) expectNoPageErrors(monitor);
 });
 
 test('15. colored teammate outlines follow the silhouette and keep a green local inner glow', async ({
@@ -1442,7 +1672,7 @@ test('15. colored teammate outlines follow the silhouette and keep a green local
     const local = await colors('local');
     return local.green > baseline.green + 10 && local.blue <= baseline.blue + 5;
   }).toBe(true);
-  monitors.forEach(monitor => expectNoPageErrors(monitor));
+  for (const monitor of monitors) expectNoPageErrors(monitor);
 });
 
 test('16. room setup opens a centered modal and local tabs announce departures', async ({ page, context }, testInfo) => {
@@ -1518,27 +1748,27 @@ type Probe = Window & {
   saved?: unknown;
 };
 
+async function instrumentModule(page: Page, glob: string, rewrite: (source: string) => string) {
+  await page.route(glob, async route => {
+    // Retry a reset from the local Vite test server, not the interaction being tested.
+    const response = await route.fetch({ maxRetries: 2 });
+    const source = await response.text();
+    const body = rewrite(source);
+    expect(body !== source, `Missing instrumentation point for ${glob}`).toBe(true);
+    await route.fulfill({ response, body });
+  });
+}
+
 async function observeStage(p: Page, legacy = false) {
-  await p.route('**/character-stage/stageSceneLifecycle.ts*', async route => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(/sceneRef\.current\s*=\s*scene;/, '$& window.scene = scene;');
-    await route.fulfill({ response, body });
-  });
-  await p.route('**/character-stage/stageApplicationLifecycle.ts*', async route => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace('app.render();', 'window.stageCalls=(window.stageCalls||0)+1; app.render();');
-    await route.fulfill({ response, body });
-  });
-  await p.route('**/layers/LayerList.tsx*', async route => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace('const [selectItemsOpen,', 'window.listCalls=(window.listCalls||0)+1; const [selectItemsOpen,');
-    await route.fulfill({ response, body });
-  });
-  await p.route('**/collab/collabSession.ts*', async route => {
-    const response = await route.fetch();
-    let body = (await response.text()).replace('this.awareness = this.presence.awareness;', 'window.engine = this; this.awareness = this.presence.awareness;');
-    if (legacy) body = body.replace(/control\.live\s*===\s*1/g, 'false');
-    await route.fulfill({ response, body });
+  await instrumentModule(p, '**/character-stage/stageSceneLifecycle.ts*', source =>
+    source.replace(/sceneRef\.current\s*=\s*scene;/, '$& window.scene = scene;'));
+  await instrumentModule(p, '**/character-stage/stageApplicationLifecycle.ts*', source =>
+    source.replace('app.render();', 'window.stageCalls=(window.stageCalls||0)+1; app.render();'));
+  await instrumentModule(p, '**/layers/LayerList.tsx*', source =>
+    source.replace('const [selectItemsOpen,', 'window.listCalls=(window.listCalls||0)+1; const [selectItemsOpen,'));
+  await instrumentModule(p, '**/collab/collabSession.ts*', source => {
+    const body = source.replace('this.awareness = this.presence.awareness;', 'window.engine = this; this.awareness = this.presence.awareness;');
+    return legacy ? body.replace(/control\.live\s*===\s*1/g, 'false') : body;
   });
 }
 const xAt = (p: Page, id = 'e2e-deco-1') => p.evaluate(id => {
@@ -1563,7 +1793,9 @@ async function pair(p: Page, info: import('@playwright/test').TestInfo, large = 
   await observeStage(b, legacy);
   await b.goto(url);
   const id = role.decorations[0].id;
-  await expect.poll(() => xAt(b, id)).toBe(role.decorations[0].x);
+  // A connected peer can still be initializing its Pixi scene under software rendering.
+  await expect(b.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(role.decorations[0].x);
   await expect.poll(() => p.evaluate(() => (window as Probe).engine.awareness.getStates().size)).toBe(2);
   await p.getByTestId('layer-row-' + id).locator('.layer-badge').click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
@@ -1582,6 +1814,32 @@ test('cancelled navigation leaves the collaboration session editable', async ({ 
   await expect.poll(() => xAt(b, 'e2e-deco-1')).toBe(1);
 });
 
+test('a small unsaved local edit warns only when reload backup is unavailable', async ({ page }) => {
+  await observeStage(page);
+  await page.goto('/');
+  await createWsRoom(page, { local: true });
+  const blocked = await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('tw-collab-pending:')) {
+        throw new DOMException('No space for a checkpoint', 'QuotaExceededError');
+      }
+      return original.call(this, key, value);
+    };
+    const engine = (window as Probe).engine;
+    const role = engine.committedRole();
+    engine.applyLocalDiff(role, { ...role, name: 'small unsaved rename' });
+    return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  });
+  expect(blocked).toBe(true);
+  await expect.poll(() => page.evaluate(() =>
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  )).toBe(true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().name))
+    .toBe('small unsaved rename');
+});
+
 test('local page cache restoration immediately shows stationary peers', async ({ page, context }) => {
   await page.goto('/');
   const url = await createWsRoom(page, { local: true });
@@ -1598,6 +1856,62 @@ test('local page cache restoration immediately shows stationary peers', async ({
     await expect(others(page)).toHaveCount(1);
   }
 });
+
+for (const action of ['leave', 'new-room', 'stale-error'] as const) {
+  test(`later user room selection wins (${action})`, async ({ page }) => {
+    let requestStarted!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve => { requestStarted = resolve; });
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    await page.route('**/api/collab/rooms', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      if (!first) return route.continue();
+      first = false;
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      requestStarted();
+      await delayed;
+      await route.fulfill(action === 'stale-error' ? {
+        status: 503, contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({ error: 'late test response' })
+      } : { response });
+    });
+    try {
+      await page.goto('/');
+      await page.getByTestId('collab-open-button').click();
+      await page.getByTestId('collab-create-submit').click();
+      await started;
+      await page.getByTestId('collab-dialog').locator('.modal-close').click();
+      await expect(page.getByTestId('collab-dialog')).toBeHidden();
+      if (action === 'leave') {
+        await page.getByTestId('collab-leave-button').click();
+        await expect(page.getByTestId('collab-open-button')).toBeVisible();
+      } else {
+        await page.getByTestId('collab-status-chip').click();
+        await page.getByTestId('collab-local-mode-checkbox').check();
+        await page.getByTestId('collab-create-submit').click();
+        await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      }
+      const expectedRoom = new URL(page.url()).searchParams.get('room');
+      if (action !== 'leave') expect(expectedRoom).toBeTruthy();
+      const response = page.waitForResponse(r =>
+        new URL(r.url()).pathname === '/api/collab/rooms' && r.request().method() === 'POST');
+      release();
+      await (await response).finished();
+      await page.evaluate(async () => {
+        // Keep this probe after the fetch promise and lazy (cached) import can settle.
+        await new Promise(resolve => setTimeout(resolve, 600));
+      });
+      expect(new URL(page.url()).searchParams.get('room')).toBe(expectedRoom);
+      if (action === 'leave') await expect(page.getByTestId('collab-open-button')).toBeVisible();
+      else await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    } finally {
+      release();
+    }
+  });
+}
 
 test('local room creation reports a failed snapshot write and can be retried', async ({ page }) => {
   await page.goto('/');
@@ -1844,14 +2158,34 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   }));
   role.headLayerIndex = role.decorations.length;
   await importRoleFile(page, await writeRoleFixture(info, 'fast-undo', role));
+  // The default head can exist before the asynchronous file import finishes.
+  // Wait for an imported layer before creating a room with the fixture.
+  await expect(page.getByTestId('layer-row-large-0')).toBeVisible({ timeout: 20_000 });
   const url = await createWsRoom(page, { largeRoom: true });
   const peerContext = await browser.newContext();
   try {
     const b = await peerContext.newPage();
     await observeStage(b);
-    await b.goto(url);
     const id = 'large-0';
-    await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
+    const joinStart = Date.now();
+    await b.goto(url);
+    await test.step('guest finishes initial room sync', async () => {
+      await expect(b.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+      console.log(`Large guest initial sync after ${Date.now() - joinStart}ms`);
+    });
+    await test.step('guest applies all 3000 layers', async () => {
+      // Chromium can be busy building the initial view even after the room chip
+      // updates. Leave a startup budget for the browser to answer this probe.
+      await expect.poll(() => b.evaluate(id => {
+        const role = (window as Probe).engine?.committedRole();
+        return role && { count: role.decorations.length, x: role.decorations.find(layer => layer.id === id)?.x };
+      }, id), { timeout: 12_000 }).toEqual({ count: role.decorations.length, x: 0 });
+    });
+    // The initial 3000-display build is deferred; this is setup, not a drag deadline.
+    await test.step('guest renders the initial target layer', async () => {
+      await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
+      console.log(`Large guest target layer rendered after ${Date.now() - joinStart}ms`);
+    });
     await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
     await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
     // Hold the receiving idle pass before dragging so CI CPU speed never stalls drag sync.
@@ -1917,6 +2251,61 @@ test('a corrupt IndexedDB journal cannot be mistaken for a new empty room', asyn
   expect(result).toBe('damaged');
 });
 
+test('an aborted IndexedDB read is not an empty room and a retry restores offline edits', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async ({ room, snapshot, edit }) => {
+    const store = await import('/src/lib/collab/indexedDbStore.ts');
+    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+    const initial = await store.saveCollabRoomState(room, Uint8Array.from(snapshot));
+    const count = await store.appendCollabRoomUpdate(room, Uint8Array.from(edit));
+    const transaction = IDBDatabase.prototype.transaction;
+    let aborted = false;
+    let failed = false;
+    try {
+      IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+        const tx = transaction.apply(this, args);
+        if (!aborted && this.name === 'tw-role-editor-collab-v1' && args[1] === 'readonly') {
+          aborted = true;
+          queueMicrotask(() => tx.abort());
+        }
+        return tx;
+      };
+      try {
+        await cache.restoreCollabRoomCache(room);
+      } catch {
+        failed = true;
+      } finally {
+        IDBDatabase.prototype.transaction = transaction;
+      }
+      const retry = await cache.restoreCollabRoomCache(room);
+      return { initial, count, aborted, failed, retry: retry && Array.from(retry) };
+    } finally {
+      await store.deleteCollabRoomState(room);
+    }
+  }, (() => {
+    const doc = new Y.Doc();
+    try {
+      doc.getMap('test').set('base', 1);
+      const snapshot = Y.encodeStateAsUpdate(doc);
+      const vector = Y.encodeStateVector(doc);
+      doc.getMap('test').set('offline', 2);
+      const edit = Y.encodeStateAsUpdate(doc, vector);
+      return { room: 'aborted-' + crypto.randomUUID(), snapshot: Array.from(snapshot), edit: Array.from(edit) };
+    } finally {
+      doc.destroy();
+    }
+  })());
+  expect(result).toMatchObject({ initial: true, count: 1, aborted: true, failed: true });
+  expect(result.retry).not.toBeNull();
+  const restored = new Y.Doc();
+  try {
+    Y.applyUpdate(restored, Uint8Array.from(result.retry!));
+    expect(restored.getMap('test').toJSON()).toEqual({ base: 1, offline: 2 });
+  } finally {
+    restored.destroy();
+  }
+});
+
 test('27. IndexedDB restores concurrent journal writes after snapshot compaction', async ({ page, context }) => {
   const secondTab = await context.newPage();
   await Promise.all([page.goto('/'), secondTab.goto('/')]);
@@ -1978,7 +2367,7 @@ test('27. IndexedDB restores concurrent journal writes after snapshot compaction
 });
 
 test('28. coalesces simultaneous canvas and inspector motion before a single Pixi render', async ({ page, context }, info) => {
-  await importRoleFile(page, await writeRoleFixture(info, 'receiver-coalescing', makeEditorSmokeRole(1)));
+  await importRoleFile(page, await writeRoleFixture(info, 'receiver-coalescing', makeEditorSmokeRole(1)), 1);
   const url = await createWsRoom(page);
   const extra = await Promise.all([context.newPage(), context.newPage()]);
   await Promise.all(extra.map(peer => peer.goto(url)));
@@ -1986,15 +2375,10 @@ test('28. coalesces simultaneous canvas and inspector motion before a single Pix
   await observeStage(observer);
   // Count actual stage updates and exercise the original immediate path in
   // the same browser, using an identical burst of decoded live frames.
-  await observer.route('**/character-stage/stageDisplaySync.ts*', async route => {
-    const response = await route.fetch();
-    const source = await response.text();
-    const body = source.replace('syncRemoteDrags(queuedScene,', 'window.dragUpdates++; syncRemoteDrags(queuedScene,')
+  await instrumentModule(observer, '**/character-stage/stageDisplaySync.ts*', source =>
+    source.replace('syncRemoteDrags(queuedScene,', 'window.dragUpdates++; syncRemoteDrags(queuedScene,')
       .replace('requestStageRender(appRef.current, applyDrag);',
-        'if (window.immediateDrag) applyDrag(); requestStageRender(appRef.current, applyDrag);');
-    expect(body).not.toBe(source);
-    await route.fulfill({ response, body });
-  });
+        'if (window.immediateDrag) applyDrag(); requestStageRender(appRef.current, applyDrag);'));
   await observer.goto(url);
   await expect.poll(() => observer.evaluate(() => (window as Probe).engine?.awareness.getStates().size)).toBe(4);
   await expect.poll(() => xAt(observer)).toBe(0);
@@ -2048,6 +2432,7 @@ test('28. coalesces simultaneous canvas and inspector motion before a single Pix
 test('29. restores a large cached room through the Worker and falls back if Workers are unavailable', async ({ page }, info) => {
   const role = makeLargeCollabRole(3000);
   await importRoleFile(page, await writeRoleFixture(info, 'large-worker-restore', role));
+  await expect(page.getByTestId('layer-row-' + role.decorations[0].id)).toBeVisible({ timeout: 20_000 });
   const url = await createWsRoom(page, { local: true });
   const roomId = new URL(url).searchParams.get('room');
   expect(roomId).toBeTruthy();
@@ -2416,7 +2801,9 @@ test('35. large inspector X moves use one origin list, support late join and cle
   await expect.poll(() => xAt(b, last.id)).toBeCloseTo(lastAt(-8.2));
   await x.fill('-6.3');
   await expect.poll(() => xAt(b, last.id)).toBeCloseTo(lastAt(-6.3));
-  expect(frames).toHaveLength(3);
+  // The other page may paint the move before Playwright delivers the
+  // originating page's WebSocket event to this process.
+  await expect.poll(() => frames.length, { timeout: 5_000 }).toBe(3);
   expect(frames[0].items).toHaveLength(600);
   expect(frames[0].bytes).toBeGreaterThan(1_000);
   for (const move of frames.slice(1)) {
@@ -2496,8 +2883,9 @@ test('37. older cursor motion cannot overwrite a newer overlapping preview in th
   const observer = await context.newPage();
   await observeStage(observer);
   await observer.goto(url);
-  await expect.poll(() => observer.evaluate(() => (window as Probe).engine?.awareness.getStates().size)).toBe(4);
-  await expect.poll(() => xAt(observer, 'e2e-deco-2')).toBe(8);
+  await expect(observer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
+  await expect.poll(() => observer.evaluate(() => (window as Probe).engine?.awareness.getStates().size), { timeout: 15_000 }).toBe(4);
+  await expect.poll(() => xAt(observer, 'e2e-deco-2'), { timeout: 15_000 }).toBe(8);
 
   const samples = await observer.evaluate(async () => {
     const { encodeMotion } = await import('/src/lib/collab/livePresence.ts');
@@ -2607,4 +2995,1433 @@ test('39. number inputs preserve typed negatives and cancel an unfinished draft 
   await expect(number).toHaveValue('0');
   await expect.poll(() => angle()).toBe(0);
   await expect.poll(() => angle(true)).toBe(0);
+});
+
+for (const startsHidden of [false, true]) {
+  test(`nested HEAD ungroup Undo and Redo preserve a peer visibility edit (initially hidden: ${startsHidden})`, async ({ page, context }, info) => {
+    test.setTimeout(90_000);
+    const role = makeEditorSmokeRole(3);
+    role.headLayer.visible = !startsHidden;
+    role.groups = [
+      { id: 'head-parent', name: 'Head parent', visible: true, members: [
+        { type: 'group', id: 'head-child' }, { type: 'layer', id: 'e2e-deco-2' }
+      ] },
+      { id: 'head-child', name: 'Head child', visible: true, members: [
+        { type: 'layer', id: HEAD_LAYER_ID }, { type: 'layer', id: 'e2e-deco-1' }
+      ] }
+    ];
+    await importRoleFile(page, await writeRoleFixture(info, 'nested-head-ungroup', role), 3);
+    const room = await createWsRoom(page);
+    const guest = await context.newPage();
+    await guest.goto(room);
+    const peers = [page, guest];
+    const connected = async (p: Page) => {
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+    };
+    const expectState = async (p: Page, nested: boolean, hidden: boolean) => {
+      await expect(p.getByTestId('group-row-head-parent')).toHaveAttribute('data-depth', '0');
+      const child = p.getByTestId('group-row-head-child');
+      if (nested) await expect(child).toHaveAttribute('data-depth', '1');
+      else await expect(child).toHaveCount(0);
+      const head = p.getByTestId('layer-row-head');
+      await expect(head).toHaveClass(/group-child/);
+      if (hidden) await expect(head).toHaveClass(/muted/);
+      else await expect(head).not.toHaveClass(/muted/);
+      await expect.poll(async () => [...await visibleLayerIds(p)].sort()).toEqual([
+        'e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head'
+      ]);
+    };
+    for (const p of peers) {
+      await connected(p);
+      await expectState(p, true, startsHidden);
+    }
+    await page.getByTestId('group-ungroup-head-child').click();
+    for (const p of peers) await expectState(p, false, false);
+
+    await guest.getByTestId('layer-visibility-head').click();
+    for (const p of peers) await expectState(p, false, true);
+    await page.getByTestId('undo-button').click();
+    for (const p of peers) await expectState(p, true, true);
+    await page.getByTestId('redo-button').click();
+    for (const p of peers) await expectState(p, false, true);
+
+    await guest.getByTestId('layer-visibility-head').click();
+    for (const p of peers) await expectState(p, false, false);
+    const fresh = await context.browser()!.newPage();
+    try {
+      await fresh.goto(room);
+      await connected(fresh);
+      await expectState(fresh, false, false);
+    } finally {
+      await fresh.close();
+    }
+  });
+}
+
+test('leaving a room releases stage listeners even when the decoration atlas failed', async ({ page, browser }, info) => {
+  const role = makeEditorSmokeRole(2);
+  // A different body scale makes join and leave replace the Pixi scene.
+  role.partScales = { head: 1.15, hand: 1, foot: 1, cape: 1 };
+  await importRoleFile(page, await writeRoleFixture(info, 'unavailable-atlas', role), 2);
+  const room = await createWsRoom(page, { password: 'atlas-teardown-test' });
+  const guest = await browser.newPage();
+  try {
+    await guest.route('**/assets/gaf/decorations.png', route => route.fulfill({ status: 503, body: '' }));
+    await instrumentModule(guest, '**/character-stage/stageApplicationLifecycle.ts*', source =>
+      source.replace(
+        'const baseTexture = Texture.from(url).baseTexture;',
+        '$& if (url.endsWith("/decorations.png")) window.testAtlas = new WeakRef(baseTexture);'
+      ));
+    const listenerCounts = () => guest.evaluate(() => {
+      const atlas = (window as Window & { testAtlas?: WeakRef<import('pixi.js').BaseTexture> }).testAtlas?.deref();
+      if (!atlas) return undefined;
+      return { valid: atlas.valid, loaded: atlas.listenerCount('loaded'), update: atlas.listenerCount('update') };
+    });
+    await guest.goto('/');
+    // No instrumented application state is needed beyond the atlas listener counts.
+    await expect.poll(listenerCounts, { timeout: 15_000 }).toMatchObject({ valid: false });
+    let firstLeave: Awaited<ReturnType<typeof listenerCounts>>;
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await guest.getByTestId('collab-open-button').click();
+      await guest.getByTestId('collab-tab-join').click();
+      await guest.getByTestId('collab-join-input').fill(room);
+      await guest.getByTestId('collab-join-password-input').fill('atlas-teardown-test');
+      await guest.getByTestId('collab-join-submit').click();
+      await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expect(guest.getByTestId('layer-row-e2e-deco-1')).toBeVisible();
+      const dialog = guest.getByTestId('collab-dialog');
+      if (await dialog.isVisible()) await dialog.locator('.modal-close').click();
+      await guest.getByTestId('collab-leave-button').click();
+      await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
+      await guest.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (cycle === 0) {
+        firstLeave = await listenerCounts();
+        expect(firstLeave).toMatchObject({ valid: false });
+      } else {
+        await expect.poll(listenerCounts).toEqual(firstLeave);
+      }
+    }
+  } finally {
+    await guest.close();
+  }
+});
+
+test('a room rebuild recovers decorations after a temporary atlas outage without reloading the tab', async ({ page, browser }, info) => {
+  const role = makeEditorSmokeRole(2);
+  // Use a different body scale so joining rebuilds the actor scene.
+  role.partScales = { head: 1.15, hand: 1, foot: 1, cape: 1 };
+  await importRoleFile(page, await writeRoleFixture(info, 'atlas-recovery', role), 2);
+  const room = await createWsRoom(page, { password: 'atlas-recovery-test' });
+  const guest = await browser.newPage();
+  let outage = true;
+  try {
+    await guest.route('**/assets/gaf/decorations.png', route =>
+      outage ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await instrumentModule(guest, '**/character-stage/stageSceneLifecycle.ts*', source =>
+      source.replace(/sceneRef\.current\s*=\s*scene;/, '$& window.scene = scene;'));
+    const visibleSprites = () => guest.evaluate(() => {
+      let count = 0;
+      for (const display of (window as Probe).scene?.decoDisplays.values() ?? []) {
+        if (display.container.children.some(child => 'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) count++;
+      }
+      return count;
+    });
+    const join = async () => {
+      await guest.getByTestId('collab-open-button').click();
+      await guest.getByTestId('collab-tab-join').click();
+      await guest.getByTestId('collab-join-input').fill(room);
+      await guest.getByTestId('collab-join-password-input').fill('atlas-recovery-test');
+      await guest.getByTestId('collab-join-submit').click();
+      await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expect(guest.getByTestId('layer-row-e2e-deco-1')).toBeVisible();
+      const dialog = guest.getByTestId('collab-dialog');
+      if (await dialog.isVisible()) await dialog.locator('.modal-close').click();
+      await expect.poll(() => guest.evaluate(() => (window as Probe).scene?.decoDisplays.size)).toBe(2);
+    };
+    await guest.goto('/');
+    await join();
+    expect(await visibleSprites()).toBe(0);
+    outage = false;
+    await guest.getByTestId('collab-leave-button').click();
+    await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
+    await join();
+    await expect.poll(visibleSprites).toBe(2);
+  } finally {
+    await guest.close();
+  }
+});
+
+test('an unchanged room scene recovers existing decoration textures on reconnect or rejoin', async ({page,browser},info) => {
+  test.setTimeout(120_000);
+  const role=makeEditorSmokeRole(2);
+  role.partScales={head:1.15,hand:1,foot:1,cape:1};
+  await importRoleFile(page,await writeRoleFixture(info,'atlas-live',role),2);
+  const room=await createWsRoom(page,{password:'atlas-live'});
+  const local=await writeRoleFixture(info,'atlas-live-local',{...role,decorations:[],headLayerIndex:0});
+  for (const mode of ['online', 'rejoin']) {
+    const guest=await browser.newPage();
+    let deny=true;
+    const requests:number[]=[];
+    try {
+      await guest.route('**/assets/gaf/decorations.png',async route=>{
+        if(deny){
+          requests.push(503);
+          await route.fulfill({status:503,body:''});
+        }else{
+          const response=await route.fetch();
+          requests.push(response.status());
+          await route.fulfill({response});
+        }
+      });
+      await instrumentModule(guest,'**/character-stage/stageSceneLifecycle.ts*',source=>source.replace(
+        /sceneRef\.current\s*=\s*scene;/,'$& window.scene = scene; window.sceneBuilds = (window.sceneBuilds||0)+1; window.sceneHeadScale = buildRole.partScales?.head;'));
+      const state=()=>guest.evaluate(()=>{
+        const w=window as Probe & {sceneBuilds:number; sceneHeadScale?:number};
+        const scene=w.scene;
+        let valid=0;
+        for(const display of scene?.decoDisplays.values()??[]){
+          if(display.container.children.some(child=>'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) valid++;
+        }
+        return {builds:w.sceneBuilds,headScale:w.sceneHeadScale,count:scene?.decoDisplays.size,valid,failed:scene?.failedTextures.has('/assets/gaf/decorations.png')};
+      });
+      const join=async()=>{
+        await guest.getByTestId('collab-open-button').click();
+        await guest.getByTestId('collab-tab-join').click();
+        await guest.getByTestId('collab-join-input').fill(room);
+        await guest.getByTestId('collab-join-password-input').fill('atlas-live');
+        await guest.getByTestId('collab-join-submit').click();
+        await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+        const dialog=guest.getByTestId('collab-dialog');
+        if(await dialog.isVisible()) await dialog.locator('.modal-close').click();
+        await expect.poll(async()=> (await state()).count).toBe(2);
+      };
+      await importRoleFile(guest,local,0);
+      await expect.poll(state).toMatchObject({ count: 0, headScale: 1.15 });
+      const beforeBuilds=(await state()).builds;
+      await join();
+      expect(await state()).toMatchObject({count:2,valid:0});
+      const initial=await state();
+      expect(initial.builds).toBe(beforeBuilds);
+      expect(requests).toContain(503);
+      deny=false;
+      if(mode==='online'){
+        await guest.context().setOffline(true);
+        collabServer.dropAllSockets();
+        await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-reconnecting/);
+        await guest.context().setOffline(false);
+        await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/,{timeout:12000});
+      } else {
+        await guest.getByTestId('collab-leave-button').click();
+        await expect.poll(async()=> (await state()).count).toBe(0);
+        await join();
+      }
+      await expect.poll(async()=> (await state()).valid).toBe(2);
+      expect((await state()).builds).toBe(initial.builds);
+      expect(requests.filter(status => status === 200)).toHaveLength(1);
+    } finally { await guest.close(); }
+  }
+});
+
+test('focused fill slider adjusts coverage without moving a selected layer on either peer', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  await page.locator('[data-tab-mode="extra"]').click();
+  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  const layer = page.getByTestId('layer-row-e2e-deco-1');
+  await expect(layer).toHaveClass(/selected/);
+  const coverage = page.getByTestId('black-fill-target-coverage');
+  const preferred = page.getByTestId('black-fill-preferred-layers');
+  const unlimited = page.getByTestId('black-fill-unlimited-budget');
+  await expect(unlimited).toBeChecked();
+  await preferred.fill('40');
+  await expect(unlimited).not.toBeChecked();
+  const x = await xAt(page);
+  expect(x).toBe(0);
+  await coverage.press('End');
+  await expect(coverage).toHaveValue('100');
+  await expect(preferred).toBeEnabled();
+  await expect(preferred).toHaveValue('40');
+  await coverage.press('ArrowLeft');
+  await expect.poll(async () => ({
+    coverage: Number(await coverage.inputValue()),
+    localX: await xAt(page),
+    peerX: await xAt(b)
+  })).toEqual({ coverage: 99, localX: x, peerX: x });
+  await expect(preferred).toHaveValue('40');
+  await coverage.blur();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => xAt(b)).toBe(1);
+});
+
+for (const selectionSize of [1, 2]) {
+  test(`same-gap offline reorders remain undoable after a peer splits the tied keys (${selectionSize} layers)`, async ({ page, context }, info) => {
+    const [second, third, splitter] = await Promise.all(Array.from({ length: 3 }, () => context.newPage()));
+    const peers = [page, second, third, splitter];
+    await Promise.all(peers.map(p => p.setViewportSize({ width: 1440, height: 1500 })));
+    const id = (n: number) => 'e2e-deco-' + n;
+    const order = (...ids: number[]) => [...ids.map(id), 'head'];
+    const joined = (p: Page) => expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    const hasOrder = (p: Page, expected: string[]) => expect.poll(() => visibleLayerIds(p)).toEqual(expected);
+    const sortBefore = async (p: Page, moving: number, anchor: number) => {
+      await p.bringToFront();
+      const handle = p.getByTestId('layer-drag-' + id(moving));
+      const target = p.getByTestId('layer-row-' + id(anchor));
+      await expect(handle).toBeInViewport();
+      await expect(target).toBeInViewport();
+      await pointerDrag(p, handle, target, 0.15);
+    };
+    const multi = selectionSize === 2;
+    const start = Array.from({ length: multi ? 11 : 8 }, (_, i) => i + 1);
+    const selections = multi ? [[5, 6], [7, 8], [9, 10]] : [[5], [6], [7]];
+    await importRoleFile(page, await writeRoleFixture(info, 'offline-same-gap', makeEditorSmokeRole(start.length)), start.length);
+    const url = await createWsRoom(page);
+    await Promise.all(peers.slice(1).map(p => p.goto(url)));
+    await Promise.all(peers.map(async p => {
+      await joined(p);
+      await hasOrder(p, order(...start));
+    }));
+
+    collabServer.setAcceptingWs(false);
+    collabServer.dropAllSockets();
+    await Promise.all(peers.map(p => expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/)));
+    for (const [index, p] of peers.slice(0, 3).entries()) {
+      const moved = selections[index];
+      if (multi) {
+        await p.getByTestId('layer-row-' + id(moved[0])).locator('.layer-badge').click();
+        await p.getByTestId('layer-row-' + id(moved[1])).locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+      }
+      await sortBefore(p, moved[0], 2);
+      await hasOrder(p, order(1, ...moved, ...start.slice(1).filter(n => !moved.includes(n))));
+    }
+    collabServer.setAcceptingWs(true);
+    const tied = multi ? order(1, 5, 7, 9, 10, 6, 8, 2, 3, 4, 11) : order(1, 5, 6, 7, 2, 3, 4, 8);
+    await Promise.all(peers.map(p => hasOrder(p, tied)));
+    await joined(splitter);
+
+    await sortBefore(splitter, multi ? 11 : 8, multi ? 7 : 6);
+    const split = multi ? order(1, 5, 11, 7, 9, 10, 6, 8, 2, 3, 4) : order(1, 5, 8, 6, 7, 2, 3, 4);
+    await Promise.all(peers.map(p => hasOrder(p, split)));
+    await second.getByTestId('undo-button').click();
+    const undone = multi ? order(1, 5, 11, 9, 10, 6, 2, 3, 4, 7, 8) : order(1, 5, 8, 7, 2, 3, 4, 6);
+    await Promise.all(peers.map(p => hasOrder(p, undone)));
+    await second.getByTestId('redo-button').click();
+    await Promise.all(peers.map(p => hasOrder(p, split)));
+
+    const late = await context.newPage();
+    await late.goto(url);
+    await joined(late);
+    await hasOrder(late, split);
+  });
+}
+
+test('offline layer transfer can redo after a peer dissolves the source subgroup', async ({ page, context }, info) => {
+  const role = makeEditorSmokeRole(5);
+  const id = 'e2e-deco-1';
+  const layer = (id: string) => ({ type: 'layer' as const, id });
+  const group = (id: string) => ({ type: 'group' as const, id });
+  role.groups = [
+    { id: 'parent', name: 'Parent', visible: true, members: [group('source'), group('destination')] },
+    { id: 'source', name: 'Source', visible: true, members: [layer(id), layer('e2e-deco-2'), layer('e2e-deco-5')] },
+    { id: 'destination', name: 'Destination', visible: true, members: [layer('e2e-deco-3'), layer('e2e-deco-4')] }
+  ];
+
+  const guest = await context.newPage();
+  const peers = [page, guest];
+  for (const p of peers) {
+    await p.setViewportSize({ width: 1280, height: 1120 });
+    await observeStage(p);
+  }
+  await importRoleFile(page, await writeRoleFixture(info, 'nested-source-ungroup-redo', role), 5);
+  const room = await createWsRoom(page);
+  await guest.goto(room);
+
+  const expectOwner = async (p: Page, owner: string) => {
+    await expect.poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole().groups
+      .filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
+      .map(group => group.id), id)).toEqual([owner]);
+    await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
+  };
+  for (const p of peers) {
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expectOwner(p, 'source');
+  }
+
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  for (const p of peers) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-destination'), 0.5);
+  await expectOwner(page, 'destination');
+  await expect(page.getByTestId('group-row-source')).toBeVisible();
+  await guest.getByTestId('group-ungroup-source').click();
+  await expectOwner(guest, 'parent');
+
+  collabServer.setAcceptingWs(true);
+  for (const p of peers) {
+    await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+    await expectOwner(p, 'destination');
+  }
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await page.getByTestId('undo-button').click();
+    for (const p of peers) await expectOwner(p, 'parent');
+    await page.getByTestId('redo-button').click();
+    for (const p of peers) await expectOwner(p, 'destination');
+  }
+  await guest.reload();
+  await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect(guest.getByTestId('group-row-source')).toHaveCount(0);
+  await expectOwner(guest, 'destination');
+});
+
+for (const nested of [false, true]) {
+  test(`offline Undo before a peer dissolves the same two-layer group (nested: ${nested})`, async ({ page, context }, info) => {
+    const role = makeEditorSmokeRole(5);
+    const id = 'e2e-deco-1';
+    const layer = (id: string) => ({ type: 'layer' as const, id });
+    const group = (id: string) => ({ type: 'group' as const, id });
+    role.groups = [
+      ...(nested ? [{ id: 'parent', name: 'Parent', visible: true, members: [group('source'), group('destination')] }] : []),
+      { id: 'source', name: 'Source', visible: true, members: [layer(id), layer('e2e-deco-2')] },
+      { id: 'destination', name: 'Destination', visible: true, members: [layer('e2e-deco-3'), layer('e2e-deco-4')] }
+    ];
+
+    const guest = await context.newPage();
+    const peers = [page, guest];
+    const expectOwner = async (p: Page, owner: string | null) => {
+      await expect.poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole().groups
+        .filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
+        .map(group => group.id), id)).toEqual(owner ? [owner] : []);
+      await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
+    };
+    for (const p of peers) {
+      await p.setViewportSize({ width: 1280, height: 1120 });
+      await observeStage(p);
+    }
+    await importRoleFile(page, await writeRoleFixture(info, 'double-ungroup-early-undo', role), 5);
+    const room = await createWsRoom(page);
+    await guest.goto(room);
+    for (const p of peers) {
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expectOwner(p, 'source');
+    }
+
+    collabServer.setAcceptingWs(false);
+    collabServer.dropAllSockets();
+    for (const p of peers) await expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+    await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-destination'), 0.5);
+    await expectOwner(page, 'destination');
+    await expect(page.getByTestId('group-row-source')).toHaveCount(0);
+    await page.getByTestId('undo-button').click();
+    await expectOwner(page, 'source');
+
+    const fallback = nested ? 'parent' : null;
+    await guest.getByTestId('group-ungroup-source').click();
+    await expectOwner(guest, fallback);
+    collabServer.setAcceptingWs(true);
+    for (const p of peers) {
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+      await expectOwner(p, fallback);
+    }
+
+    await guest.getByTestId('undo-button').click();
+    for (const p of peers) await expectOwner(p, 'source');
+    await guest.getByTestId('redo-button').click();
+    for (const p of peers) {
+      await expectOwner(p, fallback);
+      await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+    }
+
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await page.getByTestId('redo-button').click();
+      for (const p of peers) await expectOwner(p, 'destination');
+      await page.getByTestId('undo-button').click();
+      for (const p of peers) await expectOwner(p, fallback);
+    }
+    await guest.reload();
+    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expectOwner(guest, fallback);
+    await expect(guest.getByTestId('group-row-source')).toHaveCount(0);
+  });
+}
+
+for (const scenario of ['open socket', 'room info', 'protected room info'] as const) {
+  test(`a guest recovers from a stalled ${scenario} during room join`, async ({ page, context }, info) => {
+    test.setTimeout(110_000);
+    const password = scenario === 'protected room info' ? 'join-fixture-password' : undefined;
+    await importRoleFile(page, await writeRoleFixture(info, 'silent-join', makeEditorSmokeRole(2)), 2);
+    const url = await createWsRoom(page, { password });
+    const guest = await context.newPage();
+    let requests = 0;
+    let sockets = 0;
+    if (scenario === 'open socket') {
+      await guest.routeWebSocket('**/api/collab/rooms/*/ws', (socket) => {
+        if (++sockets > 1) socket.connectToServer();
+      });
+    } else {
+      await guest.route(
+        (url) => /^\/api\/collab\/rooms\/[^/]+\/info$/.test(url.pathname),
+        () => { requests++; }
+      );
+    }
+    try {
+      await guest.goto(url);
+      if (password) {
+        await expect(guest.getByTestId('collab-password-form')).toBeVisible();
+        await expect(guest.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
+        await guest.getByTestId('collab-unlock-password-input').fill(password);
+        await guest.getByTestId('collab-unlock-submit').click();
+      }
+      await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 60_000 });
+      if (scenario === 'open socket') expect(sockets).toBe(2);
+      else expect(requests).toBe(1);
+      await expect(guest.getByTestId('layer-row-e2e-deco-1')).toBeVisible();
+    } finally {
+      await guest.close();
+    }
+  });
+}
+
+for (const { failure, local } of [
+  { failure: 'stalled', local: true },
+  { failure: 'error event', local: true },
+  { failure: 'exception', local: true },
+  { failure: 'error event', local: false },
+  { failure: 'exception', local: false }
+] as const) {
+  const title = failure === 'stalled' ? 'a stalled IndexedDB open reports a cache error and later restores the saved role'
+    : `a failed IndexedDB open (${failure}, ${local ? 'local' : 'online'}) reports a cache error and later restores the saved role`;
+  test(title, async ({ page, context }) => {
+    await page.goto('/');
+    const url = await createWsRoom(page, { local });
+    if (!local) {
+      collabServer.setAcceptingWs(false);
+      collabServer.dropAllSockets();
+      await expect(page.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+    }
+    const room = new URL(url).searchParams.get('room')!;
+    const cacheBytes = () => page.evaluate(async (id) => {
+      const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
+      return Array.from((await loadCollabRoomState(id)) ?? []);
+    }, room);
+    await expect.poll(async () => (await cacheBytes()).length).toBeGreaterThan(0);
+    const before = await cacheBytes();
+    await page.locator('.choice-block').nth(0).click();
+    await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
+    const expected = await visibleLayerIds(page);
+    await expect.poll(cacheBytes).not.toEqual(before);
+    const guest = await context.newPage();
+    await guest.addInitScript(failure => {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name, version) => {
+        if (name === 'tw-role-editor-collab-v1' && !sessionStorage.getItem('fixture-idb-open-failed')) {
+          sessionStorage.setItem('fixture-idb-open-failed', '1');
+          if (failure === 'exception') throw new DOMException('Temporary storage error', 'UnknownError');
+          const request = {} as IDBOpenDBRequest;
+          if (failure === 'error event') {
+            setTimeout(() => request.onerror?.call(request, new Event('error')), 0);
+          }
+          return request;
+        }
+        return open(name, version);
+      };
+    }, failure);
+    await page.close();
+    if (!local) collabServer.setAcceptingWs(true);
+    await guest.goto(url);
+    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, failure === 'stalled' ? {} : { timeout: 15_000 });
+    await expect.poll(() => visibleLayerIds(guest)).toEqual(['head']);
+    await guest.reload();
+    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect.poll(() => visibleLayerIds(guest)).toEqual(expected);
+    if (!local) {
+      const fresh = await context.browser()!.newPage();
+      try {
+        await fresh.goto(url);
+        await expect(fresh.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+        await expect.poll(() => visibleLayerIds(fresh)).toEqual(expected);
+      } finally {
+        await fresh.close();
+      }
+    }
+  });
+}
+
+for (const nested of [false, true]) for (const peerMovesRoot of [false, true]) {
+  test(`older transfer after a three-member Ungroup (nested: ${nested}, explicit root: ${peerMovesRoot})`, async ({ page, context }, info) => {
+    const id = 'e2e-deco-1';
+    const layer = (n: number) => ({ type: 'layer' as const, id: 'e2e-deco-' + n });
+    const group = (id: string) => ({ type: 'group' as const, id });
+    const role = makeEditorSmokeRole(7);
+    role.groups = [
+      ...(nested ? [{ id: 'parent', name: 'Parent', visible: true, members: [group('source'), group('destination'), layer(7)] }] : []),
+      { id: 'source', name: 'Source', visible: true, members: [layer(1), layer(2), layer(3)] },
+      { id: 'destination', name: 'Destination', visible: true, members: [layer(4), layer(5)] }
+    ];
+    const guest = await context.newPage();
+    for (const p of [page, guest]) {
+      await p.setViewportSize({ width: 1280, height: 1120 });
+      await observeStage(p);
+    }
+    type Frame = string | Buffer;
+    const outbound: Frame[] = [];
+    const inbound: Frame[] = [];
+    let sendToPeer: (data: Frame) => void = () => { throw new Error('Room socket not attached'); };
+    let sendToPage: (data: Frame) => void = () => { throw new Error('Room socket not attached'); };
+    let buffered = false;
+    const isSync = (data: Frame) => typeof data !== 'string' && data[0] === 0;
+    await page.routeWebSocket('**/api/collab/rooms/*/ws', (local) => {
+      const relay = local.connectToServer();
+      sendToPeer = data => relay.send(data);
+      sendToPage = data => local.send(data);
+      local.onMessage(data => {
+        if (buffered && isSync(data)) outbound.push(data);
+        else relay.send(data);
+      });
+      relay.onMessage(data => {
+        if (buffered && isSync(data)) inbound.push(data);
+        else local.send(data);
+      });
+    });
+    await importRoleFile(page, await writeRoleFixture(info, 'three-member-ungroup-root', role), 7);
+    const room = await createWsRoom(page);
+    await guest.goto(room);
+    const expectOwner = async (p: Page, expected: string | null) => {
+      await expect.poll(() => p.evaluate(layer => (window as Probe).engine?.committedRole().groups
+        .filter(g => g.members.some(m => m.type === 'layer' && m.id === layer))
+        .map(g => g.id), id)).toEqual(expected ? [expected] : []);
+      await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
+    };
+    for (const p of [page, guest]) {
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expectOwner(p, 'source');
+    }
+    buffered = true;
+    await page.bringToFront();
+    await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-destination'), 0.5);
+    await expectOwner(page, 'destination');
+    await expect.poll(() => outbound.length).toBe(1);
+    await page.getByTestId('undo-button').click();
+    await expectOwner(page, 'source');
+    await expect.poll(() => outbound.length).toBe(2);
+
+    await guest.bringToFront();
+    await guest.getByTestId('group-ungroup-source').click();
+    const fallback = nested ? 'parent' : null;
+    await expectOwner(guest, fallback);
+    // The peer receives the original move, not the queued Undo.
+    sendToPeer(outbound.shift()!);
+    await expectOwner(guest, 'destination');
+    if (peerMovesRoot) {
+      await pointerDrag(guest, guest.getByTestId('layer-drag-' + id), guest.getByTestId('layer-row-e2e-deco-6'), 0.15);
+      await expectOwner(guest, null);
+    }
+
+    buffered = false;
+    for (const data of inbound) sendToPage(data);
+    for (const data of outbound) sendToPeer(data);
+    const beforeRedo = peerMovesRoot ? null : fallback;
+    for (const p of [page, guest]) {
+      await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+      await expectOwner(p, beforeRedo);
+    }
+    await page.getByTestId('redo-button').click();
+    for (const p of [page, guest]) await expectOwner(p, peerMovesRoot ? null : 'destination');
+    if (!peerMovesRoot) {
+      await page.getByTestId('undo-button').click();
+      for (const p of [page, guest]) await expectOwner(p, fallback);
+    }
+    await guest.reload();
+    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect(guest.getByTestId('group-row-source')).toHaveCount(0);
+    await expectOwner(guest, beforeRedo);
+  });
+}
+
+for (const { nested, hidden } of [
+  { nested: false, hidden: false }, { nested: true, hidden: false }, { nested: true, hidden: true }
+]) {
+  test(`two offline restores coalesce after double Ungroup (nested: ${nested}, hidden: ${hidden})`, async ({ page, context }, info) => {
+    const role = makeEditorSmokeRole(4);
+    if (hidden) role.decorations = role.decorations.map((item, index) => index === 0 ? { ...item, visible: false } : item);
+    const layer = (id: number) => ({ type: 'layer' as const, id: `e2e-deco-${id}` });
+    role.groups = [
+      ...(nested ? [{
+        id: 'parent', name: 'Parent', visible: true, members: [{ type: 'group' as const, id: 'source' }, layer(4)]
+      }] : []),
+      { id: 'source', name: 'Source', visible: true, members: [layer(1), layer(2), layer(3)] }
+    ];
+
+    const guest = await context.newPage();
+    const peers = [page, guest];
+    const panel = (p: Page) => p.getByTestId('collab-status-chip');
+    const expectConnection = (state: RegExp) => Promise.all(peers.map(p => expect(panel(p)).toHaveClass(state)));
+    const expectSource = (count: number) =>
+      Promise.all(peers.map(p => expect(p.getByTestId('group-row-source')).toHaveCount(count)));
+    const goOffline = async () => {
+      collabServer.setAcceptingWs(false);
+      collabServer.dropAllSockets();
+      await expectConnection(/reconnecting/);
+    };
+    const expectVisibility = async (visible: boolean) => {
+      if (!hidden) return;
+      for (const p of peers) await expect.poll(() => p.evaluate(() =>
+        (window as Probe).engine?.committedRole().decorations.find(item => item.id === 'e2e-deco-1')?.visible)).toBe(visible);
+    };
+    const reconnect = async () => {
+      collabServer.setAcceptingWs(true);
+      await expectConnection(/collab-status-connected/);
+    };
+    for (const p of peers) {
+      await p.setViewportSize({ width: 1280, height: 1120 });
+      await observeStage(p);
+    }
+    await importRoleFile(page, await writeRoleFixture(info, 'double-ungroup-undo', role), 4);
+    const room = await createWsRoom(page);
+    await guest.goto(room);
+    await expectConnection(/collab-status-connected/);
+    await expectSource(1);
+    await expectVisibility(false);
+
+    await goOffline();
+    for (const p of peers) await p.getByTestId('group-ungroup-source').click();
+    await expectSource(0);
+    await expectVisibility(true);
+    await reconnect();
+    await expectSource(0);
+
+    await goOffline();
+    for (const p of peers) await p.getByTestId('undo-button').click();
+    await reconnect();
+    await expectSource(1);
+    await expectVisibility(false);
+    if (nested) for (const p of peers) await expect(p.getByTestId('group-row-parent')).toHaveCount(1);
+
+    await page.getByTestId('redo-button').click();
+    await expectSource(0);
+    await expectVisibility(true);
+    if (nested) for (const p of peers) await expect(p.getByTestId('group-row-parent')).toHaveCount(1);
+    for (const p of peers) {
+      for (const i of [1, 2, 3, 4]) await expect(p.getByTestId(`layer-row-e2e-deco-${i}`)).toHaveCount(1);
+    }
+  });
+}
+
+
+test('a recovered same-tab local room checkpoint survives closing without a new edit', async ({ page, context }, info) => {
+  await observeStage(page);
+  await importRoleFile(page, await writeRoleFixture(info, 'checkpoint-before-close', makeEditorSmokeRole(2)), 2);
+  const url = await createWsRoom(page, { local: true });
+  const room = new URL(url).searchParams.get('room');
+  if (!room) throw new Error('local room URL missing room ID');
+  const recoveredName = 'Recovered checkpoint survives a second close';
+  await expect.poll(() => page.evaluate(async roomId => {
+    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+    return Boolean((await cache.restoreCollabRoomCache(roomId))?.length);
+  }, room)).toBe(true);
+  const blockDatabaseWrites = () => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+      if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite') throw new Error('Fixture denies disk writes');
+      return transaction.apply(this, args);
+    };
+  };
+
+  await page.evaluate(blockDatabaseWrites);
+  // The initial reload only has the same-tab checkpoint, for example when
+  // shared storage had no space during the first pagehide.
+  await page.evaluate(name => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.startsWith('tw-collab-closing:')) {
+        throw new DOMException('Fixture denies the first shared backup', 'QuotaExceededError');
+      }
+      return original.call(this, key, value);
+    };
+    const engine = (window as Probe).engine;
+    const role = engine.committedRole();
+    engine.applyLocalDiff(role, { ...role, name });
+  }, recoveredName);
+  await page.addInitScript(blockDatabaseWrites);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().name)).toBe(recoveredName);
+
+  // No second edit and disk writes are still unavailable. Simulate the
+  // actual pagehide hook and discard this tab, including its sessionStorage.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+  await page.close();
+  const fresh = await context.newPage();
+  await observeStage(fresh);
+  await fresh.goto(url);
+  await expect.poll(() => fresh.evaluate(() => (window as Probe).engine?.committedRole().name)).toBe(recoveredName);
+});
+
+for (const mode of ['idle', 'recovered-leave', 'ordinary-leave'] as const) {
+  const recovered = mode !== 'ordinary-leave';
+  const leaveRoom = mode !== 'idle';
+  const title = mode === 'idle' ? 'a recovered large checkpoint retries a transient disk failure while idle'
+    : recovered ? 'a recovered large checkpoint retries after leaving a room' : 'a large ordinary import retries after leaving a room';
+  test(title, async ({ page, context }, info) => {
+    await observeStage(page);
+    await importRoleFile(page, await writeRoleFixture(info, 'recovery-initial', makeEditorSmokeRole(2)), 2);
+    const url = await createWsRoom(page, { local: true });
+    const room = new URL(url).searchParams.get('room')!;
+    const readDiskBytes = (tab: Page) => tab.evaluate(async roomId => {
+      const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
+      return Array.from(await loadCollabRoomState(roomId) ?? []);
+    }, room);
+    const before = await readDiskBytes(page);
+    expect(before.length).toBeGreaterThan(0);
+    const installFault = ({ roomId, leaveRoom }: { roomId: string; leaveRoom: boolean }) => {
+      const original = IDBDatabase.prototype.transaction;
+      let blocked = true;
+      let failures = 0;
+      Object.defineProperty(window, 'restoreRecoveryDiskWrites', { value: () => { blocked = false; } });
+      IDBDatabase.prototype.transaction = function (...args) {
+        if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && blocked) {
+          if (!leaveRoom) blocked = false;
+          failures += 1;
+          if (failures === 1) {
+            sessionStorage.setItem('fixture-recovery-write-failed', JSON.stringify({
+              encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
+              closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
+            }));
+          }
+          sessionStorage.setItem('fixture-recovery-failures', String(failures));
+          throw new Error('temporary recovery write failure');
+        }
+        return original.apply(this, args);
+      };
+    };
+    if (recovered) await page.evaluate(() => {
+      const original = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (...args) {
+        if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite') throw new Error('disk writes initially denied');
+        return original.apply(this, args);
+      };
+    });
+    else await page.evaluate(installFault, { roomId: room, leaveRoom });
+    await page.getByTestId('import-file-input').setInputFiles(await writeRoleFixture(info, 'recovery-large', makeLargeCollabRole(500)));
+    await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().decorations.length)).toBe(500);
+    const checkBackup = (backup: { encodedLength: number; closing: number }) => {
+      console.log('RECOVERY proof initial backup', backup);
+      expect(backup.encodedLength).toBeGreaterThan(4 * Math.ceil(65536 / 3));
+      expect(backup.closing).toBe(0);
+    };
+    if (recovered) {
+      await page.addInitScript(installFault, { roomId: room, leaveRoom });
+      await page.reload();
+      await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().decorations.length)).toBe(500);
+      const marker = () => page.evaluate(() => sessionStorage.getItem('fixture-recovery-write-failed'));
+      await expect.poll(marker).not.toBeNull();
+      checkBackup(JSON.parse((await marker())!));
+    }
+    const canClose = () => page.evaluate(() => {
+      const event = new Event('beforeunload', { cancelable: true });
+      Object.defineProperty(event, 'returnValue', { value: false, writable: true });
+      return window.dispatchEvent(event);
+    });
+    if (leaveRoom) {
+      if (recovered) expect(await canClose()).toBe(false);
+      await page.getByTestId('collab-leave-button').click();
+      await expect(page.getByTestId('collab-open-button')).toBeVisible();
+      // Storage stays unavailable during the normal two attempts and before the
+      // old implementation would abandon the captured update.
+      await expect.poll(() => page.evaluate(() => Number(sessionStorage.getItem('fixture-recovery-failures')))).toBeGreaterThanOrEqual(2);
+      await page.waitForTimeout(1800);
+      if (!recovered) checkBackup(await page.evaluate(roomId => ({
+        encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
+        closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
+      }), room));
+      expect(await canClose()).toBe(false);
+      await page.evaluate(() => (window as Window & { restoreRecoveryDiskWrites(): void }).restoreRecoveryDiskWrites());
+    }
+    // No new edits, refresh or rejoin to trigger another save.
+    await expect.poll(() => readDiskBytes(page), { timeout: 10_000 }).not.toEqual(before);
+    await expect.poll(() => page.evaluate(roomId => sessionStorage.getItem('tw-collab-pending:' + roomId), room)).toBeNull();
+    if (leaveRoom) expect(await canClose()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+    await page.close();
+    const fresh = await context.newPage();
+    await observeStage(fresh);
+    await fresh.goto(url);
+    await expect(fresh.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    await expect.poll(() => fresh.evaluate(() => (window as Probe).engine?.committedRole().decorations.length)).toBe(500);
+  });
+}
+
+test('keyboard reorder and cancellation do not nudge or clear the selected layer in a shared room', async ({ page, context }, info) => {
+  const role = makeEditorSmokeRole(3);
+  const file = await writeRoleFixture(info, 'keyboard-reorder-source', role);
+  await importRoleFile(page, file, 3);
+  const url = await createWsRoom(page);
+  const peer = await context.newPage();
+  await peer.goto(url);
+  await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  const initial = await visibleLayerIds(page);
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(initial);
+  const selected = page.getByTestId('layer-row-e2e-deco-1');
+  await selected.locator('.layer-badge').click();
+  const handle = page.getByTestId('layer-drag-e2e-deco-1');
+  const read = async (p: Page, label: string) => findDecoEntry(
+    await readLegacyPayload(await downloadJsonExport(p, info, label + '.json')), role.decorations[0].code);
+  const original = await read(peer, 'keyboard-original');
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  expect(await read(page, 'keyboard-cancel-local')).toEqual(original);
+  expect(await read(peer, 'keyboard-cancel-peer')).toEqual(original);
+  await expect(selected).toHaveClass(/selected/);
+  expect(await visibleLayerIds(page)).toEqual(initial);
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const reordered = [initial[1], initial[0], ...initial.slice(2)];
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(reordered);
+  expect(await read(page, 'keyboard-reorder-local')).toEqual(original);
+  expect(await read(peer, 'keyboard-reorder-peer')).toEqual(original);
+  await page.getByTestId('undo-button').click();
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(initial);
+  expect(await read(peer, 'keyboard-undo-peer')).toEqual(original);
+  await page.getByTestId('redo-button').click();
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(reordered);
+  expect(await read(peer, 'keyboard-redo-peer')).toEqual(original);
+  // Ordinary unhandled canvas keys still move the selected layer.
+  await selected.locator('.layer-badge').click();
+  await page.keyboard.press('ArrowDown');
+  expect((await read(page, 'keyboard-nudge-local')).y).toBe(original.y + 1);
+  await expect.poll(async () => (await read(peer, 'keyboard-nudge-peer')).y).toBe(original.y + 1);
+});
+
+test('a peer-selected hidden decoration gains its outline when another editor shows it', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  const glow = () => b.evaluate(id => {
+    const visual = (window as Probe).scene.peerGlowLayer?.byId.get(id)?.[0];
+    return !!visual && visual.visible && visual.alpha > 0;
+  }, id);
+  await expect.poll(glow).toBe(true);
+  await b.getByTestId('layer-visibility-' + id).click();
+  await expect(page.getByTestId('layer-row-' + id)).toHaveClass(/muted/);
+  await page.getByTestId('layer-row-head').locator('.layer-badge').click();
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toHaveCount(0);
+  await expect.poll(glow).toBe(false);
+  await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
+  await expect.poll(glow).toBe(false);
+  await b.getByTestId('layer-visibility-' + id).click();
+  await expect(page.getByTestId('layer-row-' + id)).not.toHaveClass(/muted/);
+  await expect.poll(glow, { timeout: 5_000 }).toBe(true);
+  await b.getByTestId('undo-button').click();
+  await expect(page.getByTestId('layer-row-' + id)).toHaveClass(/muted/);
+  await expect.poll(glow).toBe(false);
+  await b.getByTestId('redo-button').click();
+  await expect(page.getByTestId('layer-row-' + id)).not.toHaveClass(/muted/);
+  await expect.poll(glow).toBe(true);
+});
+
+test('stage click-select preference stays local while selected decorations remain collaboratively draggable', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  const toggle = (p: Page) => p.getByTestId('toolbar-stage-select-toggle-button');
+  const row = page.getByTestId('layer-row-' + id);
+  const badge = b.getByTestId('layer-peer-badge-' + id);
+  await page.keyboard.press('Escape');
+  await expect(row).not.toHaveClass(/selected/);
+  await expect(badge).toHaveCount(0);
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle(b)).toHaveAttribute('aria-pressed', 'true');
+
+  const canvas = page.locator('.pixi-host canvas').first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Expected stage canvas to be visible');
+  const x = box.x + box.width / 2 - 20;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 15, y + 10, { steps: 4 });
+  await page.mouse.up();
+  await expect(row).not.toHaveClass(/selected/);
+  await expect(badge).toHaveCount(0);
+  expect(await xAt(page)).toBe(0);
+  expect(await xAt(b)).toBe(0);
+
+  await row.locator('.layer-badge').click();
+  await expect(row).toHaveClass(/selected/);
+  await expect(badge).toBeVisible();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y + 10, { steps: 4 });
+  await page.mouse.up();
+  // A peer may still show an intermediate drag preview after pointerup.
+  // Compare both displays to the sender's final committed Yjs coordinate.
+  const committedX = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x);
+  await expect.poll(() => committedX(page)).toBeGreaterThan(5);
+  const moved = await committedX(page);
+  await expect.poll(() => committedX(b)).toBe(moved);
+  await expect.poll(() => xAt(b)).toBe(moved);
+  await expect.poll(() => xAt(page)).toBe(moved);
+  await page.getByTestId('undo-button').click();
+  await expect.poll(() => committedX(page)).toBe(0);
+  await expect.poll(() => committedX(b)).toBe(0);
+  await expect.poll(() => xAt(b)).toBe(0);
+  await expect.poll(() => xAt(page)).toBe(0);
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
+
+  await toggle(page).click();
+  await page.keyboard.press('Escape');
+  await expect(badge).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await expect(row).toHaveClass(/selected/);
+  await expect(badge).toBeVisible();
+  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle(b)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('keyboard stage click-select toggle clears a stationary pointer hover without changing peer selection', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  const toggle = page.getByTestId('toolbar-stage-select-toggle-button');
+  await page.keyboard.press('Escape');
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toHaveCount(0);
+  const canvas = page.locator('.pixi-host canvas').first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Expected stage canvas to be visible');
+  const x = box.x + box.width / 2 - 20;
+  const y = box.y + box.height / 2;
+  const hovered = () => page.evaluate(() => (window as Probe).scene?.hoverHighlightDecoId ?? null);
+  await page.mouse.move(x, y);
+  await expect.poll(hovered).toBe(id);
+  // Keyboard focus does not move the physical mouse off the stage.
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(hovered, { timeout: 5_000 }).toBe(null);
+  await expect.poll(() => canvas.evaluate(el => el.style.cursor)).not.toBe('pointer');
+  await expect(b.getByTestId('toolbar-stage-select-toggle-button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(b.getByTestId('layer-peer-badge-' + id)).toHaveCount(0);
+  await page.mouse.move(x + 1, y);
+  await expect.poll(hovered).toBe(null);
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(x, y);
+  await expect.poll(hovered).toBe(id);
+});
+
+test('one returning WebSocket editor immediately sees an unchanged stationary peer', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).endsWith('/ws')) {
+          (window as Window & { collabSocket?: WebSocket }).collabSocket = this;
+        }
+      }
+    };
+  });
+  const { b } = await pair(page, info);
+  const badge = (p: Page) => p.locator('[data-testid^="collab-remote-peer-"]');
+  await expect(badge(page)).toHaveCount(1);
+  await expect(badge(b)).toHaveCount(1);
+  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  await b.evaluate(() => (window as Probe).engine.setLocalCursor({ x: 15, y: 23 }));
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.peers[0]?.cursor)).toEqual({ x: 15, y: 23 });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect(badge(b)).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await expect(badge(b)).toHaveCount(1);
+  const restoredPresence = async () => {
+    await expect(badge(page)).toHaveCount(1, { timeout: 2500 });
+    await expect(page.getByTestId('layer-peer-badge-e2e-deco-1')).toBeVisible({ timeout: 2500 });
+    await expect.poll(() => page.evaluate(() => (window as Probe).engine.peers[0]?.cursor), { timeout: 2500 }).toEqual({ x: 15, y: 23 });
+  };
+  await restoredPresence();
+
+  // Also exercise an unexpected disconnect without suspending the page.
+  await preview(b, 17);
+  await expect.poll(() => xAt(page)).toBe(17);
+  await page.evaluate(() => (window as Window & { collabSocket: WebSocket }).collabSocket.close());
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+  await expect.poll(() => xAt(page)).toBe(0);
+  await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await restoredPresence();
+  await expect.poll(() => xAt(page), { timeout: 2500 }).toBe(17);
+  await preview(b, null);
+  await expect.poll(() => xAt(page)).toBe(0);
+});
+
+// Parsing a file is asynchronous. The selected file belongs to the session in
+// which it was chosen, not whichever room happens to be open when parsing ends.
+for (const action of ['import', 'merge'] as const) {
+  test('delayed ' + action + ' cannot write into a different room', async ({ page, context }, info) => {
+    const source = await writeRoleFixture(info, 'slow-file', makeEditorSmokeRole(6));
+    const host = await context.newPage();
+    await host.goto('/');
+    await importRoleFile(host, await writeRoleFixture(info, 'target-room', makeEditorSmokeRole(3)), 3);
+    const targetRoom = await createWsRoom(host);
+    const expected = await visibleLayerIds(host);
+    await page.goto('/');
+    await importRoleFile(page, await writeRoleFixture(info, 'source-room', makeEditorSmokeRole(1)), 1);
+    await createWsRoom(page);
+    await page.evaluate(() => {
+      const original = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        if (this.name.includes('slow-file')) await new Promise<void>(resolve => {
+          File.prototype.arrayBuffer = original;
+          Object.assign(window, { releaseFileRead: resolve });
+        });
+        return original.call(this);
+      };
+    });
+    await page.getByTestId(action + '-file-input').setInputFiles(source);
+    await expect.poll(() => page.evaluate(() => typeof (window as unknown as { releaseFileRead?: () => void }).releaseFileRead)).toBe('function');
+    await page.getByTestId('collab-leave-button').click();
+    await page.getByTestId('collab-open-button').click();
+    await page.getByTestId('collab-tab-join').click();
+    await page.getByTestId('collab-join-input').fill(targetRoom);
+    await page.getByTestId('collab-join-submit').click();
+    await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+    const dialog = page.getByTestId('collab-dialog');
+    if (await dialog.isVisible()) await dialog.locator('.modal-close').click();
+    await expect.poll(() => visibleLayerIds(page)).toEqual(expected);
+    await page.evaluate(() => (window as unknown as { releaseFileRead: () => void }).releaseFileRead());
+    await expect(page.locator('.status-pill')).toContainText(/(slow-file|取消)/);
+    expect(await visibleLayerIds(page)).toEqual(expected);
+    expect(await visibleLayerIds(host)).toEqual(expected);
+    await expect(page.getByTestId('undo-button')).toBeDisabled();
+    // A new file action in the intended room is still functional.
+    await page.getByTestId(action + '-file-input').setInputFiles(source);
+    await expect.poll(() => visibleLayerIds(host)).toHaveLength(action === 'import' ? 7 : 10);
+    await expect(page.getByTestId('undo-button')).toBeEnabled();
+    await page.getByTestId('undo-button').click();
+    await expect.poll(() => visibleLayerIds(host)).toEqual(expected);
+  });
+}
+
+test('reference image Undo and Redo retain its reconciled slot when a peer moves and deletes its anchor', async ({ page, context }, info) => {
+  await observeStage(page);
+  await importRoleFile(page, await writeRoleFixture(info, 'reference-history-peer-order', makeEditorSmokeRole(3)), 3);
+  const url = await createWsRoom(page);
+  const peer = await context.newPage();
+  await peer.goto(url);
+  await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  const initial = ['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head'];
+  const settleStage = () => page.evaluate(() => new Promise<void>(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  ));
+  const pixiOrder = () => page.evaluate(() => {
+    const scene = (window as Probe).scene;
+    if (!scene) return [];
+    const ids = new Map<import('pixi.js').DisplayObject, string>([...scene.decoDisplays].map(([id, record]) => [record.container, id]));
+    ids.set(scene.headLayerClip, 'head');
+    for (const record of scene.referenceImageDisplays.values()) ids.set(record.container, 'ref');
+    return scene.disguiseRoot.children.map(child => ids.get(child)).filter(Boolean).reverse();
+  });
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(initial);
+  await expect.poll(pixiOrder).toEqual(initial);
+  await page.locator('[data-tab-mode="extra"]').click();
+  await page.getByTestId('extra-entry-reference-image-button').click();
+  await page.locator('#extra-panel-reference-image input[type="file"]').setInputFiles({
+    name: 'reference-order.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG
+  });
+  await page.getByTestId('extra-add-reference-image-button').click();
+  const refRow = page.locator('[data-testid^="reference-image-row-"]');
+  await expect(refRow).toHaveCount(1);
+  await pointerDrag(page, refRow.locator('[data-testid^="reference-image-drag-"]'), page.getByTestId('layer-row-e2e-deco-2'), 0.15);
+  const imageSlot = ['e2e-deco-1', 'ref', 'e2e-deco-2', 'e2e-deco-3', 'head'];
+  await expect.poll(pixiOrder).toEqual(imageSlot);
+  // A deliberate image reorder still has its own Undo/Redo.
+  await page.getByTestId('undo-button').click();
+  await settleStage();
+  await expect.poll(pixiOrder).toEqual(['ref', ...initial]);
+  await page.getByTestId('redo-button').click();
+  await settleStage();
+  await expect.poll(pixiOrder).toEqual(imageSlot);
+  await refRow.locator('[data-testid^="reference-image-visibility-"]').click();
+  await expect(refRow).toHaveClass(/muted/);
+  await pointerDrag(peer, peer.getByTestId('layer-drag-e2e-deco-2'), peer.getByTestId('layer-row-head'), 0.85);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'e2e-deco-3', 'head', 'e2e-deco-2']);
+  await expect.poll(pixiOrder).toEqual(['e2e-deco-1', 'e2e-deco-3', 'head', 'ref', 'e2e-deco-2']);
+  await peer.getByTestId('layer-delete-e2e-deco-2').click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'e2e-deco-3', 'head']);
+  const settled = ['e2e-deco-1', 'e2e-deco-3', 'head', 'ref'];
+  await expect.poll(pixiOrder).toEqual(settled);
+  await page.getByTestId('undo-button').click();
+  await expect(refRow).not.toHaveClass(/muted/);
+  await settleStage();
+  await expect.poll(pixiOrder, { timeout: 5000 }).toEqual(settled);
+  await page.getByTestId('redo-button').click();
+  await expect(refRow).toHaveClass(/muted/);
+  await settleStage();
+  await expect.poll(pixiOrder).toEqual(settled);
+  await expect.poll(() => visibleLayerIds(peer)).toEqual(['e2e-deco-1', 'e2e-deco-3', 'head']);
+  await expect(peer.locator('[data-testid^="reference-image-row-"]')).toHaveCount(0);
+});
+
+test("stationary absolute transform cursor updates do not steal a newer overlapping translation", async ({
+	page,
+	context,
+}, info) => {
+	await observeStage(page);
+	await importRoleFile(
+		page,
+		await writeRoleFixture(
+			info,
+			"stationary-absolute-overlap",
+			makeEditorSmokeRole(2),
+		),
+		2,
+	);
+	const url = await createWsRoom(page, { nickname: "Older transform" });
+	const mover = await context.newPage();
+	const observer = await context.newPage();
+	await observeStage(mover);
+	await observeStage(observer);
+	await mover.goto(url);
+	await observer.goto(url);
+	await expect
+		.poll(() =>
+			observer.evaluate(
+				() => (window as Probe).engine?.awareness.getStates().size,
+			),
+		)
+		.toBe(3);
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual([
+			[0, 0, 0, 1, 1],
+			[8, -6, 7, 1, 1],
+		]);
+
+	const firstId = await page.evaluate(
+		() => (window as Probe).engine.doc.clientID,
+	);
+	const setTransform = (rotation: number) =>
+		page.evaluate((rotation) => {
+			const engine = (window as Probe).engine;
+			engine.setLocalTransformPreview({
+				dragId: "older-absolute",
+				dx: 0,
+				dy: 0,
+				transform: true,
+				items: engine
+					.committedRole()
+					.decorations.map((d) => ({
+						id: d.id,
+						x: d.x + 10,
+						y: d.y,
+						rotation,
+						scaleX: 2,
+						scaleY: 3,
+					})),
+			});
+		}, rotation);
+	await setTransform(30);
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual([
+			[10, 0, 30, 2, 3],
+			[18, -6, 30, 2, 3],
+		]);
+	await mover.evaluate(() => {
+		(window as Probe).engine.setLocalDragPreview({
+			dragId: "newer-translate",
+			dx: 20,
+			dy: 0,
+			items: [{ id: "e2e-deco-1", x: 0, y: 0 }],
+		});
+	});
+	const newer = [
+		[20, 0, 0, 1, 1],
+		[18, -6, 30, 2, 3],
+	];
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual(newer);
+
+	// Real sender moves its cursor without changing the held transform. Its
+	// full transform snapshot is carried again in that live-motion packet.
+	await page.evaluate(() =>
+		(window as Probe).engine.setLocalCursor({ x: 101, y: 202 }),
+	);
+	await expect
+		.poll(() =>
+			observer.evaluate(
+				(id) =>
+					(window as Probe).engine.peers.find((p) => p.clientId === id)?.cursor,
+				firstId,
+			),
+		)
+		.toEqual({ x: 101, y: 202 });
+	await observer.evaluate(
+		() =>
+			new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+			),
+	);
+	expect(
+		await decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]),
+	).toEqual(newer);
+
+	// An actual new transform must still take ownership.
+	await setTransform(45);
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual([
+			[10, 0, 45, 2, 3],
+			[18, -6, 45, 2, 3],
+		]);
+	await page.evaluate(() =>
+		(window as Probe).engine.setLocalTransformPreview(null),
+	);
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual([
+			[20, 0, 0, 1, 1],
+			[8, -6, 7, 1, 1],
+		]);
+	await mover.evaluate(() =>
+		(window as Probe).engine.setLocalDragPreview(null),
+	);
+	await expect
+		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
+		.toEqual([
+			[0, 0, 0, 1, 1],
+			[8, -6, 7, 1, 1],
+		]);
+	expect(
+		await decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"], true),
+	).toEqual([
+		[0, 0, 0, 1, 1],
+		[8, -6, 7, 1, 1],
+	]);
+	await observer.close();
+	await mover.close();
+});
+
+for (const absolute of [false, true]) {
+  test(`stationary remote ${absolute ? 'absolute' : 'relative'} preview returns after a no-op local canvas drag`, async ({ page }, info) => {
+    const { b } = await pair(page, info);
+    const id = 'e2e-deco-1';
+    await b.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+    await b.getByTestId('toolbar-stage-select-toggle-button').click();
+    await expect(b.getByTestId('toolbar-stage-select-toggle-button')).toHaveAttribute('aria-pressed', 'false');
+    const publish = (active: boolean) => absolute
+      ? page.evaluate(active => (window as Probe).engine.setLocalTransformPreview(active ? {
+          dragId: 'held-absolute', transform: true, dx: 0, dy: 0,
+          items: [{ id: 'e2e-deco-1', x: 13, y: 0, rotation: 30, scaleX: 2, scaleY: 3 }]
+        } : null), active)
+      : preview(page, active ? 13 : null);
+    const display = () => decorationTransforms(b, [id]);
+    const held = absolute ? [[13, 0, 30, 2, 3]] : [[13, 1, 0, 1, 1]];
+    await publish(true);
+    await expect.poll(display).toEqual(held);
+    const canvas = b.locator('.pixi-host canvas').first();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Expected stage canvas');
+    const x = box.x + box.width / 2 - 20;
+    const y = box.y + box.height / 2;
+    await b.mouse.move(x, y);
+    await b.mouse.down();
+    // Starting the local drag releases the remote preview from this layer.
+    await expect.poll(display).toEqual([[0, 0, 0, 1, 1]]);
+    await b.mouse.up();
+    await expect.poll(() => b.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
+    await expect.poll(display).toEqual(held);
+    await publish(false);
+    await expect.poll(display).toEqual([[0, 0, 0, 1, 1]]);
+  });
+}
+
+test('native canvas pointer cancellation releases local drag without committing over stationary peer', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  await b.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await b.getByTestId('toolbar-stage-select-toggle-button').click();
+  await expect(b.getByTestId('toolbar-stage-select-toggle-button')).toHaveAttribute('aria-pressed', 'false');
+  await preview(page, 13);
+  await expect.poll(() => xAt(b, id)).toBe(13);
+  const canvas = b.locator('.pixi-host canvas').first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Expected stage canvas');
+  const x = box.x + box.width / 2 - 20;
+  const y = box.y + box.height / 2;
+  await b.mouse.move(x, y);
+  await b.mouse.down();
+  await expect.poll(() => xAt(b, id)).toBe(0);
+  await b.mouse.move(x + 25, y);
+  await expect.poll(() => xAt(b, id)).toBeGreaterThan(5);
+  const moving = await xAt(b, id);
+  const cancel = (pointerId: number) => canvas.dispatchEvent('pointercancel', {
+    pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, clientX: x + 25, clientY: y,
+    bubbles: true, cancelable: false
+  });
+  // A different pointer cannot cancel this drag.
+  await cancel(2);
+  expect(await xAt(b, id)).toBe(moving);
+  // A native browser cancellation must not be treated as a committed drop.
+  await cancel(1);
+  await expect.poll(() => xAt(b, id), { timeout: 5_000 }).toBe(13);
+  await b.mouse.up();
+  await expect.poll(() => b.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine.peers.some(peer => peer.dragPreview))).toBe(false);
+  await expect.poll(() => xAt(b, id)).toBe(13);
+  await preview(page, null);
+  await expect.poll(() => xAt(b, id)).toBe(0);
+
+  // The following ordinary drag must still work, including Undo and Redo.
+  await b.mouse.move(x, y);
+  await b.mouse.down();
+  await b.mouse.move(x + 18, y);
+  await b.mouse.up();
+  const committed = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x);
+  await expect.poll(() => committed(b)).toBeGreaterThan(5);
+  const moved = await committed(b);
+  await expect.poll(() => committed(page)).toBe(moved);
+  await b.getByTestId('undo-button').click();
+  await expect.poll(() => committed(page)).toBe(0);
+  await expect.poll(() => committed(b)).toBe(0);
+  await b.getByTestId('redo-button').click();
+  await expect.poll(() => committed(page)).toBe(moved);
+  await expect.poll(() => committed(b)).toBe(moved);
+});
+
+test('a second touch must not move the active decoration drag or its remote preview', async ({page},info)=>{
+  const {b}=await pair(page,info);
+  const id='e2e-deco-1';
+  await b.getByTestId('layer-row-'+id).locator('.layer-badge').click();
+  await b.getByTestId('toolbar-stage-select-toggle-button').click();
+  await preview(page,13);
+  await expect.poll(()=>xAt(b,id)).toBe(13);
+  const session=await b.context().newCDPSession(b);
+  await session.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+  const box=await b.locator('.pixi-host canvas').first().boundingBox();
+  if(!box)throw Error('no canvas');
+  const x=box.x+box.width/2-20,y=box.y+box.height/2;
+  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+  await expect.poll(()=>xAt(b,id)).toBe(0);
+  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+30,y,id:0}]});
+  await expect.poll(()=>xAt(b,id)).toBe(30);
+  await expect.poll(()=>xAt(page,id)).toBe(30);
+  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+30,y,id:0},{x:x+80,y:y+35,id:1}]});
+  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+30,y,id:0},{x:x+115,y:y+40,id:1}]});
+  await b.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  expect(await xAt(b,id)).toBe(30);
+  expect(await xAt(page,id)).toBe(30);
+  // The initiating finger continues moving even while the second stays down.
+  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+42,y,id:0},{x:x+115,y:y+40,id:1}]});
+  await expect.poll(()=>xAt(b,id)).toBe(42);
+  await expect.poll(()=>xAt(page,id)).toBe(42);
+  await session.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await expect.poll(()=>xAt(b,id)).toBe(13);
+  await expect.poll(()=>page.evaluate(()=> (window as Probe).engine.peers.some(p=>p.dragPreview))).toBe(false);
+  for (const p of [page,b]) expect(await p.evaluate(()=> (window as Probe).engine.committedRole().decorations[0].x)).toBe(0);
+  await preview(page,null);
+  await expect.poll(()=>xAt(b,id)).toBe(0);
+  await session.detach();
 });

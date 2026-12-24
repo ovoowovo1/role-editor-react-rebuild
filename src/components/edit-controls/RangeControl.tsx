@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
+import { isRangeValueKey } from '../../lib/keyboardShortcuts';
 import type { RangeControlProps } from './types';
-
-const RANGE_VALUE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 export function RangeControl({
   label,
@@ -55,7 +54,7 @@ export function RangeControl({
         onBlur={finishRange}
         onKeyDown={onCancel ? (event) => {
           // Keep native slider increments from triggering the canvas nudge shortcuts.
-          if (RANGE_VALUE_KEYS.has(event.key)) {
+          if (isRangeValueKey(event.key)) {
             event.stopPropagation();
             cancelledRange.current = false;
           }

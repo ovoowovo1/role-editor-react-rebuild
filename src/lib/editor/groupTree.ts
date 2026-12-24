@@ -3,22 +3,60 @@ import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../..
 
 function groupMembers(group: DecorationGroup): DecorationGroupMember[] {
   if (!Array.isArray(group.members)) return [];
-  return group.members
-    .map((member) => {
-      if (!member || typeof member !== 'object') return null;
-      const type = member.type === 'group' ? 'group' : member.type === 'layer' ? 'layer' : null;
-      const id = typeof member.id === 'string' ? member.id : '';
-      return type && id ? { type, id } : null;
-    })
-    .filter((member): member is DecorationGroupMember => member !== null);
+  const members: DecorationGroupMember[] = [];
+  for (const member of group.members) {
+    if (!member || typeof member !== 'object') continue;
+    const type = member.type;
+    const id = member.id;
+    if ((type === 'group' || type === 'layer') && typeof id === 'string' && id) members.push({ type, id });
+  }
+  return members;
 }
 
 export function membersForGroup(group: DecorationGroup): DecorationGroupMember[] {
-  return groupMembers(group).map((member) => ({ ...member }));
+  // groupMembers already returns a fresh array of fresh member objects.
+  return groupMembers(group);
 }
 
 export function groupById(groups: DecorationGroup[]): Map<string, DecorationGroup> {
   return new Map(groups.map((group) => [group.id, group]));
+}
+
+// Explicit DFS frames preserve member order without consuming the JS call
+// stack on a deeply nested or malformed imported/remote group graph.
+function collectDescendantLayers(
+  roots: readonly string[],
+  membersForId: (id: string) => readonly DecorationGroupMember[] | undefined,
+  limit = Infinity
+): string[] {
+  const ids: string[] = [];
+  const seenGroups = new Set<string>();
+  const seenLayers = new Set<string>();
+  const stack: Array<{ members: readonly DecorationGroupMember[]; next: number }> = [];
+  const push = (id: string) => {
+    if (seenGroups.has(id)) return;
+    seenGroups.add(id);
+    const members = membersForId(id);
+    if (members) stack.push({ members, next: 0 });
+  };
+  for (const root of roots) {
+    if (ids.length >= limit) break;
+    push(root);
+    while (stack.length && !(ids.length >= limit)) {
+      const frame = stack[stack.length - 1];
+      if (frame.next >= frame.members.length) {
+        stack.pop();
+        continue;
+      }
+      const member = frame.members[frame.next++];
+      if (member.type === 'group') push(member.id);
+      else if (!seenLayers.has(member.id)) {
+        seenLayers.add(member.id);
+        ids.push(member.id);
+      }
+    }
+  }
+  return ids;
 }
 
 export interface GroupTreeIndex {
@@ -28,7 +66,9 @@ export interface GroupTreeIndex {
   descendantLayerIds(groupId: string): readonly string[];
 }
 
-export function createGroupTreeIndex(groups: DecorationGroup[]): GroupTreeIndex {
+// A finite non-negative integer limit retains only the first distinct descendant IDs.
+// Omit it when callers need the entire ordered descendant list.
+export function createGroupTreeIndex(groups: DecorationGroup[], descendantLimit = Infinity): GroupTreeIndex {
   const byId = groupById(groups);
   const membersById = new Map(groups.map((group) => [group.id, groupMembers(group)]));
   const nestedGroupIds = new Set<string>();
@@ -41,59 +81,77 @@ export function createGroupTreeIndex(groups: DecorationGroup[]): GroupTreeIndex 
   let hasCycle = false;
   const visited = new Set<string>();
   const visiting = new Set<string>();
-  const detectCycle = (groupId: string): void => {
-    if (hasCycle || visited.has(groupId)) return;
-    if (visiting.has(groupId)) {
-      hasCycle = true;
-      return;
-    }
-    visiting.add(groupId);
-    for (const member of membersById.get(groupId) ?? []) {
-      if (member.type === 'group' && byId.has(member.id)) detectCycle(member.id);
-    }
-    visiting.delete(groupId);
-    visited.add(groupId);
+  const cycleStack: Array<{ id: string; members: readonly DecorationGroupMember[]; next: number }> = [];
+  const pushCycle = (id: string) => {
+    visiting.add(id);
+    cycleStack.push({ id, members: membersById.get(id) ?? [], next: 0 });
   };
-  groups.forEach((group) => detectCycle(group.id));
-
-  const traverse = (rootGroupId: string): string[] => {
-    const ids: string[] = [];
-    const seenGroups = new Set<string>();
-    const seenLayers = new Set<string>();
-    const visit = (groupId: string): void => {
-      if (seenGroups.has(groupId)) return;
-      seenGroups.add(groupId);
-      if (!byId.has(groupId)) return;
-      for (const member of membersById.get(groupId) ?? []) {
-        if (member.type === 'group') {
-          visit(member.id);
-        } else if (!seenLayers.has(member.id)) {
-          seenLayers.add(member.id);
-          ids.push(member.id);
-        }
+  for (const group of groups) {
+    if (hasCycle) break;
+    if (visited.has(group.id)) continue;
+    pushCycle(group.id);
+    while (cycleStack.length && !hasCycle) {
+      const frame = cycleStack[cycleStack.length - 1];
+      if (frame.next >= frame.members.length) {
+        visiting.delete(frame.id);
+        visited.add(frame.id);
+        cycleStack.pop();
+        continue;
       }
-    };
-    visit(rootGroupId);
-    return ids;
-  };
+      const member = frame.members[frame.next++];
+      if (member.type !== 'group' || !byId.has(member.id) || visited.has(member.id)) continue;
+      if (visiting.has(member.id)) {
+        hasCycle = true;
+        break;
+      }
+      pushCycle(member.id);
+    }
+  }
+  const traverse = (rootGroupId: string): string[] =>
+    collectDescendantLayers([rootGroupId], id => membersById.get(id), descendantLimit);
 
   const descendantCache = new Map<string, readonly string[]>();
+  type ResolveFrame = {
+    id: string;
+    members: readonly DecorationGroupMember[];
+    next: number;
+    ids: string[];
+    seenLayers: Set<string>;
+  };
+  const frameFor = (id: string): ResolveFrame => ({
+    id, members: membersById.get(id) ?? [], next: 0, ids: [], seenLayers: new Set()
+  });
   const resolveAcyclicDescendants = (groupId: string): readonly string[] => {
     const cached = descendantCache.get(groupId);
     if (cached) return cached;
     if (!byId.has(groupId)) return [];
-    const ids: string[] = [];
-    const seenLayers = new Set<string>();
-    for (const member of membersById.get(groupId) ?? []) {
-      const memberIds = member.type === 'group' ? resolveAcyclicDescendants(member.id) : [member.id];
+    const stack = [frameFor(groupId)];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame.ids.length >= descendantLimit || frame.next >= frame.members.length) {
+        descendantCache.set(frame.id, frame.ids);
+        stack.pop();
+        continue;
+      }
+      const member = frame.members[frame.next];
+      let memberIds: readonly string[];
+      if (member.type === 'group') {
+        const child = descendantCache.get(member.id);
+        if (!child && byId.has(member.id)) {
+          stack.push(frameFor(member.id));
+          continue;
+        }
+        memberIds = child ?? [];
+      } else memberIds = [member.id];
+      frame.next++;
       for (const id of memberIds) {
-        if (seenLayers.has(id)) continue;
-        seenLayers.add(id);
-        ids.push(id);
+        if (frame.ids.length >= descendantLimit) break;
+        if (frame.seenLayers.has(id)) continue;
+        frame.seenLayers.add(id);
+        frame.ids.push(id);
       }
     }
-    descendantCache.set(groupId, ids);
-    return ids;
+    return descendantCache.get(groupId) ?? [];
   };
 
   return {
@@ -109,9 +167,12 @@ export function createGroupTreeIndex(groups: DecorationGroup[]): GroupTreeIndex 
 }
 
 export function directParentGroupId(groups: DecorationGroup[], member: DecorationGroupMember): string | null {
+  const { type, id } = member;
+  if ((type !== 'layer' && type !== 'group') || typeof id !== 'string' || !id) return null;
   for (const group of groups) {
-    if (groupMembers(group).some((item) => item.type === member.type && item.id === member.id)) {
-      return group.id;
+    if (!Array.isArray(group.members)) continue;
+    for (const item of group.members) {
+      if (item && typeof item === 'object' && item.type === type && item.id === id) return group.id;
     }
   }
   return null;
@@ -130,19 +191,23 @@ export function isGroupDescendant(groups: DecorationGroup[], ancestorId: string,
   const byId = groupById(groups);
   const seen = new Set<string>();
 
-  const visit = (groupId: string): boolean => {
-    if (seen.has(groupId)) return false;
-    seen.add(groupId);
-    const group = byId.get(groupId);
-    if (!group) return false;
-    for (const member of groupMembers(group)) {
+  const pending = [ancestorId];
+  while (pending.length) {
+    const id = pending.pop();
+    if (id === undefined) break;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const group = byId.get(id);
+    if (!group) continue;
+    const members = groupMembers(group);
+    for (let i = members.length - 1; i >= 0; i--) {
+      const member = members[i];
       if (member.type !== 'group') continue;
-      if (member.id === candidateId || visit(member.id)) return true;
+      if (member.id === candidateId) return true;
+      if (!seen.has(member.id)) pending.push(member.id);
     }
-    return false;
-  };
-
-  return visit(ancestorId);
+  }
+  return false;
 }
 
 export function descendantLayerIdsForGroup(groups: DecorationGroup[], groupId: string): string[] {
@@ -150,28 +215,14 @@ export function descendantLayerIdsForGroup(groups: DecorationGroup[], groupId: s
 }
 
 /** Reuse the lookup across roots without retaining every root's result. */
-export function descendantLayerIdsFromIndex(byId: ReadonlyMap<string, DecorationGroup>, groupId: string): string[] {
-  const ids: string[] = [];
-  const seenGroups = new Set<string>();
-  const seenLayers = new Set<string>();
-
-  const visit = (id: string) => {
-    if (seenGroups.has(id)) return;
-    seenGroups.add(id);
-    const group = byId.get(id);
-    if (!group) return;
-    for (const member of groupMembers(group)) {
-      if (member.type === 'group') {
-        visit(member.id);
-      } else if (!seenLayers.has(member.id)) {
-        seenLayers.add(member.id);
-        ids.push(member.id);
-      }
+export function descendantLayerIdsFromIndex(byId: ReadonlyMap<string, DecorationGroup>, groupId: string | readonly string[]): string[] {
+  return collectDescendantLayers(
+    typeof groupId === 'string' ? [groupId] : groupId,
+    id => {
+      const group = byId.get(id);
+      return group ? groupMembers(group) : undefined;
     }
-  };
-
-  visit(groupId);
-  return ids;
+  );
 }
 
 export function topLevelGroupIds(groups: DecorationGroup[]): Set<string> {
@@ -226,56 +277,74 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
   const claimedLayers = new Set<string>();
   const claimedGroups = new Set<string>();
   const normalizing = new Set<string>();
-  const normalized = new Map<string, { group: DecorationGroup; descendantLayerIds: string[] }>();
+  const normalized = new Map<string, { group: DecorationGroup; descendantCount: number }>();
   const invalidGroups = new Set<string>();
 
-  const normalizeGroup = (group: DecorationGroup): { group: DecorationGroup; descendantLayerIds: string[] } | null => {
+  type NormalizedGroup = { group: DecorationGroup; descendantCount: number };
+  type NormalizeFrame = {
+    group: DecorationGroup;
+    rawMembers: DecorationGroupMember[];
+    next: number;
+    members: DecorationGroupMember[];
+    localLayerIds: Set<string>;
+    descendantCount: number;
+    pendingMember?: DecorationGroupMember;
+  };
+  const makeFrame = (group: DecorationGroup): NormalizeFrame => {
+    normalizing.add(group.id);
+    return { group, rawMembers: groupMembers(group), next: 0, members: [], localLayerIds: new Set(), descendantCount: 0 };
+  };
+  const acceptChild = (frame: NormalizeFrame, member: DecorationGroupMember, child: NormalizedGroup | null) => {
+    if (!child || invalidGroups.has(member.id)) return;
+    frame.members.push(member);
+    frame.descendantCount += child.descendantCount;
+  };
+  const normalizeGroup = (group: DecorationGroup): NormalizedGroup | null => {
     const cached = normalized.get(group.id);
     if (cached) return cached;
-    if (normalizing.has(group.id)) {
-      invalidGroups.add(group.id);
-      return null;
-    }
-    normalizing.add(group.id);
-
-    const members: DecorationGroupMember[] = [];
-    const localLayerIds = new Set<string>();
-    const descendantLayerIds: string[] = [];
-    for (const member of groupMembers(group)) {
-      if (member.type === 'layer') {
-        if (!validLayerIds.has(member.id) || claimedLayers.has(member.id) || localLayerIds.has(member.id)) continue;
-        members.push(member);
-        descendantLayerIds.push(member.id);
-        localLayerIds.add(member.id);
+    const stack = [makeFrame(group)];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      if (frame.next >= frame.rawMembers.length) {
+        normalizing.delete(frame.group.id);
+        let entry: NormalizedGroup | null = null;
+        if (frame.descendantCount < 2) invalidGroups.add(frame.group.id);
+        else {
+          for (const member of frame.members) {
+            if (member.type === 'group') claimedGroups.add(member.id);
+            else claimedLayers.add(member.id);
+          }
+          entry = { group: { ...frame.group, members: frame.members }, descendantCount: frame.descendantCount };
+          normalized.set(frame.group.id, entry);
+        }
+        stack.pop();
+        if (!stack.length) return entry;
+        const parent = stack[stack.length - 1];
+        const member = parent.pendingMember;
+        parent.pendingMember = undefined;
+        if (member) acceptChild(parent, member, entry);
         continue;
       }
-
-      if (member.id === group.id || claimedGroups.has(member.id)) continue;
+      const member = frame.rawMembers[frame.next++];
+      if (member.type === 'layer') {
+        if (!validLayerIds.has(member.id) || claimedLayers.has(member.id) || frame.localLayerIds.has(member.id)) continue;
+        frame.members.push(member);
+        frame.descendantCount++;
+        frame.localLayerIds.add(member.id);
+        continue;
+      }
+      if (member.id === frame.group.id || claimedGroups.has(member.id)) continue;
       const child = byId.get(member.id);
       if (!child) continue;
-      const normalizedChild = normalizeGroup(child);
-      if (!normalizedChild || invalidGroups.has(member.id)) continue;
-      members.push(member);
-      for (const id of normalizedChild.descendantLayerIds) descendantLayerIds.push(id);
+      const cachedChild = normalized.get(child.id);
+      if (cachedChild) acceptChild(frame, member, cachedChild);
+      else if (normalizing.has(child.id)) invalidGroups.add(child.id);
+      else {
+        frame.pendingMember = member;
+        stack.push(makeFrame(child));
+      }
     }
-
-    normalizing.delete(group.id);
-    if (descendantLayerIds.length < 2) {
-      invalidGroups.add(group.id);
-      return null;
-    }
-
-    members.forEach((member) => {
-      if (member.type === 'group') claimedGroups.add(member.id);
-      else claimedLayers.add(member.id);
-    });
-    const next: DecorationGroup = {
-      ...group,
-      members
-    };
-    const entry = { group: next, descendantLayerIds };
-    normalized.set(group.id, entry);
-    return entry;
+    return null;
   };
 
   return rawGroups

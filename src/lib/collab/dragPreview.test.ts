@@ -273,6 +273,43 @@ describe('collaboration drag previews', () => {
     expect(shared).toHaveBeenLastCalledWith(25, 0);
   });
 
+  it('updates shared ownership on a stationary peer order change and repairs private visuals after display sync', () => {
+    const shared = vi.fn();
+    const privatePoint = vi.fn();
+    const role = makeRoleDocument({ decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')] });
+    const scene = {
+      decoDisplays: new Map([
+        ['a', { container: { position: { set: shared } } }],
+        ['b', { container: { position: { set: privatePoint } } }]
+      ])
+    } as unknown as StageSceneState;
+    const first = {
+      ...profile, clientId: 1, cursor: null, selectedIds: ['a', 'b'], dragOrder: 1,
+      dragPreview: { ...preview, items: [...preview.items, { id: 'b', x: 6, y: 7 }] }
+    };
+    const second = {
+      ...first, clientId: 2, selectedIds: ['a'], dragOrder: 2,
+      dragPreview: { ...preview, dx: 10 }
+    };
+    syncRemoteDrags(scene, role, [first, second], null, true);
+    const positions = scene.remoteDragPositions;
+    expect(shared).toHaveBeenLastCalledWith(12, 8);
+    expect(privatePoint).toHaveBeenLastCalledWith(10, 12);
+    privatePoint.mockClear();
+
+    const firstLatest = { ...first, dragOrder: 3 };
+    syncRemoteDrags(scene, role, [firstLatest, second], null, true);
+    expect(scene.remoteDragPositions).toBe(positions);
+    expect(shared).toHaveBeenLastCalledWith(6, 8);
+    expect(privatePoint).not.toHaveBeenCalled();
+
+    syncRemoteDrags(scene, role, [firstLatest, second], null);
+    expect(privatePoint.mock.calls).toEqual([[10, 12]]);
+    syncRemoteDrags(scene, role, [second], null, true);
+    expect(shared).toHaveBeenLastCalledWith(12, 8);
+    expect(privatePoint).toHaveBeenLastCalledWith(role.decorations[1].x, role.decorations[1].y);
+  });
+
   it('prioritizes local input, uses the latest peer and restores the current document on clear', () => {
     const set = vi.fn();
     const glow = vi.fn();

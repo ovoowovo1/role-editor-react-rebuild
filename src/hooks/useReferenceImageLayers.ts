@@ -96,11 +96,12 @@ export function useReferenceImageLayers({
     return () => urlOwner.deactivate();
   }, [urlOwner]);
 
-  const applySnapshot = useCallback((next: ReferenceImageHistorySnapshot) => {
-    currentRef.current = next;
-    setImages(next.images);
-    setSelectedId(next.selectedId);
-    setLayerOrder(next.layerOrder ?? EMPTY_LAYER_ORDER);
+  const applySnapshot = useCallback((next: ReferenceImageHistorySnapshot, preserveLayerOrder = false) => {
+    const snapshot = preserveLayerOrder ? { ...next, layerOrder: currentRef.current.layerOrder } : next;
+    currentRef.current = snapshot;
+    setImages(snapshot.images);
+    setSelectedId(snapshot.selectedId);
+    setLayerOrder(snapshot.layerOrder ?? EMPTY_LAYER_ORDER);
   }, []);
 
   const commitSnapshot = useCallback((next: ReferenceImageHistorySnapshot, record = true) => {
@@ -110,7 +111,9 @@ export function useReferenceImageLayers({
       globalHistory.push({
         domain: 'reference-image',
         before: previous,
-        after: next
+        after: next,
+        // Visibility/position edits do not own a slot in the shared layer stack.
+        preserveLayerOrder: previous.layerOrder === next.layerOrder
       });
     }
     applySnapshot(next);
@@ -174,11 +177,15 @@ export function useReferenceImageLayers({
     transientRef.current = null;
     if (!before) return;
     const current = currentRef.current;
-    if (sameReferenceImageSnapshot(before, current)) return;
+    // A peer may change the layer order while the transform is held.
+    // That change is not part of this local transform's history.
+    const previous = { ...before, layerOrder: current.layerOrder };
+    if (sameReferenceImageSnapshot(previous, current)) return;
     globalHistory.push({
       domain: 'reference-image',
-      before,
-      after: current
+      before: previous,
+      after: current,
+      preserveLayerOrder: true
     });
   }, [globalHistory]);
 
@@ -186,7 +193,7 @@ export function useReferenceImageLayers({
     const before = transientRef.current;
     transientRef.current = null;
     if (!before) return;
-    applySnapshot(before);
+    applySnapshot(before, true);
   }, [applySnapshot]);
 
   const removeImage = useCallback((id: string) => {

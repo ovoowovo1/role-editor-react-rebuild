@@ -100,3 +100,33 @@ test('invalid import reports failure without corrupting the current role', async
   await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'e2e-deco-2', 'head']);
   expectNoPageErrors(monitor);
 });
+
+test('round-trips visible nested group members after a hidden layer is omitted', async ({ page, context }, info) => {
+  const role = makeEditorSmokeRole(4);
+  const [a, hidden, c, unrelated] = role.decorations;
+  hidden.visible = false;
+  role.groups = [
+    { id: 'partial-child', name: 'Partial Child', visible: true, members: [
+      { type: 'layer', id: a.id }, { type: 'layer', id: hidden.id }
+    ] },
+    { id: 'surviving-parent', name: 'Surviving Parent', visible: true, members: [
+      { type: 'group', id: 'partial-child' }, { type: 'layer', id: c.id }
+    ] }
+  ];
+  await importRoleFile(page, await writeRoleFixture(info, 'hidden-group-source', role), 4);
+  await expect(page.getByTestId('layer-row-' + hidden.id)).toHaveClass(/muted/);
+  const exported = await downloadTwrole(page, info, 'hidden-group.twrole');
+  const payload = await readLegacyPayload(exported);
+  const expectedCodes = [a.code, c.code].sort();
+  expect(nonHeadDecoCodes(payload).sort()).toEqual([a.code, c.code, unrelated.code].sort());
+  const parent = payload.decoGroups?.find(group => group.id === 'surviving-parent');
+  const memberCodes = (parent?.itemIndexes ?? []).map(index => payload.data.cr.deco[index]?.c).sort();
+  expect(memberCodes).toEqual(expectedCodes);
+  const reopened = await context.newPage();
+  await importRoleFile(reopened, exported, 3);
+  await expect(reopened.getByTestId('group-row-surviving-parent')).toBeVisible();
+  await expect(reopened.getByTestId('group-row-partial-child')).toHaveCount(0);
+  const roundtrip = await readLegacyPayload(await downloadJsonExport(reopened, info, 'hidden-group-roundtrip.json'));
+  const roundtripParent = roundtrip.decoGroups?.find(group => group.id === 'surviving-parent');
+  expect((roundtripParent?.itemIndexes ?? []).map(index => roundtrip.data.cr.deco[index]?.c).sort()).toEqual(expectedCodes);
+});

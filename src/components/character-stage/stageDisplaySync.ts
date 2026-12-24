@@ -22,6 +22,7 @@ import {
 import { hideHoverHighlight } from './selectionControllerSync';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
+import { failedStageAtlasImage } from './stageAtlasResources';
 import { gafSources } from '../../mock/gafManifest';
 import type {
   BrushDrawState,
@@ -122,6 +123,23 @@ export function useStageDisplaySync({
     }
   }, [appRef, brushFillActive, pinOutlineMode, dragRef, sceneRef, sceneVersion]);
 
+  const hasDecorations = role.decorations.length > 0;
+  useEffect(() => {
+    if (!hasDecorations) return;
+    const url = gafSources.decorationsTexture;
+    const retry = () => {
+      // On this path the live sprites already reference the failed base
+      // texture. Retry its existing image so Pixi updates them in place.
+      // Scenes that skipped drawing a failed atlas still use rebuild recovery.
+      if (sceneRef.current?.failedTextures.has(url)) return;
+      const image = failedStageAtlasImage(url);
+      if (image) image.src = url;
+    };
+    retry();
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [hasDecorations, sceneRef]);
+
   const peersRef = useRef(remotePeers);
   useEffect(() => {
     peersRef.current = motion?.current ?? remotePeers;
@@ -152,6 +170,7 @@ export function useStageDisplaySync({
   }, [motion, appRef, sceneRef, roleRef, dragRef]);
 
   useEffect(() => {
+    let cleanupTextureListeners: (() => void) | undefined;
     const syncDisplays = (repairDependentPaths: boolean) => {
       const currentScene = sceneRef.current;
       if (!currentScene) return;
@@ -183,7 +202,7 @@ export function useStageDisplaySync({
       }
       syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag, false, motion?.localTransformIds);
       if (repairDependentPaths) syncPeerGlows(currentScene, peersRef.current, selectedIdsRef.current);
-      ensureRenderWhenTexturesLoad(
+      cleanupTextureListeners = ensureRenderWhenTexturesLoad(
         appRef.current,
         [
           gafSources.decorationsTexture,
@@ -199,13 +218,19 @@ export function useStageDisplaySync({
 
     const previous = sceneRef.current?.displaySync?.decorations;
     const knownTransforms = previous && decorationTransformsBetween(previous, role.decorations);
-    if (!knownTransforms && role.decorations.length >= DEFER_STAGE_SYNC_DECO_COUNT) {
+    const deferred = !knownTransforms && role.decorations.length >= DEFER_STAGE_SYNC_DECO_COUNT;
+    if (deferred) {
       scheduleDeferredStageSync(() => syncDisplays(true));
-      return () => cancelDeferredStageSync();
+    } else {
+      cancelDeferredStageSync();
+      syncDisplays(false);
     }
-
-    cancelDeferredStageSync();
-    syncDisplays(false);
+    return () => {
+      if (deferred) cancelDeferredStageSync();
+      // A broken or still-loading atlas may not emit another event. Release
+      // this pass's listeners when its scene or role is replaced.
+      cleanupTextureListeners?.();
+    };
   }, [
     cancelDeferredStageSync,
     dragRef,

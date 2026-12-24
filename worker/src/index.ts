@@ -1,3 +1,7 @@
+import {
+  COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE,
+  placementRoomId, supportsPlacementRoom
+} from '../../src/lib/collab/placementRoomProtocol';
 import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
@@ -5,7 +9,7 @@ import { colorBlockPresets } from './db/schema';
 import { getCorsHeaders, jsonResponse } from './http';
 import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_SPECIFIC_CAMPS } from '../../src/constants/colorBlocks';
 import { CollabRoomDurableObject } from './collabRoom';
-import { generateRoomId, isValidRoomId } from './collabProtocol';
+import { generateRoomId } from './collabProtocol';
 
 export { CollabRoomDurableObject };
 
@@ -60,7 +64,7 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
     return jsonResponse(request, env, { error: 'Collaboration service unavailable' }, { status: 503 });
   }
 
-  // POST /api/collab/rooms -> create room
+  // POST /api/collab/rooms -> create room (compact-placement-v1 only)
   if (path === '/api/collab/rooms' && request.method === 'POST') {
     let body: { password?: unknown; initialStateBase64?: unknown } = {};
     try {
@@ -71,13 +75,14 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
     }
     const password = typeof body.password === 'string' ? body.password : undefined;
     const initialStateBase64 = typeof body.initialStateBase64 === 'string' ? body.initialStateBase64 : undefined;
-    const roomId = generateRoomId();
+    const roomId = placementRoomId(generateRoomId());
     const stub = env.COLLAB_ROOMS.getByName(roomId);
     const created = await stub.initRoom({ password, initialStateBase64 });
     return jsonResponse(
       request,
       env,
-      { roomId, hasPassword: created.hasPassword, authToken: created.authToken },
+      { roomId, hasPassword: created.hasPassword, authToken: created.authToken,
+        placementProtocol: COMPACT_PLACEMENT_PROTOCOL },
       { status: 201 }
     );
   }
@@ -88,10 +93,13 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
   }
 
   const [, roomId, action] = match;
-  if (!isValidRoomId(roomId)) {
+  if (!isPlacementRoomId(roomId)) {
     return jsonResponse(request, env, { error: 'Invalid room ID' }, { status: 400 });
   }
 
+  if (!supportsPlacementRoom(url, roomId)) {
+    return jsonResponse(request, env, { error: PLACEMENT_UPGRADE_MESSAGE }, { status: 426 });
+  }
   const stub = env.COLLAB_ROOMS.getByName(roomId);
 
   if (action === 'info' && request.method === 'GET') {

@@ -495,3 +495,73 @@ test('merges a file into a collapsed outer group and preserves selected members'
   await expect(page.locator('[data-testid^="group-row-"]').first()).toHaveClass(/selected/);
   expectNoPageErrors(monitor);
 });
+
+test('imports, collapses and exports 3,500 nested groups without a call stack overflow', async ({ page }, testInfo) => {
+  const monitor = watchPageErrors(page);
+  const role = makeEditorSmokeRole(2);
+  const depth = 3_500;
+  const id = (i: number) => `deep-e2e-${String(i).padStart(5, '0')}`;
+  role.groups = Array.from({ length: depth }, (_, i) => ({
+    id: id(i),
+    name: `Deep Group ${i + 1}`,
+    visible: true,
+    members: i + 1 < depth
+      ? [{ type: 'group' as const, id: id(i + 1) }]
+      : role.decorations.map(deco => ({ type: 'layer' as const, id: deco.id }))
+  }));
+  const fixture = await writeRoleFixture(testInfo, 'deep-group-stack', role);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('import-file-input')).toBeAttached();
+  await page.getByTestId('import-file-input').setInputFiles(fixture);
+  const root = page.getByTestId(`group-row-${id(0)}`);
+  await expect(root).toBeVisible({ timeout: 20_000 });
+  await expect(root).toContainText('Deep Group 1');
+  await root.getByTestId(`group-toggle-${id(0)}`).click();
+  await expect.poll(() => visibleLayerIds(page)).toEqual(['head']);
+  const exported = await readLegacyPayload(await downloadJsonExport(page, testInfo, 'deep-group-export.json'));
+  expect(exported.decoGroups).toHaveLength(depth);
+  expect(exported.decoGroups?.find(g => g.id === id(0))?.members?.[0]?.id).toBe(id(1));
+  expect(nonHeadDecoCodes(exported)).toEqual(role.decorations.map(deco => deco.code).reverse());
+  expectNoPageErrors(monitor);
+});
+
+test('reference image remains below a group after collapsing and expanding it', async ({ page }, testInfo) => {
+  const monitor = watchPageErrors(page);
+  const role = makeEditorSmokeRole(4);
+  role.groups = [{
+    id: 'reference-order-group',
+    name: 'Reference Order Group',
+    visible: true,
+    members: role.decorations.slice(1, 3).map(deco => ({ type: 'layer', id: deco.id }))
+  }];
+  const fixture = await writeRoleFixture(testInfo, 'reference-order-collapse', role);
+  await importRoleFile(page, fixture, 4);
+  await page.locator('[data-tab-mode="extra"]').click();
+  await page.getByTestId('extra-entry-reference-image-button').click();
+  await page.locator('#extra-panel-reference-image input[type="file"]').setInputFiles({
+    name: 'reference.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=', 'base64')
+  });
+  await expect(page.getByTestId('extra-add-reference-image-button')).toBeEnabled();
+  await page.getByTestId('extra-add-reference-image-button').click();
+  const group = page.getByTestId('group-row-reference-order-group');
+  const ref = page.locator('[data-testid^="reference-image-row-"]');
+  await expect(ref).toHaveCount(1);
+  const topRowOrder = () => page.locator('.layer-row:not(.group-child), [data-testid^="group-row-"]').evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('data-testid')).filter(Boolean)
+  );
+  const refId = await ref.getAttribute('data-testid');
+  await pointerDrag(page, page.locator('[data-testid^="reference-image-drag-"]'), group, 0.85);
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const order = await topRowOrder();
+    return order.indexOf(refId) - order.indexOf('group-row-reference-order-group');
+  }).toBe(1);
+  const expected = await topRowOrder();
+  await group.getByTestId('group-toggle-reference-order-group').click();
+  await expect.poll(topRowOrder).toEqual(expected);
+  await group.getByTestId('group-toggle-reference-order-group').click();
+  await expect.poll(topRowOrder).toEqual(expected);
+  expectNoPageErrors(monitor);
+});

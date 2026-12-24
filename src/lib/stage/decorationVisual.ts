@@ -3,7 +3,7 @@ import type { DecorationLayer, PartOption } from '../../types/role';
 import { decorationAtlasFrames, gafSources } from '../../mock/gafManifest';
 import { optionById } from '../../mock/options';
 import { applyGafAtlasToSprite, getCachedSubTexture } from '../runtime/gafAtlasSprite';
-import { createGafClip } from '../runtime/gafMovieClip';
+import { createGafClip, drawGafFrameOne, resolveGafTimelineId } from '../runtime/gafMovieClip';
 import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { isMissingDecoAssetId } from '../serialization/roleSerializationLegacy';
 import { displayTransformPatchForDecoration } from './characterStageHelpers';
@@ -82,6 +82,21 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
     wrapper.addChild(makeMissingDecoGraphic(28));
   } else if (decorationRuntimeManifest) {
     const linkage = option.code || deco.code;
+    const timelineId = resolveGafTimelineId(decorationRuntimeManifest, linkage);
+    if (timelineId && (decorationRuntimeManifest.timelinesById[timelineId]?.framesCount ?? 0) > 0) {
+      // Decorations hold frame one; the already-positioned wrapper can own
+      // the sprites directly without an extra identity MovieClip container.
+      drawGafFrameOne(
+        wrapper,
+        failedTextures,
+        decorationRuntimeManifest,
+        timelineId,
+        decorationRuntimeManifest.timelineScale ?? 1,
+        gafSources.decorationsTexture,
+        ALPHA_MASK_DECO_CODES.has(linkage)
+      );
+      return wrapper;
+    }
     const fallback = option.atlas
       ? [option.atlas]
       : decorationAtlasFrames[linkage]

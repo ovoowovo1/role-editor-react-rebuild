@@ -5,7 +5,7 @@ import { createId } from '../math';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
 import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { syncGroups } from './editorRoleUtils';
-import { descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds, withGroupMembers } from './groupTree';
+import { createGroupTreeIndex, descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds } from './groupTree';
 import { nextGroupId } from './headLayerMutations';
 
 export function nextGroupName(role: RoleDocument): string {
@@ -44,11 +44,18 @@ function remapImportedGroupsWithCollapsed(
   const incomingGroups = incoming.groups ?? [];
   if (!incomingGroups.length) return { groups: [], collapsedGroupIds: [] };
   const groupIdMap = new Map(incomingGroups.map((group) => [group.id, nextGroupId()]));
-  const incomingGroupsById = groupById(incomingGroups);
+  // Count only original layer IDs which will actually be copied. Preserve
+  // distinct original IDs even if two map to the same destination ID.
+  const eligibleGroups = incomingGroups.map(group => ({
+    ...group,
+    members: membersForGroup(group).filter(member => member.type === 'group'
+      ? groupIdMap.has(member.id) : Boolean(idMap.get(member.id)))
+  }));
+  const eligibleTree = createGroupTreeIndex(eligibleGroups, 2);
   const collapsedGroupIds: string[] = [];
-  const groups = incomingGroups
+  const groups = eligibleGroups
     .map((group): DecorationGroup | null => {
-      const members = membersForGroup(group)
+      const members = group.members
         .map((member) => {
           if (member.type === 'group') {
             const mappedGroupId = groupIdMap.get(member.id);
@@ -58,10 +65,7 @@ function remapImportedGroupsWithCollapsed(
           return mappedId ? { type: 'layer' as const, id: mappedId } : null;
         })
         .filter((member): member is NonNullable<typeof member> => member !== null);
-      const itemIds = descendantLayerIdsFromIndex(incomingGroupsById, group.id)
-        .map((id) => idMap.get(id))
-        .filter((id): id is string => Boolean(id));
-      if (itemIds.length < 2) return null;
+      if (eligibleTree.descendantLayerIds(group.id).length < 2) return null;
       const mappedId = groupIdMap.get(group.id) ?? nextGroupId();
       if (incomingCollapsedGroupIds?.has(group.id)) collapsedGroupIds.push(mappedId);
       return {
@@ -245,7 +249,10 @@ export function replaceDecorationGroupBatchIntoRole(
   }
   const insertOrderIndex = anchorOrderIndex >= 0 ? anchorOrderIndex : 0;
 
-  const copied = decorations.map((item) => copyDecoration(item));
+  // Group visibility is stored on both the group and its member layers.
+  // Replacing a hidden result must not reveal freshly generated layers.
+  const visibilityPatch = targetGroup.visible === false ? { visible: false } : undefined;
+  const copied = decorations.map((item) => copyDecoration(item, visibilityPatch));
   const copiedIds = copied.map((item) => item.id);
   const nextLayerOrder = [
     ...remainingOrder.slice(0, insertOrderIndex),
@@ -260,21 +267,25 @@ export function replaceDecorationGroupBatchIntoRole(
     layerOrder: nextLayerOrder
   };
 
+  const groupId = copiedIds.length >= 2 ? createId('group') : null;
+  const replacementMember: DecorationGroup['members'][number] = groupId
+    ? { type: 'group', id: groupId }
+    : { type: 'layer', id: copiedIds[0] };
+
   const survivingGroups: DecorationGroup[] = existingGroups
     .filter((group) => group.id !== targetGroup.id)
-    .map((group) =>
-      withGroupMembers(
-        group,
-        membersForGroup(group).filter((member) =>
-          member.type === 'group' ? member.id !== targetGroup.id : !removeLayerIds.has(member.id)
-        ),
-        existingGroups
-      )
-    );
+    .map((group) => {
+      const members: DecorationGroup['members'] = [];
+      for (const member of membersForGroup(group)) {
+        // Preserve the old direct parent's membership slot, even if the
+        // generator now produces one layer rather than a valid group.
+        if (member.type === 'group' && member.id === targetGroup.id) members.push(replacementMember);
+        else if (member.type !== 'layer' || !removeLayerIds.has(member.id)) members.push(member);
+      }
+      return { ...group, members };
+    });
 
-  let groupId: string | null = null;
-  if (copiedIds.length >= 2) {
-    groupId = createId('group');
+  if (groupId) {
     survivingGroups.push({
       id: groupId,
       name: groupName.trim() || targetGroup.name || nextGroupName(nextRole),

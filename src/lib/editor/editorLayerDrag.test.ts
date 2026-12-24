@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import { reorderBaseEditorLayersImmutable } from './editorLayerDrag';
+import { reorderBaseEditorLayers, reorderBaseEditorLayersImmutable } from './editorLayerDrag';
+import { makeRoleHistoryEntry, applyRoleHistoryPatch } from './editorRoleHistoryPatch';
 
 function layer(id: string): DecorationLayer {
   return {
@@ -109,6 +110,101 @@ describe('editor layer drag', () => {
       { type: 'layer', id: 'b' },
       { type: 'layer', id: 'c' }
     ]);
+  });
+
+  it('joins only ungrouped selected items in layer order, retaining nested claims', () => {
+    const current=role({
+      decorations:['a','b','c','d','e','f'].map(layer),
+      layerOrder:['a','b','c','d','e','f',HEAD_LAYER_ID],
+      groups:[group('parent',[{type:'group',id:'child'}]),
+        group('child',[{type:'layer',id:'b'},{type:'layer',id:'c'}]),
+        group('target',[{type:'layer',id:'d'},{type:'layer',id:'e'}])]
+    });
+    const serialized=JSON.stringify(current);
+    const next=reorderBaseEditorLayersImmutable(current,`${ITEM_ROW_PREFIX}a`,`${GROUP_ROW_PREFIX}target`,['f','b','a','d','a'],{intent:'join-group'});
+    if (!next) throw new Error('Expected join');
+    expect(next.groups.find(g=>g.id==='target')?.members).toEqual([
+      {type:'layer',id:'a'},{type:'layer',id:'f'},{type:'layer',id:'d'},{type:'layer',id:'e'}
+    ]);
+    expect(next.groups.find(g=>g.id==='child')?.members).toEqual(current.groups[1].members);
+    expect(JSON.stringify(current)).toBe(serialized);
+    const history=makeRoleHistoryEntry(current,next,['a','f'],['a','f']);
+    if (history?.kind!=='patch') throw new Error('Expected patch');
+    const restored=applyRoleHistoryPatch(next,history.patch,'before');
+    expect(restored).toEqual(current);
+    expect(applyRoleHistoryPatch(restored,history.patch,'after')).toEqual(next);
+  });
+
+  it('retains last-ID lookup semantics when collecting grouped selection claims in a legacy duplicate graph', () => {
+    const current=role({
+      decorations:['a','b','c','d','e','f'].map(layer),
+      layerOrder:['a','b','c','d','e','f',HEAD_LAYER_ID],
+      groups:[group('dup',[{type:'layer',id:'b'}]),
+        group('dup',[{type:'layer',id:'c'},{type:'layer',id:'e'}]),
+        group('target',[{type:'layer',id:'d'},{type:'layer',id:'f'}])]
+    });
+    reorderBaseEditorLayers(current,`${ITEM_ROW_PREFIX}a`,`${GROUP_ROW_PREFIX}target`,['a','b','c'],{intent:'join-group'});
+    expect(current.groups.find(g=>g.id==='target')?.members).toEqual([
+      {type:'layer',id:'a'},{type:'layer',id:'b'},{type:'layer',id:'d'},{type:'layer',id:'f'}
+    ]);
+    expect(current.groups[0].members).toEqual([]);
+    expect(current.groups[1].members).toEqual([{type:'layer',id:'c'},{type:'layer',id:'e'}]);
+  });
+
+  it('excludes direct layer members even in cyclic and dangling legacy groups', () => {
+    const current=role({
+      decorations:['a','b','c','d','e','f'].map(layer),layerOrder:['a','b','c','d','e','f',HEAD_LAYER_ID],
+      groups:[group('cycle1',[{type:'group',id:'cycle2'},{type:'layer',id:'b'}]),
+        group('cycle2',[{type:'group',id:'cycle1'},{type:'group',id:'missing'},{type:'layer',id:'c'},null] as unknown as DecorationGroup['members']),
+        group('target',[{type:'layer',id:'d'},{type:'layer',id:'f'}])]
+    });
+    reorderBaseEditorLayers(current,`${ITEM_ROW_PREFIX}a`,`${GROUP_ROW_PREFIX}target`,['e','a','b','c'],{intent:'join-group'});
+    expect(current.groups.find(g=>g.id==='target')?.members).toEqual([
+      {type:'layer',id:'a'},{type:'layer',id:'e'},{type:'layer',id:'d'},{type:'layer',id:'f'}
+    ]);
+  });
+
+  it.each([false,true])('preserves grouped single-move and collapsed-target behavior (%s)', collapsed => {
+    const current=role({
+      decorations:['a','b','c','d','e','f'].map(layer),layerOrder:['a','b','c','d','e','f',HEAD_LAYER_ID],
+      groups:[group('source',[{type:'layer',id:'a'},{type:'layer',id:'b'},{type:'layer',id:'c'}]),
+        group('target',[{type:'layer',id:'d'},{type:'layer',id:'e'}])]
+    });
+    const next=reorderBaseEditorLayersImmutable(current,`${ITEM_ROW_PREFIX}a`,`${GROUP_ROW_PREFIX}target`,['a','f'],{
+      intent:'join-group',placement:'after',collapsedGroupIds:new Set(collapsed?['target']:[])
+    });
+    const members=next?.groups.find(g=>g.id==='target')?.members;
+    expect(members?.some(m=>m.id==='a')).toBe(!collapsed);
+    expect(members?.some(m=>m.id==='f')).toBe(false);
+    expect(next?.groups.find(g=>g.id==='source')?.members).toEqual([{type:'layer',id:'b'},{type:'layer',id:'c'}]);
+  });
+
+  it('inserts before the nested anchor group and retains HEAD order', () => {
+    const current=role({
+      decorations:['a','b','c','d','e','f'].map(layer),layerOrder:[HEAD_LAYER_ID,'a','b','c','d','e','f'],
+      groups:[group('parent',[{type:'group',id:'child'},{type:'layer',id:'e'}]),
+        group('child',[{type:'layer',id:'b'},{type:'layer',id:'c'}])]
+    });
+    const next=reorderBaseEditorLayersImmutable(current,`${ITEM_ROW_PREFIX}a`,`${GROUP_ROW_PREFIX}child`,['a','f'],{
+      intent:'join-group',parentGroupId:'parent',anchorGroupId:'child',placement:'before'
+    });
+    expect(next?.groups.find(g=>g.id==='parent')?.members).toEqual([
+      {type:'layer',id:'a'},{type:'layer',id:'f'},{type:'group',id:'child'},{type:'layer',id:'e'}
+    ]);
+    expect(next?.layerOrder[0]).toBe(HEAD_LAYER_ID);
+  });
+
+  it('joins a large selection without changing unrelated groups or losing layer identities', () => {
+    const decorations=Array.from({length:5000},(_,i)=>layer(`d${i}`));
+    const groups=Array.from({length:1000},(_,i)=>group(`g${i}`,[{type:'layer',id:`d${i*2}`},{type:'layer',id:`d${i*2+1}`}]));
+    const current=role({decorations,groups,layerOrder:[...decorations.map(l=>l.id),HEAD_LAYER_ID]});
+    const selected=Array.from({length:100},(_,i)=>`d${4900+i}`);
+    const next=reorderBaseEditorLayersImmutable(current,`${ITEM_ROW_PREFIX}d4900`,`${GROUP_ROW_PREFIX}g0`,[...selected,'d2'],{intent:'join-group'});
+    expect(next?.groups[0].members).toEqual([...selected.map(id=>({type:'layer',id})),...groups[0].members]);
+    expect(next?.groups.slice(1)).toEqual(groups.slice(1));
+    expect(next?.decorations).toHaveLength(5000);
+    expect(next?.decorations.find(l=>l.id==='d4900')).toBe(decorations[4900]);
+    expect(next?.layerOrder.at(-1)).toBe(HEAD_LAYER_ID);
   });
 
   it('moves a group header without flattening its members', () => {

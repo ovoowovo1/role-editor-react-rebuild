@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
+import { expectNoPageErrors, watchPageErrors, importRoleFile, makeEditorSmokeRole, writeRoleFixture } from './editorSmoke.helpers';
 
 test('pin outline full workflow: place, drag, Ctrl+Z/Y, edit mode, edge select, generate & atomic replace', async ({
   page
@@ -90,4 +90,88 @@ test('pin outline full workflow: place, drag, Ctrl+Z/Y, edit mode, edge select, 
   await expect(groupRows).toHaveCount(1);
 
   expectNoPageErrors(monitor);
+});
+
+test("regenerating an outline inside an existing parent keeps the nesting", async ({
+	page,
+}, info) => {
+	const monitor = watchPageErrors(page);
+	const fixture = await writeRoleFixture(
+		info,
+		"outline-parent",
+		makeEditorSmokeRole(2, { grouped: true }),
+	);
+	await importRoleFile(page, fixture, 2);
+	await page.locator('[data-tab-mode="extra"]').click();
+	await page.getByTestId("extra-entry-pin-outline-button").click();
+	const canvas = page.locator(".pixi-host canvas");
+	await expect(canvas).toBeVisible();
+	const box = (await canvas.boundingBox())!;
+	const cx = box.x + box.width / 2,
+		cy = box.y + box.height / 2;
+	for (const [dx, dy] of [
+		[-50, -50],
+		[50, -50],
+		[50, 50],
+		[-50, 50],
+	])
+		await page.mouse.click(cx + dx, cy + dy);
+	const generate = page.getByTestId("pin-outline-generate-button");
+	await expect(generate).toBeEnabled();
+	await generate.click();
+	const rows = page.locator("[data-group-id]");
+	await expect(rows).toHaveCount(2);
+	const parent = page.getByTestId("group-row-e2e-group-1");
+	const childId = (
+		await rows.evaluateAll((nodes) =>
+			nodes.map((n) => n.getAttribute("data-group-id")),
+		)
+	).find((id) => id !== "e2e-group-1")!;
+	const child = page.getByTestId("group-row-" + childId);
+	const toggle = page.getByTestId("group-toggle-" + childId);
+	if ((await toggle.textContent()) === "▾") await toggle.click();
+	await parent.scrollIntoViewIfNeeded();
+	await page.getByTestId("group-drag-" + childId).scrollIntoViewIfNeeded();
+	const source = (await page
+		.getByTestId("group-drag-" + childId)
+		.boundingBox())!;
+	const target = (await parent.boundingBox())!;
+	await page.mouse.move(
+		source.x + source.width / 2,
+		source.y + source.height / 2,
+	);
+	await page.mouse.down();
+	await page.mouse.move(
+		target.x + target.width / 2,
+		target.y + target.height / 2,
+		{ steps: 5 },
+	);
+	await expect(parent).toHaveClass(/join-target/, { timeout: 5000 });
+	await page.mouse.up();
+	await expect(child).toHaveAttribute("data-depth", "1");
+	await page.getByTestId("group-visibility-e2e-group-1").click();
+	await expect(parent).toHaveClass(/muted/);
+	await generate.click();
+	await expect(child).toHaveCount(0);
+	await expect(rows).toHaveCount(2);
+	const replacement = rows.filter({ hasNotText: "E2E Group" });
+	await expect(replacement).toHaveAttribute("data-depth", "1", {
+		timeout: 5000,
+	});
+	await expect(parent).toHaveClass(/muted/);
+	const replacementId = (await replacement.getAttribute("data-group-id"))!;
+	const replacementToggle = page.getByTestId("group-toggle-" + replacementId);
+	await expect(replacementToggle).toHaveText("▸");
+	await replacementToggle.click();
+	const visibility = page.locator(
+		'[data-testid^="layer-visibility-"]:not([data-testid="layer-visibility-head"])',
+	);
+	expect(await visibility.count()).toBeGreaterThan(2);
+	for (const button of await visibility.all())
+		await expect(button).toHaveText("○");
+	await page.getByTestId("undo-button").click();
+	await expect(child).toHaveAttribute("data-depth", "1");
+	await page.getByTestId("redo-button").click();
+	await expect(replacement).toHaveAttribute("data-depth", "1");
+	expectNoPageErrors(monitor);
 });

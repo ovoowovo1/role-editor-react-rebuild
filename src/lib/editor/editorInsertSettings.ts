@@ -44,10 +44,10 @@ export function sanitizeInsertDraftSettings(settings: InsertDraftSettings): Inse
 }
 
 export function getInsertVirtualIndex(role: RoleDocument, settings: InsertDraftSettings): number {
-  return insertIndexForVirtualLength(atomsForRole(role).length, settings);
+  return insertIndexForVirtualLength(normalizeLayerOrder(role.layerOrder, role.decorations).length, settings);
 }
 
-function insertIndexForVirtualLength(virtualLength: number, settings: InsertDraftSettings): number {
+export function insertIndexForVirtualLength(virtualLength: number, settings: InsertDraftSettings): number {
   if (settings.placement === 'top') return 0;
   if (settings.placement === 'bottom') return virtualLength;
   const numeric = Number(settings.index);

@@ -1,5 +1,13 @@
+import { equalBytes } from '../../src/lib/collab/byteEquality';
+import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../../src/lib/collab/compactTransformProtocol';
+import { compactRelay } from '../../src/lib/collab/compactTransformRelay';
+import {
+  COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom
+} from '../../src/lib/collab/placementRoomProtocol';
 import { isQueueableMotion, QUEUED_LIVE } from '../../src/lib/collab/liveBatch';
 import { createLiveMotionRelay } from './liveMotionRelay';
+import { SNAPSHOT_PART_BYTES, splitSnapshotParts } from './snapshotParts';
+import { FULL_SYNC_BURST_MS, fullSyncReplyCache } from './fullSyncReplyCache';
 import { DurableObject } from 'cloudflare:workers';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
@@ -23,11 +31,16 @@ import {
 } from './collabProtocol';
 
 const COMPACT_UPDATE_THRESHOLD = 100;
+const OVERSIZED_SNAPSHOT_RETRY_MS = 15_000;
+const LARGE_SNAPSHOT_BYTES = 256 * 1024;
+const IDLE_REPLAY_BYTES = 32 * 1024;
+const IDLE_REPLAY_UPDATES = 48;
 const AUTH_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SocketAttachment {
   authed: boolean;
   liveBatch?: boolean;
+  compactTransform?: boolean;
   clientClocks: Record<string, number>;
 }
 
@@ -46,6 +59,7 @@ type UpdateRow = {
   payload: ArrayBuffer;
 };
 
+type JournalRow = UpdateRow & { seq: number };
 type TokenRow = {
   expires_at: number;
 };
@@ -80,6 +94,7 @@ function readAttachment(ws: WebSocket): SocketAttachment {
   return {
     authed: Boolean(raw?.authed),
     liveBatch: raw?.liveBatch === true,
+    compactTransform: raw?.compactTransform === true,
     clientClocks
   };
 }
@@ -92,10 +107,27 @@ function asUint8Array(data: ArrayBuffer | Uint8Array): Uint8Array {
   return data instanceof Uint8Array ? data : new Uint8Array(data);
 }
 
+function encodePendingUpdate(store: Y.Doc['store']): Uint8Array | null {
+  const structs = store.pendingStructs?.update;
+  const deletions = store.pendingDs;
+  return structs && deletions ? Y.mergeUpdatesV2([structs, deletions]) : structs ?? deletions;
+}
+
+function isOversizedSqliteWrite(error: unknown): boolean {
+  return error instanceof Error && error.message.endsWith(': SQLITE_TOOBIG');
+}
+
+
 export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   private doc: Y.Doc | null = null;
   private pendingUpdateCount = 0;
+  private pendingUpdateBytes = 0;
+  private snapshotBytes = 0;
+  private lastFullSyncAt = -Infinity;
+  private durablePending: Uint8Array | null = null;
   private compactionScheduled = false;
+  private compactionRetryAfter = -Infinity;
+  private retrySplitOnClose = false;
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
@@ -117,6 +149,10 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
           seq INTEGER PRIMARY KEY AUTOINCREMENT,
           payload BLOB NOT NULL,
           created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS y_pending (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload BLOB NOT NULL
         );
         CREATE TABLE IF NOT EXISTS room_tokens (
           token TEXT PRIMARY KEY,
@@ -172,40 +208,104 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     const snapshotRows = this.ctx.storage.sql
       .exec<SnapshotRow>('SELECT state FROM y_snapshots WHERE id = 1')
       .toArray();
-    if (snapshotRows.length > 0 && snapshotRows[0].state) {
-      Y.applyUpdate(doc, asUint8Array(snapshotRows[0].state), 'storage');
-    }
+    const snapshot = snapshotRows[0]?.state;
+    this.snapshotBytes = snapshot?.byteLength ?? 0;
+    if (snapshot) Y.applyUpdate(doc, asUint8Array(snapshot), 'storage');
     const updateRows = this.ctx.storage.sql
-      .exec<UpdateRow>('SELECT payload FROM y_updates ORDER BY seq ASC')
+      .exec<JournalRow>('SELECT seq, payload FROM y_updates ORDER BY seq ASC')
       .toArray();
+    this.pendingUpdateBytes = 0;
+    this.pendingUpdateCount = 0;
     for (const row of updateRows) {
-      if (row.payload) {
-        Y.applyUpdate(doc, asUint8Array(row.payload), 'storage');
+      if (!row.payload) continue;
+      if (row.seq < 0) {
+        this.snapshotBytes += row.payload.byteLength;
+      } else {
+        this.pendingUpdateBytes += row.payload.byteLength;
+        this.pendingUpdateCount += 1;
       }
+      Y.applyUpdate(doc, asUint8Array(row.payload), 'storage');
     }
-    this.pendingUpdateCount = updateRows.length;
+    const pending = this.ctx.storage.sql.exec<UpdateRow>('SELECT payload FROM y_pending WHERE id = 1').toArray()[0];
+    if (pending) Y.applyUpdateV2(doc, asUint8Array(pending.payload), 'storage');
+    this.durablePending = encodePendingUpdate(doc.store);
     this.doc = doc;
     return doc;
   }
 
-  private persistUpdate(update: Uint8Array): void {
-    const now = Date.now();
+  private appendUpdateRow(update: Uint8Array, now: number, seq: number | null = null): void {
     this.ctx.storage.sql.exec(
-      'INSERT INTO y_updates (payload, created_at) VALUES (?, ?)',
+      'INSERT INTO y_updates (payload, created_at, seq) VALUES (?, ?, ?)',
       update,
-      now
+      now,
+      seq
     );
+  }
+
+  private persistUpdate(update: Uint8Array): void {
+    this.appendUpdateRow(update, Date.now());
     this.pendingUpdateCount += 1;
+    this.pendingUpdateBytes += update.byteLength;
+  }
+
+  private persistSyncUpdates(doc: Y.Doc, applied: Uint8Array[], pending: Uint8Array | null, payload: Uint8Array): void {
+    const pendingChanged = !equalBytes(pending, this.durablePending);
+    const append = () => {
+      for (const update of applied) this.persistUpdate(update);
+      if (!pendingChanged) return;
+      if (pending) {
+        this.ctx.storage.sql.exec(
+          'INSERT INTO y_pending (id, payload) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload',
+          pending
+        );
+      } else {
+        this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
+      }
+    };
+    const previousCount = this.pendingUpdateCount;
+    const previousBytes = this.pendingUpdateBytes;
+    try {
+      if (pendingChanged || applied.length > 1) this.ctx.storage.transactionSync(append);
+      else append();
+    } catch (error) {
+      // A large import may exceed one SQLite row even when it is entirely
+      // pending on missing dependencies. Both kinds of state can be kept
+      // in a verified, atomically installed split V1 snapshot.
+      const oversized = (pending?.byteLength ?? 0) > SNAPSHOT_PART_BYTES ||
+        applied.some(update => update.byteLength > SNAPSHOT_PART_BYTES);
+      if (!isOversizedSqliteWrite(error) || !oversized) throw error;
+      // Failed SQL rolled back the applied rows, not the in-memory counters.
+      this.pendingUpdateCount = previousCount;
+      this.pendingUpdateBytes = previousBytes;
+      // The preceding unresolved state is already durable. The original
+      // V1 increment replays both applied and pending changes; avoid
+      // rewriting the oversized checkpoint or duplicating the applied rows.
+      // Bound this journal tail using the existing idle replay limits.
+      if (pendingChanged && pending && this.durablePending &&
+          this.pendingUpdateCount < IDLE_REPLAY_UPDATES &&
+          this.pendingUpdateBytes + payload.byteLength <= IDLE_REPLAY_BYTES) {
+        const decoder = decoding.createDecoder(payload);
+        const type = decoding.readVarUint(decoder);
+        if (type === syncProtocol.messageYjsUpdate || type === syncProtocol.messageYjsSyncStep2) {
+          this.persistUpdate(decoding.readVarUint8Array(decoder));
+          this.durablePending = pending;
+          return;
+        }
+      }
+      this.commitWithSnapshot(Y.encodeStateAsUpdate(doc), Date.now(), write => write());
+    }
+    this.durablePending = pending;
   }
 
   private scheduleCompaction(): void {
-    if (this.pendingUpdateCount < COMPACT_UPDATE_THRESHOLD || this.compactionScheduled) return;
+    if (this.pendingUpdateCount < COMPACT_UPDATE_THRESHOLD || this.compactionScheduled ||
+        Date.now() < this.compactionRetryAfter) return;
     this.compactionScheduled = true;
     this.ctx.waitUntil(new Promise<void>(resolve => {
       setTimeout(() => {
         this.compactionScheduled = false;
         try {
-          if (this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) this.compactUpdates();
+          if (this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) this.compactPersistedRoom();
         } catch (error) {
           console.error('Collaboration snapshot compaction failed', error);
         } finally {
@@ -215,56 +315,115 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }));
   }
 
-  private compactUpdates(): void {
-    const doc = this.ensureDocLoaded();
-    const merged = Y.encodeStateAsUpdate(doc);
-    const now = Date.now();
-    this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        'INSERT INTO y_snapshots (id, state, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at',
-        merged,
-        now
-      );
-      this.ctx.storage.sql.exec('DELETE FROM y_updates');
-      this.ctx.storage.sql.exec('UPDATE room_meta SET updated_at = ? WHERE id = 1', now);
-    });
+  private compactPersistedRoom(idle = false): void {
+    if (Date.now() < this.compactionRetryAfter && !(idle && this.retrySplitOnClose)) return;
+    this.retrySplitOnClose = false;
+    try {
+      this.compactUpdates(idle);
+    } catch (error) {
+      if (!isOversizedSqliteWrite(error)) throw error;
+      // The failed transaction leaves the journal intact. Give edits (such as Undo)
+      // time to shrink the document before trying again on a later edit or close.
+      this.compactionRetryAfter = Date.now() + OVERSIZED_SNAPSHOT_RETRY_MS;
+      console.error('Collaboration snapshot compaction failed', error);
+    }
+  }
+
+  private writeSnapshot(merged: Uint8Array, now: number, tail: readonly Uint8Array[] = []): void {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO y_snapshots (id, state, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at',
+      merged,
+      now
+    );
+    this.ctx.storage.sql.exec('DELETE FROM y_updates');
+    // Negative sequence IDs sort before ordinary positive journal rows. Old
+    // readers already replay them in sequence; new readers count only edits.
+    tail.forEach((part, index) => { this.appendUpdateRow(part, now, index - tail.length); });
+    // The snapshot already includes unresolved structs and deletions.
+    if (this.durablePending) this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
+    this.ctx.storage.sql.exec('UPDATE room_meta SET updated_at = ? WHERE id = 1', now);
+  }
+
+  private markSnapshotPersisted(bytes: number): void {
     this.pendingUpdateCount = 0;
+    this.pendingUpdateBytes = 0;
+    this.snapshotBytes = bytes;
+    this.compactionRetryAfter = -Infinity;
+    this.retrySplitOnClose = false;
+  }
+
+  private commitWithSnapshot<T>(
+    snapshot: Uint8Array | null,
+    now: number,
+    operation: (write: () => void) => T,
+    allowSplit = true
+  ): T {
+    const commit = (first: Uint8Array | null, tail?: readonly Uint8Array[]) =>
+      this.ctx.storage.transactionSync(() => operation(() => {
+        if (first) this.writeSnapshot(first, now, tail);
+      }));
+
+    let result: T;
+    try {
+      result = commit(snapshot);
+    } catch (error) {
+      if (!snapshot || !isOversizedSqliteWrite(error)) throw error;
+      if (!allowSplit) {
+        // Re-encoding and verifying the parts can take hundreds of ms.
+        // Defer that cost to the last disconnect, away from live editing.
+        this.retrySplitOnClose = snapshot.byteLength > SNAPSHOT_PART_BYTES;
+        throw error;
+      }
+      const parts = splitSnapshotParts(snapshot);
+      if (!parts) throw error;
+      const [first, ...tail] = parts;
+      result = commit(first, tail);
+    }
+    if (snapshot) this.markSnapshotPersisted(snapshot.byteLength);
+    return result;
+  }
+
+  private compactUpdates(idle: boolean): void {
+    const merged = Y.encodeStateAsUpdate(this.ensureDocLoaded());
+    this.commitWithSnapshot(merged, Date.now(), (write) => write(), idle);
   }
 
   async initRoom(input: InitRoomInput = {}): Promise<InitRoomResult> {
-    const now = Date.now();
-    const existing = this.getRoomMeta();
     const trimmedPassword = input.password?.trim() ?? '';
-    let hasPassword = Boolean(existing?.password_hash);
+    const salt = trimmedPassword && !this.getRoomMeta() ? generateSaltHex() : null;
+    const hash = salt ? await hashRoomPassword(trimmedPassword, salt) : null;
+    // Password hashing yields; use the metadata that exists at commit time.
+    const existing = this.getRoomMeta();
+    const now = Date.now();
+    const initial = input.initialStateBase64 ? base64ToBytes(input.initialStateBase64) : null;
+    const doc = initial?.length ? this.ensureDocLoaded() : null;
 
-    if (!existing) {
-      let saltHex: string | null = null;
-      let hashHex: string | null = null;
-      if (trimmedPassword) {
-        saltHex = generateSaltHex();
-        hashHex = await hashRoomPassword(trimmedPassword, saltHex);
-        hasPassword = true;
+    try {
+      let merged: Uint8Array | null = null;
+      if (doc && initial) {
+        fullSyncReplyCache.invalidate(doc);
+        Y.applyUpdate(doc, initial, 'init');
+        merged = Y.encodeStateAsUpdate(doc);
       }
-      this.ctx.storage.sql.exec(
-        'INSERT INTO room_meta (id, password_salt, password_hash, created_at, updated_at) VALUES (1, ?, ?, ?, ?)',
-        saltHex,
-        hashHex,
-        now,
-        now
-      );
-    }
-
-    if (input.initialStateBase64) {
-      const initialBytes = base64ToBytes(input.initialStateBase64);
-      if (initialBytes.length > 0) {
-        const doc = this.ensureDocLoaded();
-        Y.applyUpdate(doc, initialBytes, 'init');
-        this.compactUpdates();
+      const authToken = this.commitWithSnapshot(merged, now, (write) => {
+        if (!existing) {
+          this.ctx.storage.sql.exec(
+            'INSERT INTO room_meta (id, password_salt, password_hash, created_at, updated_at) VALUES (1, ?, ?, ?, ?)',
+            salt, hash, now, now
+          );
+        }
+        write();
+        return this.issueAuthToken(now);
+      });
+      return { hasPassword: Boolean(existing ? existing.password_hash : hash), authToken };
+    } catch (error) {
+      // Initial state is applied in memory before the SQL transaction can commit.
+      if (doc) {
+        this.doc = null;
+        doc.destroy();
       }
+      throw error;
     }
-
-    const authToken = this.issueAuthToken(now);
-    return { hasPassword, authToken };
   }
 
   async getRoomInfo(): Promise<RoomInfoResult> {
@@ -289,6 +448,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     return { ok: true, authToken: this.issueAuthToken() };
   }
 
+  private sendAuthOk(ws: WebSocket, hasPassword: boolean): void {
+    ws.send(encodeControlFrame({
+      type: 'auth-ok',
+      live: 1,
+      liveBatch: true,
+      compactTransform: true,
+      hasPassword,
+      placementProtocol: COMPACT_PLACEMENT_PROTOCOL
+    }));
+  }
+
   private sendSyncStep1(ws: WebSocket): void {
     const doc = this.ensureDocLoaded();
     const encoder = encoding.createEncoder();
@@ -305,12 +475,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     () => this.ctx.getWebSockets().length
   );
 
-  private broadcastToOthers(sender: WebSocket, frame: Uint8Array): void {
+  private broadcastToOthers(sender: WebSocket, frame: Uint8Array, legacyFallback?: () => Uint8Array): void {
+    let legacy: Uint8Array | undefined;
     for (const peer of this.ctx.getWebSockets()) {
       if (peer === sender) continue;
-      if (!readAttachment(peer).authed) continue;
+      const state = readAttachment(peer);
+      if (!state.authed) continue;
       try {
-        peer.send(frame);
+        if (!state.compactTransform && legacyFallback) {
+          legacy ??= legacyFallback();
+          peer.send(legacy);
+        } else peer.send(frame);
       } catch {
         // Ignore broken peer sockets; close handler will clean them up.
       }
@@ -337,6 +512,9 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
 
+    const url = new URL(request.url);
+    const roomId = url.pathname.split('/').at(-2) ?? '';
+    if (!supportsPlacementRoom(url, roomId)) return new Response(PLACEMENT_UPGRADE_MESSAGE, { status: 426 });
     const meta = this.ensureRoomMeta();
     const hasPassword = Boolean(meta.password_hash);
     const pair = new WebSocketPair();
@@ -348,7 +526,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (hasPassword) {
       server.send(encodeControlFrame({ type: 'auth-required' }));
     } else {
-      server.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: false }));
+      this.sendAuthOk(server, false);
       this.sendSyncStep1(server);
     }
 
@@ -367,6 +545,10 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
 
     if (frameType === MSG_CONTROL) {
       const control = decodeControlFrame(payload);
+      if (control?.type === 'compact-transform-ready' && attachment.authed) {
+        writeAttachment(ws, { ...attachment, compactTransform: true });
+        return;
+      }
       if (control?.type === 'live-batch-ready' && attachment.authed) {
         writeAttachment(ws, { ...attachment, liveBatch: true });
         return;
@@ -374,6 +556,9 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       if (!control || control.type !== 'auth') return;
       const meta = this.ensureRoomMeta();
       const hasPassword = Boolean(meta.password_hash);
+      // Public sockets already received auth-ok and Step 1 when opened.
+      // A retained creation token must not start a second sync handshake.
+      if (!hasPassword && attachment.authed) return;
       let ok = !hasPassword;
       if (!ok && this.verifyAuthToken(control.token)) {
         ok = true;
@@ -386,7 +571,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         return;
       }
       writeAttachment(ws, { ...attachment, authed: true });
-      ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword }));
+      this.sendAuthOk(ws, hasPassword);
       this.sendSyncStep1(ws);
       return;
     }
@@ -397,10 +582,24 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
 
     if (frameType === MSG_LIVE || frameType === QUEUED_LIVE) {
-      if (bytes.length > 1048576) return;
+      if (bytes.length > LIVE_MOTION_LIMIT) return;
       try {
-        const id = decoding.readVarUint(decoding.createDecoder(payload));
+        const decoder = decoding.createDecoder(payload);
+        const id = decoding.readVarUint(decoder);
         if (!Object.hasOwn(attachment.clientClocks, id)) return;
+        if (frameType === MSG_LIVE) {
+          const start = decoder.pos;
+          decoding.readVarUint(decoder);
+          const flags = decoding.readUint8(decoder);
+          if (isCompactTransformFlags(flags)) {
+            if (!attachment.compactTransform) return;
+            const toLegacy = compactRelay(bytes, start + 1);
+            if (!toLegacy) return;
+            this.motionRelay.discard(ws);
+            this.broadcastToOthers(ws, bytes, toLegacy);
+            return;
+          }
+        }
         if (frameType === QUEUED_LIVE) {
           if (!attachment.liveBatch || !isQueueableMotion(bytes)) return;
           const frame = bytes.slice();
@@ -416,27 +615,45 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (frameType === MSG_SYNC) {
       this.motionRelay.discard(ws);
       const doc = this.ensureDocLoaded();
+      // Canonical Step1 with an empty state vector. All other frames still
+      // go through the regular decoder (including alternate encodings).
+      const fullSync = payload.length === 3 && payload[0] === syncProtocol.messageYjsSyncStep1 &&
+        payload[1] === 1 && payload[2] === 0;
+      let burst = false;
+      if (fullSync) {
+        const now = Date.now();
+        burst = now - this.lastFullSyncAt < FULL_SYNC_BURST_MS;
+        this.lastFullSyncAt = now;
+        const cached = fullSyncReplyCache.get(doc, now);
+        if (cached) {
+          ws.send(cached);
+          return;
+        }
+      } else if (payload[0] !== syncProtocol.messageYjsSyncStep1) {
+        // A pending-only update can change a full reply without a Yjs event.
+        fullSyncReplyCache.invalidate(doc);
+      }
       const decoder = decoding.createDecoder(payload);
       const replyEncoder = encoding.createEncoder();
 
-      // Persist incoming Yjs update BEFORE broadcasting (persist-first rule).
+      const oldStructs = doc.store.pendingStructs?.update;
+      const oldDeletions = doc.store.pendingDs;
+      const applied: Uint8Array[] = [];
       const onUpdate = (update: Uint8Array, origin: unknown) => {
-        if (origin !== ws) return;
-        this.persistUpdate(update);
-        const broadcastEncoder = encoding.createEncoder();
-        syncProtocol.writeUpdate(broadcastEncoder, update);
-        this.broadcastToOthers(ws, encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(broadcastEncoder)));
-        this.scheduleCompaction();
+        if (origin === ws) applied.push(update);
       };
 
       doc.on('update', onUpdate);
       try {
-        // y-protocols otherwise logs and swallows errors from update listeners.
         syncProtocol.readSyncMessage(decoder, replyEncoder, doc, ws, error => { throw error; });
+        // Yjs does not emit an update event for missing dependencies. Store
+        // just that unresolved state in one row rather than logging resends.
+        const pending = oldStructs !== doc.store.pendingStructs?.update || oldDeletions !== doc.store.pendingDs
+          ? encodePendingUpdate(doc.store)
+          : this.durablePending;
+        this.persistSyncUpdates(doc, applied, pending, payload);
       } catch (error) {
-        // Applying an update advances Yjs clocks before the SQL insert. Never
-        // acknowledge or compact those clocks after a failed write. Reload from
-        // durable state on the next exchange so the sender can replay its diff.
+        // The in-memory clocks may be ahead of SQL after a failed write.
         this.doc = null;
         doc.destroy();
         console.error('Collaboration sync failed', error);
@@ -446,8 +663,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         doc.off('update', onUpdate);
       }
 
+      for (const update of applied) {
+        const broadcastEncoder = encoding.createEncoder();
+        syncProtocol.writeUpdate(broadcastEncoder, update);
+        this.broadcastToOthers(ws, encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(broadcastEncoder)));
+      }
+      if (applied.length) this.scheduleCompaction();
+
       if (encoding.length(replyEncoder) > 0) {
-        ws.send(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(replyEncoder)));
+        const reply = encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(replyEncoder));
+        if (burst) fullSyncReplyCache.set(doc, reply, Date.now());
+        ws.send(reply);
       }
       return;
     }
@@ -491,9 +717,15 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (Object.keys(attachment.clientClocks).length > 0) {
       this.broadcastAwarenessRemoval(ws, attachment.clientClocks);
     }
-    if (this.pendingUpdateCount > 0 && this.ctx.getWebSockets().length <= 1) {
-      this.compactUpdates();
-    }
+    if (this.ctx.getWebSockets().length > 1) return;
+    if (this.doc) fullSyncReplyCache.invalidate(this.doc);
+    this.lastFullSyncAt = -Infinity;
+    if (this.pendingUpdateCount === 0) return;
+    // The journal is already durable. Replay a bounded small tail rather
+    // than rewriting a large snapshot just because everyone left.
+    if (this.doc && !this.durablePending && this.snapshotBytes >= LARGE_SNAPSHOT_BYTES &&
+        this.pendingUpdateCount <= IDLE_REPLAY_UPDATES && this.pendingUpdateBytes <= IDLE_REPLAY_BYTES) return;
+    this.compactPersistedRoom(true);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {

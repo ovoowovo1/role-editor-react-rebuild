@@ -1,7 +1,7 @@
 import { normalizeCampCode } from '../../mock/options';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { t } from '../../i18n';
 import {
@@ -126,6 +126,7 @@ export function BlackAreaFillPanel({
   const lastBestRef = useRef<BlackFillV2Result | null>(null);
   const session = useRef<FillSession | null>(null);
   const generation = useRef(0);
+  const generationRole = useRef<RoleDocument | null>(null);
   const replaceExistingRef = useRef(false);
   const onPreviewChangeRef = useRef(onPreviewChange);
   onPreviewChangeRef.current = onPreviewChange;
@@ -135,17 +136,18 @@ export function BlackAreaFillPanel({
   const activeBestCount = activeDecorations?.length ?? 0;
   useEffect(() => () => {
     generation.current++;
+    generationRole.current = null;
     session.current?.cancel();
     session.current = null;
     onPreviewChangeRef.current?.(null);
   }, []);
 
   useEffect(() => {
-    onPreviewChangeRef.current?.(running && syncStagePreview && activeDecorations?.length ? {
+    onPreviewChangeRef.current?.(running && generationRole.current === role && syncStagePreview && activeDecorations?.length ? {
       decorations: activeDecorations,
       hideGroupId: replaceExistingRef.current ? lastGroupId : null
     } : null);
-  }, [activeDecorations, lastGroupId, running, syncStagePreview]);
+  }, [activeDecorations, lastGroupId, role, running, syncStagePreview]);
 
   const activeZone = draft.activeZone;
   const dumpDrafts = useMemo(() => getDumpDrafts(draft), [draft]);
@@ -237,8 +239,9 @@ export function BlackAreaFillPanel({
     }
   };
 
-  const finish = () => {
+  const finish = useCallback(() => {
     generation.current++;
+    generationRole.current = null;
     session.current?.cancel();
     session.current = null;
     setRunning(false);
@@ -246,7 +249,18 @@ export function BlackAreaFillPanel({
     setSessionMode('coverage');
     setProgress(null);
     onPreviewChangeRef.current?.(null);
-  };
+  }, []);
+
+  const discardStalePreview = useCallback(() => {
+    if (generationRole.current === null || generationRole.current === role) return false;
+    finish();
+    setError(t('status.blackAreaFillSourceChanged'));
+    return true;
+  }, [finish, role]);
+
+  useEffect(() => {
+    discardStalePreview();
+  }, [discardStalePreview]);
 
   const handleCancel = () => {
     finish();
@@ -261,6 +275,7 @@ export function BlackAreaFillPanel({
   };
 
   const handleStopAndApply = () => {
+    if (discardStalePreview()) return;
     const result = session.current?.stopAndApply();
     if (!result) return;
     finish();
@@ -293,6 +308,7 @@ export function BlackAreaFillPanel({
   ) => {
     if (!canGenerate) return;
     const id = ++generation.current;
+    generationRole.current = role;
     replaceExistingRef.current = replaceExisting;
     setRunning(true);
     setPaused(false);

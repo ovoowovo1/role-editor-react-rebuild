@@ -115,6 +115,74 @@ export function generateKeyBetween(a: string | null, b: string | null): string {
   throw new UnsplittableFractionalBoundsError(a, b);
 }
 
+/** A dense successor for a single unbounded tail insertion. Interleaved
+ * insertions still use the ordinary fractional index and ASCII ordering. */
+export function generateAppendKey(last: string, reserve: 2 | 3 = 3): string {
+  if (!/^[0-9A-Za-z]+$/.test(last)) return generateKeyBetween(last, null);
+  for (let i = last.length - 1; i >= 0; i -= 1) {
+    const digit = DIGITS.indexOf(last[i]);
+    if (digit === BASE - 1) continue;
+    const prefix = last.slice(0, i) + DIGITS[digit + 1];
+    const remaining = last.length - i - 1;
+    // Avoid trailing zero, which can make a later midpoint unsplittable.
+    return remaining ? prefix + FIRST_CHAR.repeat(remaining - 1) + '1' : prefix;
+  }
+  // Reserve digits at overflow so monotonically growing tails do not
+  // immediately extend again. Ordinary single insertions reserve three.
+  return last + FIRST_CHAR.repeat(reserve - 1) + '1';
+}
+
+/** A dense predecessor for a single unbounded prefix insertion. Leave a
+ * nonzero final digit so ordinary inserts can still split its adjacent gaps. */
+export function generatePrependKey(first: string, reserve: 2 | 3 = 3): string {
+  if (!/^[0-9A-Za-z]*[1-9A-Za-z]$/.test(first)) return generateKeyBetween(null, first);
+  // A previous edit may have left a long key even with a large open gap
+  // in front of it. Use the ordinary midpoint if it can shed that prefix.
+  if (first.length > 8) {
+    const midpoint = generateKeyBetween(null, first);
+    if (midpoint.length + 2 < first.length) return midpoint;
+  }
+  const lastDigit = DIGITS[BASE - 1];
+  for (let i = first.length - 1; i >= 0; i -= 1) {
+    const digit = DIGITS.indexOf(first[i]);
+    const remaining = first.length - i - 1;
+    if (digit === 0 || (digit === 1 && remaining === 0)) continue;
+    return first.slice(0, i) + DIGITS[digit - 1] + lastDigit.repeat(remaining);
+  }
+  return first.slice(0, -1) + FIRST_CHAR + lastDigit.repeat(reserve);
+}
+
+const TIGHT_UPPER_PAD = 'zzzzzz';
+
+function squeezedLane(left: string, right: string) {
+  if (right.startsWith(left)) {
+    const suffix = right.slice(left.length);
+    if (/^0{4,}[1-9A-Za-z][0-9A-Za-z]*$/.test(suffix) && !suffix.endsWith(FIRST_CHAR)) {
+      return { prefix: left, suffix, step: generatePrependKey };
+    }
+  } else if (left.includes(TIGHT_UPPER_PAD)) {
+    let shared = 0;
+    while (left[shared] === right[shared]) shared += 1;
+    const prefix = left.slice(0, shared + 1);
+    const suffix = left.slice(shared + 1);
+    if (suffix.startsWith(TIGHT_UPPER_PAD) && /^[0-9A-Za-z]*[1-9A-Za-z]$/.test(suffix)) {
+      return { prefix, suffix, step: generateAppendKey };
+    }
+  }
+}
+
+/** Prefer a dense key when the ordinary gap is already squeezed. */
+export function generateLayerInsertKey(left: string | null, right: string | null): string {
+  if (right === null && left !== null) return generateAppendKey(left);
+  if (left === null && right !== null) return generatePrependKey(right);
+  const midpoint = generateKeyBetween(left, right);
+  if (left === null || right === null) return midpoint;
+  const lane = squeezedLane(left, right);
+  if (!lane) return midpoint;
+  const dense = lane.prefix + lane.step(lane.suffix);
+  return dense.length <= midpoint.length && isValidBetween(left, dense, right) ? dense : midpoint;
+}
+
 /**
  * Generates `count` strictly ascending keys between `a` and `b` using balanced
  * recursive bisection so bulk insertions keep key lengths logarithmic.
@@ -128,4 +196,48 @@ export function generateNKeysBetween(a: string | null, b: string | null, count: 
   const left = generateNKeysBetween(a, midKey, midIndex);
   const right = generateNKeysBetween(midKey, b, count - midIndex - 1);
   return [...left, midKey, ...right];
+}
+
+export const MAX_DENSE_MEMBER_BATCH = 32;
+
+/** Reserve room after repeated edge additions, with a bounded key-size cost. */
+export function tryDenseLayerEdgeBatch(
+  left: string | null, right: string | null, count: number, ordinaryKeys?: readonly string[]
+): string[] | undefined {
+  if (count < 2 || count > MAX_DENSE_MEMBER_BATCH) return;
+  const deepTail = right === null && left !== null && left.length >= 9 && /^[0-9A-Za-z]+$/.test(left);
+  const deepFront = left === null && right !== null && right.length >= 9 && /^0{7,}[0-9A-Za-z]*[1-9A-Za-z]$/.test(right);
+  if (!deepTail && !deepFront) return;
+  const ordinary = ordinaryKeys ?? generateNKeysBetween(left, right, count);
+  const dense = new Array<string>(count);
+  const nextEdge = deepTail ? generateAppendKey : generatePrependKey;
+  let edge = (left ?? right)!;
+  let extra = 0;
+  for (let i = 0; i < count; i++) {
+    edge = nextEdge(edge);
+    const position = deepTail ? i : count - i - 1;
+    dense[position] = edge;
+    extra += edge.length - ordinary[position].length;
+  }
+  if (extra <= 2 * count) return dense;
+}
+
+export function tryDenseLayerBoundedBatch(left: string, right: string, count: number): string[] | undefined {
+  if (count < 2 || count > MAX_DENSE_MEMBER_BATCH || left >= right) return;
+  const lane = squeezedLane(left, right);
+  // Wait for a genuinely deep run. Mildly squeezed imported keys can
+  // occur in dispersed workloads that never need the extra reservation.
+  if (!lane || lane.suffix.length < 14) return;
+  const keys = new Array<string>(count);
+  let suffix = lane.suffix;
+  for (let i = 0; i < count; i++) {
+    suffix = lane.step(suffix, 2);
+    const candidate = lane.prefix + suffix;
+    if (!isValidBetween(left, candidate, right)) return;
+    keys[lane.step === generateAppendKey ? i : count - i - 1] = candidate;
+  }
+  const ordinary = generateNKeysBetween(left, right, count);
+  let extra = 0;
+  for (let i = 0; i < count; i++) extra += keys[i].length - ordinary[i].length;
+  if (extra <= count) return keys;
 }

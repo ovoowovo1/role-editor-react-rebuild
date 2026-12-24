@@ -351,7 +351,7 @@ export function finishRim(
   const rims=findRims(pool,white,threshold);
   if(!rims.length || room<=0)return [];
   const rim=rims[round%Math.min(3,rims.length)];
-  const edges=sides(shape);
+  const edges=sides(shape).map(edge=>({...edge,c:Math.cos(edge.angle),s:Math.sin(edge.angle)}));
   const existingKeys=new Set<string>(existing?existing.map(poseKey):[]);
   const limit=Math.min(room,96);
   const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
@@ -363,11 +363,16 @@ export function finishRim(
   const insetBase=white?0.0002:0.00012;
   const group:Pose[]=[];
   const last=new Map<number,number[]>();
+  // Uncovered outer samples are sparse at the rim-finishing stage.
+  // Native typed-array search preserves exact row-major candidate order.
   for(let i=0;i<cells.length && group.length<limit;i++){
-    if(cells[i]!==1)continue;
+    if(cells[i]!==1){
+      i=cells.indexOf(1,i+1);
+      if(i<0)break;
+    }
     const x=grid.x+(i%grid.width+0.5)*grid.step,y=grid.y+(Math.floor(i/grid.width)+0.5)*grid.step;
     for(let j=0;j<edges.length;j++){
-      const edge=edges[j],c=Math.cos(edge.angle),s=Math.sin(edge.angle);
+      const edge=edges[j],{c,s}=edge;
       const dist=(y-edge.a.y)*c-(x-edge.a.x)*s;
       if(dist<0||dist>2*grid.step)continue;
       const along=(x-edge.a.x)*c+(y-edge.a.y)*s;

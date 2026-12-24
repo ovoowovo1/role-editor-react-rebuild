@@ -4,7 +4,6 @@ import { findOptionByCode, optionById, partOptions } from '../mock/options';
 import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
 import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
-import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
 import {
   type BaseRoleAppearanceUpdate,
@@ -24,6 +23,7 @@ interface UseRoleDecorationCommandsOptions {
   baseSelectedDecorations: DecorationLayer[];
   selectedIdsRef: MutableRefObject<string[]>;
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
+  commitSelectedDeletion(ids: string[]): void;
   commitDirectTranslate(ids: readonly string[], dx: number, dy: number, selectionIds: string[]): void;
   commitDirectDecorationPatch(
     id: string,
@@ -48,6 +48,7 @@ export function useRoleDecorationCommands({
   baseSelectedDecorations,
   selectedIdsRef,
   commitRole,
+  commitSelectedDeletion,
   commitDirectTranslate,
   commitDirectDecorationPatch,
   commitDirectVisibility,
@@ -120,10 +121,8 @@ export function useRoleDecorationCommands({
   );
 
   const deleteSelected = useCallback(() => {
-    const nextRole = removeSelectedDecos(roleRef.current, selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current));
-    if (!nextRole) return;
-    commitRole(nextRole, []);
-  }, [commitRole, roleRef, selectedIdsRef, stableSelectedIds]);
+    commitSelectedDeletion(selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current));
+  }, [commitSelectedDeletion, selectedIdsRef, stableSelectedIds]);
 
   return {
     ...transformCommands,

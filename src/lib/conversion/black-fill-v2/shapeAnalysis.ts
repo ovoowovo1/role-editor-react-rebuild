@@ -30,9 +30,10 @@ export function makeGrid(
   const height = Math.ceil((b.bottom - y) / step) + 2;
   const zone = new Uint8Array(width * height);
   const fillPoly = (poly: readonly Vec2[], value: 1 | 2) => {
+    const cuts: number[] = [];
     for (let row = 0; row < height; row++) {
       const wy = y + (row + 0.5) * step;
-      const cuts: number[] = [];
+      cuts.length = 0;
       for (let i = 0; i < poly.length; i++) {
         const p = poly[i], q = poly[(i + 1) % poly.length];
         if ((p.y > wy) !== (q.y > wy)) cuts.push(p.x + (q.x - p.x) * (wy - p.y) / (q.y - p.y));
@@ -48,7 +49,9 @@ export function makeGrid(
   for (const poly of dumpPolys) {
     if (poly.length >= 3) fillPoly(poly, 2);
   }
-  return { x, y, width, height, zone, step, total: zone.reduce((n,z) => n + Number(z === 1), 0) };
+  let total = 0;
+  for (let i = 0; i < zone.length; i++) if (zone[i] === 1) total++;
+  return { x, y, width, height, zone, step, total };
 }
 
 function clearance(p: Vec2, poly: readonly Vec2[]) {

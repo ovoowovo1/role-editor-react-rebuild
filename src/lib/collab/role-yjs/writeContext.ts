@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { hasActiveDeferredReveal } from '../ungroupIntent';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type {
   DecorationGroup,
@@ -134,7 +135,7 @@ export function beginYDocWriteContext(
   let mutated = false;
   // Even an identical Y.Map write clears the user's redo stack.
   function write(map: Y.Map<unknown>, key: string, value: unknown) {
-    if (map.get(key) === value) return;
+    if (map.get(key) === value && !(key === 'visible' && value === false && hasActiveDeferredReveal(map))) return;
     map.set(key, value);
     mutated = true;
   }

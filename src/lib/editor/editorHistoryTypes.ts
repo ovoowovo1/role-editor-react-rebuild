@@ -110,7 +110,7 @@ export interface RoleCrdtHistoryEntry {
 export type GlobalHistoryLeafEntry =
   | { domain: 'role'; entry: RoleHistoryEntry }
   | RoleCrdtHistoryEntry
-  | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot }
+  | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot; preserveLayerOrder?: boolean }
   | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
   | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft };
 

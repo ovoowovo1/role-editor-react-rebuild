@@ -1,5 +1,7 @@
+import { isCompactTransformFlags } from './compactTransformProtocol';
 import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
+import { decodeCompactTransform } from './compactTransform';
 import type { CollabCursorPoint, DragPreview } from '../../types/collab';
 
 export const MSG_LIVE = 3;
@@ -45,7 +47,7 @@ export function encodeMotion(client: number, motion: Motion, start: boolean) {
   return enc.toUint8Array(e);
 }
 
-export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, Motion>) {
+export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, Motion>, supportsCompact = false) {
   try {
     const d = dec.createDecoder(payload);
     const client = dec.readVarUint(d);
@@ -53,6 +55,11 @@ export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, 
     const last = previous.get(client);
     if (!Number.isSafeInteger(sequence) || sequence <= (last?.sequence ?? 0)) return;
     const flags = dec.readUint8(d);
+    if (isCompactTransformFlags(flags)) {
+      if (!supportsCompact || sequence < 1) return;
+      const decoded = decodeCompactTransform(d, flags);
+      return decoded ? { client, sequence, ...decoded } : undefined;
+    }
     if (flags > 5 && flags !== 12 && flags !== 13) return;
     const transform = (flags & 8) !== 0;
     const number = () => {

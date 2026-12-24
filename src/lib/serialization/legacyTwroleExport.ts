@@ -110,9 +110,11 @@ function exportHead(layer: HeadLayerTransform): LegacyCompactDecoEntry | null {
   };
 }
 
-function exportLegacyDecos(role: RoleDocument): LegacyCompactDecoEntry[] {
+function exportLegacyDecos(role: RoleDocument): { entries: LegacyCompactDecoEntry[]; projectedLayerIds?: string[] } {
   const entries: LegacyCompactDecoEntry[] = [];
   const head = exportHead(role.headLayer);
+  // The legacy importer inserts a virtual HEAD at the bottom if absent.
+  const layerIds = role.groups?.length ? (head ? [] : [HEAD_LAYER_ID]) : undefined;
   const decosById = new Map<string, DecorationLayer[]>();
   for (let index = 0; index < role.decorations.length; index += 1) {
     const deco = role.decorations[index];
@@ -124,21 +126,28 @@ function exportLegacyDecos(role: RoleDocument): LegacyCompactDecoEntry[] {
   for (let index = topFirstOrder.length - 1; index >= 0; index -= 1) {
     const id = topFirstOrder[index];
     if (id === HEAD_LAYER_ID) {
-      if (head) entries.push(head);
+      if (head) {
+        entries.push(head);
+        layerIds?.push(HEAD_LAYER_ID);
+      }
       continue;
     }
     const deco = decosById.get(id)?.pop();
     if (!deco) continue;
     const entry = exportDeco(deco);
-    if (entry) entries.push(entry);
+    if (entry) {
+      entries.push(entry);
+      layerIds?.push(id);
+    }
   }
-  return entries;
+  return { entries, projectedLayerIds: entries.length !== topFirstOrder.length ? layerIds : undefined };
 }
 
 export function buildLegacyCompactPayload(
   role: RoleDocument,
   collapsedGroupIds?: ReadonlySet<string>
 ): LegacyTwrolePayload {
+  const { entries, projectedLayerIds } = exportLegacyDecos(role);
   return {
     data: {
       dr: getLegacyDr(role),
@@ -147,12 +156,12 @@ export function buildLegacyCompactPayload(
         cape: { f: getPartFrame(role, 'cape'), s: getPartScale(role, 'cape') },
         hand: { f: getPartFrame(role, 'hand'), s: getPartScale(role, 'hand') },
         foot: { f: getPartFrame(role, 'foot'), s: getPartScale(role, 'foot') },
-        deco: exportLegacyDecos(role)
+        deco: entries
       }
     },
     hash: '',
     thumb: null,
-    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds)
+    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds)
   };
 }
 

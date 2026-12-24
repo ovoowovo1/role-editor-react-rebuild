@@ -4,6 +4,7 @@ import { syncGroups, touch } from './editorRoleUtils';
 import { normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
 import {
   descendantLayerIdsForGroup,
+  groupById,
   isGroupDescendant,
   membersForGroup,
   removeMembersFromAllGroups,
@@ -92,21 +93,22 @@ function hasMoveTarget(movingIds: string[], overIds: string[]): boolean {
 }
 
 function removeMovingIdsFromGroups(groups: DecorationGroup[], movingIds: string[]): DecorationGroup[] {
-  const movingSet = new Set(movingIds);
-  return groups.map((group) =>
-    withGroupMembers(
-      group,
-      membersForGroup(group).filter((member) => !(member.type === 'layer' && movingSet.has(member.id))),
-      groups
-    )
-  );
+  return removeMembersFromAllGroups(groups, movingIds.map(id => ({ type: 'layer', id })));
 }
 
 function ungroupedSelectedIds(current: RoleDocument, groups: DecorationGroup[], selectedDecorationIds: string[]): string[] {
   const selectedSet = new Set(selectedDecorationIds);
-  const groupedIds = new Set(groups.flatMap((group) => descendantLayerIdsForGroup(groups, group.id)));
+  // The union of descendants over every group is just the union of their
+  // direct layer members. Keep the original last-group-ID lookup semantics
+  // for duplicate IDs and avoid expanding the same subtree for each root.
+  for (const group of groupById(groups).values()) {
+    for (const member of membersForGroup(group)) {
+      if (member.type === 'layer') selectedSet.delete(member.id);
+    }
+    if (selectedSet.size === 0) return [];
+  }
   return current.decorations
-    .filter((item) => selectedSet.has(item.id) && !groupedIds.has(item.id))
+    .filter((item) => selectedSet.has(item.id))
     .map((item) => item.id);
 }
 
@@ -120,9 +122,8 @@ function insertLayerIdsInGroup(
 ): DecorationGroup {
   const movingSet = new Set(movingIds);
   const members = membersForGroup(group).filter((member) => !(member.type === 'layer' && movingSet.has(member.id)));
-  const idsToInsert = movingIds
-    .filter((id) => !members.some((member) => member.type === 'layer' && member.id === id))
-    .map((id) => ({ type: 'layer' as const, id }));
+  // Every moving ID was removed from the member list above.
+  const idsToInsert = movingIds.map(id => ({ type: 'layer' as const, id }));
   const anchorIndex = anchorGroupId
     ? members.findIndex((member) => member.type === 'group' && member.id === anchorGroupId)
     : anchorId

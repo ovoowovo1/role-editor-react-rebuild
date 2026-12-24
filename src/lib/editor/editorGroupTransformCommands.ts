@@ -7,7 +7,7 @@ import {
 } from '../../constants/editor';
 import { clamp, clampToDisc, normalizeDegrees, round } from '../math';
 import { editDecorations } from './decorationEdits';
-import { mapDecorationTransforms } from './editorTransformUpdates';
+import { mapSelectedDecorationTransforms } from './editorTransformUpdates';
 import {
   applyGroupParentToItem,
   deriveFirstItemPosition,
@@ -266,9 +266,7 @@ export function applyGroupTransformToSelectedRole(
   snapshot: DecoGroupSnapshot,
   parent: DecoGroupParentTransform
 ): RoleDocument {
-  const selected = new Set(selectedDecorationIds);
-  return mapDecorationTransforms(role, (item) => {
-    if (!selected.has(item.id)) return item;
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
     const derived = applyGroupParentToItem(parent, snapshot, item.id);
     if (!derived) return item;
     return {
@@ -290,14 +288,12 @@ export function applySingleTransformPatchToSelectedRole(
   const first = getFirstSelected(role, selectedDecorationIds);
   if (!first) return role;
 
-  const selected = new Set(selectedDecorationIds);
   const range = positionRangeFromRole(role);
   const deltaX = typeof patch.posX === 'number' ? patch.posX - first.x : 0;
   const deltaY = typeof patch.posY === 'number' ? patch.posY - first.y : 0;
   const shouldClampPosition = typeof patch.posX === 'number' || typeof patch.posY === 'number';
 
-  return mapDecorationTransforms(role, (item) => {
-    if (!selected.has(item.id)) return item;
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
     const next = { ...item };
     if (typeof patch.rotate === 'number') next.rotation = normalizeDegrees(patch.rotate);
     if (typeof patch.scale === 'number') {
@@ -325,10 +321,8 @@ export function nudgeSelectedRole(
   dx: number,
   dy: number
 ): RoleDocument {
-  const selected = new Set(selectedDecorationIds);
   const range = positionRangeFromRole(role);
-  return mapDecorationTransforms(role, (item) => {
-    if (!selected.has(item.id)) return item;
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
     const disc = clampToDisc(item.x + dx, item.y + dy, range);
     return { ...item, x: disc.x, y: disc.y };
   });
@@ -339,9 +333,7 @@ export function flipSelectedRole(
   selectedDecorationIds: string[],
   axis: 'horizontal' | 'vertical'
 ): RoleDocument {
-  const selected = new Set(selectedDecorationIds);
-  return mapDecorationTransforms(role, (item) => {
-    if (!selected.has(item.id)) return item;
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
     return axis === 'horizontal' ? { ...item, scaleX: -item.scaleX } : { ...item, scaleY: -item.scaleY };
   });
 }

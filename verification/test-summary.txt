@@ -1,7 +1,0 @@
-  5 passed (49.3s)
- Test Files  7 passed (7)
-      Tests  71 passed (71)
-Frontend build, bundle boundaries, Worker typecheck, renderer build, targeted Biome and git diff --check passed.
-Before the fix, the replacement-layer browser test reproduced a stale 25-degree write overwriting 70 degrees.
-An earlier run of the existing offline nudge test timed out waiting for reconnect; see reconnect-first-run.txt.
-Full E2E and the deployed Worker were not run.

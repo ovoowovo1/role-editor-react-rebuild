@@ -50,6 +50,7 @@ export function applyPreviewDimensions(scene: StageSceneState, id: string, value
 }
 
 type ActivePeer = RemotePeerPresence & { dragPreview: NonNullable<RemotePeerPresence['dragPreview']> };
+type DragPoint = { id: string; x: number; y: number; point: { x: number; y: number } };
 type MotionPlan = {
   layers: RoleDocument['decorations'];
   local: DragState | null;
@@ -60,7 +61,8 @@ type MotionPlan = {
   peers: Map<number, {
     preview: ActivePeer['dragPreview'];
     order?: number;
-    points: { id: string; x: number; y: number; point: { x: number; y: number } }[];
+    points: DragPoint[];
+    sharedPoints?: DragPoint[];
   }>;
 };
 const plans = new WeakMap<StageSceneState, MotionPlan>();
@@ -81,9 +83,16 @@ export function syncRemoteDrags(
     .sort((a, b) => (a.dragOrder ?? 0) - (b.dragOrder ?? 0));
   const last = plans.get(scene);
   const reuse = last && last.layers === role.decorations && last.local === local &&
-    last.localTransformIds === localTransformIds && !previousTransforms?.size &&
+    last.localTransformIds === localTransformIds &&
     previous?.size === last.size && last.peers.size === active.length &&
-    active.every(peer => !peer.dragPreview.transform && last.peers.get(peer.clientId)?.preview.items === peer.dragPreview.items);
+    active.every(({ clientId, dragPreview }) => {
+      const cached = last.peers.get(clientId)?.preview;
+      if (!cached || cached.items !== dragPreview.items) return false;
+      // A stationary absolute transform needs no work during an unrelated
+      // translation, but overlaps may change ownership of its dimensions.
+      if (dragPreview.transform) return motionOnly && !last.overlaps && cached === dragPreview;
+      return !cached.transform;
+    });
 
   if (!motionOnly || !reuse) releaseDragBatch(scene);
   if (!previous?.size && !active.length) {
@@ -92,7 +101,7 @@ export function syncRemoteDrags(
   }
   if (last && reuse) {
     if (!motionOnly) last.triedBatch = false;
-    if (motionOnly && !last.triedBatch && active.length === 1 && !local &&
+    if (motionOnly && !last.triedBatch && active.length === 1 && !active[0].dragPreview.transform && !local &&
         scene.displaySync?.decorations === role.decorations) {
       last.triedBatch = true;
       const preview = active[0].dragPreview;
@@ -102,11 +111,15 @@ export function syncRemoteDrags(
     const claimed = last.overlaps ? new Set<string>() : null;
     for (const { clientId, dragPreview, dragOrder } of claimed ? active.reverse() : active) {
       const cached = last.peers.get(clientId)!;
-      if (!claimed && motionOnly && dragOrder === cached.order && cached.preview === dragPreview) continue;
+      const stationary = motionOnly && cached.preview === dragPreview;
+      if (!claimed && stationary && dragOrder === cached.order) continue;
+      // Unchanged private points cannot have moved. Shared points still need
+      // to claim ownership, even when this preview's own offset is unchanged.
+      const points = claimed && stationary ? cached.sharedPoints ?? cached.points : cached.points;
       cached.preview = dragPreview;
       cached.order = dragOrder;
       scene.dragBatch?.move(dragPreview);
-      for (const { id, x, y, point } of cached.points) {
+      for (const { id, x, y, point } of points) {
         const nextX = x + dragPreview.dx;
         const nextY = y + dragPreview.dy;
         if (claimed) {
@@ -131,6 +144,7 @@ export function syncRemoteDrags(
   const layers = previewLayers(scene, role);
   const next = new Map<string, { x: number; y: number }>();
   const transforms = new Map<string, Dimensions>();
+  let sharedIds: Set<string> | undefined;
   const plan: MotionPlan = {
     layers: role.decorations, local, localTransformIds, size: 0, overlaps: false, triedBatch: false, peers: new Map()
   };
@@ -139,7 +153,7 @@ export function syncRemoteDrags(
     for (const { id, x, y, rotation, scaleX, scaleY } of preview.items) {
       if (own.has(id) || !layers.has(id)) continue;
       const existing = next.get(id);
-      if (existing) plan.overlaps = true;
+      if (existing) (sharedIds ??= new Set()).add(id);
       const point = existing ?? { x: 0, y: 0 };
       point.x = x + preview.dx;
       point.y = y + preview.dy;
@@ -150,6 +164,14 @@ export function syncRemoteDrags(
       points.push({ id, x, y, point });
     }
     plan.peers.set(clientId, { preview, order: dragOrder, points });
+  }
+  if (sharedIds) {
+    plan.overlaps = true;
+    if (sharedIds.size < next.size) {
+      for (const cached of plan.peers.values()) {
+        cached.sharedPoints = cached.points.filter(({ id }) => sharedIds.has(id));
+      }
+    }
   }
   for (const [id, previousValue] of previousTransforms ?? []) {
     const layer = layers.get(id);

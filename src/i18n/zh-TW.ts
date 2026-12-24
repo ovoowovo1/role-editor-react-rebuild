@@ -2,6 +2,7 @@
 export const zhTW: Record<string, string> = {
   // EditorShell status bar
   'status.ready': '就緒',
+  'status.fileScopeChanged': '已取消處理 {name}：協作房間已切換，請在目標房間重新選擇檔案。',
   'status.importing': '正在匯入 {name}...',
   'status.imported': '已匯入 {name}',
   'status.importFailed': '匯入失敗：{message}',
@@ -252,6 +253,7 @@ export const zhTW: Record<string, string> = {
   'extra.blackAreaFill.warning.partialCoverage': '目前覆蓋率 {coverage}%，尚未達到目標。',
   'status.blackAreaFillGenerated': '已生成並插入 {count} 張填黑圖層（覆蓋率 {coverage}%）。',
   'status.blackAreaFillCancelled': '已取消區域自動填黑計算。',
+  'status.blackAreaFillSourceChanged': '文件已變更，請重新產生區域自動填黑預覽。',
   'status.blackAreaFillEmpty': '未找到符合外框與藏色要求的結果，未套用圖層。',
   'status.blackAreaFillFailed': '區域自動填黑失敗：{message}',
   'extra.pinOutline.defaultGroupName': '圖釘描邊',

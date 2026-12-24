@@ -37,3 +37,112 @@ test('verified layouts update the center canvas before apply and clear on cancel
   await byId('cancel').click();
   await expect.poll(dark).toBeLessThan(base+300);
 });
+
+test('partial verified fill resumes its search after pause and mode changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    const counters = { started: 0, stopped: 0 };
+    let verifier: FakeFillWorker | undefined;
+    Object.assign(window, {
+      fillSearchCounters: counters,
+      sendStaleCompact: () => verifier?.sendStaleCompact()
+    });
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 2 });
+    class FakeFillWorker {
+      onmessage?: (event: { data: unknown }) => void;
+      private readonly precision: boolean;
+      private mode = 'coverage';
+      private paused = false;
+      private revision = 0;
+      constructor(url: string) {
+        this.precision = url.includes('precisionFill.worker');
+        if (this.precision) verifier = this;
+      }
+      sendStaleCompact() {
+        this.onmessage?.({ data: {
+          revision: this.revision - 1,
+          stats: { seed: 1, branch: 'verify', attempts: 2, mode: 'compact', paused: false }
+        } });
+      }
+      postMessage(message: {
+        request?: { parts: Array<{ code: string; assetId?: string; name?: string }> };
+        mode?: string;
+        control?: string;
+        revision?: number;
+      }) {
+        if (!this.precision) {
+          if (message.mode === 'search') counters.started++;
+          return;
+        }
+        const part = message.request?.parts[0];
+        if (message.control === 'setMode' && message.mode) {
+          this.mode = message.mode;
+          this.revision = message.revision ?? 0;
+        }
+        if (message.control === 'pause' || message.control === 'resume') this.paused = message.control === 'pause';
+        setTimeout(() => this.onmessage?.({ data: {
+          revision: this.revision,
+          stats: { seed: 1, branch: 'verify', attempts: 1, outside: 0, color: 0, noGain: 0,
+            limit: 0, empty: 0, mode: this.mode, paused: this.paused },
+          ...(part && { best: {
+            decorations: [{ ...part, id: 'verified-preview', assetId: part.assetId ?? part.code,
+              name: part.name ?? part.code, x: 0, y: 0, scaleX: 0.2, scaleY: 0.2,
+              rotation: 0, visible: true, opacity: 1 }],
+            verification: { scale: 8, covered: 91, total: 100 },
+            originalLayerCount: 1, coveredRatio: 0.91, leakRatio: 0, leakSamples: 0,
+            backgroundLoss: 0, exposedSamples: 0, spillSamples: 0, largestLeakArea: 0
+          } })
+        } }), 0);
+      }
+      terminate() { if (!this.precision) counters.stopped++; }
+    }
+    window.Worker = new Proxy(NativeWorker, {
+      construct(target, args) {
+        const url = String(args[0]);
+        if (/\/(?:precisionFill|blackAreaFill)\.worker\./.test(url)) return new FakeFillWorker(url);
+        return Reflect.construct(target, args);
+      }
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('陣營').selectOption('third');
+  await page.locator('[data-tab-mode="extra"]').click();
+  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  const canvas = page.locator('.pixi-host canvas');
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  for (const [x, y] of [[-65, -55], [65, -55], [65, 55], [-65, 55]]) {
+    await page.mouse.click(cx + x, cy + y);
+  }
+  await expect(page.getByTestId('black-fill-zone-target')).toContainText('(4)');
+  await page.getByTestId('black-fill-zone-dump').click();
+  for (const [x, y] of [[-24, -15], [12, -15], [12, 15], [-24, 15]]) {
+    await page.mouse.click(cx + x, cy + y);
+  }
+  await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
+  const generate = page.getByTestId('black-fill-generate-button');
+  await expect(generate).toBeEnabled({ timeout: 10_000 });
+  await generate.click();
+  const apply = page.getByTestId('black-fill-stop-apply');
+  await expect(apply).toBeEnabled();
+  const workerCounts = () => page.evaluate(() =>
+    (window as Window & { fillSearchCounters?: { started: number; stopped: number } }).fillSearchCounters);
+  await expect.poll(workerCounts).toEqual({ started: 1, stopped: 0 });
+  const pause = page.getByTestId('black-fill-toggle-pause');
+  await pause.click();
+  await expect.poll(workerCounts).toEqual({ started: 1, stopped: 1 });
+  await expect(apply).toBeEnabled();
+  await pause.click();
+  await expect.poll(workerCounts).toEqual({ started: 2, stopped: 1 });
+  const mode = page.getByTestId('black-fill-toggle-mode');
+  await mode.click();
+  await expect.poll(workerCounts).toEqual({ started: 2, stopped: 2 });
+  await mode.click();
+  await expect.poll(workerCounts).toEqual({ started: 3, stopped: 2 });
+  await page.evaluate(() => (window as Window & { sendStaleCompact: () => void }).sendStaleCompact());
+  await expect.poll(workerCounts).toEqual({ started: 3, stopped: 2 });
+  await expect(apply).toBeEnabled();
+  await page.getByTestId('black-fill-cancel').click();
+  await expect.poll(workerCounts).toEqual({ started: 3, stopped: 3 });
+});

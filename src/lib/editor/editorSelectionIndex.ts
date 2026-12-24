@@ -1,18 +1,40 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
+import { decorationTransformsBetween } from './decorationEdits';
+import { PERSISTENT_VECTOR_THRESHOLD, samePersistentDecorationArray } from './persistentDecorationArray';
 
 export interface DecorationSelectionIndex {
   ids: readonly string[];
   positions: ReadonlyMap<string, number>;
 }
 
+// An index describes IDs and positions, not transform values. Keep only the
+// latest matching immutable snapshot per live index so structural sharing can
+// skip unchanged vector branches, including across skipped render versions.
+const indexSnapshots = new WeakMap<DecorationSelectionIndex, readonly DecorationLayer[]>();
+const sameId = (left: DecorationLayer, right: DecorationLayer) => left.id === right.id;
+
 export function decorationSelectionIndex(
   decorations: readonly DecorationLayer[], previous?: DecorationSelectionIndex
 ): DecorationSelectionIndex {
-  if (previous && previous.ids.length === decorations.length &&
-    previous.ids.every((id, index) => id === decorations[index].id)) return previous;
+  if (previous && previous.ids.length === decorations.length) {
+    const snapshot = decorations.length > PERSISTENT_VECTOR_THRESHOLD ? indexSnapshots.get(previous) : undefined;
+    // Direct projection updates can use ordinary arrays. Their exact changed
+    // positions cover all edits; still check IDs in case a point edit replaces one.
+    const changes = snapshot && decorationTransformsBetween(snapshot, decorations);
+    const sameOrder = changes && changes.length < decorations.length / 4
+      ? changes.every(position => previous.ids[position] === decorations[position].id)
+      : (snapshot && samePersistentDecorationArray(snapshot, decorations, sameId)) ??
+        previous.ids.every((id, index) => id === decorations[index].id);
+    if (sameOrder) {
+      if (decorations.length > PERSISTENT_VECTOR_THRESHOLD) indexSnapshots.set(previous, decorations);
+      return previous;
+    }
+  }
   const ids = decorations.map(layer => layer.id);
-  return { ids, positions: new Map(ids.map((id, index) => [id, index])) };
+  const index = { ids, positions: new Map(ids.map((id, position) => [id, position])) };
+  if (decorations.length > PERSISTENT_VECTOR_THRESHOLD) indexSnapshots.set(index, decorations);
+  return index;
 }
 
 export function retainEqualArray<T>(previous: T[], next: T[]): T[] {

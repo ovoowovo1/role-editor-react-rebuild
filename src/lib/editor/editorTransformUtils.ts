@@ -122,27 +122,28 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
   );
 
   const previousGroups = role.groups ?? [];
-  const groups: DecorationGroup[] = [];
+  // Retain the empty group list so the CRDT writer can use its existing simple delete path.
+  const groups: DecorationGroup[] = previousGroups.length === 0 && Array.isArray(role.layerOrder) ? previousGroups : [];
   if (previousGroups.length) {
     const validIds = new Set(decorations.map((deco) => deco.id));
     validIds.add(HEAD_LAYER_ID);
     let tree: GroupTreeIndex | undefined;
     for (const group of previousGroups) {
       const members: NonNullable<DecorationGroup['members']> = [];
-      const itemIds: string[] = [];
+      let itemCount = 0;
       for (const member of membersForGroup(group)) {
         if (member.type === 'layer') {
           if (!validIds.has(member.id) || selected.has(member.id)) continue;
-          itemIds.push(member.id);
-        } else {
-          // The previous command expanded nested members from the original
-          // group graph. Share that graph's lookup across the whole edit.
-          tree ??= createGroupTreeIndex(previousGroups);
-          for (const id of tree.descendantLayerIds(member.id)) itemIds.push(id);
+          itemCount++;
+        } else if (itemCount < 2) {
+          // Only the minimum size matters. Reuse capped descendant results
+          // from the original graph, including the legacy cycle-safe walk.
+          tree ??= createGroupTreeIndex(previousGroups, 2);
+          itemCount += tree.descendantLayerIds(member.id).length;
         }
         members.push(member);
       }
-      if (itemIds.length >= 2) groups.push({ ...group, members });
+      if (itemCount >= 2) groups.push({ ...group, members });
     }
   }
 

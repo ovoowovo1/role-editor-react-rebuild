@@ -2,14 +2,8 @@ import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '.
 import type { DecorationGroup, DecorationLayer } from '../../types/role';
 import { referenceImageLayerToken, type ReferenceImageLayer } from '../../types/referenceImage';
 import { createGroupTreeIndex, directParentGroup } from '../../lib/editor/groupTree';
-import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
-
-interface VirtualLayerModel {
-  id: string;
-  rowId: string;
-  type: 'item' | 'head';
-  deco?: Pick<DecorationLayer, 'id' | 'assetId' | 'visible'>;
-}
+import { createAdaptiveGroupParentLookup } from './layerDragGroupQueries';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../../lib/editor/layerOrdering';
 
 export interface LayerRowModel {
   key: string;
@@ -41,38 +35,65 @@ function itemRowId(itemId: string): string {
 
 const EMPTY_COLLAPSED_GROUP_IDS: ReadonlySet<string> = new Set();
 
+function itemOrHeadRow(
+  deco: DecorationLayer | undefined,
+  index: number,
+  group?: DecorationGroup,
+  depth = 0
+): LayerRowModel {
+  const grouped = group !== undefined;
+  const suffix = grouped ? 'grouped' : 'free';
+  return deco ? {
+    key: `${deco.id}-${suffix}`,
+    rowId: itemRowId(deco.id),
+    type: 'item',
+    deco,
+    index,
+    grouped,
+    group,
+    depth,
+    selected: false
+  } : {
+    key: `${HEAD_ROW_ID}-${suffix}`,
+    rowId: HEAD_ROW_ID,
+    type: 'head',
+    index,
+    grouped,
+    group,
+    depth,
+    selected: false
+  };
+}
+
+export interface LayerRowInput {
+  decorations: readonly DecorationLayer[];
+  groups: DecorationGroup[];
+  roleLayerOrder?: readonly string[];
+  collapsedGroupIds?: ReadonlySet<string>;
+}
+
 export function buildLayerRowModels({
   decorations,
   groups,
   roleLayerOrder,
   collapsedGroupIds = EMPTY_COLLAPSED_GROUP_IDS
-}: {
-  decorations: readonly DecorationLayer[];
-  groups: DecorationGroup[];
-  roleLayerOrder?: readonly string[];
-  collapsedGroupIds?: ReadonlySet<string>;
-}): LayerRowModel[] {
+}: LayerRowInput): LayerRowModel[] {
   const normalizedOrder = normalizeLayerOrder(roleLayerOrder, decorations);
-  const decosById = new Map<string, DecorationLayer[]>();
-  for (let index = 0; index < decorations.length; index += 1) {
-    const deco = decorations[index];
-    const bucket = decosById.get(deco.id);
-    if (bucket) bucket.push(deco);
-    else decosById.set(deco.id, [deco]);
+  const ordered = syncDecorationsWithLayerOrder(decorations, normalizedOrder);
+  let cursor = 0;
+  if (groups.length === 0) {
+    return normalizedOrder.map((id, index) => itemOrHeadRow(
+      id === HEAD_LAYER_ID ? undefined : ordered[cursor++],
+      index
+    ));
   }
 
-  const virtualLayers: VirtualLayerModel[] = [];
-  for (let index = 0; index < normalizedOrder.length; index += 1) {
-    const id = normalizedOrder[index];
-    if (id === HEAD_LAYER_ID) {
-      virtualLayers.push({ id: HEAD_LAYER_ID, rowId: HEAD_ROW_ID, type: 'head' });
-      continue;
-    }
-    const deco = decosById.get(id)?.shift();
-    if (deco) {
-      virtualLayers.push({ id: deco.id, rowId: itemRowId(deco.id), type: 'item', deco });
-    }
-  }
+  const virtualLayerById = new Map<string, DecorationLayer | undefined>();
+  const virtualLayerIndexById = new Map<string, number>();
+  normalizedOrder.forEach((id, index) => {
+    virtualLayerById.set(id, id === HEAD_LAYER_ID ? undefined : ordered[cursor++]);
+    virtualLayerIndexById.set(id, index);
+  });
 
   const groupTree = createGroupTreeIndex(groups);
   const groupById = groupTree.byId;
@@ -82,13 +103,11 @@ export function buildLayerRowModels({
       if (member.type === 'layer') directGroupByLayerId.set(member.id, group);
     });
   });
-  const virtualLayerById = new Map(virtualLayers.map((layer) => [layer.id, layer]));
-  const virtualLayerIndexById = new Map(virtualLayers.map((layer, index) => [layer.id, index]));
   const topLevelGroups = groupTree.topLevelGroupIds;
   const rootGroupByLayerId = new Map<string, DecorationGroup>();
   groups.forEach((group) => {
     if (!topLevelGroups.has(group.id)) return;
-    groupTree.descendantLayerIds(group.id).forEach((id) => rootGroupByLayerId.set(id, group));
+    groupTree.descendantLayerIds(group.id).forEach((id) => { rootGroupByLayerId.set(id, group); });
   });
   const firstLayerIndexByGroupId = new Map<string, number>();
   const firstLayerIndexForGroup = (groupId: string): number => {
@@ -106,34 +125,18 @@ export function buildLayerRowModels({
   const renderedGroupIds = new Set<string>();
   let layerIndex = 0;
 
-  const pushLayer = (layer: VirtualLayerModel, grouped = false, group?: DecorationGroup, depth = 0) => {
-    if (layer.type === 'head') {
-      models.push({
-        key: `${HEAD_ROW_ID}-${grouped ? 'grouped' : 'free'}`,
-        rowId: HEAD_ROW_ID,
-        type: 'head',
-        index: layerIndex++,
-        grouped,
-        group,
-        depth,
-        selected: false
-      });
-    } else if (layer.deco) {
-      models.push({
-        key: `${layer.deco.id}-${grouped ? 'grouped' : 'free'}`,
-        rowId: itemRowId(layer.deco.id),
-        type: 'item',
-        deco: layer.deco,
-        index: layerIndex++,
-        grouped,
-        group,
-        depth,
-        selected: false
-      });
-    }
+  const pushLayer = (deco: DecorationLayer | undefined, group?: DecorationGroup, depth = 0) => {
+    models.push(itemOrHeadRow(deco, layerIndex++, group, depth));
   };
 
-  const pushGroup = (group: DecorationGroup, depth: number) => {
+  type GroupFrame = {
+    group: DecorationGroup;
+    depth: number;
+    members: Array<{ member: ReturnType<typeof groupTree.members>[number]; firstIndex: number }>;
+    next: number;
+  };
+  const groupStack: GroupFrame[] = [];
+  const enterGroup = (group: DecorationGroup, depth: number) => {
     if (renderedGroupIds.has(group.id)) return;
     renderedGroupIds.add(group.id);
     const descendants = groupTree.descendantLayerIds(group.id);
@@ -150,50 +153,104 @@ export function buildLayerRowModels({
       itemCount: descendants.length,
       descendantIds: descendants
     });
-
     if (isCollapsed) return;
-    const orderedMembers = groupTree.members(group)
-      .map((member, index) => ({ member, index }))
-      .sort((left, right) => {
-        const firstIndex = (entry: typeof left): number => {
-          if (entry.member.type === 'layer') return virtualLayerIndexById.get(entry.member.id) ?? Number.MAX_SAFE_INTEGER;
-          return firstLayerIndexForGroup(entry.member.id);
-        };
-        const diff = firstIndex(left) - firstIndex(right);
-        return diff || left.index - right.index;
-      })
-      .map((entry) => entry.member);
-
-    orderedMembers.forEach((member) => {
+    // Rank once per member, preserving the original stable member order.
+    const members = groupTree.members(group)
+      .map((member) => ({
+        member,
+        firstIndex: member.type === 'layer'
+          ? virtualLayerIndexById.get(member.id) ?? Number.MAX_SAFE_INTEGER
+          : firstLayerIndexForGroup(member.id)
+      }))
+      .sort((left, right) => left.firstIndex - right.firstIndex);
+    groupStack.push({ group, depth, members, next: 0 });
+  };
+  const pushGroup = (group: DecorationGroup, depth: number) => {
+    enterGroup(group, depth);
+    // One frame per expanded group, not per layer; keep the original DFS
+    // row order while avoiding recursive calls for arbitrary nesting.
+    while (groupStack.length) {
+      const frame = groupStack[groupStack.length - 1];
+      if (frame.next >= frame.members.length) {
+        groupStack.pop();
+        continue;
+      }
+      const { member } = frame.members[frame.next++];
       if (member.type === 'group') {
         const child = groupById.get(member.id);
-        if (child) pushGroup(child, depth + 1);
-        return;
+        if (child) enterGroup(child, frame.depth + 1);
+      } else if (virtualLayerById.has(member.id)) {
+        pushLayer(virtualLayerById.get(member.id), frame.group, frame.depth + 1);
       }
-      const layer = virtualLayerById.get(member.id);
-      if (layer) pushLayer(layer, true, group, depth + 1);
-    });
+    }
   };
 
-  virtualLayers.forEach((layer) => {
-    const group = directGroupByLayerId.get(layer.id);
+  cursor = 0;
+  normalizedOrder.forEach((id) => {
+    const deco = id === HEAD_LAYER_ID ? undefined : ordered[cursor++];
+    const group = directGroupByLayerId.get(id);
     if (!group) {
-      const topGroup = rootGroupByLayerId.get(layer.id);
+      const topGroup = rootGroupByLayerId.get(id);
       if (topGroup) {
         pushGroup(topGroup, 0);
       } else {
-        pushLayer(layer, false, undefined, 0);
+        pushLayer(deco);
       }
       return;
     }
 
     const rootGroup = topLevelGroups.has(group.id)
       ? group
-      : rootGroupByLayerId.get(layer.id);
+      : rootGroupByLayerId.get(id);
     if (rootGroup) pushGroup(rootGroup, 0);
   });
 
   return models;
+}
+
+const MIN_SPARSE_LAYER_COUNT = 256;
+const MAX_SPARSE_LAYER_CHANGES = 64;
+
+export interface LayerRowSnapshot {
+  input: LayerRowInput;
+  rows: LayerRowModel[];
+}
+
+/** Keep row structure when a bounded set of layer fields changes in place. */
+export function projectLayerRows(input: LayerRowInput, previous?: LayerRowSnapshot): LayerRowSnapshot {
+  const rebuild = () => ({ input, rows: buildLayerRowModels(input) });
+  if (!previous || input.decorations.length < MIN_SPARSE_LAYER_COUNT) return rebuild();
+  const old = previous.input;
+  if (input.groups !== old.groups || input.roleLayerOrder !== old.roleLayerOrder ||
+      input.collapsedGroupIds !== old.collapsedGroupIds ||
+      input.decorations.length !== old.decorations.length) return rebuild();
+
+  const changes = new Map<string, DecorationLayer>();
+  for (let i = 0; i < input.decorations.length; i++) {
+    const next = input.decorations[i];
+    if (next === old.decorations[i]) continue;
+    if (next.id !== old.decorations[i].id || changes.has(next.id) ||
+        changes.size === MAX_SPARSE_LAYER_CHANGES) return rebuild();
+    changes.set(next.id, next);
+  }
+  if (!changes.size) return { input, rows: previous.rows };
+
+  // A changed ID could also exist at an unchanged index in an imported list.
+  // The full builder handles duplicate IDs; don't change its resolution rules.
+  for (let i = 0; i < input.decorations.length; i++) {
+    const next = input.decorations[i];
+    if (next === old.decorations[i] && changes.has(next.id)) return rebuild();
+  }
+
+  let rows = previous.rows;
+  for (let i = 0; i < rows.length; i++) {
+    const id = rows[i].deco?.id;
+    const next = id === undefined ? undefined : changes.get(id);
+    if (next === undefined) continue;
+    if (rows === previous.rows) rows = rows.slice();
+    rows[i] = { ...rows[i], deco: next };
+  }
+  return { input, rows };
 }
 
 export function createLayerSelectionState(selectedIds: readonly string[]): LayerSelectionState {
@@ -264,6 +321,10 @@ export function mergeReferenceImageRows(
 
   // Traverse in both directions once instead of scanning left and right for
   // every image (quadratic for long runs of adjacent reference images).
+  // Collapsed descendants have no visible item row, but still anchor images
+  // to their root group boundary. Expanding a group must not move an image
+  // across that boundary.
+  const hasRoleAnchor = (token: string) => roleRowsByToken.has(token) || rootRangeByToken.has(token);
   const nextRoleTokenByImageIndex = new Map<number, string>();
   let nextToken: string | undefined;
   for (let index = 0; index < canonicalOrder.length; index += 1) {
@@ -271,7 +332,7 @@ export function mergeReferenceImageRows(
     if (imageByToken.has(token) && nextToken !== undefined) {
       nextRoleTokenByImageIndex.set(index, nextToken);
     }
-    if (roleRowsByToken.has(token)) nextToken = token;
+    if (hasRoleAnchor(token)) nextToken = token;
   }
 
   const insertionBuckets = new Map<number, LayerRowModel[]>();
@@ -279,13 +340,13 @@ export function mergeReferenceImageRows(
   for (let index = canonicalOrder.length - 1; index >= 0; index -= 1) {
     const token = canonicalOrder[index];
     const previousToken = lastRoleToken;
-    if (roleRowsByToken.has(token)) lastRoleToken = token;
+    if (hasRoleAnchor(token)) lastRoleToken = token;
     const image = imageByToken.get(token);
     if (!image) continue;
     let insertionIndex = roleRows.length;
     const nextToken = nextRoleTokenByImageIndex.get(index);
-    const previousRoleIndex = previousToken === undefined ? -1 : roleRowsByToken.get(previousToken)!;
-    const nextRoleIndex = nextToken === undefined ? -1 : roleRowsByToken.get(nextToken)!;
+    const previousRoleIndex = previousToken === undefined ? -1 : (roleRowsByToken.get(previousToken) ?? -1);
+    const nextRoleIndex = nextToken === undefined ? -1 : (roleRowsByToken.get(nextToken) ?? -1);
     const previousRange = previousToken ? rootRangeByToken.get(previousToken) : undefined;
     const nextRange = nextToken ? rootRangeByToken.get(nextToken) : undefined;
     if (previousRange && (!nextRange || nextRange !== previousRange)) {
@@ -371,13 +432,15 @@ export function collapsedAncestorGroupIdsForLayer(
   layerId: string,
   collapsedGroupIds: ReadonlySet<string> = EMPTY_COLLAPSED_GROUP_IDS
 ): string[] {
+  if (!collapsedGroupIds.size) return [];
   const collapsedIds: string[] = [];
   const seen = new Set<string>();
+  const parentOfGroup = createAdaptiveGroupParentLookup(groups);
   let parent = directParentGroup(groups, { type: 'layer', id: layerId });
   while (parent && !seen.has(parent.id)) {
     seen.add(parent.id);
     if (collapsedGroupIds.has(parent.id)) collapsedIds.push(parent.id);
-    parent = directParentGroup(groups, { type: 'group', id: parent.id });
+    parent = parentOfGroup(parent.id);
   }
   return collapsedIds;
 }

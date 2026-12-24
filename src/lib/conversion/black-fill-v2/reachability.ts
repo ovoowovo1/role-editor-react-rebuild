@@ -164,21 +164,91 @@ function mergeCollinearSides(polygon: readonly Vec2[]): MergedSide[] {
   return raw;
 }
 
-export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: BoundarySpec): number {
-  const { width, height, zone, step, x: gx0, y: gy0 } = grid;
-  const edgeDeadZone = spec.edgeDeadZone;
-  if (!(edgeDeadZone > 0) || width === 0 || height === 0) return 0;
+/** In a narrow dead-zone, only cells near sampled edge boxes can qualify.
+ * A bounded L1 diamond checks exactly the original Manhattan predicate,
+ * including the virtual zero cells immediately outside the grid. */
+function hasOutsideWithin(grid: Grid, x: number, y: number, radius: number): boolean {
+  const { width, height, zone } = grid;
+  if (x + 1 <= radius || width - x <= radius || y + 1 <= radius || height - y <= radius) return true;
+  const row = y * width;
+  // Most boundary cells see the outside along an axis, avoiding the full diamond.
+  if (zone[row + x - radius] === 0 || zone[row + x + radius] === 0 ||
+      zone[(y - radius) * width + x] === 0 || zone[(y + radius) * width + x] === 0) return true;
+  for (let dy = -radius; dy <= radius; dy++) {
+    const half = radius - Math.abs(dy);
+    const base = (y + dy) * width + x;
+    for (let dx = -half; dx <= half; dx++) if (zone[base + dx] === 0) return true;
+  }
+  return false;
+}
 
+function sparseEdgeMargin(grid: Grid, shape: Shape, margin: number, radius: number): number | null {
+  const { width, height, zone, step, x: gx, y: gy } = grid;
+  if (!Number.isInteger(radius) || radius < 1 || radius > 16 || !(step > 0 && Number.isFinite(step)) ||
+      !Number.isFinite(margin) || !Number.isFinite(gx) || !Number.isFinite(gy) ||
+      !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || zone.length !== width * height) return null;
+  // Keep index conversion well within exact integer precision even for an
+  // unusually translated or tiny-scale grid; otherwise use the prior path.
+  const indexLimit = 2 ** 40;
+  if (Math.max(Math.abs(gx / step), Math.abs(gy / step), width, height) > indexLimit) return null;
+  // Conservative bounding ranges: the exact center-coordinate comparisons
+  // below are authoritative, including cells on fractional boundaries.
+  const boxes: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  let work = 0;
+  const diamond = 1 + 2 * radius * (radius + 1);
+  for (const edge of shape.edges) {
+    if (![edge.minX, edge.minY, edge.maxX, edge.maxY].every(value =>
+      Number.isFinite(value) && Math.abs(value / step) <= indexLimit)) return null;
+    const x0 = Math.max(0, Math.floor((edge.minX - margin - gx) / step - 0.5) - 2);
+    const x1 = Math.min(width - 1, Math.ceil((edge.maxX + margin - gx) / step - 0.5) + 2);
+    const y0 = Math.max(0, Math.floor((edge.minY - margin - gy) / step - 0.5) - 2);
+    const y1 = Math.min(height - 1, Math.ceil((edge.maxY + margin - gy) / step - 0.5) + 2);
+    if (![x0,x1,y0,y1].every(Number.isSafeInteger)) return null;
+    work += Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1);
+    // Dense polygons and wider searches retain the linear-time transform.
+    if (work * diamond > zone.length * 1.5) return null;
+    boxes.push({ x0, x1, y0, y1 });
+  }
+  if (boxes.length !== shape.polygon.length) return null;
+  const marginSq = margin * margin;
+  let excluded = 0;
+  for (let e = 0; e < boxes.length; e++) {
+    const { x0, x1, y0, y1 } = boxes[e];
+    const eb = shape.edges[e], p0 = shape.polygon[e], p1 = shape.polygon[(e + 1) % boxes.length];
+    for (let y = y0; y <= y1; y++) {
+      const wy = gy + (y + 0.5) * step;
+      if (wy + margin < eb.minY || wy - margin > eb.maxY) continue;
+      const row = y * width;
+      for (let x = x0; x <= x1; x++) {
+        const i = row + x;
+        if (zone[i] !== 1) continue;
+        const wx = gx + (x + 0.5) * step;
+        if (wx + margin < eb.minX || wx - margin > eb.maxX) continue;
+        if (distancePointToSegmentSquared(wx, wy, p0.x, p0.y, p1.x, p1.y).distSq < marginSq &&
+            hasOutsideWithin(grid, x, y, radius)) {
+          zone[i] = 3;
+          excluded++;
+        }
+      }
+    }
+  }
+  return excluded;
+}
+
+function denseEdgeMargin(grid: Grid, shape: Shape, edgeDeadZone: number, maxDist: number): number {
+  const { width, height, zone, step, x: gx0, y: gy0 } = grid;
   const edgeMarginSq = edgeDeadZone * edgeDeadZone;
-  const maxDist = Math.ceil((edgeDeadZone / step) * Math.SQRT2) + 1;
   const polygon = shape.polygon;
   const edges = shape.edges;
   const edgeCount = polygon.length;
   let excluded = 0;
-
   // Fast 2-pass Manhattan distance transform to outside (zone === 0) cells.
-  const dist = new Uint16Array(width * height);
-  const INF = 65535;
+  // Only the predicate dist <= maxDist is used. Saturating the transform
+  // above this cutoff retains the same near-edge mask and halves scratch
+  // memory for the usual small dead-zone; retain the old range otherwise.
+  const compactDistance = maxDist < 255;
+  const dist = compactDistance ? new Uint8Array(width * height) : new Uint16Array(width * height);
+  const INF = compactDistance ? 255 : 65535;
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {
@@ -206,24 +276,32 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
     }
   }
 
+  // A row only needs edges whose expanded vertical bounds intersect it.
+  // Reuse the list for its near-edge samples; the exact x/segment predicates
+  // below still determine which cells are excluded.
+  const rowEdges: number[] = [];
   for (let y = 0; y < height; y++) {
     const row = y * width;
     const wy = gy0 + (y + 0.5) * step;
+    rowEdges.length = 0;
+    let rowEdgesReady = false;
     for (let x = 0; x < width; x++) {
       const i = row + x;
       if (zone[i] !== 1 || dist[i] > maxDist) continue;
+      if (!rowEdgesReady) {
+        for (let e = 0; e < edgeCount; e++) {
+          const eb = edges[e];
+          if (wy + edgeDeadZone < eb.minY || wy - edgeDeadZone > eb.maxY) continue;
+          rowEdges.push(e);
+        }
+        rowEdgesReady = true;
+      }
       const wx = gx0 + (x + 0.5) * step;
       let hit = false;
-      for (let e = 0; e < edgeCount; e++) {
+      for (let j = 0; j < rowEdges.length; j++) {
+        const e = rowEdges[j];
         const eb = edges[e];
-        if (
-          wx + edgeDeadZone < eb.minX ||
-          wx - edgeDeadZone > eb.maxX ||
-          wy + edgeDeadZone < eb.minY ||
-          wy - edgeDeadZone > eb.maxY
-        ) {
-          continue;
-        }
+        if (wx + edgeDeadZone < eb.minX || wx - edgeDeadZone > eb.maxX) continue;
         const p0 = polygon[e];
         const p1 = polygon[(e + 1) % edgeCount];
         if (distancePointToSegmentSquared(wx, wy, p0.x, p0.y, p1.x, p1.y).distSq < edgeMarginSq) {
@@ -237,6 +315,18 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
       }
     }
   }
+  return excluded;
+}
+
+export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: BoundarySpec): number {
+  const { width, height, zone, step, x: gx0, y: gy0 } = grid;
+  const edgeDeadZone = spec.edgeDeadZone;
+  if (!(edgeDeadZone > 0) || width === 0 || height === 0) return 0;
+
+  const maxDist = Math.ceil((edgeDeadZone / step) * Math.SQRT2) + 1;
+  const polygon = shape.polygon;
+  let excluded = sparseEdgeMargin(grid, shape, edgeDeadZone, maxDist) ??
+    denseEdgeMargin(grid, shape, edgeDeadZone, maxDist);
 
   // Acute convex corner dead-zones: a hull of minimum thickness tMin cannot squeeze all the way into a sharp wedge.
   const sides = mergeCollinearSides(polygon);

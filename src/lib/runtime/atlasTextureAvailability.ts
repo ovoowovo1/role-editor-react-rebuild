@@ -3,7 +3,8 @@ import { getBodyPartOption, optionById } from '../../mock/options';
 
 /**
  * Probes whether an atlas PNG URL can be loaded (same-origin / public asset).
- * Cached per URL to avoid repeated network work when rebuilding PIXI stage.
+ * Share in-flight probes and cache successes. A later scene may retry a
+ * failed download after connectivity returns.
  */
 const probeCache = new Map<string, Promise<boolean>>();
 const probeStatusCache = new Map<string, boolean>();
@@ -24,6 +25,7 @@ export function probeAtlasTextureUrl(url: string): Promise<boolean> {
       resolve(true);
     };
     img.onerror = () => {
+      probeCache.delete(url);
       probeStatusCache.set(url, false);
       resolve(false);
     };

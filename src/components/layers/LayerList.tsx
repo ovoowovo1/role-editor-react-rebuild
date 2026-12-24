@@ -20,7 +20,8 @@ import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
 import {
   applyLayerSelection,
-  buildLayerRowModels,
+  projectLayerRows,
+  type LayerRowSnapshot,
   collapsedAncestorGroupIdsForLayer,
   createLayerSelectionState,
   mergeReferenceImageRows,
@@ -28,7 +29,7 @@ import {
 } from './layerListModels';
 import { SelectLayerDialog } from './SelectLayerDialog';
 import { useLayerListDrag } from './useLayerListDrag';
-import { sameDecorationRow, sameReferenceImageRow, useStableLayerListInput } from './useStableLayerListInput';
+import { sameDecorationListInput, sameDecorationRow, sameReferenceImageRow, useStableLayerListInput } from './useStableLayerListInput';
 import {
   VIRTUAL_DRAG_OVERSCAN_ROWS,
   buildVirtualGeometry,
@@ -118,12 +119,17 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   }));
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const decorationRows = useStableLayerListInput(decorations, sameDecorationRow);
+  const decorationRows = useStableLayerListInput(decorations, sameDecorationRow, sameDecorationListInput);
   const imageRows = useStableLayerListInput(referenceImages, sameReferenceImageRow);
-  const rowModels = useMemo(
-    () => buildLayerRowModels({ decorations: decorationRows, groups, roleLayerOrder, collapsedGroupIds }),
+  const committedRows = useRef<LayerRowSnapshot | undefined>(undefined);
+  const rowSnapshot = useMemo(
+    () => projectLayerRows({ decorations: decorationRows, groups, roleLayerOrder, collapsedGroupIds }, committedRows.current),
     [collapsedGroupIds, decorationRows, groups, roleLayerOrder]
   );
+  useLayoutEffect(() => {
+    committedRows.current = rowSnapshot;
+  }, [rowSnapshot]);
+  const rowModels = rowSnapshot.rows;
 
   const selectableLayerNumbers = useMemo(
     () => selectItemsOpen
@@ -140,7 +146,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
       onSelectMany(ids);
     } else {
       onClearSelection();
-      ids.forEach((id, index) => onSelect(id, index > 0));
+      ids.forEach((id, index) => { onSelect(id, index > 0); });
     }
   }, [onClearSelection, onSelect, onSelectMany]);
 
@@ -321,6 +327,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
         <small>{groups.length ? t('layers.hintGroups', { count: groups.length, plural: groups.length === 1 ? '' : 's' }) : t('layers.hintNoGroups')}</small>
       </div>
 
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Blank-space deselection on the scroll surface; child controls remain interactive. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: The global Escape shortcut already provides keyboard deselection. */}
       <div
         ref={scrollRef}
         className="layer-list-scroll"

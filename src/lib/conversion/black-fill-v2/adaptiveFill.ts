@@ -7,32 +7,75 @@ import type { Grid, Material, Pose, Shape } from './types';
 export function gapMap(grid:Grid, cells:Uint8Array, stride:2|4) {
   const w=Math.ceil(grid.width/stride), h=Math.ceil(grid.height/stride);
   const samples=new Int32Array(w*h).fill(-1);
-  for(let i=0;i<cells.length;i++) if(cells[i]===1||cells[i]===4){
-    samples[Math.floor(i/grid.width/stride)*w+Math.floor((i%grid.width)/stride)]=i;
+  let occupied=0;
+  // Estimate which exact traversal is cheaper. Sparse masks retain the
+  // existing linear scan; dense masks can stop after the first hit in each
+  // reverse-scanned bin. The sample only chooses the traversal, never output.
+  let sampledGaps=0;
+  const probes=Math.min(128,cells.length);
+  for(let p=0;p<probes;p++){
+    const v=cells[Math.floor((p+0.5)*cells.length/probes)];
+    if(v===1||v===4)sampledGaps++;
   }
-  const dist=new Uint16Array(samples.length);
-  for(let i=0;i<samples.length;i++) if(samples[i]>=0)
-    dist[i]=1+Math.min(i%w?dist[i-1]:0,dist[i-w]??0);
-  for(let i=samples.length-1;i>=0;i--) if(dist[i])
-    dist[i]=Math.min(dist[i],1+Math.min((i+1)%w?dist[i+1]:0,dist[i+w]??0));
-  const seen=new Uint8Array(samples.length);
-  const regions:number[][]=[];
-  for(let i=0;i<samples.length;i++) if(dist[i]&&!seen[i]){
-    const region=[i]; seen[i]=1;
-    for(let k=0;k<region.length;k++){
-      const j=region[k];
-      for(const n of [j-w,j+w,j%w?j-1:-1,(j+1)%w?j+1:-1]) if(dist[n]&&!seen[n]){
-        region.push(n);seen[n]=1;
+  // Preserve the last row-major matching sample in every bin, but start
+  // with that last position so dense uncovered regions need just one read.
+  if (cells.length===grid.width*grid.height && sampledGaps*4>=probes) {
+    for(let by=0;by<h;by++) {
+      const y0=by*stride,y1=Math.min(grid.height,y0+stride);
+      for(let bx=0;bx<w;bx++){
+        const x0=bx*stride,x1=Math.min(grid.width,x0+stride);
+        let sample=-1;
+        search: for(let y=y1-1;y>=y0;y--){
+          for(let x=x1-1;x>=x0;x--){
+            const i=y*grid.width+x;
+            if(cells[i]===1||cells[i]===4){sample=i;break search;}
+          }
+        }
+        if(sample>=0){samples[by*w+bx]=sample;occupied++;}
       }
     }
-    regions.push(region);
+  } else {
+    for(let i=0;i<cells.length;i++) if(cells[i]===1||cells[i]===4){
+      const bin=Math.floor(i/grid.width/stride)*w+Math.floor((i%grid.width)/stride);
+      if(samples[bin]===-1)occupied++;
+      samples[bin]=i;
+    }
+  }
+  const dist=new Uint16Array(samples.length);
+  for(let y=0;y<h;y++)for(let x=0,i=y*w;x<w;x++,i++)if(samples[i]>=0)
+    dist[i]=1+Math.min(x?dist[i-1]:0,dist[i-w]??0);
+  for(let y=h-1;y>=0;y--)for(let x=w-1,i=y*w+x;x>=0;x--,i--)if(dist[i])
+    dist[i]=Math.min(dist[i],1+Math.min(x+1<w?dist[i+1]:0,dist[i+w]??0));
+  const seen=new Uint8Array(samples.length);
+  // All regions share one typed BFS queue. Keep the original neighbor order
+  // and stable size sort because the seed indexes directly into this order.
+  const order=new Int32Array(occupied);
+  const regions:{start:number;length:number;maxDist:number;firstMax:number}[]=[];
+  let tail=0;
+  for(let i=0;i<samples.length;i++) if(dist[i]&&!seen[i]){
+    const start=tail;
+    order[tail++]=i;seen[i]=1;
+    let maxDist=dist[i],firstMax=i;
+    for(let head=start;head<tail;head++){
+      const j=order[head],x=j%w;
+      if(dist[j]>maxDist){maxDist=dist[j];firstMax=j;}
+      let n=j-w;
+      if(dist[n]&&!seen[n]){order[tail++]=n;seen[n]=1;}
+      n=j+w;
+      if(dist[n]&&!seen[n]){order[tail++]=n;seen[n]=1;}
+      if(x){n=j-1;if(dist[n]&&!seen[n]){order[tail++]=n;seen[n]=1;}}
+      if(x+1<w){n=j+1;if(dist[n]&&!seen[n]){order[tail++]=n;seen[n]=1;}}
+    }
+    regions.push({start,length:tail-start,maxDist,firstMax});
   }
   regions.sort((a,b)=>b.length-a.length);
   return (seed:number)=>{
     if(!regions.length)return null;
     const region=regions[seed%2?Math.floor(seed/2)%regions.length:0];
-    let index=region[Math.floor((seed*0.61803398875%1)*region.length)];
-    if(seed%5===0)for(const i of region)if(dist[i]>dist[index])index=i;
+    let index=order[region.start+Math.floor((seed*0.61803398875%1)*region.length)];
+    // Original loop kept the selected index when already at the maximum,
+    // otherwise chose the first maximum in BFS order.
+    if(seed%5===0&&dist[index]<region.maxDist)index=region.firstMax;
     let xx=0,xy=0,yy=0;
     for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++){
       if(index%w+x<0||index%w+x>=w||!dist[index+y*w+x])continue;

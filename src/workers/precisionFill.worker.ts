@@ -5,28 +5,34 @@ import { bandSearch, rimFinisher } from '../lib/conversion/black-fill-v2/edgeBan
 import { gapMap, propose } from '../lib/conversion/black-fill-v2/adaptiveFill';
 import { buildFineOptShape, runCleanResynthesis, runShrinkOptimizeHeal } from '../lib/conversion/black-fill-v2/cleanRebuild';
 import { createCompactor } from '../lib/conversion/black-fill-v2/compaction';
-import { createVerifier, improves, precisionGrid, type Checked } from '../lib/conversion/black-fill-v2/precision';
+import { createVerifier, improves, precisionGrid, shouldPreferCoarseSeed, type Checked } from '../lib/conversion/black-fill-v2/precision';
 import { MAX_LEAK } from '../lib/conversion/black-fill-v2/qualityValidator';
 import { resolveEffectiveMinScale } from '../lib/conversion/black-fill-v2/reachability';
 import { analyzeShape } from '../lib/conversion/black-fill-v2/shapeAnalysis';
-import { materials, describe } from '../lib/conversion/black-fill-v2/materialGeometry';
+import { materials, describe as describeMaterial } from '../lib/conversion/black-fill-v2/materialGeometry';
 import { restoreSeedStack } from '../lib/conversion/black-fill-v2/solver';
 import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
 import { resolveMaxOutsideCyan } from '../lib/conversion/black-fill-v2/whiteFillGeometry';
 import type { DecorationLayer } from '../types/role';
-import type { BlackFillV2Result, FillRequest, Material, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
+import type { BlackFillV2Result, FillRequest, Material, Pose, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
 
 export type PrecisionControlMode = 'coverage' | 'compact';
 export type PrecisionInput =
   | { request: FillRequest; initialMode?: PrecisionControlMode; resumeDecorations?: readonly DecorationLayer[] }
   | { candidate: BlackFillV2Result }
-  | { control: 'setMode'; mode: PrecisionControlMode }
+  | { control: 'setMode'; mode: PrecisionControlMode; revision: number }
   | { control: 'setCompactDropBudget'; maxDropRatio: number }
   | { control: 'pause' }
   | { control: 'resume' };
+type PrecisionProgress = {
+  stats: PrecisionStats;
+  best?: BlackFillV2Result;
+  diagnostic?: { width: number; height: number; cells: Uint8Array };
+};
+
 export type PrecisionOutput =
   | { error: string }
-  | { stats: PrecisionStats; best?: BlackFillV2Result; diagnostic?: { width: number; height: number; cells: Uint8Array } };
+  | (PrecisionProgress & { revision: number });
 
 const scope = globalThis as unknown as {
   postMessage: (output: PrecisionOutput, transfer?: Transferable[]) => void;
@@ -36,17 +42,24 @@ const scope = globalThis as unknown as {
 let pending: BlackFillV2Result | undefined;
 let userMode: PrecisionControlMode = 'coverage';
 let modeChanged = false;
+let requestedModeRevision = 0;
+let appliedModeRevision = 0;
 let paused = false;
 let pauseWake: (() => void) | null = null;
 let autoCompacted = false;
 let liveCompactDropRatio: number | null = null;
 let compactBudgetChanged = false;
 
+function report(progress: PrecisionProgress) {
+  scope.postMessage({ ...progress, revision: appliedModeRevision });
+}
+
 scope.onmessage = ({ data }) => {
   if ('request' in data) {
     pending = undefined;
     userMode = data.initialMode ?? 'coverage';
     modeChanged = false;
+    requestedModeRevision = appliedModeRevision = 0;
     paused = false;
     pauseWake = null;
     autoCompacted = false;
@@ -56,10 +69,9 @@ scope.onmessage = ({ data }) => {
   } else if ('candidate' in data) {
     pending = data.candidate;
   } else if (data.control === 'setMode') {
-    if (userMode !== data.mode) {
-      userMode = data.mode;
-      modeChanged = true;
-    }
+    userMode = data.mode;
+    requestedModeRevision = data.revision;
+    modeChanged = true;
     if (data.mode === 'coverage') {
       autoCompacted = false;
     }
@@ -95,10 +107,10 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   const pool: Material[] = [];
   if (request.whiteCamp) {
     const part = request.parts.find(p => p.code === (request.whiteCamp === 'third' ? 'third_deco_45' : 'royal_deco_47'));
-    const m = part && describe(part, request, 0);
+    const m = part && describeMaterial(part, request, 0);
     if (m) pool.push(m);
   } else pool.push(...await materials(request, () => undefined));
-  const verifier = createVerifier(request, shape, 128, pool);
+  const verifier = createVerifier(request, shape, 128, pool, yieldAndCheckPause);
   const { width, height } = verifier.grid;
   const cyanLimit = resolveMaxOutsideCyan(blackThreshold, request.whiteCamp === 'third' && request.options.concentrateCyan !== false);
   const fanCyanLimit = cyanLimit ? Math.max(9, Math.min(cyanLimit, Math.round(cyanLimit * 0.55))) : 24;
@@ -146,6 +158,16 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     }
   );
   let gaps: ReturnType<typeof gapMap>[] = [];
+  // The mask snapshot is immutable. Only build the stride actually queried
+  // by a fallback proposal; a stronger incoming seed may supersede it first.
+  const gapLookups = (snapshot: Uint8Array) => ([4, 2] as const).map(stride => {
+    let lookup: ReturnType<typeof gapMap> | undefined;
+    return (seed: number) => {
+      lookup ??= gapMap(verifier.grid, snapshot, stride);
+      return lookup(seed);
+    };
+  });
+  let previousIncomingImproved = false;
   let last = 0;
   let lastYield = performance.now();
   let lastTickAt = performance.now();
@@ -173,8 +195,8 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         if (best.result.coveredRatio >= targetCoverage) userMode = 'compact';
         stats.mode = userMode;
         stats.branch = userMode === 'compact' ? 'compact' : 'patch';
-        gaps = userMode === 'compact' ? [] : [gapMap(verifier.grid, cells, 4), gapMap(verifier.grid, cells, 2)];
-        scope.postMessage({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
+        gaps = userMode === 'compact' ? [] : gapLookups(cells);
+        report({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
         last = performance.now();
       }
     }
@@ -227,22 +249,26 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     return { stack: propose(stack, shape, pool, gap, seed, maxLayerCount, false, blackThreshold, effectiveMinScale), viaPropose: true };
   };
 
-  for (;;) {
-    if (paused) {
-      stats.paused = true;
-      scope.postMessage({ stats: { ...stats } });
-      await new Promise<void>(resolve => {
-        if (!paused) {
-          resolve();
-          return;
-        }
-        pauseWake = resolve;
-      });
-      stats.paused = false;
-      lastTickAt = performance.now();
-      lastYield = lastTickAt;
-      scope.postMessage({ stats: { ...stats } });
+  async function pauseAtCheckpoint() {
+    if (!paused) return;
+    stats.paused = true;
+    report({ stats: { ...stats } });
+    while (paused) {
+      await new Promise<void>(resolve => { pauseWake = resolve; });
     }
+    stats.paused = false;
+    lastTickAt = performance.now();
+    lastYield = lastTickAt;
+    report({ stats: { ...stats } });
+  }
+
+  async function yieldAndCheckPause() {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (paused) await pauseAtCheckpoint();
+  }
+
+  for (;;) {
+    if (paused) await pauseAtCheckpoint();
 
     const now = performance.now();
     const dt = Math.max(0, now - lastTickAt);
@@ -254,11 +280,13 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       if (best) compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
       compactor.reset();
       lnsConsecutiveFails = 0;
-      scope.postMessage({ stats: { ...stats } });
+      report({ stats: { ...stats } });
     }
 
     if (modeChanged) {
       modeChanged = false;
+      previousIncomingImproved = false;
+      appliedModeRevision = requestedModeRevision;
       stats.mode = userMode;
       stats.autoCompacted = autoCompacted;
       if (userMode === 'compact') {
@@ -269,9 +297,9 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         gaps = [];
       } else if (best) {
         activeCoverageMs = 0;
-        gaps = [gapMap(verifier.grid, cells, 4), gapMap(verifier.grid, cells, 2)];
+        gaps = gapLookups(cells);
       }
-      scope.postMessage({ stats: { ...stats } });
+      report({ stats: { ...stats } });
     }
 
     const reachedTarget = !!(best && best.result.coveredRatio >= targetCoverage);
@@ -286,14 +314,19 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
         compactor.reset();
         gaps = [];
-        scope.postMessage({ stats: { ...stats } });
+        report({ stats: { ...stats } });
       }
     }
 
     const compact = !!(best && (reachedTarget || userMode === 'compact'));
     if (compact) userMode = 'compact';
     stats.mode = compact ? 'compact' : 'coverage';
-    const rawIncoming = compact || (best && stats.branch === 'verify') ? undefined : pending;
+    // After an accepted black seed, don't spend an expensive local raster
+    // trial on a still-partial preview if a materially stronger coarse seed
+    // already arrived. Once it fails or the gap is small, alternate as before.
+    const preferIncoming = shouldPreferCoarseSeed(isWhite, previousIncomingImproved, best?.result.coveredRatio, pending?.coveredRatio);
+    const rawIncoming = compact || (best && stats.branch === 'verify' && !preferIncoming) ? undefined : pending;
+    previousIncomingImproved = false;
     if (rawIncoming || compact) pending = undefined;
     const incoming = (!isWhite && best && rawIncoming && rawIncoming.coveredRatio <= best.result.coveredRatio)
       ? undefined
@@ -307,7 +340,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       continue;
     }
     if (performance.now() - lastYield >= 16) {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await yieldAndCheckPause();
       lastYield = performance.now();
     }
     if (compact && !isWhite && best && best.stack.length > 8 && compactor.isIdle()) {
@@ -355,13 +388,13 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         cells = verifier.mask(best);
         lnsConsecutiveFails = 0;
         compactor.reset();
-        scope.postMessage({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
+        report({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
         last = performance.now();
       } else {
         if (!useClean) lnsConsecutiveFails++;
         stats.noGain++;
         if (performance.now() - last > 600) {
-          scope.postMessage({ stats: { ...stats } });
+          report({ stats: { ...stats } });
           last = performance.now();
         }
       }
@@ -369,18 +402,18 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     }
 
     stats.branch = incoming ? 'verify' : compact ? 'compact' : 'patch';
-    let stack;
+    let stack: Pose[] | null;
     let viaPropose = false;
     if (incoming) stack = restoreSeedStack(incoming.decorations, pool, request);
     else if (useFan) {
       const turn = 16 + 12 * fanRound++;
       stats.seed++;
       stack = screenFan(whiteFan(shape, pool[0], maxLayerCount, turn, effectiveMinScale), fanGrid, fanCyanLimit);
-    } else {
-      const trial = localTrial(best!, stats.seed++, compact);
+    } else if (best) {
+      const trial = localTrial(best, stats.seed++, compact);
       stack = trial.stack;
       viaPropose = trial.viaPropose;
-    }
+    } else continue;
     stats.attempts++;
     const compactFloor = compact ? getCompactFloor() : { cells: undefined, ratio: undefined };
     let checked: Checked | 'limit' | 'outside' | 'color' | 'noGain' | 'empty';
@@ -416,13 +449,14 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
             if (s === 0) dropZero.add(i);
             if (s < minSolid2x) dropLow.add(i);
           }
+          const prior = best;
           const tryStrip = async (dropSet: Set<number>) => {
             if (!dropSet.size || dropSet.size >= added) return null;
             const trimmed = accepted.stack.filter((_, idx) => !dropSet.has(idx));
-            const recheck = await verifier.check(trimmed, best, false);
+            const recheck = await verifier.check(trimmed, prior, false);
             if (
               typeof recheck !== 'string' &&
-              improves(recheck.result, best!.result, targetCoverage, false, maxLeakRatio, minLayerGainCells)
+              improves(recheck.result, prior.result, targetCoverage, false, maxLeakRatio, minLayerGainCells)
             ) {
               return recheck;
             }
@@ -435,6 +469,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       const prevRatio = best?.result.coveredRatio ?? -1;
       if (compact && best) accepted.result.originalLayerCount = best.result.originalLayerCount;
       best = accepted;
+      previousIncomingImproved = !!incoming;
       if (!compact || compactPeakCovered <= 0) {
         compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
       }
@@ -446,12 +481,12 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         stats.mode = 'compact';
       }
       // Publish the validated preview before the next round of gap analysis.
-      scope.postMessage({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
-      gaps = compact || best.result.coveredRatio >= targetCoverage ? [] : [gapMap(verifier.grid, cells, 4), gapMap(verifier.grid, cells, 2)];
+      report({ best: best.result, stats: { ...stats }, diagnostic: { width, height, cells } });
+      gaps = compact || best.result.coveredRatio >= targetCoverage ? [] : gapLookups(cells);
       last = performance.now();
     } else stats.noGain++;
     if (performance.now() - last > 600) {
-      scope.postMessage({ stats: { ...stats } });
+      report({ stats: { ...stats } });
       last = performance.now();
     }
   }

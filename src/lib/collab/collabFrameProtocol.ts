@@ -1,3 +1,5 @@
+import type { PlacementProtocol } from './placementRoomProtocol';
+
 export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
 export const MSG_CONTROL = 2;
@@ -6,7 +8,8 @@ export const MSG_LIVE = 3;
 export type CollabControlMessage =
   | { type: 'auth'; token?: string; password?: string }
   | { type: 'live-batch-ready' }
-  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; hasPassword: boolean }
+  | { type: 'compact-transform-ready' }
+  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; compactTransform?: true; hasPassword: boolean; placementProtocol?: PlacementProtocol }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };

@@ -1,3 +1,6 @@
+import {
+  collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol
+} from './placementRoomProtocol';
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
@@ -31,6 +34,7 @@ export interface CreateRemoteRoomResult {
   roomId: string;
   hasPassword: boolean;
   authToken?: string;
+  placementProtocol?: PlacementProtocol;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -67,7 +71,7 @@ export async function createCollabRoomOnServer(
   }
 
   const base = getCollabApiBase();
-  const response = await fetch(`${base}/collab/rooms`, {
+  const response = await fetch(base + '/collab/rooms', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -76,10 +80,15 @@ export async function createCollabRoomOnServer(
     })
   });
   if (!response.ok) {
+    if ([404, 405, 426].includes(response.status)) throw new Error(PLACEMENT_UPGRADE_MESSAGE);
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error || `Failed to create room (${response.status})`);
   }
-  const data = (await response.json()) as { roomId: string; hasPassword: boolean; authToken: string };
+  const data = (await response.json()) as CreateRemoteRoomResult;
+  if (typeof data.roomId !== 'string' || !isPlacementRoomId(data.roomId) ||
+    data.placementProtocol !== COMPACT_PLACEMENT_PROTOCOL) {
+    throw new Error(PLACEMENT_UPGRADE_MESSAGE);
+  }
   await saveCollabRoomState(data.roomId, initialState);
   return data;
 }
@@ -106,7 +115,7 @@ export async function verifyLocalRoomPassword(roomId: string, password: string):
 
 export async function authenticateRemoteRoom(roomId: string, password: string): Promise<string | null> {
   const base = getCollabApiBase();
-  const response = await fetch(`${base}/collab/rooms/${encodeURIComponent(roomId)}/auth`, {
+  const response = await fetch(base + collabRoomPath(roomId, 'auth'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ password })
@@ -122,13 +131,21 @@ export type RemoteRoomInfoResult =
   | { status: 'not-found'; message: string }
   | { status: 'unreachable' };
 
+const ROOM_INFO_TIMEOUT_MS = 5_000;
+
 export async function fetchRemoteRoomInfo(roomId: string): Promise<RemoteRoomInfoResult> {
   const base = getCollabApiBase();
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ROOM_INFO_TIMEOUT_MS);
   try {
-    const response = await fetch(`${base}/collab/rooms/${encodeURIComponent(roomId)}/info`, {
+    const response = await fetch(base + collabRoomPath(roomId, 'info'), {
       method: 'GET',
-      headers: { Accept: 'application/json' }
+      headers: { Accept: 'application/json' },
+      signal: abort.signal
     });
+    if (isPlacementRoomId(roomId) && [400, 404, 426].includes(response.status)) {
+      return { status: 'invalid', message: PLACEMENT_UPGRADE_MESSAGE };
+    }
     if (response.status === 400) {
       const body = (await response.json().catch(() => null)) as { error?: string } | null;
       return { status: 'invalid', message: body?.error || 'Invalid room ID' };
@@ -143,5 +160,7 @@ export async function fetchRemoteRoomInfo(roomId: string): Promise<RemoteRoomInf
     return { status: 'ok', hasPassword: Boolean(data.hasPassword) };
   } catch {
     return { status: 'unreachable' };
+  } finally {
+    clearTimeout(timer);
   }
 }

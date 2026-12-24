@@ -3,7 +3,6 @@ import { HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
 import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
 import {
   createGroupTreeIndex,
-  directParentGroup,
   groupForLayer,
   type GroupTreeIndex
 } from '../../lib/editor/groupTree';
@@ -12,7 +11,8 @@ import { referenceImageLayerToken } from '../../types/referenceImage';
 import type { DecorationGroup } from '../../types/role';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import type { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
-import { useStableLayerListInput } from '../layers/useStableLayerListInput';
+import { createAdaptiveGroupParentLookup } from '../layers/layerDragGroupQueries';
+import { sameDecorationId, sameDecorationListInput, useStableLayerListInput } from '../layers/useStableLayerListInput';
 
 type EditorApi = ReturnType<typeof useRoleEditor>;
 type ReferenceImageApi = ReturnType<typeof useReferenceImageLayers>;
@@ -54,14 +54,15 @@ function itemIdFromLayerRow(rowId: string): string | null {
 
 function rootGroupFor(
   groups: DecorationGroup[],
-  groupId: string
+  groupId: string,
+  byId: ReadonlyMap<string, DecorationGroup>
 ): DecorationGroup | undefined {
-  const byId = new Map(groups.map((group) => [group.id, group]));
+  const parentOfGroup = createAdaptiveGroupParentLookup(groups);
   const visited = new Set<string>();
   let current = byId.get(groupId);
   while (current && !visited.has(current.id)) {
     visited.add(current.id);
-    const parent = directParentGroup(groups, { type: 'group', id: current.id });
+    const parent = parentOfGroup(current.id);
     if (!parent) return current;
     current = byId.get(parent.id);
   }
@@ -73,7 +74,7 @@ export function resolveGroupBoundaryTarget(
   visualPlacement: 'before' | 'after',
   { groups, roleLayerOrder, tree = createGroupTreeIndex(groups) }: ResolveLayerStackReorderOptions
 ): { token: string; placement: CanonicalPlacement } | null {
-  const root = rootGroupFor(groups, groupId);
+  const root = rootGroupFor(groups, groupId, tree.byId);
   if (!root) return null;
   const members = new Set(tree.descendantLayerIds(root.id));
   const ordered = roleLayerOrder.filter((token) => members.has(token));
@@ -167,9 +168,10 @@ export function useLayerStackController({
   editor,
   reference
 }: UseLayerStackControllerOptions) {
+  const stableDecorationIds = useStableLayerListInput(editor.role.decorations, sameDecorationId, sameDecorationListInput);
   const normalizedTopFirst = useMemo(
-    () => normalizeLayerOrder(editor.role.layerOrder, editor.role.decorations),
-    [editor.role.decorations, editor.role.layerOrder]
+    () => normalizeLayerOrder(editor.role.layerOrder, stableDecorationIds),
+    [stableDecorationIds, editor.role.layerOrder]
   );
   const stableTopFirst = useStableLayerListInput(normalizedTopFirst, sameLayerToken);
   const roleLayerOrder = useMemo(() => [...stableTopFirst].reverse(), [stableTopFirst]);

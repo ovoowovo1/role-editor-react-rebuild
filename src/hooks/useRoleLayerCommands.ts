@@ -2,6 +2,8 @@ import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
 import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
+import { rememberDraggedLayer } from '../lib/editor/ungroupCommandIntent';
+import { parseLayerDragTarget } from '../lib/editor/layerOrdering';
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
 import { reorderGroupWithoutUngrouping } from '../lib/editor/editorGroupReorder';
@@ -27,6 +29,10 @@ export function useRoleLayerCommands({
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
       if (activeRowId === overRowId) return;
+      const active = parseLayerDragTarget(activeRowId);
+      const commitDrag = (next: RoleDocument) => commitRole(
+        active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next
+      );
       const resolvedOptions: LayerReorderOptions = {
         ...options,
         collapsedGroupIds: options.collapsedGroupIds ?? collapsedGroupIdsRef.current
@@ -34,13 +40,13 @@ export function useRoleLayerCommands({
 
       const nextRole = reorderGroupWithoutUngrouping(roleRef.current, activeRowId, overRowId, resolvedOptions);
       if (nextRole) {
-        commitRole(nextRole);
+        commitDrag(nextRole);
         return;
       }
 
       const headNextRole = reorderIncludingHead(roleRef.current, activeRowId, overRowId, selectedLayerIds, resolvedOptions);
       if (headNextRole) {
-        commitRole(headNextRole);
+        commitDrag(headNextRole);
         return;
       }
 
@@ -51,7 +57,7 @@ export function useRoleLayerCommands({
         selectedDecorationIds,
         resolvedOptions
       );
-      if (baseNextRole) commitRole(baseNextRole);
+      if (baseNextRole) commitDrag(baseNextRole);
     },
     [collapsedGroupIdsRef, commitRole, roleRef, selectedDecorationIds, selectedLayerIds]
   );

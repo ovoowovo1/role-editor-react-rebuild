@@ -1,3 +1,4 @@
+import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
@@ -59,10 +60,10 @@ export function useRoleGroupCommands({
     (groupId: string) => {
       const group = role.groups?.find((item) => item.id === groupId);
       if (group && groupContainsHeadLayer(roleRef.current, groupId)) {
-        commitRole(ungroupIncludingHead(roleRef.current, groupId));
+        commitRole(rememberExplicitUngroup(ungroupIncludingHead(roleRef.current, groupId), groupId));
         return;
       }
-      commitRolePreservingSelection(roleWithUngrouped(roleRef.current, groupId));
+      if (group) commitRolePreservingSelection(rememberExplicitUngroup(roleWithUngrouped(roleRef.current, groupId), groupId));
     },
     [commitRole, commitRolePreservingSelection, role.groups, roleRef]
   );

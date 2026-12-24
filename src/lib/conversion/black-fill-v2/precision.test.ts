@@ -1,7 +1,7 @@
 import { bandSearch } from './edgeBands';
 import { gapMap, propose } from './adaptiveFill';
-import { describe, materials } from './materialGeometry';
-import { ensureBlackFillWasm } from './wasmKernel';
+import { describe as describeMaterial, materials } from './materialGeometry';
+import { ensureBlackFillWasm, isBlackFillWasmEnabled, setBlackFillWasmEnabled } from './wasmKernel';
 import { summarizeGaps } from '../blackAreaFillDiagnostics';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect,it,vi } from 'vitest';
@@ -11,7 +11,7 @@ import { analyzeShape } from './shapeAnalysis';
 import { restoreSeedStack } from './solver';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
 import { solveWhiteFill } from './whiteFill';
-import { createVerifier, precisionGrid, improves } from './precision';
+import { createVerifier, precisionGrid, improves, shouldPreferCoarseSeed } from './precision';
 import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
 import { createCompactor } from './compaction';
 import { optimizeLayout, repack } from './layoutOptimizer';
@@ -45,7 +45,7 @@ it.runIf(process.env.FILL_CASE)('rechecks an exported black layout from FILL_CAS
   if(typeof checked==='string')throw Error(checked);
   process.stdout.write(JSON.stringify([checked.result.verification,checked.result.coveredRatio,checked.result.leakSamples])+'\n');
   expect(checked.result.spillSamples).toBe(0);
-  const pool=white?[describe(request.parts.find(p=>p.code==='third_deco_45')!,request,0)!]:await materials(request,()=>undefined);
+  const pool=white?[describeMaterial(request.parts.find(p=>p.code==='third_deco_45')!,request,0)!]:await materials(request,()=>undefined);
   if(process.env.FILL_SECONDS){
     // Time only local refinement of the restored layout. Input decoding and initial validation are excluded.
     const bandsFor=bandSearch(shape,pool,verifier.grid,white,request.options.blackThreshold);
@@ -143,6 +143,64 @@ for(const white of [false,true])it((white?'white':'black')+' verifies tiled and 
   expect(await v.check([p,p])).toBe('limit');
 },20000);
 
+it.each([
+  { white: false, wasm: false },
+  { white: false, wasm: true },
+  { white: true, wasm: false },
+  { white: true, wasm: true }
+])('classifies transparent tiles exactly with sparse backdrop and boundary zones ($white, $wasm)', async ({ white, wasm }) => {
+  const enabled = isBlackFillWasmEnabled();
+  setBlackFillWasmEnabled(wasm);
+  try {
+    if (wasm) expect(await ensureBlackFillWasm()).not.toBeNull();
+    const { request, m } = fixture(white);
+    request.draft.target = polygon([[-5,-2],[5,-2],[5,2],[-5,2]]);
+    request.draft.dump = polygon([[-1,-0.5],[1,-0.5],[1,0.5],[-1,0.5]]);
+    request.options.minDecoScale = 0.05;
+    // The foreground and colored backdrop are disjoint. Empty foreground
+    // tiles with a backdrop must still incur the normal visible/exposed loss.
+    const part = {
+      id: 'background-test', code: 'background-test', label: 'background-test',
+      category: 'deco' as const, mockKind: 'deco' as const, icon: '', accent: '', secondary: '',
+      atlas: { texture: '', x: 0, y: 0, width: 2, height: 2, pivotX: 1, pivotY: 1, scale: 1 }
+    };
+    request.parts = [part];
+    request.atlas = { width: 2, height: 2, rgba: new Uint8Array([255,40,80,255,255,40,80,255,255,40,80,255,255,40,80,255]) };
+    request.underlay = [{ id: 'bg', assetId: part.id, code: part.code, name: 'bg', x: 3, y: 0,
+      scaleX: 0.4, scaleY: 0.4, rotation: 0, visible: true, opacity: 0.75 }];
+    const shape = analyzeShape(request.draft, 60);
+    if (!shape) throw Error('Invalid sparse layout fixture');
+    const foreground = place(m, { x: -3, y: 0 }, 0.11, 0.11, 0);
+    const hidden = place(m, { x: -3, y: 0 }, 0.05, 0.05, 0);
+    const stack = [hidden, foreground];
+    const tiled = createVerifier(request, shape, 128, [m], async () => undefined);
+    // A single tile always contains the foreground and cannot take the
+    // transparent-tile shortcut, serving as an independent raster reference.
+    const whole = createVerifier(request, shape, 8192, [m], async () => undefined);
+    const a = await tiled.check(stack);
+    const b = await whole.check(stack);
+    if (typeof a === 'string' || typeof b === 'string') throw Error('Expected valid sparse layout');
+    expect(a.result.verification?.excludedBoundary).toBeGreaterThan(0);
+    expect(a.result.verification).toEqual(b.result.verification);
+    for (const key of ['coveredRatio','leakSamples','visibleColorSamples','exposedSamples','largestLeakArea','spillSamples'] as const) {
+      expect(a.result[key]).toBe(b.result[key]);
+    }
+    expect(a.result.backgroundLoss).toBeCloseTo(b.result.backgroundLoss, 12);
+    if (!white) expect(a.result.backgroundLoss).toBeGreaterThan(0);
+    else expect(a.result.exposedSamples).toBeGreaterThan(0);
+    expect(Buffer.compare(tiled.mask(a), whole.mask(b))).toBe(0);
+    expect(a.tiles.some(t => !t.stack.length && t.cells.some(c => c === 1))).toBe(true);
+    expect(await tiled.prescreenCompact([foreground], a)).toBe(await whole.prescreenCompact([foreground], b));
+    const compacted = await tiled.check([foreground], a, true);
+    const reference = await whole.check([foreground], b, true);
+    expect(typeof compacted).toBe(typeof reference);
+    if (typeof compacted === 'string' || typeof reference === 'string') expect(compacted).toBe(reference);
+    else expect(Buffer.compare(tiled.mask(compacted), whole.mask(reference))).toBe(0);
+  } finally {
+    setBlackFillWasmEnabled(enabled);
+  }
+}, 30_000);
+
 it('finds a subpixel spill between coarse samples even if the supplied hull omits the fringe',async()=>{
   const {request,shape,m}=fixture(false);
   // Deliberately incomplete hull isolates the raster check from geometric rejection.
@@ -202,13 +260,13 @@ it('measures material hull-to-solid inset with a finite fallback at low threshol
   const thirdParts=filterPartOptionsByCamp('deco','third');
   const royalParts=filterPartOptionsByCamp('deco','royal');
   const dummyDraft={target:polygon([[-10,-10],[10,-10],[10,10],[-10,10]]),dump:polygon([[-2,-2],[2,-2],[0,2]]),activeZone:'target' as const};
-  const blackMat=describe(thirdParts.find(p=>p.code==='third_deco_40')!,{
+  const blackMat=describeMaterial(thirdParts.find(p=>p.code==='third_deco_40')!,{
     draft:dummyDraft,atlas,parts:thirdParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
   },0)!;
-  const whiteThird=describe(thirdParts.find(p=>p.code==='third_deco_45')!,{
+  const whiteThird=describeMaterial(thirdParts.find(p=>p.code==='third_deco_45')!,{
     draft:dummyDraft,atlas,parts:thirdParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
   },0)!;
-  const whiteRoyalLow=describe(royalParts.find(p=>p.code==='royal_deco_47')!,{
+  const whiteRoyalLow=describeMaterial(royalParts.find(p=>p.code==='royal_deco_47')!,{
     draft:dummyDraft,atlas,parts:royalParts,options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
   },0)!;
 
@@ -318,7 +376,8 @@ it('supports setMode, setPaused, and resumeDecorations in precision session clie
     session.setPaused?.(false);
     expect(verifier.postMessage).toHaveBeenCalledWith({control:'resume'});
     session.setMode?.('coverage');
-    expect(verifier.postMessage).toHaveBeenCalledWith({control:'setMode',mode:'coverage'});
+    // Mode revisions prevent an older worker status from restoring stale UI state.
+    expect(verifier.postMessage).toHaveBeenCalledWith({control:'setMode',mode:'coverage',revision:1});
     session.cancel();
   }finally{vi.unstubAllGlobals();}
 });
@@ -588,7 +647,7 @@ it('optimizeLayout and repack enforce minScale and shrink redundant layers clean
   };
   const shape=analyzeShape(req.draft,60)!;
   const fineShape=await buildFineOptShape(req,shape,96);
-  const m=describe(parts.find(p=>p.code==='third_deco_40')!,req,0)!;
+  const m=describeMaterial(parts.find(p=>p.code==='third_deco_40')!,req,0)!;
   const minScale=0.05;
   const base=place(m,{x:0,y:0},0.06,0.06,0,m.core);
   const dupes=Array.from({length:10},(_,i)=>place(m,{x:(i%3-1)*0.1,y:(Math.floor(i/3)-1)*0.1},0.06,0.06,0,m.core));
@@ -646,4 +705,16 @@ it('allows a verified white fan to replace a spotless seed within the selected l
   expect(improvesWhite(next,old,0)).toBe(false);
   expect(improvesWhite({...next,spillSamples:1},old,0.0002)).toBe(false);
   expect(improvesWhite(old,next,0.0002)).toBe(false);
+});
+
+
+it('prioritizes a large coarse gain only after successful black verification',()=>{
+  expect(shouldPreferCoarseSeed(false,true,0.49,0.92)).toBe(true);
+  expect(shouldPreferCoarseSeed(false,true,0.92,0.97)).toBe(true);
+  expect(shouldPreferCoarseSeed(false,true,0.97,0.98)).toBe(false);
+  expect(shouldPreferCoarseSeed(false,true,0.92,0.89)).toBe(false);
+  expect(shouldPreferCoarseSeed(false,false,0.49,0.92)).toBe(false);
+  expect(shouldPreferCoarseSeed(true,true,0.49,0.92)).toBe(false);
+  expect(shouldPreferCoarseSeed(false,true,undefined,0.92)).toBe(false);
+  expect(shouldPreferCoarseSeed(false,true,0.49,undefined)).toBe(false);
 });

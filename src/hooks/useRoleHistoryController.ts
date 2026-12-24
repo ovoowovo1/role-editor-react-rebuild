@@ -4,6 +4,7 @@ import {
   beginTransientSession,
   commandSelectionIdsForRole,
   selectionIdsForCommand,
+  selectionIdsToRestoreForRole,
   type BaseRoleAppearanceUpdate
 } from '../lib/editor/editorRoleCommands';
 import {
@@ -32,9 +33,10 @@ import {
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import {
   applyDecorationTransformTarget,
-  captureDecorationTransforms
+  captureDecorationTransforms,
+  removeSelectedDecos
 } from '../lib/editor/editorTransformUtils';
-import type { HistoryIdPool, RoleHistoryEntry } from '../lib/editor/editorHistoryTypes';
+import type { HistoryIdPool, RoleHistoryEntry, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
 import type { RoleCollabBridge } from '../types/collab';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import type { GlobalHistoryController } from './useGlobalHistory';
@@ -97,6 +99,30 @@ export function useRoleHistoryController({
     [restoreSelection, selectedIdsRef, setSelectedLayerIds]
   );
 
+  const commitCollabResult = useCallback(
+    (
+      before: RoleDocument,
+      after: RoleDocument,
+      selectionBefore?: string[],
+      selectionAfter?: string[],
+      directPatch?: RoleHistoryPatch
+    ): boolean => {
+      if (!collabBridge) return false;
+      const txId = nextHistoryTxId();
+      const written = directPatch && collabBridge.commitPatch
+        ? collabBridge.commitPatch(before, after, directPatch, txId)
+        : collabBridge.commitDiff(before, after, txId);
+      if (!written) return false;
+      globalHistory.push(
+        selectionBefore === undefined && selectionAfter === undefined
+          ? { domain: 'role-crdt', txId }
+          : { domain: 'role-crdt', txId, selectionIds: selectionBefore, inverseSelectionIds: selectionAfter ?? selectionBefore }
+      );
+      return true;
+    },
+    [collabBridge, globalHistory]
+  );
+
   const commitDraftResult = useCallback(
     (
       committed: RoleDraftCommit,
@@ -104,23 +130,10 @@ export function useRoleHistoryController({
       selectionAfter?: string[]
     ): boolean => {
       if (collabBridge?.isActive()) {
-        const txId = nextHistoryTxId();
-        const written =
-          committed.directYjsEligible && collabBridge.commitPatch
-            ? collabBridge.commitPatch(committed.before, committed.after, committed.patch, txId)
-            : collabBridge.commitDiff(committed.before, committed.after, txId);
-        if (!written) return false;
-        globalHistory.push(
-          selectionBefore === undefined && selectionAfter === undefined
-            ? { domain: 'role-crdt', txId }
-            : {
-                domain: 'role-crdt',
-                txId,
-                selectionIds: selectionBefore,
-                inverseSelectionIds: selectionAfter ?? selectionBefore
-              }
+        return commitCollabResult(
+          committed.before, committed.after, selectionBefore, selectionAfter,
+          committed.directYjsEligible ? committed.patch : undefined
         );
-        return true;
       }
 
       const entry: RoleHistoryEntry =
@@ -135,7 +148,21 @@ export function useRoleHistoryController({
       globalHistory.push({ domain: 'role', entry });
       return true;
     },
-    [collabBridge, globalHistory]
+    [collabBridge, commitCollabResult, globalHistory]
+  );
+
+  const publishRoleCommit = useCallback(
+    (nextRole: RoleDocument, selectionAfter?: string[]) => {
+      setRoleDirect(nextRole);
+      if (selectionAfter !== undefined) {
+        // Publish the new role and its selection in the same React update.
+        // Clearing first and restoring on a timer can drop the next shortcut.
+        const nextIds = selectionIdsToRestoreForRole(nextRole, selectionAfter);
+        selectedIdsRef.current = nextIds;
+        setSelectedLayerIds(nextIds);
+      }
+    },
+    [selectedIdsRef, setRoleDirect, setSelectedLayerIds]
   );
 
   const commitNextRole = useCallback(
@@ -151,10 +178,25 @@ export function useRoleHistoryController({
       };
       const selectionBefore = selectionAfter === undefined ? undefined : selectedIdsRef.current;
       if (!commitDraftResult(committed, selectionBefore, selectionAfter)) return;
-      setRoleDirect(nextRole);
-      if (selectionAfter !== undefined) restoreHistorySelection(selectionAfter);
+      publishRoleCommit(nextRole, selectionAfter);
     },
-    [commitDraftResult, restoreHistorySelection, roleRef, selectedIdsRef, setRoleDirect]
+    [commitDraftResult, publishRoleCommit, roleRef, selectedIdsRef]
+  );
+
+  const commitSelectedDeletion = useCallback(
+    (ids: string[]) => {
+      const before = roleRef.current;
+      const after = removeSelectedDecos(before, ids);
+      if (!after) return;
+      if (!collabBridge?.isActive()) {
+        commitNextRole(after, []);
+        return;
+      }
+      // A confirmed deletion always uses the structural CRDT writer. The
+      // collaborative history stores only the tagged transaction and selection.
+      if (commitCollabResult(before, after, selectedIdsRef.current, [])) publishRoleCommit(after, []);
+    },
+    [collabBridge, commitCollabResult, commitNextRole, publishRoleCommit, roleRef, selectedIdsRef]
   );
 
   const commitRole = useCallback(
@@ -458,6 +500,7 @@ export function useRoleHistoryController({
     setRoleDirect,
     commitRole,
     commitRolePreservingSelection,
+    commitSelectedDeletion,
     commitDirectTranslate,
     commitDirectDecorationPatch,
     commitDirectVisibility,

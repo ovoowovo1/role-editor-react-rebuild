@@ -11,6 +11,8 @@ import type { DragPreview, CollabCursorPoint } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { beginReferenceImageDrag } from './dragInteractions';
+import { clearStageDecorationHover } from './selectionControllerSync';
+import { requestStageRender } from './stageApplicationLifecycle';
 import type {
   BrushDrawState,
   BrushFillState,
@@ -213,11 +215,20 @@ export function useStageRuntimeController({
     onSelectDecoration,
     onSelectMultipleDecorations,
     role,
+    referenceImages,
     selectedIds,
     selectedReferenceImageId,
     stageScale,
     layerOrder
   ]);
+
+  // A keyboard activation can toggle click-selection while the pointer is
+  // stationary. Clear any existing hover immediately, not on the next move.
+  useLayoutEffect(() => {
+    if (!stageDecoClickSelect && clearStageDecorationHover(sceneRef.current, canvasViewRef.current)) {
+      requestStageRender(appRef.current);
+    }
+  }, [stageDecoClickSelect]);
 
   const stageRuntimeRefs = useMemo<StageRuntimeRefs>(
     () => ({
@@ -266,7 +277,6 @@ export function useStageRuntimeController({
     selectedIdsRef,
     selectedReferenceImageIdRef,
     headGlowAlwaysOnRef,
-    stageDecoClickSelectRef,
     brushFillRef,
     stageBuildGenerationRef,
     stageTeardownRef,

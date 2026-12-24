@@ -1,7 +1,8 @@
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { RoleDocument } from '../../../types/role';
-import { generateKeyBetween, generateNKeysBetween } from '../fractionalIndex';
+import { generateKeyBetween, generateLayerInsertKey, generateNKeysBetween, tryDenseLayerEdgeBatch } from '../fractionalIndex';
+import { hasPlacementMode } from '../rolePlacementSlots';
 import { layerOrderKey } from './read';
 import { rememberSource } from './roots';
 import { writeDecorationMap, type ReadyWriteContext } from './writeContext';
@@ -55,6 +56,7 @@ export function tryApplySimpleLayerDiff(
     before.partScales !== after.partScales ||
     before.headLayer !== after.headLayer ||
     before.groups !== after.groups ||
+    hasPlacementMode(doc) ||
     groupMap.size > 0 ||
     decoMap.size !== before.decorations.length
   ) {
@@ -111,7 +113,9 @@ export function tryApplySimpleLayerDiff(
     if (leftKey !== null && leftKey === rightKey) return null;
     let newKey: string;
     try {
-      newKey = generateKeyBetween(leftKey, rightKey);
+      newKey = leftKey !== null && rightKey !== null
+        ? generateLayerInsertKey(leftKey, rightKey)
+        : generateKeyBetween(leftKey, rightKey);
     } catch {
       return null;
     }
@@ -142,7 +146,10 @@ export function tryApplySimpleLayerDiff(
     const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
     if (leftKey !== null && leftKey === rightKey) return null;
     try {
-      keys = generateNKeysBetween(leftKey, rightKey, aMidCount);
+      keys = aMidCount === 1
+        ? [generateLayerInsertKey(leftKey, rightKey)]
+        : generateNKeysBetween(leftKey, rightKey, aMidCount);
+      keys = tryDenseLayerEdgeBatch(leftKey, rightKey, aMidCount, keys) ?? keys;
     } catch {
       return null;
     }

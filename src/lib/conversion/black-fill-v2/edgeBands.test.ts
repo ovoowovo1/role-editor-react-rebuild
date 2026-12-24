@@ -4,7 +4,7 @@ import { filterPartOptionsByCamp } from '../../../mock/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { analyzeShape } from './shapeAnalysis';
-import { describe } from './materialGeometry';
+import { describe as describeMaterial } from './materialGeometry';
 import { contained, place } from './compositor';
 import { bandSearch, edgePlanner, findLongRims, finishRim, rimFinisher } from './edgeBands';
 import { findPolygonArcs, planArcStrips } from './arcBands';
@@ -22,8 +22,8 @@ const request:FillRequest={
   atlas, parts, options:{positionRange:60,preferredLayerCount:Infinity,targetCoverage:1,blackThreshold:4}
 };
 const shape=analyzeShape(request.draft,60)!;
-const black=describe(parts.find(p=>p.code==='third_deco_40')!,request,0)!;
-const white=describe(parts.find(p=>p.code==='third_deco_45')!,request,0)!;
+const black=describeMaterial(parts.find(p=>p.code==='third_deco_40')!,request,0)!;
+const white=describeMaterial(parts.find(p=>p.code==='third_deco_45')!,request,0)!;
 
 it('keeps contour proposals within the remaining layer budget and outline',()=>{
   const g=shape.grid;
@@ -49,6 +49,17 @@ it('reinforces a translucent lip at its own depth and does not mutate the input'
   expect(fringeCandidates(stack,grid,Uint8Array.of(4),false,4)).toEqual([0]);
   expect(reinforce(stack,[0,1],1)).toEqual([pose,pose,other]);
   expect(stack).toHaveLength(2);
+});
+
+it('keeps the fringe scan in row-major order and respects its 4096-hit cap',()=>{
+  const pose=place(black,{x:0,y:0},0.1,0.1,0,{x:0,y:0});
+  const width=4097;
+  const grid={x:-40965,y:-4.6,width,height:1,step:10,total:width,zone:new Uint8Array(width).fill(1)};
+  const cells=new Uint8Array(width).fill(4);
+  // Only the final sample intersects the known translucent lip at (0, 0.4).
+  expect(fringeCandidates([pose],grid,cells,false,4)).toEqual([]);
+  cells[0]=2;
+  expect(fringeCandidates([pose],grid,cells,false,4)).toEqual([0]);
 });
 
 it('keeps a capped white fan contained and removes exposed cyan strokes',()=>{
@@ -170,7 +181,7 @@ it('keeps diagonal edge strips from being falsely suppressed by world AABB overl
 });
 
 it('selects long black rims (>50px) and places fewer strips on long straight edges',()=>{
-  const longBlack=describe(parts.find(p=>p.code==='third_deco_39')!,request,0)!;
+  const longBlack=describeMaterial(parts.find(p=>p.code==='third_deco_39')!,request,0)!;
   const longRims=findLongRims([black,longBlack],false,4);
   expect(longRims.length).toBeGreaterThan(0);
   expect(longRims[0].m.part.code).toBe('third_deco_39');
@@ -212,9 +223,9 @@ it('detects smooth polygon arcs and plans contained curved sprite strips without
     cells[i]=nearEdge?1:2;
   }
   const arcPool=[
-    describe(parts.find(p=>p.code==='third_deco_27')!,request,0)!,
-    describe(parts.find(p=>p.code==='third_deco_38')!,request,0)!,
-    describe(parts.find(p=>p.code==='third_deco_46')!,request,0)!,
+    describeMaterial(parts.find(p=>p.code==='third_deco_27')!,request,0)!,
+    describeMaterial(parts.find(p=>p.code==='third_deco_38')!,request,0)!,
+    describeMaterial(parts.find(p=>p.code==='third_deco_46')!,request,0)!,
     black
   ];
   const strips=planArcStrips(arcShape,arcPool,g,cells,false,4,0.05,8,0,[]);

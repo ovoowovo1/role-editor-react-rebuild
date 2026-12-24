@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DecorationLayer } from '../../types/role';
 import {
   PERSISTENT_VECTOR_THRESHOLD,
+  samePersistentDecorationArray,
   updateDecorationArray
 } from './persistentDecorationArray';
 
@@ -70,5 +71,31 @@ describe('persistentDecorationArray', () => {
     expect(parsed).toHaveLength(300);
     expect(parsed[5].x).toBe(10);
     expect(parsed[299].x).toBe(20);
+  });
+});
+
+describe('persistent snapshot equality', () => {
+  const sameId = (a: DecorationLayer, b: DecorationLayer) => a.id === b.id;
+  const sameFields = (a: DecorationLayer, b: DecorationLayer) =>
+    sameId(a, b) && a.visible === b.visible && a.assetId === b.assetId && a.x === b.x;
+
+  it.each([129, 1024, 1025, 5000])('compares shared and independent vectors of size %s exactly', (count) => {
+    const base = makeArray(count);
+    const first = updateDecorationArray(base, new Map([[0, makeLayer(0, 10)]]));
+    const second = updateDecorationArray(first, new Map([[count - 1, makeLayer(count - 1, 20)]]));
+    const third = updateDecorationArray(second, new Map([[count >> 1, makeLayer(count >> 1, 30)]]));
+    let comparisons = 0;
+    expect(samePersistentDecorationArray(first, third, (a, b) => { comparisons++; return sameId(a, b); })).toBe(true);
+    expect(comparisons).toBe(2);
+    expect(samePersistentDecorationArray(third, first, sameFields)).toBe(false);
+    const independent = updateDecorationArray([...third], new Map([[0, { ...third[0] }]]));
+    expect(samePersistentDecorationArray(independent, third, sameFields)).toBe(true);
+    const changed = updateDecorationArray(independent, new Map([[count - 1, { ...third[count - 1], visible: false }]]));
+    expect(samePersistentDecorationArray(changed, third, sameFields)).toBe(false);
+    expect(samePersistentDecorationArray(changed, third, sameId)).toBe(true);
+    expect(samePersistentDecorationArray(base, third, sameFields)).toBeUndefined();
+    expect(samePersistentDecorationArray(third, [...third], sameFields)).toBeUndefined();
+    const shorter = updateDecorationArray(makeArray(count + 1), new Map([[0, makeLayer(0, 10)]]));
+    expect(samePersistentDecorationArray(shorter, third, sameId)).toBe(false);
   });
 });

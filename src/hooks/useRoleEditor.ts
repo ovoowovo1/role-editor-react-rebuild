@@ -72,7 +72,6 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     visibleOptionsByTab: derived.visibleOptionsByTab,
     groups: role.groups ?? [],
     collapsedGroupIds,
-    groupMap: derived.groupMap,
     canGroupSelected: derived.canGroupSelected,
     canMergeSelected: derived.canMergeSelected,
     editValues: commands.editValues,

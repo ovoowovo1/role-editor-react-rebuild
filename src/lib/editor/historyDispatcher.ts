@@ -22,7 +22,7 @@ export interface HistoryDispatchHandlers {
     restoreSelection(ids: string[]): void;
   };
   referenceImage?: {
-    applySnapshot(snapshot: ReferenceImageHistorySnapshot): void;
+    applySnapshot(snapshot: ReferenceImageHistorySnapshot, preserveLayerOrder?: boolean): void;
   };
   pinOutline?: {
     applyDraft(draft: PinOutlineDraft): void;
@@ -80,7 +80,10 @@ function resolveLeaf(
 
   if (entry.domain === 'reference-image') {
     if (!handlers.referenceImage) return { status: 'abort' };
-    handlers.referenceImage.applySnapshot(direction === 'undo' ? entry.before : entry.after);
+    handlers.referenceImage.applySnapshot(
+      direction === 'undo' ? entry.before : entry.after,
+      entry.preserveLayerOrder
+    );
     return { status: 'applied', inverse: entry };
   }
 

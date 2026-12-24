@@ -82,16 +82,26 @@ export function startBlackFillV2(
   onFailure: (message: string | null) => void,
   precisionControl?: PrecisionSessionControl
 ): FillSession {
-  if(request.options.precisionSearch)return startPrecisionSession(request,onProgress,onFailure,precisionControl);
+  return request.options.precisionSearch
+    ? startPrecisionSession(request, onProgress, onFailure, precisionControl)
+    : startCoarseFill(request, onProgress, onFailure);
+}
+
+function startCoarseFill(
+  request: FillRequest,
+  onProgress: (progress: BlackFillV2Progress) => void,
+  onFailure: (message: string | null) => void,
+  awaitingVerifiedPreview?: () => boolean
+): FillSession {
   const workerCount = resolveSearchWorkerCount();
   const penalizeWhiteColor =
     request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
-  const searchWorkers: Worker[] = [];
+  const searchWorkers: (Worker | undefined)[] = new Array(workerCount);
   const workerLayouts = new Array<number>(workerCount).fill(0);
   const workerPasses = new Array<number>(workerCount).fill(0);
   const workerDone = new Array<boolean>(workerCount).fill(false);
   let activeCount = workerCount;
-  let failedCount = 0;
+  let searchError: string | null = null;
   let repairWorker: Worker | null = null;
   let lastProgress: BlackFillV2Progress | null = null;
   let best: BlackFillV2Result | null = null;
@@ -107,7 +117,8 @@ export function startBlackFillV2(
   }
 
   function stopSearchWorkers() {
-    for (const w of searchWorkers) w.terminate();
+    for (const w of searchWorkers) w?.terminate();
+    searchWorkers.fill(undefined);
   }
 
   function cancel() {
@@ -141,11 +152,26 @@ export function startBlackFillV2(
       return;
     }
     if (target.coveredRatio < 0.6 && target.decorations.length < 8) return;
-    if (repairWorker && target.coveredRatio <= repairedCoverage) return;
+    // During initial verification, let one repair run instead of repeatedly
+    // copying the atlas and restarting it for successive coarse previews.
+    if (repairWorker && (awaitingVerifiedPreview?.() || target.coveredRatio <= repairedCoverage)) return;
     stopRepair();
     repairedCoverage = target.coveredRatio;
-    const rw = new Worker(new URL('../../workers/blackAreaFill.worker.ts', import.meta.url), { type: 'module' });
+    let rw: Worker;
+    try {
+      rw = new Worker(new URL('../../workers/blackAreaFill.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      // The usable coarse preview still reaches the verifier.
+      return;
+    }
     repairWorker = rw;
+    function finishRepair() {
+      if (repairWorker !== rw) return;
+      stopRepair();
+      if (best && activeCount > 0 && !closed && awaitingVerifiedPreview?.() && best.coveredRatio > repairedCoverage) {
+        maybeStartRepair(best);
+      }
+    }
     rw.onmessage = ({ data }: MessageEvent<FillResponse>) => {
       if (closed || repairWorker !== rw) return;
       if (data.type === 'error' || data.type === 'done') {
@@ -154,7 +180,7 @@ export function startBlackFillV2(
           best = candidate;
           if (lastProgress) onProgress({ ...lastProgress, best, diagnostic });
         }
-        stopRepair();
+        finishRepair();
         return;
       }
       const candidate = data.progress.best;
@@ -165,9 +191,7 @@ export function startBlackFillV2(
         if (!hasRepairableDefects(best, request.options.targetCoverage)) stopRepair();
       }
     };
-    rw.onerror = () => {
-      if (repairWorker === rw) stopRepair();
-    };
+    rw.onerror = finishRepair;
     try {
       const rgba = request.atlas.rgba.slice();
       rw.postMessage(
@@ -179,23 +203,32 @@ export function startBlackFillV2(
     }
   }
 
-  function handleWorkerError(idx: number, message: string | null) {
+  function finishWorker(idx: number) {
     if (closed || workerDone[idx]) return;
     workerDone[idx] = true;
     activeCount -= 1;
-    failedCount += 1;
     searchWorkers[idx]?.terminate();
-    if (failedCount >= workerCount && !best) {
-      fail(message);
-    } else if (activeCount <= 0) {
-      stopRepair();
-    }
+    searchWorkers[idx] = undefined;
   }
 
-  try {
-    for (let i = 0; i < workerCount; i++) {
+  function finishSearchIfIdle() {
+    if (activeCount !== 0) return;
+    stopRepair();
+    if (!best) fail(searchError);
+  }
+
+  function handleWorkerError(idx: number, message: string | null) {
+    if (closed || workerDone[idx]) return;
+    searchError = message || searchError;
+    finishWorker(idx);
+    finishSearchIfIdle();
+  }
+
+  let startError: unknown;
+  for (let i = 0; i < workerCount; i++) {
+    try {
       const w = new Worker(new URL('../../workers/blackAreaFill.worker.ts', import.meta.url), { type: 'module' });
-      searchWorkers.push(w);
+      searchWorkers[i] = w;
       w.onmessage = ({ data }: MessageEvent<FillResponse>) => {
         if (closed || workerDone[i]) return;
         if (data.type === 'error') {
@@ -203,16 +236,11 @@ export function startBlackFillV2(
           return;
         }
         if (data.type === 'done') {
-          workerDone[i] = true;
-          activeCount -= 1;
+          finishWorker(i);
           if (data.result && !gate && (!best || (request.whiteCamp ? isBetterWhiteResult(data.result, best, penalizeWhiteColor, request.whiteCamp === 'third') : data.result.coveredRatio > best.coveredRatio || isBetterRepair(data.result, best)))) {
             best = data.result;
           }
-          w.terminate();
-          if (activeCount <= 0) {
-            stopRepair();
-            if (!best) fail(null);
-          }
+          finishSearchIfIdle();
           return;
         }
         workerLayouts[i] = data.progress.layouts;
@@ -247,12 +275,15 @@ export function startBlackFillV2(
         { ...request, mode: 'search', searchOffset: i, searchStride: workerCount, atlas: { ...request.atlas, rgba } },
         [rgba.buffer]
       );
+    } catch (error) {
+      startError ??= error;
+      searchError ??= error instanceof Error ? error.message : String(error);
+      finishWorker(i);
     }
-  } catch (error) {
-    if (searchWorkers.length === 0) {
-      cancel();
-      throw error;
-    }
+  }
+  if (activeCount === 0) {
+    cancel();
+    throw startError;
   }
   return {
     cancel,
@@ -279,16 +310,20 @@ function startPrecisionSession(
   let precision:BlackFillV2Progress['precision'];
   let latest:BlackFillV2Progress={phase:'analyze',pass:0,layouts:0,elapsedMs:0,best:null};
   let currentMode:PrecisionControlMode=control?.initialMode??'coverage';
+  let modeRevision=0;
   let isPaused=false;
   const started=performance.now();
   function stopSearch(){
     search?.cancel();
     search=undefined;
   }
+  function needsCoverageSearch(){
+    return !best || (best.coveredRatio<request.options.targetCoverage &&
+      (!!request.whiteCamp || best.coveredRatio<0.94 || best.spillSamples!==0));
+  }
   function startSearchIfNeeded(){
-    if(closed || search || isPaused || currentMode==='compact')return;
-    if(best && best.coveredRatio>=request.options.targetCoverage)return;
-    search=startBlackFillV2({...request,options:{...request.options,precisionSearch:false}},progress=>{
+    if(closed || search || isPaused || currentMode==='compact' || !needsCoverageSearch())return;
+    search=startCoarseFill({...request,options:{...request.options,precisionSearch:false}},progress=>{
       if(closed)return;
       latest=progress;
       if(progress.best && submitted!==progress.best){
@@ -298,7 +333,7 @@ function startPrecisionSession(
         }
       }
       publish();
-    },fail);
+    },fail,()=>best===null);
   }
   function cancel(){
     if(closed)return;
@@ -311,10 +346,21 @@ function startPrecisionSession(
     cancel();
     onFailure(message);
   }
+  function resumeSearch(){
+    try{
+      startSearchIfNeeded();
+    }catch(error){
+      fail(error instanceof Error?error.message:String(error));
+    }
+  }
   function publish(){
+    if(closed)return;
     const isCompact=currentMode==='compact' || precision?.mode==='compact' ||
       !!(best && best.coveredRatio>=request.options.targetCoverage);
-    onProgress({...latest,best,diagnostic,precision,elapsedMs:Math.round(performance.now()-started),
+    // The UI represents the requested pause state. An older stats packet
+    // (or the immediate publish from the click itself) must not flip it back.
+    const controlStats=precision?{...precision,paused:isPaused}:undefined;
+    onProgress({...latest,best,diagnostic,precision:controlStats,elapsedMs:Math.round(performance.now()-started),
       layouts:latest.layouts+(precision?.attempts??0),
       phase:isCompact?'compact':latest.phase});
   }
@@ -322,8 +368,11 @@ function startPrecisionSession(
   verifier.onmessage=({data}:MessageEvent<PrecisionOutput>)=>{
     if(closed)return;
     if('error' in data){fail(data.error);return;}
-    precision=data.stats;
-    if(precision?.mode==='compact'){
+    // Worker output can already be queued when the user switches modes.
+    // Keep the result and counters, but do not restore an older mode.
+    const isCurrentMode=data.revision===modeRevision;
+    precision=data.stats && !isCurrentMode ? {...data.stats,mode:currentMode} : data.stats;
+    if(isCurrentMode && precision?.mode==='compact'){
       currentMode='compact';
       stopSearch();
     }
@@ -333,7 +382,7 @@ function startPrecisionSession(
       if(best.coveredRatio>=request.options.targetCoverage){
         currentMode='compact';
         stopSearch();
-      }else if(!request.whiteCamp && best.coveredRatio>=0.94 && best.spillSamples===0){
+      }else if(!needsCoverageSearch()){
         stopSearch();
       }
     }
@@ -355,11 +404,11 @@ function startPrecisionSession(
     setMode(mode:PrecisionControlMode){
       if(closed)return;
       currentMode=mode;
-      verifier.postMessage({control:'setMode',mode});
+      verifier.postMessage({control:'setMode',mode,revision:++modeRevision});
       if(mode==='compact'){
         stopSearch();
-      }else if(!isPaused && !best){
-        startSearchIfNeeded();
+      }else{
+        resumeSearch();
       }
       publish();
     },
@@ -373,8 +422,8 @@ function startPrecisionSession(
       verifier.postMessage({control:paused?'pause':'resume'});
       if(paused){
         stopSearch();
-      }else if(!best && currentMode==='coverage'){
-        startSearchIfNeeded();
+      }else{
+        resumeSearch();
       }
       publish();
     }

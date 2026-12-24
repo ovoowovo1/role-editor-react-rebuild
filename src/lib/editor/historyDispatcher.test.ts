@@ -66,6 +66,26 @@ describe('historyDispatcher', () => {
     expect(role.decorations[0].x).toBe(10);
   });
 
+  it('carries reference image order intent in both history directions', () => {
+    const image = { id: 'ref', name: 'ref.png', src: 'blob:ref', width: 1, height: 1, x: 0, y: 0, scale: 1, opacity: 1, visible: true };
+    const before = { images: [image], selectedId: 'ref', layerOrder: ['a', 'reference-image:ref', 'b'] };
+    const after = { ...before, images: [{ ...image, visible: false }] };
+    const applySnapshot = vi.fn();
+    const handlers = { referenceImage: { applySnapshot } };
+    const visibility: GlobalHistoryEntry = { domain: 'reference-image', before, after, preserveLayerOrder: true };
+    const undo = dispatchGlobalHistoryUndo(visibility, handlers);
+    expect(applySnapshot).toHaveBeenLastCalledWith(before, true);
+    expect(undo.status).toBe('applied');
+    if (undo.status !== 'applied') throw new Error('Expected inverse');
+    dispatchGlobalHistoryRedo(undo.inverse, handlers);
+    expect(applySnapshot).toHaveBeenLastCalledWith(after, true);
+    const reordered = { ...before, layerOrder: ['a', 'b', 'reference-image:ref'] };
+    dispatchGlobalHistoryUndo({ domain: 'reference-image', before, after: reordered, preserveLayerOrder: false }, handlers);
+    expect(applySnapshot).toHaveBeenLastCalledWith(before, false);
+    dispatchGlobalHistoryRedo({ domain: 'reference-image', before, after: reordered }, handlers);
+    expect(applySnapshot).toHaveBeenLastCalledWith(reordered, undefined);
+  });
+
   it('restores validSelectionIds for role-crdt and skips missing tokens without aborting', () => {
     const currentRole = makeRoleDocument({
       decorations: [makeDecorationLayer('alive')]

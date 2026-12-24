@@ -1,3 +1,5 @@
+import { collabRoomPath, placementProtocolForRoom, COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE } from './placementRoomProtocol';
+import { enablePlacementSlots } from './rolePlacementSlots';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
@@ -37,7 +39,9 @@ import {
   verifyLocalRoomPassword,
   type CreateRemoteRoomResult
 } from './collabWire';
-import { CollabPersistenceManager, IDB_ORIGIN, restoreSessionState } from './collabPersistence';
+import { CollabPersistenceManager, IDB_ORIGIN, restoreSessionState, type RestoredSessionState } from './collabPersistence';
+import { mayShrinkSyncUpdate } from './collabSyncCompaction';
+import { tryCompactSyncUpdate } from './roomCacheWriter';
 import { CollabPresenceController } from './collabPresenceController';
 import {
   applyRoleDiffToYDoc,
@@ -60,6 +64,8 @@ export {
 };
 
 const REMOTE_ORIGIN = 'remote-sync';
+const LARGE_SYNC_UPDATE_BYTES = 256 * 1024;
+const INITIAL_SYNC_TIMEOUT_MS = 30_000;
 
 interface CollabTransport {
   bufferedAmount?(): number;
@@ -219,7 +225,7 @@ export class CollabSessionEngine {
     return true;
   }
 
-  private grantAccess(cached: Uint8Array | null): void {
+  private grantAccess(cached: RestoredSessionState | null): void {
     this.persistence.applyCachedAndReloadCheckpoint(this.doc, cached);
     this.cacheRestored = true;
     this.authed = true;
@@ -267,6 +273,20 @@ export class CollabSessionEngine {
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let closedByUser = false;
+    let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearSyncTimer = () => {
+      if (syncTimer !== undefined) clearTimeout(syncTimer);
+      syncTimer = undefined;
+    };
+    const armSyncTimer = (socket: WebSocket) => {
+      clearSyncTimer();
+      syncTimer = setTimeout(() => {
+        syncTimer = undefined;
+        // An open transport alone does not prove the initial document arrived.
+        if (ws === socket && !this.synced && !this.destroyed && !closedByUser) socket.close();
+      }, INITIAL_SYNC_TIMEOUT_MS);
+    };
 
     const connect = () => {
       if (this.destroyed || closedByUser) return;
@@ -275,7 +295,7 @@ export class CollabSessionEngine {
         null,
         this.hasPassword
       );
-      const url = toWebSocketUrl(getCollabApiBase(), `/collab/rooms/${encodeURIComponent(this.roomId)}/ws`);
+      const url = toWebSocketUrl(getCollabApiBase(), collabRoomPath(this.roomId, 'ws'));
       ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
 
@@ -296,6 +316,7 @@ export class CollabSessionEngine {
       };
 
       const socket = ws;
+      armSyncTimer(socket);
       // Keep sync packets behind the authenticated cache restore, in wire order.
       let incoming = Promise.resolve();
       ws.onmessage = (event: MessageEvent) => {
@@ -310,8 +331,19 @@ export class CollabSessionEngine {
         incoming = incoming
           .then(async () => {
             if (this.destroyed || socket !== ws) return;
-            if (bytes[0] === MSG_CONTROL && decodeControlFrame(bytes.subarray(1))?.type === 'auth-ok') {
+            const control = bytes[0] === MSG_CONTROL ? decodeControlFrame(bytes.subarray(1)) : null;
+            if (control?.type === 'auth-ok') {
               if (this.authed) return;
+              const expectedProtocol = placementProtocolForRoom(this.roomId);
+              if (!expectedProtocol || control.placementProtocol !== COMPACT_PLACEMENT_PROTOCOL) {
+                closedByUser = true;
+                clearSyncTimer();
+                this.accessGranted = false;
+                this.callbacks.onStatusChange('error', PLACEMENT_UPGRADE_MESSAGE, this.hasPassword);
+                socket.close();
+                return;
+              }
+              enablePlacementSlots(this.doc, true);
               try {
                 const cached = this.cacheRestored ? null : await restoreSessionState(this.roomId);
                 if (this.destroyed || socket !== ws) return;
@@ -319,9 +351,36 @@ export class CollabSessionEngine {
               } catch {
                 if (this.destroyed || socket !== ws) return;
                 closedByUser = true;
+                clearSyncTimer();
                 ws = null;
                 socket.close();
                 this.callbacks.onStatusChange('error', 'Cannot restore local room data', this.hasPassword);
+                return;
+              }
+            }
+            const waitingForPassword =
+              control?.type === 'auth-error' ||
+              (control?.type === 'auth-required' && !this.authToken && !this.password);
+            if (waitingForPassword || control?.type === 'error') clearSyncTimer();
+
+            if (this.authed && bytes[0] === MSG_SYNC) {
+              const decoder = decoding.createDecoder(bytes.subarray(1));
+              const message = decoding.readVarUint(decoder);
+              if (message === syncProtocol.messageYjsSyncStep2) clearSyncTimer();
+              if (message === syncProtocol.messageYjsSyncStep1) {
+                const vector = decoding.readVarUint8Array(decoder);
+                const original = Y.encodeStateAsUpdate(this.doc, vector);
+                let update = original;
+                if (original.byteLength >= LARGE_SYNC_UPDATE_BYTES && typeof Worker !== 'undefined' &&
+                    mayShrinkSyncUpdate(this.doc, vector)) {
+                  const smaller = await tryCompactSyncUpdate(Y.encodeStateAsUpdate(this.doc), vector);
+                  if (smaller && smaller.byteLength < original.byteLength) update = smaller;
+                }
+                if (this.destroyed || !this.authed || socket !== ws || socket.readyState !== WebSocket.OPEN) return;
+                const enc = encoding.createEncoder();
+                encoding.writeVarUint(enc, syncProtocol.messageYjsSyncStep2);
+                encoding.writeVarUint8Array(enc, update);
+                socket.send(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(enc)));
                 return;
               }
             }
@@ -333,6 +392,7 @@ export class CollabSessionEngine {
 
       ws.onclose = () => {
         if (socket !== ws) return;
+        clearSyncTimer();
         ws = null;
         this.authed = false;
         this.synced = false;
@@ -357,12 +417,14 @@ export class CollabSessionEngine {
       bufferedAmount: () => ws?.bufferedAmount ?? 0,
       submitAuth: (auth) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
+          if (!this.synced) armSyncTimer(ws);
           ws.send(encodeControlFrame({ type: 'auth', ...auth }));
         }
       },
       destroy: () => {
         closedByUser = true;
         if (reconnectTimer) clearTimeout(reconnectTimer);
+        clearSyncTimer();
         ws?.close();
         ws = null;
       }
@@ -422,8 +484,15 @@ export class CollabSessionEngine {
         if (control.liveBatch === true) {
           this.transport?.send(encodeControlFrame({ type: 'live-batch-ready' }));
         }
+        if (control.compactTransform === true && control.live === 1) {
+          this.transport?.send(encodeControlFrame({ type: 'compact-transform-ready' }));
+        }
         this.sendSyncStep1();
-        this.presence.applyAuthCapabilities(control.live === 1, control.liveBatch === true);
+        this.presence.applyAuthCapabilities(
+          control.live === 1,
+          control.liveBatch === true,
+          control.compactTransform === true
+        );
       } else if (control.type === 'error') {
         this.callbacks.onStatusChange('error', control.message, this.hasPassword);
       }
@@ -576,8 +645,8 @@ export class CollabSessionEngine {
     this.presence.setLocalDragPreview(preview, cursor);
   }
 
-  checkpointForReload(): void {
-    this.persistence.checkpointForReload();
+  checkpointForReload(shareWithNextTab = false): void {
+    this.persistence.checkpointForReload(shareWithNextTab);
   }
 
   suspendForPageCache(): void {

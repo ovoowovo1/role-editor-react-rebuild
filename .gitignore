@@ -15,3 +15,11 @@ test-results/
 # Rust / Cargo build artifacts (final .wasm bundles live under src/)
 crates/*/target/
 .DS_Store
+
+# Ignore generated logs and patches throughout the repository
+*.log
+*.patch
+
+# Local verification artifacts and temporary Playwright config
+/verification/
+/.role-full-playwright-constrained-0800.config.ts

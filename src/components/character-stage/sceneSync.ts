@@ -37,6 +37,10 @@ const referenceSyncCache = new WeakMap<StageSceneState, {
   options: ReferenceImageOptions;
 }>();
 const orderCache = new WeakMap<StageSceneState, OrderCache>();
+const hitIndexSources = new WeakMap<DecorationHitIndex, readonly DecorationLayer[]>();
+// Preview writers may replace entries in the same pending map.
+const committedIndexOffsets = new WeakSet<{ x: number; y: number }>();
+const MAX_INDEX_TRANSLATIONS = 16;
 
 /** Keep the full rebuild for any order not achievable with exactly one move. */
 function tryMoveSingleChild(root: Container, wanted: readonly Container[]): boolean {
@@ -219,6 +223,7 @@ export function ensureDecorationHitIndex(
       scene.decoDisplays,
       effectiveOrder
     );
+    if (!previews?.size) hitIndexSources.set(scene.decorationHitIndex, role.decorations);
   }
   flushTranslations(scene.decorationHitIndex);
   return scene.decorationHitIndex;
@@ -247,6 +252,50 @@ export function syncSelectionControllerForIds(
   );
 }
 
+function queueHitIndexTranslations(
+  scene: StageSceneState,
+  role: RoleDocument,
+  changes: ReadonlySet<number> | null,
+  activeDragIds?: ReadonlySet<string> | null
+): boolean {
+  const hitIndex = scene.decorationHitIndex;
+  const previous = scene.displaySync;
+  if (!hitIndex || !previous || !changes?.size || changes.size > MAX_INDEX_TRANSLATIONS ||
+      previous.pending.size || scene.dragBatch || activeDragIds?.size ||
+      scene.remoteDragPositions?.size || scene.remoteTransformPositions?.size ||
+      hitIndexSources.get(hitIndex) !== previous.decorations ||
+      previous.decorations.length !== role.decorations.length ||
+      orderCache.get(scene)?.roleLayerOrder !== role.layerOrder) return false;
+
+  const queued = hitIndex.pending;
+  if (queued?.size) {
+    if (queued.size > MAX_INDEX_TRANSLATIONS) return false;
+    for (const point of queued.values()) if (!committedIndexOffsets.has(point)) return false;
+  }
+  const offsets = new Map(queued);
+  for (const index of changes) {
+    const before = previous.decorations[index];
+    const after = role.decorations[index];
+    if (!before || !after || before.id !== after.id || before.code !== after.code || before.assetId !== after.assetId ||
+        before.rotation !== after.rotation || before.scaleX !== after.scaleX || before.scaleY !== after.scaleY ||
+        before.opacity !== after.opacity || before.visible !== after.visible ||
+        !Number.isFinite(after.x) || !Number.isFinite(after.y)) return false;
+    const entry = hitIndex.entriesById.get(before.id);
+    const display = scene.decoDisplays.get(before.id);
+    const point = queued?.get(before.id);
+    if (!entry || (point?.x ?? entry.tx) !== before.x || (point?.y ?? entry.ty) !== before.y ||
+        display?.appliedDecoration !== before) return false;
+    // Keep only the latest committed translation for each entry.
+    const offset = { x: after.x, y: after.y };
+    offsets.set(after.id, offset);
+    if (offsets.size > MAX_INDEX_TRANSLATIONS) return false;
+    committedIndexOffsets.add(offset);
+  }
+  hitIndex.pending = offsets;
+  hitIndexSources.set(hitIndex, role.decorations);
+  return true;
+}
+
 export function syncDecorationDisplayRecords(
   scene: StageSceneState,
   role: RoleDocument,
@@ -256,11 +305,12 @@ export function syncDecorationDisplayRecords(
   const previous = scene.displaySync;
   if (previous?.decorations === role.decorations && previous.pending.size === 0) return;
 
-  releaseDragBatch(scene);
   let membershipChanged = decorationsById.size !== role.decorations.length;
   const pending = new Set<string>();
   const changes = previous && decorationTransformsBetween(previous.decorations, role.decorations);
   const work = changes ? new Set(changes) : null;
+  const keepHitIndex = !membershipChanged && queueHitIndexTranslations(scene, role, work, activeDragIds);
+  releaseDragBatch(scene);
   if (work && previous?.pending.size) {
     const positions = layerIndex(role.decorations);
     for (const id of previous.pending) {
@@ -329,7 +379,7 @@ export function syncDecorationDisplayRecords(
     }
     orderCache.delete(scene);
   }
-  scene.decorationHitIndex = null;
+  if (!keepHitIndex || membershipChanged || pending.size) scene.decorationHitIndex = null;
   if (scene.hoverHighlightDecoId) {
     const hovered = decorationsById.get(scene.hoverHighlightDecoId) ?? null;
     syncHoverHighlight(scene, hovered);

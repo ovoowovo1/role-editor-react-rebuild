@@ -1,7 +1,11 @@
 import {
+  MAX_DENSE_MEMBER_BATCH,
   UnsplittableFractionalBoundsError,
   compareOrderKeys,
-  generateNKeysBetween
+  generateLayerInsertKey,
+  generateNKeysBetween,
+  tryDenseLayerEdgeBatch,
+  tryDenseLayerBoundedBatch
 } from '../fractionalIndex';
 
 // A longest increasing subsequence of original positions identifies the
@@ -97,10 +101,76 @@ export function computeMinimalOrderKeyUpdates(
   return updates;
 }
 
+// Return the displaced position only for an exact one-entry rotation.
+function singleMovedIndex(before: readonly string[], after: readonly string[]): number {
+  let first = 0;
+  let last = before.length - 1;
+  while (first <= last && before[first] === after[first]) first += 1;
+  while (last > first && before[last] === after[last]) last -= 1;
+  if (last <= first) return -1;
+
+  // An adjacent swap matches both directions. The ordinary LIS keeps the
+  // lower original rank in that tie, so the first new position is moved.
+  if (after[first] === before[last]) {
+    let index = first + 1;
+    while (index <= last && after[index] === before[index - 1]) index += 1;
+    if (index > last) return first;
+  }
+  if (after[last] === before[first]) {
+    let index = first;
+    while (index < last && after[index] === before[index + 1]) index += 1;
+    if (index === last) return last;
+  }
+  return -1;
+}
+
+function currentOrderMatches(order: readonly string[], current: ReadonlyMap<string, string>): boolean {
+  let previousKey: string | undefined;
+  for (let i = 0; i < order.length; i++) {
+    const key = current.get(order[i]);
+    if (key === undefined) return false;
+    if (previousKey !== undefined &&
+        (compareOrderKeys(previousKey, key) || compareOrderKeys(order[i - 1], order[i])) >= 0) return false;
+    previousKey = key;
+  }
+  return true;
+}
+
+export type CompactOrder = 'all' | 'bounded' | 'move' | 'edge-batch' | 'member-batch';
+
+function denseNewBatchKeys(before: string[], after: string[], current: Map<string, string>, mayUseBounded: boolean) {
+  const count = after.length - before.length;
+  if (count < 2 || count > (mayUseBounded ? MAX_DENSE_MEMBER_BATCH : 16) || !before.length || current.size !== before.length) return;
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start++;
+  const left = current.get(after[start - 1]) ?? null;
+  const right = current.get(after[start + count]) ?? null;
+  if (!mayUseBounded && left !== null && right !== null) return;
+  let keys: string[] | undefined;
+  try {
+    keys = left !== null && right !== null
+      ? tryDenseLayerBoundedBatch(left, right, count)
+      : tryDenseLayerEdgeBatch(left, right, count);
+  } catch (error) {
+    if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;
+  }
+  if (!keys || !before.every((id, i) => after[i < start ? i : i + count] === id) ||
+      !currentOrderMatches(before, current)) return;
+  const additions = after.slice(start, start + count);
+  if (new Set(additions).size !== count || additions.some(id => current.has(id))) return;
+  return new Map(additions.map((id, i) => [id, keys[i]]));
+}
+
 // Only a local insertion or move needs new keys. Stale snapshots can still
 // contain remote deletions and an obsolete order for the surviving entries.
-export function localOrderUpdates(before: string[], after: string[], current: Map<string, string>) {
+export function localOrderUpdates(
+  before: string[], after: string[], current: Map<string, string>, compactSingleOrder?: CompactOrder, recordMaintenance?: (id: string) => void
+) {
   if (before.length === after.length && before.every((id, i) => id === after[i])) return new Map<string, string>();
+  if (compactSingleOrder === 'edge-batch' || compactSingleOrder === 'member-batch') {
+    const dense = denseNewBatchKeys(before, after, current, compactSingleOrder === 'member-batch');
+    if (dense) return dense;
+  }
   const previous = new Set(before);
   // Keep surviving entries and genuinely new insertions. A replayed add
   // already exists in current, so leave its remote position fixed.
@@ -118,6 +188,23 @@ export function localOrderUpdates(before: string[], after: string[], current: Ma
     const prev = target[i - 1];
     return (compareOrderKeys(current.get(prev)!, current.get(id)!) || compareOrderKeys(prev, id)) < 0;
   })) return new Map<string, string>();
+  // With no missing or remote entries and the same initial key order,
+  // a one-entry move is equivalent to keeping all other LIS anchors.
+  if (compactSingleOrder === 'move' && before.length === target.length &&
+      original.length === target.length && retained.size === target.length && current.size === target.length) {
+    const index = singleMovedIndex(original, target);
+    if (index > 0 && index + 1 < target.length) {
+      const left = current.get(target[index - 1]);
+      const right = current.get(target[index + 1]);
+      if (left !== undefined && right !== undefined && left < right && currentOrderMatches(original, current)) {
+        try {
+          return new Map([[target[index], generateLayerInsertKey(left, right)]]);
+        } catch (error) {
+          if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;
+        }
+      }
+    }
+  }
   const ranks = new Map(original.map((id, i) => [id, i]));
   const anchors = computeAnchorIndices(target, ranks);
   const fixed = new Map(current);
@@ -148,5 +235,33 @@ export function localOrderUpdates(before: string[], after: string[], current: Ma
     if (suffix) merged.push(...suffix);
   }
   if (first === undefined) merged.push(...prefix);
-  return computeMinimalOrderKeyUpdates(merged, fixed);
+  // Respect existing anchors and peer insertions. A single move must keep
+  // every other local ID anchored; tied or unsplittable bounds still go
+  // through the ordinary local rebalancer below.
+  let compactId: string | undefined;
+  if (compactSingleOrder === 'move') {
+    if (before.length === target.length && original.length === target.length && anchors.size === target.length - 1) {
+      compactId = target.find((_, index) => !anchors.has(index));
+    }
+  } else if ((compactSingleOrder === 'all' || compactSingleOrder === 'bounded') && original.length + 1 === target.length) {
+    const position = target.findIndex(id => !previous.has(id) && !current.has(id));
+    if (position >= 0 && original.every((id, i) => id === target[i < position ? i : i + 1])) {
+      compactId = target[position];
+    }
+  }
+  if (compactId !== undefined) {
+    const index = merged.indexOf(compactId);
+    const left = fixed.get(merged[index - 1]) ?? null;
+    const right = fixed.get(merged[index + 1]) ?? null;
+    if (index >= 0 && left !== right && (compactSingleOrder === 'all' || (left !== null && right !== null))) {
+      try {
+        return new Map([[compactId, generateLayerInsertKey(left, right)]]);
+      } catch (error) {
+        if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;
+      }
+    }
+  }
+  const updates = computeMinimalOrderKeyUpdates(merged, fixed);
+  if (recordMaintenance) for (const id of updates.keys()) if (fixed.has(id)) recordMaintenance(id);
+  return updates;
 }
