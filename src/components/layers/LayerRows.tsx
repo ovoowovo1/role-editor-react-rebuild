@@ -511,16 +511,19 @@ export function GroupHeaderRow({
       </div>
       <div className="group-row-actions">
         <button
-          className="group-edit"
+          className="layer-icon-button group-edit"
           type="button"
           data-testid={`group-edit-${group.id}`}
+          aria-label={t('layer.rename')}
           title={t('layer.rename')}
           onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
             startEditing();
           }}
         >
-          {t('layer.edit')}
+          <span className="material-icons" aria-hidden="true">
+            edit
+          </span>
         </button>
         <button
           className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
@@ -570,17 +573,20 @@ export function GroupHeaderRow({
           {group.visible === false ? '○' : '◉'}
         </button>
         <button
-          className="group-ungroup"
+          className="layer-icon-button group-ungroup"
           type="button"
           data-testid={`group-ungroup-${group.id}`}
           disabled={isLocked}
+          aria-label={isLocked ? lockTitle : t('layer.ungroup')}
           title={isLocked ? lockTitle : t('layer.ungroup')}
           onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
             onUngroup(group.id);
           }}
         >
-          {t('layer.ungroup')}
+          <span className="material-icons" aria-hidden="true">
+            link_off
+          </span>
         </button>
       </div>
     </div>
