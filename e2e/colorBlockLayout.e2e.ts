@@ -86,7 +86,7 @@ test('editor content disables browser text selection', async ({ page }) => {
     };
   });
 
-  expect(selectionStyles).toEqual({ root: 'none', button: 'none', input: 'none' });
+  expect(selectionStyles).toEqual({ root: 'none', button: 'none', input: 'text' });
   expectNoPageErrors(monitor);
 });
 

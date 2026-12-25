@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
-import { normalizeDegrees } from '../lib/math';
 import {
   applyGroupParentToItem,
   snapshotGroupSelection,
@@ -23,16 +22,25 @@ import {
 } from '../lib/editor/editorGroupTransformCommands';
 
 const LARGE_SELECTION_SNAPSHOT_CAP = 80;
+const DEG_TO_RAD = Math.PI / 180;
 
 function matchesDerivedTransform(
   actual: DecorationLayer,
   derived: { scaleX: number; scaleY: number; rotation: number }
 ): boolean {
-  const rotDiff = Math.abs(normalizeDegrees(actual.rotation - derived.rotation));
+  const actualRad = actual.rotation * DEG_TO_RAD;
+  const derivedRad = derived.rotation * DEG_TO_RAD;
+  const acos = Math.cos(actualRad);
+  const asin = Math.sin(actualRad);
+  const dcos = Math.cos(derivedRad);
+  const dsin = Math.sin(derivedRad);
+  // Compare 2x2 linear matrix entries so equivalent decompositions (e.g.
+  // scaleX=-1, scaleY=1, rot=0 vs scaleX=1, scaleY=-1, rot=180) match.
   return (
-    Math.abs(actual.scaleX - derived.scaleX) <= 1e-3 &&
-    Math.abs(actual.scaleY - derived.scaleY) <= 1e-3 &&
-    rotDiff <= 1e-2
+    Math.abs(actual.scaleX * acos - derived.scaleX * dcos) <= 1e-3 &&
+    Math.abs(actual.scaleX * asin - derived.scaleX * dsin) <= 1e-3 &&
+    Math.abs(-actual.scaleY * asin + derived.scaleY * dsin) <= 1e-3 &&
+    Math.abs(actual.scaleY * acos - derived.scaleY * dcos) <= 1e-3
   );
 }
 

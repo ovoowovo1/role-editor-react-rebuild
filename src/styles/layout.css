@@ -102,9 +102,8 @@
   flex: 0 0 auto;
   gap: 0.375rem;
   padding: 0.4375rem 0.75rem 0;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: hidden;
-  scrollbar-width: thin;
   overscroll-behavior-x: contain;
   border-bottom: 1px solid rgba(232, 251, 255, 0.38);
   background: rgba(0, 0, 0, 0.12);

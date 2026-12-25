@@ -55,6 +55,7 @@ export function Modal({
   const resolvedTitleId = titleId ?? generatedTitleId;
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const ignoreCloseEventsRef = useRef(0);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -79,6 +80,7 @@ export function Modal({
     return () => {
       if (timer !== null) window.clearTimeout(timer);
       if (dialog.open) {
+        ignoreCloseEventsRef.current += 1;
         if (typeof dialog.close === 'function') {
           dialog.close();
         } else {
@@ -129,8 +131,12 @@ export function Modal({
         event.preventDefault();
         onClose();
       }}
-      onClose={() => {
-        if (open) onClose();
+      onClose={(event) => {
+        if (ignoreCloseEventsRef.current > 0) {
+          ignoreCloseEventsRef.current -= 1;
+          return;
+        }
+        if (open && !event.currentTarget.open) onClose();
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
