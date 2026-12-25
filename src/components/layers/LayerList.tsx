@@ -17,6 +17,7 @@ import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
+import type { ResolvedLayerViewState } from '../../lib/editor/layerViewState';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
 import {
   applyLayerSelection,
@@ -39,6 +40,16 @@ import {
   type VirtualWindow
 } from './layerListVirtualization';
 
+export interface LayerListViewActions {
+  toggleSoloLayer(id: string): void;
+  toggleSoloGroup(groupId: string): void;
+  clearAllSolo(): void;
+  toggleLockLayer(id: string): void;
+  toggleLockGroup(groupId: string): void;
+  toggleLockReferenceImage(id: string): void;
+  unlockAllLayers(): void;
+}
+
 interface LayerListProps {
   decorations: DecorationLayer[];
   headLayer: HeadLayerTransform;
@@ -52,28 +63,8 @@ interface LayerListProps {
   layerOrder?: readonly string[];
   remotePeersByLayerId?: ReadonlyMap<string, readonly RemotePeerPresence[]>;
   canGroupSelected: boolean;
-  isSoloActive?: boolean;
-  soloCount?: number;
-  activeSoloLayerIds?: ReadonlySet<string>;
-  activeSoloGroupIds?: ReadonlySet<string>;
-  effectiveSoloLayerIds?: ReadonlySet<string>;
-  effectiveSoloGroupIds?: ReadonlySet<string>;
-  hasAnyLocked?: boolean;
-  lockedCount?: number;
-  activeLockedLayerIds?: ReadonlySet<string>;
-  activeLockedGroupIds?: ReadonlySet<string>;
-  effectiveLockedLayerIds?: ReadonlySet<string>;
-  effectiveLockedGroupIds?: ReadonlySet<string>;
-  inheritedLockedLayerIds?: ReadonlySet<string>;
-  inheritedLockedGroupIds?: ReadonlySet<string>;
-  lockedReferenceImageIds?: ReadonlySet<string>;
-  onToggleSoloLayer?(id: string): void;
-  onToggleSoloGroup?(groupId: string): void;
-  onClearAllSolo?(): void;
-  onToggleLockLayer?(id: string): void;
-  onToggleLockGroup?(groupId: string): void;
-  onToggleLockReferenceImage?(id: string): void;
-  onUnlockAllLayers?(): void;
+  layerView?: ResolvedLayerViewState;
+  layerViewActions?: LayerListViewActions;
   onSelect(id: string, additive: boolean): void;
   onSelectMany?(ids: string[]): void;
   onSelectGroup(groupId: string, additive: boolean): void;
@@ -119,26 +110,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   layerOrder = EMPTY_LAYER_ORDER,
   remotePeersByLayerId,
   canGroupSelected,
-  isSoloActive = false,
-  soloCount = 0,
-  activeSoloLayerIds = EMPTY_ID_SET,
-  activeSoloGroupIds = EMPTY_ID_SET,
-  effectiveSoloLayerIds = EMPTY_ID_SET,
-  effectiveSoloGroupIds = EMPTY_ID_SET,
-  hasAnyLocked = false,
-  lockedCount = 0,
-  effectiveLockedLayerIds = EMPTY_ID_SET,
-  effectiveLockedGroupIds = EMPTY_ID_SET,
-  inheritedLockedLayerIds = EMPTY_ID_SET,
-  inheritedLockedGroupIds = EMPTY_ID_SET,
-  lockedReferenceImageIds = EMPTY_ID_SET,
-  onToggleSoloLayer,
-  onToggleSoloGroup,
-  onClearAllSolo,
-  onToggleLockLayer,
-  onToggleLockGroup,
-  onToggleLockReferenceImage,
-  onUnlockAllLayers,
+  layerView,
+  layerViewActions,
   onSelect,
   onSelectMany,
   onSelectGroup,
@@ -156,6 +129,26 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   onDeleteReferenceImage = () => undefined
 }: LayerListProps, ref) {
   useLocale();
+  const isSoloActive = layerView?.isSoloActive ?? false;
+  const soloCount = layerView?.soloCount ?? 0;
+  const activeSoloLayerIds = layerView?.activeSoloLayerIds ?? EMPTY_ID_SET;
+  const activeSoloGroupIds = layerView?.activeSoloGroupIds ?? EMPTY_ID_SET;
+  const effectiveSoloLayerIds = layerView?.effectiveSoloLayerIds ?? EMPTY_ID_SET;
+  const effectiveSoloGroupIds = layerView?.effectiveSoloGroupIds ?? EMPTY_ID_SET;
+  const hasAnyLocked = layerView?.hasAnyLocked ?? false;
+  const lockedCount = layerView?.lockedCount ?? 0;
+  const effectiveLockedLayerIds = layerView?.effectiveLockedLayerIds ?? EMPTY_ID_SET;
+  const effectiveLockedGroupIds = layerView?.effectiveLockedGroupIds ?? EMPTY_ID_SET;
+  const inheritedLockedLayerIds = layerView?.inheritedLockedLayerIds ?? EMPTY_ID_SET;
+  const inheritedLockedGroupIds = layerView?.inheritedLockedGroupIds ?? EMPTY_ID_SET;
+  const lockedReferenceImageIds = layerView?.activeLockedReferenceImageIds ?? EMPTY_ID_SET;
+  const onToggleSoloLayer = layerViewActions?.toggleSoloLayer;
+  const onToggleSoloGroup = layerViewActions?.toggleSoloGroup;
+  const onClearAllSolo = layerViewActions?.clearAllSolo;
+  const onToggleLockLayer = layerViewActions?.toggleLockLayer;
+  const onToggleLockGroup = layerViewActions?.toggleLockGroup;
+  const onToggleLockReferenceImage = layerViewActions?.toggleLockReferenceImage;
+  const onUnlockAllLayers = layerViewActions?.unlockAllLayers;
   const [selectItemsOpen, setSelectItemsOpen] = useState(false);
   const [viewportWindow, setViewportWindow] = useState<VirtualWindow>(() => ({
     startIndex: 0,

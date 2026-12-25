@@ -4,7 +4,7 @@ import {
   computePngOutputDimensions,
   computeShowcaseLayout,
   computeTrimmedBounds
-} from './rolePngExport';
+} from './pngExportMath';
 
 describe('rolePngExport helpers', () => {
   it('computes 1x / 2x / 4x single PNG output dimensions', () => {

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t, toggleLocale, useLocale } from '../i18n';
 import { downloadBlob } from '../lib/math';
-import type { PngExportBackground, PngExportMode, PngExportScale } from '../lib/stage/rolePngExport';
+import type { PngExportBackground, PngExportMode, PngExportScale } from '../lib/stage/pngExportMath';
 import { LayerList, type LayerListHandle } from './layers/LayerList';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
@@ -194,6 +194,24 @@ export function EditorShell() {
     [editor.ungroup]
   );
 
+  const layerViewActions = useMemo(() => ({
+    toggleSoloLayer: layerViewStore.toggleSoloLayer,
+    toggleSoloGroup: layerViewStore.toggleSoloGroup,
+    clearAllSolo: layerViewStore.clearAllSolo,
+    toggleLockLayer: layerViewStore.toggleLockLayer,
+    toggleLockGroup: layerViewStore.toggleLockGroup,
+    toggleLockReferenceImage: layerViewStore.toggleLockReferenceImage,
+    unlockAllLayers: layerViewStore.unlockAllLayers
+  }), [
+    layerViewStore.clearAllSolo,
+    layerViewStore.toggleLockGroup,
+    layerViewStore.toggleLockLayer,
+    layerViewStore.toggleLockReferenceImage,
+    layerViewStore.toggleSoloGroup,
+    layerViewStore.toggleSoloLayer,
+    layerViewStore.unlockAllLayers
+  ]);
+
   const openCollabDialog = useCallback(() => setCollabDialogOpen(true), []);
   const closeCollabDialog = useCallback(() => setCollabDialogOpen(false), []);
   const openExportPng = useCallback(() => setExportPngOpen(true), []);
@@ -306,28 +324,8 @@ export function EditorShell() {
             layerOrder={reference.layerOrder}
             remotePeersByLayerId={collab.remotePeersByLayerId}
             canGroupSelected={editor.canGroupSelected}
-            isSoloActive={layerView.isSoloActive}
-            soloCount={layerView.soloCount}
-            activeSoloLayerIds={layerView.activeSoloLayerIds}
-            activeSoloGroupIds={layerView.activeSoloGroupIds}
-            effectiveSoloLayerIds={layerView.effectiveSoloLayerIds}
-            effectiveSoloGroupIds={layerView.effectiveSoloGroupIds}
-            hasAnyLocked={layerView.hasAnyLocked}
-            lockedCount={layerView.lockedCount}
-            activeLockedLayerIds={layerView.activeLockedLayerIds}
-            activeLockedGroupIds={layerView.activeLockedGroupIds}
-            effectiveLockedLayerIds={layerView.effectiveLockedLayerIds}
-            effectiveLockedGroupIds={layerView.effectiveLockedGroupIds}
-            inheritedLockedLayerIds={layerView.inheritedLockedLayerIds}
-            inheritedLockedGroupIds={layerView.inheritedLockedGroupIds}
-            lockedReferenceImageIds={layerView.activeLockedReferenceImageIds}
-            onToggleSoloLayer={layerViewStore.toggleSoloLayer}
-            onToggleSoloGroup={layerViewStore.toggleSoloGroup}
-            onClearAllSolo={layerViewStore.clearAllSolo}
-            onToggleLockLayer={layerViewStore.toggleLockLayer}
-            onToggleLockGroup={layerViewStore.toggleLockGroup}
-            onToggleLockReferenceImage={layerViewStore.toggleLockReferenceImage}
-            onUnlockAllLayers={layerViewStore.unlockAllLayers}
+            layerView={layerView}
+            layerViewActions={layerViewActions}
             onSelect={selectRole}
             onSelectMany={selectManyRole}
             onSelectGroup={selectGroup}

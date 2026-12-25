@@ -13,6 +13,7 @@ import { optionById } from '../../mock/options';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { HeadLayerTransform } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
+import { LayerViewActionButtons } from './LayerActionButtons';
 import type { LayerRowModel } from './layerListModels';
 
 type DragHandleProps = Pick<
@@ -97,53 +98,21 @@ export function LayerItemRow({
         </div>
       ) : null}
       <div className="layer-row-actions">
-        <button
-          className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
-          type="button"
-          data-testid={`layer-solo-${deco.id}`}
-          aria-pressed={isSoloed}
-          title={isSoloed ? t('layer.unsolo') : t('layer.solo')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleSolo?.(deco.id);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isSoloed || isEffectiveSolo ? 'center_focus_strong' : 'center_focus_weak'}
-          </span>
-        </button>
-        <button
-          className={`layer-icon-button layer-lock-button ${isLocked ? 'active' : ''} ${isInheritedLock ? 'inherited' : ''}`}
-          type="button"
-          data-testid={`layer-lock-${deco.id}`}
-          aria-pressed={isLocked}
-          disabled={isInheritedLock}
-          title={lockTitle}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleLock?.(deco.id);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isLocked ? 'lock' : 'lock_open'}
-          </span>
-        </button>
-        <button
-          className="layer-icon-button"
-          type="button"
-          data-testid={`layer-visibility-${deco.id}`}
-          title={deco.visible ? t('layer.hide') : t('layer.show')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            if (event.altKey && onToggleSolo) {
-              onToggleSolo(deco.id);
-              return;
-            }
-            onToggleVisibility(deco.id);
-          }}
-        >
-          {deco.visible ? '◉' : '○'}
-        </button>
+        <LayerViewActionButtons
+          soloTestId={`layer-solo-${deco.id}`}
+          lockTestId={`layer-lock-${deco.id}`}
+          visibilityTestId={`layer-visibility-${deco.id}`}
+          visibilityTitle={deco.visible ? t('layer.hide') : t('layer.show')}
+          isVisible={deco.visible}
+          isSoloed={isSoloed}
+          isEffectiveSolo={isEffectiveSolo}
+          isLocked={isLocked}
+          isInheritedLock={isInheritedLock}
+          lockTitle={lockTitle}
+          onToggleSolo={onToggleSolo ? () => onToggleSolo(deco.id) : undefined}
+          onToggleLock={onToggleLock ? () => onToggleLock(deco.id) : undefined}
+          onToggleVisibility={() => onToggleVisibility(deco.id)}
+        />
         <button
           className="layer-delete"
           type="button"
@@ -317,53 +286,21 @@ export function HeadRow({
         </div>
       ) : null}
       <div className="layer-row-actions">
-        <button
-          className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
-          type="button"
-          data-testid="layer-solo-head"
-          aria-pressed={isSoloed}
-          title={isSoloed ? t('layer.unsolo') : t('layer.solo')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleSolo?.(HEAD_LAYER_ID);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isSoloed || isEffectiveSolo ? 'center_focus_strong' : 'center_focus_weak'}
-          </span>
-        </button>
-        <button
-          className={`layer-icon-button layer-lock-button ${isLocked ? 'active' : ''} ${isInheritedLock ? 'inherited' : ''}`}
-          type="button"
-          data-testid="layer-lock-head"
-          aria-pressed={isLocked}
-          disabled={isInheritedLock}
-          title={lockTitle}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleLock?.(HEAD_LAYER_ID);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isLocked ? 'lock' : 'lock_open'}
-          </span>
-        </button>
-        <button
-          className="layer-icon-button"
-          type="button"
-          data-testid="layer-visibility-head"
-          title={headLayer.visible === false ? t('layer.headShow') : t('layer.headHide')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            if (event.altKey && onToggleSolo) {
-              onToggleSolo(HEAD_LAYER_ID);
-              return;
-            }
-            onToggleVisibility(HEAD_LAYER_ID);
-          }}
-        >
-          {headLayer.visible === false ? '○' : '◉'}
-        </button>
+        <LayerViewActionButtons
+          soloTestId="layer-solo-head"
+          lockTestId="layer-lock-head"
+          visibilityTestId="layer-visibility-head"
+          visibilityTitle={headLayer.visible === false ? t('layer.headShow') : t('layer.headHide')}
+          isVisible={headLayer.visible !== false}
+          isSoloed={isSoloed}
+          isEffectiveSolo={isEffectiveSolo}
+          isLocked={isLocked}
+          isInheritedLock={isInheritedLock}
+          lockTitle={lockTitle}
+          onToggleSolo={onToggleSolo ? () => onToggleSolo(HEAD_LAYER_ID) : undefined}
+          onToggleLock={onToggleLock ? () => onToggleLock(HEAD_LAYER_ID) : undefined}
+          onToggleVisibility={() => onToggleVisibility(HEAD_LAYER_ID)}
+        />
         <button className="layer-delete" type="button" data-testid="layer-delete-head" disabled title={t('layer.headCantDelete')}>
           ×
         </button>
@@ -525,53 +462,21 @@ export function GroupHeaderRow({
             edit
           </span>
         </button>
-        <button
-          className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
-          type="button"
-          data-testid={`group-solo-${group.id}`}
-          aria-pressed={isSoloed}
-          title={isSoloed ? t('layer.unsolo') : t('layer.solo')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleGroupSolo?.(group.id);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isSoloed || isEffectiveSolo ? 'center_focus_strong' : 'center_focus_weak'}
-          </span>
-        </button>
-        <button
-          className={`layer-icon-button layer-lock-button ${isLocked ? 'active' : ''} ${isInheritedLock ? 'inherited' : ''}`}
-          type="button"
-          data-testid={`group-lock-${group.id}`}
-          aria-pressed={isLocked}
-          disabled={isInheritedLock}
-          title={lockTitle}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            onToggleGroupLock?.(group.id);
-          }}
-        >
-          <span className="material-icons" aria-hidden="true">
-            {isLocked ? 'lock' : 'lock_open'}
-          </span>
-        </button>
-        <button
-          className="layer-icon-button"
-          type="button"
-          data-testid={`group-visibility-${group.id}`}
-          title={group.visible === false ? t('layer.groupShow') : t('layer.groupHide')}
-          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-            event.stopPropagation();
-            if (event.altKey && onToggleGroupSolo) {
-              onToggleGroupSolo(group.id);
-              return;
-            }
-            onToggleGroupVisibility(group.id);
-          }}
-        >
-          {group.visible === false ? '○' : '◉'}
-        </button>
+        <LayerViewActionButtons
+          soloTestId={`group-solo-${group.id}`}
+          lockTestId={`group-lock-${group.id}`}
+          visibilityTestId={`group-visibility-${group.id}`}
+          visibilityTitle={group.visible === false ? t('layer.groupShow') : t('layer.groupHide')}
+          isVisible={group.visible !== false}
+          isSoloed={isSoloed}
+          isEffectiveSolo={isEffectiveSolo}
+          isLocked={isLocked}
+          isInheritedLock={isInheritedLock}
+          lockTitle={lockTitle}
+          onToggleSolo={onToggleGroupSolo ? () => onToggleGroupSolo(group.id) : undefined}
+          onToggleLock={onToggleGroupLock ? () => onToggleGroupLock(group.id) : undefined}
+          onToggleVisibility={() => onToggleGroupVisibility(group.id)}
+        />
         <button
           className="layer-icon-button group-ungroup"
           type="button"

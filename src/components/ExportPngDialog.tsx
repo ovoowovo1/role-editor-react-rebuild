@@ -5,7 +5,7 @@ import {
   type PngExportBackground,
   type PngExportMode,
   type PngExportScale
-} from '../lib/stage/rolePngExport';
+} from '../lib/stage/pngExportMath';
 import { Modal } from './ui/Modal';
 
 export interface ExportPngDialogProps {
