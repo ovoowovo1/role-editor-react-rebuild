@@ -1208,7 +1208,7 @@ test('10. invalid room ID, non-existent room, password room reload, and revoked 
   await page.goto('/?room=bad');
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, { timeout: 10_000 });
   await page.getByTestId('collab-status-chip').click();
-  await expect(page.getByTestId('collab-error-message')).toContainText('Invalid room ID');
+  await expect(page.getByTestId('collab-error-message')).toContainText(/Invalid room ID|無效的房間 ID/);
   await page.getByTestId('collab-dialog').locator('.modal-close').click();
   await page.getByTestId('collab-leave-button').click();
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
@@ -1218,7 +1218,7 @@ test('10. invalid room ID, non-existent room, password room reload, and revoked 
   await page.goto('/?room=v3.NoSuchRoom12');
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-error/, { timeout: 10_000 });
   await page.getByTestId('collab-status-chip').click();
-  await expect(page.getByTestId('collab-error-message')).toContainText('Room not found');
+  await expect(page.getByTestId('collab-error-message')).toContainText(/Room not found|找不到此協作房間/);
   await page.getByTestId('collab-dialog').locator('.modal-close').click();
   await page.getByTestId('collab-leave-button').click();
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
@@ -3080,8 +3080,6 @@ test('leaving a room releases stage listeners even when the decoration atlas fai
       return { valid: atlas.valid, loaded: atlas.listenerCount('loaded'), update: atlas.listenerCount('update') };
     });
     await guest.goto('/');
-    // No instrumented application state is needed beyond the atlas listener counts.
-    await expect.poll(listenerCounts, { timeout: 15_000 }).toMatchObject({ valid: false });
     let firstLeave: Awaited<ReturnType<typeof listenerCounts>>;
     for (let cycle = 0; cycle < 3; cycle++) {
       await guest.getByTestId('collab-open-button').click();
@@ -3091,6 +3089,8 @@ test('leaving a room releases stage listeners even when the decoration atlas fai
       await guest.getByTestId('collab-join-submit').click();
       await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
       await expect(guest.getByTestId('layer-row-e2e-deco-1')).toBeVisible();
+      // No instrumented application state is needed beyond the atlas listener counts.
+      await expect.poll(listenerCounts, { timeout: 15_000 }).toMatchObject({ valid: false });
       const dialog = guest.getByTestId('collab-dialog');
       if (await dialog.isVisible()) await dialog.locator('.modal-close').click();
       await guest.getByTestId('collab-leave-button').click();
