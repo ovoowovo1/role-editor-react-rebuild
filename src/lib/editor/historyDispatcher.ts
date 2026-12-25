@@ -9,6 +9,7 @@ import type {
 } from './editorHistoryTypes';
 import { validSelectionIds } from './editorTransformUtils';
 import type { GlobalHistoryResolveResult } from './globalHistoryCore';
+import type { LayerViewState } from './layerViewState';
 import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
 
 export interface HistoryDispatchHandlers {
@@ -29,6 +30,9 @@ export interface HistoryDispatchHandlers {
   };
   blackAreaFill?: {
     applyDraft(draft: BlackAreaFillDraft): void;
+  };
+  layerView?: {
+    applyState(state: LayerViewState): void;
   };
 }
 
@@ -90,6 +94,12 @@ function resolveLeaf(
   if (entry.domain === 'pin-outline') {
     if (!handlers.pinOutline) return { status: 'abort' };
     handlers.pinOutline.applyDraft(direction === 'undo' ? entry.before : entry.after);
+    return { status: 'applied', inverse: entry };
+  }
+
+  if (entry.domain === 'layer-view') {
+    if (!handlers.layerView) return { status: 'abort' };
+    handlers.layerView.applyState(direction === 'undo' ? entry.before : entry.after);
     return { status: 'applied', inverse: entry };
   }
 

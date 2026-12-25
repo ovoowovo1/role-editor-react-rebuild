@@ -8,6 +8,7 @@ import type {
   RoleParts
 } from '../../types/role';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
+import type { LayerViewState } from './layerViewState';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
 import { EDITOR_HISTORY_LIMIT } from '../../constants/editor';
@@ -112,7 +113,8 @@ export type GlobalHistoryLeafEntry =
   | RoleCrdtHistoryEntry
   | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot; preserveLayerOrder?: boolean }
   | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
-  | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft };
+  | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft }
+  | { domain: 'layer-view'; before: LayerViewState; after: LayerViewState };
 
 export type GlobalHistoryEntry =
   | GlobalHistoryLeafEntry

@@ -3,6 +3,7 @@ import { DEFAULT_LEGACY_DR } from '../../constants/legacy';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
+import type { LayerViewState } from '../editor/layerViewState';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
@@ -32,6 +33,15 @@ export interface LegacyTwroleThumb {
   };
 }
 
+export interface LegacyEditorView {
+  soloItemIndices?: number[];
+  soloHead?: boolean;
+  soloGroupIds?: string[];
+  lockedItemIndices?: number[];
+  lockedHead?: boolean;
+  lockedGroupIds?: string[];
+}
+
 interface LegacyTwrolePayload {
   data: {
     dr: number;
@@ -40,6 +50,7 @@ interface LegacyTwrolePayload {
   hash: string;
   thumb: LegacyTwroleThumb | null;
   decoGroups: LegacyDecoGroup[];
+  editorView?: LegacyEditorView;
 }
 
 const TWROLE_HEADER = [0, 1] as const;
@@ -110,8 +121,13 @@ function exportHead(layer: HeadLayerTransform): LegacyCompactDecoEntry | null {
   };
 }
 
-function exportLegacyDecos(role: RoleDocument): { entries: LegacyCompactDecoEntry[]; projectedLayerIds?: string[] } {
+function exportLegacyDecos(role: RoleDocument): {
+  entries: LegacyCompactDecoEntry[];
+  projectedLayerIds?: string[];
+  exportedDecoIds: string[];
+} {
   const entries: LegacyCompactDecoEntry[] = [];
+  const exportedDecoIds: string[] = [];
   const head = exportHead(role.headLayer);
   // The legacy importer inserts a virtual HEAD at the bottom if absent.
   const layerIds = role.groups?.length ? (head ? [] : [HEAD_LAYER_ID]) : undefined;
@@ -137,17 +153,82 @@ function exportLegacyDecos(role: RoleDocument): { entries: LegacyCompactDecoEntr
     const entry = exportDeco(deco);
     if (entry) {
       entries.push(entry);
+      exportedDecoIds.push(id);
       layerIds?.push(id);
     }
   }
-  return { entries, projectedLayerIds: entries.length !== topFirstOrder.length ? layerIds : undefined };
+  return {
+    entries,
+    projectedLayerIds: entries.length !== topFirstOrder.length ? layerIds : undefined,
+    exportedDecoIds
+  };
+}
+
+function buildLegacyEditorView(
+  role: RoleDocument,
+  exportedDecoIds: readonly string[],
+  layerViewState?: LayerViewState
+): LegacyEditorView | undefined {
+  if (!layerViewState) return undefined;
+  const hasAny =
+    layerViewState.soloLayerIds.size > 0 ||
+    layerViewState.soloGroupIds.size > 0 ||
+    layerViewState.lockedLayerIds.size > 0 ||
+    layerViewState.lockedGroupIds.size > 0;
+  if (!hasAny) return undefined;
+
+  const indexByDecoId = new Map<string, number>();
+  for (let i = 0; i < exportedDecoIds.length; i += 1) {
+    indexByDecoId.set(exportedDecoIds[i], i);
+  }
+  const validGroupIds = new Set((role.groups ?? []).map((group) => group.id));
+
+  const mapLayerIds = (ids: ReadonlySet<string>): { indices: number[]; head: boolean } => {
+    const indices: number[] = [];
+    let head = false;
+    for (const id of ids) {
+      if (id === HEAD_LAYER_ID) {
+        head = true;
+        continue;
+      }
+      const idx = indexByDecoId.get(id);
+      if (idx !== undefined) indices.push(idx);
+    }
+    indices.sort((a, b) => a - b);
+    return { indices, head };
+  };
+
+  const mapGroupIds = (ids: ReadonlySet<string>): string[] => {
+    const result: string[] = [];
+    for (const id of ids) {
+      if (validGroupIds.has(id)) result.push(id);
+    }
+    return result;
+  };
+
+  const soloLayers = mapLayerIds(layerViewState.soloLayerIds);
+  const lockedLayers = mapLayerIds(layerViewState.lockedLayerIds);
+  const soloGroupIds = mapGroupIds(layerViewState.soloGroupIds);
+  const lockedGroupIds = mapGroupIds(layerViewState.lockedGroupIds);
+
+  const view: LegacyEditorView = {};
+  if (soloLayers.indices.length) view.soloItemIndices = soloLayers.indices;
+  if (soloLayers.head) view.soloHead = true;
+  if (soloGroupIds.length) view.soloGroupIds = soloGroupIds;
+  if (lockedLayers.indices.length) view.lockedItemIndices = lockedLayers.indices;
+  if (lockedLayers.head) view.lockedHead = true;
+  if (lockedGroupIds.length) view.lockedGroupIds = lockedGroupIds;
+
+  return Object.keys(view).length > 0 ? view : undefined;
 }
 
 export function buildLegacyCompactPayload(
   role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  layerViewState?: LayerViewState
 ): LegacyTwrolePayload {
-  const { entries, projectedLayerIds } = exportLegacyDecos(role);
+  const { entries, projectedLayerIds, exportedDecoIds } = exportLegacyDecos(role);
+  const editorView = buildLegacyEditorView(role, exportedDecoIds, layerViewState);
   return {
     data: {
       dr: getLegacyDr(role),
@@ -161,7 +242,8 @@ export function buildLegacyCompactPayload(
     },
     hash: '',
     thumb: null,
-    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds)
+    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds),
+    ...(editorView ? { editorView } : {})
   };
 }
 
@@ -214,9 +296,10 @@ export async function renderLegacyExportThumb(role: RoleDocument): Promise<Legac
 
 export async function buildLegacyCompactPayloadWithThumb(
   role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  layerViewState?: LayerViewState
 ): Promise<LegacyTwrolePayload> {
-  const payload = buildLegacyCompactPayload(role, collapsedGroupIds);
+  const payload = buildLegacyCompactPayload(role, collapsedGroupIds, layerViewState);
   const thumb = await renderLegacyExportThumb(role);
   return {
     ...payload,
@@ -227,19 +310,21 @@ export async function buildLegacyCompactPayloadWithThumb(
 
 export async function createRoleJsonBlobWithThumb(
   role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  layerViewState?: LayerViewState
 ): Promise<Blob> {
   return new Blob(
-    [JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds), null, 2)],
+    [JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds, layerViewState), null, 2)],
     { type: 'application/json' }
   );
 }
 
 export async function createTwroleBlobWithThumb(
   role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  layerViewState?: LayerViewState
 ): Promise<Blob> {
-  const json = JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds));
+  const json = JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds, layerViewState));
   const compressed = gzip(json, { level: 1 });
   const header = new Uint8Array(TWROLE_HEADER);
   return new Blob([header, compressed], { type: 'application/octet-stream' });

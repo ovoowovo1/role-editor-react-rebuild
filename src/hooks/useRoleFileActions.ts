@@ -1,14 +1,20 @@
 import { useCallback } from 'react';
 import { t } from '../i18n';
 import { downloadBlob } from '../lib/math';
-import type { RoleDocument } from '../types/role';
+import type { LayerViewState } from '../lib/editor/layerViewState';
+import type { RoleDocument, SerializedLayerViewState } from '../types/role';
 
 interface UseRoleFileActionsOptions {
   role: RoleDocument;
   committedRole?(): RoleDocument | undefined;
   collapsedGroupIds?: ReadonlySet<string>;
+  layerViewState?: LayerViewState;
   captureFileScope(): () => boolean;
-  importRole(role: RoleDocument, collapsedGroupIds?: readonly string[]): void;
+  importRole(
+    role: RoleDocument,
+    collapsedGroupIds?: readonly string[],
+    layerViewState?: SerializedLayerViewState
+  ): void;
   mergeImportedRole(role: RoleDocument, collapsedGroupIds?: readonly string[]): void;
   setStatus(status: string): void;
 }
@@ -17,6 +23,7 @@ export function useRoleFileActions({
   role,
   committedRole,
   collapsedGroupIds,
+  layerViewState,
   captureFileScope,
   importRole,
   mergeImportedRole,
@@ -36,8 +43,11 @@ export function useRoleFileActions({
         if (cancelled()) return;
         const result = await parseRoleFileWithWorkerFallback(file);
         if (cancelled()) return;
-        const apply = merge ? mergeImportedRole : importRole;
-        apply(result.role, result.collapsedGroupIds);
+        if (merge) {
+          mergeImportedRole(result.role, result.collapsedGroupIds);
+        } else {
+          importRole(result.role, result.collapsedGroupIds, result.layerViewState);
+        }
         const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
         const warnings = result.warnings.join(' ');
         setStatus(warnings ? (merge ? `${success}. ${warnings}` : warnings) : success);
@@ -57,25 +67,25 @@ export function useRoleFileActions({
     try {
       const exportRole = committedRole?.() ?? role;
       const { createTwroleBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
-      downloadBlob(await createTwroleBlobWithThumb(exportRole, collapsedGroupIds), 'role.twrole');
+      downloadBlob(await createTwroleBlobWithThumb(exportRole, collapsedGroupIds, layerViewState), 'role.twrole');
       setStatus(t('status.downloadedTwrole'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus(`Export failed: ${message}`);
     }
-  }, [collapsedGroupIds, committedRole, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
 
   const handleExportJson = useCallback(async () => {
     try {
       const exportRole = committedRole?.() ?? role;
       const { createRoleJsonBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
-      downloadBlob(await createRoleJsonBlobWithThumb(exportRole, collapsedGroupIds), 'role.json');
+      downloadBlob(await createRoleJsonBlobWithThumb(exportRole, collapsedGroupIds, layerViewState), 'role.json');
       setStatus(t('status.exportedJson'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus(`Export failed: ${message}`);
     }
-  }, [collapsedGroupIds, committedRole, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
 
   return {
     handleImport,

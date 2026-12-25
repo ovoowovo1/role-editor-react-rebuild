@@ -51,7 +51,7 @@ export function EditorShell() {
       collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
     }
   }), []);
-  const layerViewStore = useLayerViewStateStore();
+  const layerViewStore = useLayerViewStateStore(history);
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const [status, setStatus] = useState(t('status.ready'));
   const [collabDialogOpen, setCollabDialogOpen] = useState(false);
@@ -76,7 +76,8 @@ export function EditorShell() {
     shell,
     history,
     collabBridge,
-    onResetLayerView: layerViewStore.resetViewState,
+    onRestoreLayerView: layerViewStore.replaceViewState,
+    onApplyLayerViewState: layerViewStore.applyHistoryState,
     setStatus
   });
   const layerView = useResolvedLayerViewState(editor.role, session.reference.images, layerViewStore);
@@ -105,6 +106,7 @@ export function EditorShell() {
     role: editor.role,
     committedRole: collabBridge.committedTransformRole,
     collapsedGroupIds: editor.collapsedGroupIds,
+    layerViewState: layerViewStore.state,
     captureFileScope: collab.captureFileScope,
     importRole: session.importRole,
     mergeImportedRole: editor.mergeImportedRole,

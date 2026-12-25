@@ -2538,6 +2538,7 @@ test('30. held transform and X/Y sliders preview in Pixi and each commit exactly
     if (control === 'rotate' || control === 'pos-x') {
       const download = page.waitForEvent('download');
       // Dispatch the export command without moving focus away from the active slider.
+      await page.getByTestId('menu-file').dispatchEvent('click');
       await page.getByTestId('export-json-button').dispatchEvent('click');
       const file = info.outputPath(control + '-preview-editor.json');
       await (await download).saveAs(file);

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { GlobalHistoryController } from './useGlobalHistory';
 import {
   addSoloLayers,
   createEmptyLayerViewState,
@@ -77,5 +78,29 @@ describe('useLayerViewState', () => {
     capturedStore.resetViewState();
     expect(capturedStore.consumeResetFlag()).toBe(true);
     expect(capturedStore.consumeResetFlag()).toBe(false);
+  });
+
+  it('pushes manual solo/lock toggles to history while keeping addSoloLayers silent', () => {
+    const push = vi.fn();
+    const mockHistory = { push } as unknown as GlobalHistoryController;
+    let capturedStore!: LayerViewStateStore;
+
+    function Harness() {
+      capturedStore = useLayerViewStateStore(mockHistory);
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(Harness));
+    capturedStore.toggleSoloLayer('a');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ domain: 'layer-view' })
+    );
+
+    capturedStore.toggleLockLayer('b');
+    expect(push).toHaveBeenCalledTimes(2);
+
+    capturedStore.addSoloLayers(['c']);
+    expect(push).toHaveBeenCalledTimes(2);
   });
 });

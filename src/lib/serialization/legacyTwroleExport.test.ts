@@ -211,3 +211,43 @@ it('encodes the original exactly once for an all-transparent thumb', async () =>
   expect(payload.thumb.pivot).toEqual({ x: 0, y: 0 });
   expect(encodeSourcePng).toHaveBeenCalledTimes(1);
 });
+
+it('omits editorView when empty and round-trips lock/solo state when present', () => {
+  const doc = role();
+  const group: DecorationGroup = {
+    id: 'group-1',
+    name: 'Group 1',
+    visible: true,
+    members: [
+      { type: 'layer', id: doc.decorations[0].id },
+      { type: 'layer', id: doc.decorations[2].id }
+    ]
+  };
+  const withGroup: RoleDocument = { ...doc, groups: [group] };
+  const emptyPayload = buildLegacyCompactPayload(withGroup);
+  expect(emptyPayload.editorView).toBeUndefined();
+
+  const targetDeco = withGroup.decorations[0];
+  const payload = buildLegacyCompactPayload(withGroup, undefined, {
+    soloLayerIds: new Set([targetDeco.id, HEAD_LAYER_ID]),
+    soloGroupIds: new Set(['group-1']),
+    lockedLayerIds: new Set([targetDeco.id]),
+    lockedGroupIds: new Set(['group-1']),
+    lockedReferenceImageIds: new Set(['ref-1'])
+  });
+  expect(payload.editorView).toEqual({
+    soloItemIndices: [1],
+    soloHead: true,
+    soloGroupIds: ['group-1'],
+    lockedItemIndices: [1],
+    lockedGroupIds: ['group-1']
+  });
+
+  const imported = normalizeImportedRole(payload);
+  expect(imported.layerViewState).toBeDefined();
+  expect(imported.layerViewState?.soloLayerIds).toContain(HEAD_LAYER_ID);
+  expect(imported.layerViewState?.soloLayerIds.length).toBe(2);
+  expect(imported.layerViewState?.lockedLayerIds.length).toBe(1);
+  expect(imported.layerViewState?.soloGroupIds).toEqual(['group-1']);
+  expect(imported.layerViewState?.lockedGroupIds).toEqual(['group-1']);
+});

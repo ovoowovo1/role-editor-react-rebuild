@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -53,9 +54,58 @@ const filters = specs.map(spec => `[/\\\\]e2e[/\\\\]${spec.split('/')
   .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]')}$`);
 const playwrightManifest = require.resolve('playwright/package.json');
 const playwright = resolve(dirname(playwrightManifest), require(playwrightManifest).bin.playwright);
-const run = spawnSync(process.execPath, [playwright, 'test', ...args, ...filters], {
-  cwd: root,
-  stdio: 'inherit'
-});
-if (run.error) console.error(run.error.message);
-process.exitCode = run.status ?? 1;
+
+// Playwright's built-in --shard splits by file; when a single huge spec file (like
+// editorCollab.e2e.ts with 110 tests) is sharded, split its individual tests
+// deterministically round-robin via --test-list so every shard gets real work.
+const shardArgIndex = args.findIndex((arg) => /^--shard=\d+\/\d+$/.test(arg));
+let tempTestListPath = null;
+let finalArgs = args;
+if (specs.length === 1 && shardArgIndex >= 0) {
+  const [, rawIndex, rawTotal] = /^--shard=(\d+)\/(\d+)$/.exec(args[shardArgIndex]);
+  const shardIndex = Number(rawIndex);
+  const shardTotal = Number(rawTotal);
+  if (shardTotal > 1 && shardIndex >= 1 && shardIndex <= shardTotal) {
+    const restArgs = args.filter((_, idx) => idx !== shardArgIndex && _ !== '--list');
+    const listRun = spawnSync(
+      process.execPath,
+      [playwright, 'test', '--list', '--reporter=line', ...restArgs, ...filters],
+      { cwd: root, encoding: 'utf8' }
+    );
+    if (listRun.status !== 0) {
+      if (listRun.stdout) process.stdout.write(listRun.stdout);
+      if (listRun.stderr) process.stderr.write(listRun.stderr);
+      process.exit(listRun.status ?? 1);
+    }
+    const entries = (listRun.stdout ?? '')
+      .split(/\r?\n/)
+      .map((line) => /^\s*\[[^\]]+\]\s*[›>]\s*(.+)$/.exec(line))
+      .filter(Boolean)
+      .map((match) => match[1].trim());
+    const shardEntries = entries.filter((_, idx) => idx % shardTotal === shardIndex - 1);
+    if (args.includes('--list')) {
+      console.log(`Listing tests (shard ${shardIndex}/${shardTotal}):`);
+      for (const entry of shardEntries) console.log(`  ${entry}`);
+      console.log(`Total: ${shardEntries.length} tests in ${shardEntries.length ? 1 : 0} file`);
+      process.exit(0);
+    }
+    tempTestListPath = join(tmpdir(), `pw-shard-${process.pid}-${shardIndex}-${shardTotal}.txt`);
+    const listContent = shardEntries.map((entry) => {
+      // Playwright --test-list matches "<file> › <title>" (strip ":line:col").
+      return entry.replace(/:\d+:\d+\s*([›>])/, ' $1');
+    }).join('\n');
+    writeFileSync(tempTestListPath, listContent, 'utf8');
+    finalArgs = [...restArgs, `--test-list=${tempTestListPath}`];
+  }
+}
+
+try {
+  const run = spawnSync(process.execPath, [playwright, 'test', ...finalArgs, ...filters], {
+    cwd: root,
+    stdio: 'inherit'
+  });
+  if (run.error) console.error(run.error.message);
+  process.exitCode = run.status ?? 1;
+} finally {
+  if (tempTestListPath) rmSync(tempTestListPath, { force: true });
+}

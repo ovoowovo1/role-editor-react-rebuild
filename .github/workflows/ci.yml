@@ -100,9 +100,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: collab
+          - name: collab-1
             groups: collab
-            extra_args: ''
+            extra_args: '--shard=1/3'
+          - name: collab-2
+            groups: collab
+            extra_args: '--shard=2/3'
+          - name: collab-3
+            groups: collab
+            extra_args: '--shard=3/3'
           - name: other-1
             groups: transform,files,tools
             extra_args: '--shard=1/2'

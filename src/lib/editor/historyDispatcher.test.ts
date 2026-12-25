@@ -6,6 +6,7 @@ import type { RoleCollabBridge } from '../../types/collab';
 import type { GlobalHistoryEntry } from './editorHistoryTypes';
 import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
+import { createEmptyLayerViewState, toggleLockLayer, toggleSoloLayer } from './layerViewState';
 import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from './historyDispatcher';
 
 describe('historyDispatcher', () => {
@@ -131,6 +132,21 @@ describe('historyDispatcher', () => {
       }
     });
     expect(restoreSelection).toHaveBeenCalledWith(['alive']);
+  });
+
+  it('dispatches layer-view undo and redo cleanly', () => {
+    const before = createEmptyLayerViewState();
+    const after = toggleLockLayer(toggleSoloLayer(before, 'a'), 'b');
+    const applyState = vi.fn();
+    const handlers = { layerView: { applyState } };
+
+    const undoRes = dispatchGlobalHistoryUndo({ domain: 'layer-view', before, after }, handlers);
+    expect(undoRes.status).toBe('applied');
+    expect(applyState).toHaveBeenLastCalledWith(before);
+
+    if (undoRes.status !== 'applied') throw new Error('Expected inverse');
+    dispatchGlobalHistoryRedo(undoRes.inverse, handlers);
+    expect(applyState).toHaveBeenLastCalledWith(after);
   });
 
   it('aborts cleanly when a domain handler is not registered', () => {

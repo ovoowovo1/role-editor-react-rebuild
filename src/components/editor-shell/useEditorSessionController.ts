@@ -11,6 +11,8 @@ import {
 import type { RoleCollabBridge } from '../../types/collab';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
+import type { LayerViewState } from '../../lib/editor/layerViewState';
+import type { SerializedLayerViewState } from '../../types/role';
 
 type EditorApi = ReturnType<typeof useRoleEditor>;
 
@@ -24,7 +26,8 @@ interface UseEditorSessionControllerOptions {
   shell: ShellDraftHistoryTarget;
   history: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
-  onResetLayerView?(): void;
+  onRestoreLayerView?(state?: SerializedLayerViewState): void;
+  onApplyLayerViewState?(state: LayerViewState): void;
   setStatus(message: string): void;
 }
 
@@ -33,7 +36,8 @@ export function useEditorSessionController({
   shell,
   history,
   collabBridge,
-  onResetLayerView,
+  onRestoreLayerView,
+  onApplyLayerViewState,
   setStatus
 }: UseEditorSessionControllerOptions) {
   const reference = useReferenceImageLayers({
@@ -98,7 +102,8 @@ export function useEditorSessionController({
     },
     blackAreaFill: {
       applyDraft: shell.applyBlackAreaFillDraft
-    }
+    },
+    layerView: onApplyLayerViewState ? { applyState: onApplyLayerViewState } : undefined
   }), [
     collabBridge,
     editor.applyRedoEntry,
@@ -106,6 +111,7 @@ export function useEditorSessionController({
     editor.restoreHistorySelection,
     editor.role,
     editor.roleRef,
+    onApplyLayerViewState,
     reference.applySnapshot,
     shell.applyBlackAreaFillDraft,
     shell.applyPinOutlineDraft
@@ -124,13 +130,14 @@ export function useEditorSessionController({
   const importRole = useCallback(
     (
       nextRole: Parameters<EditorApi['importRole']>[0],
-      collapsedGroupIds?: Parameters<EditorApi['importRole']>[1]
+      collapsedGroupIds?: Parameters<EditorApi['importRole']>[1],
+      layerViewState?: SerializedLayerViewState
     ) => {
       reference.clear();
-      onResetLayerView?.();
+      onRestoreLayerView?.(layerViewState);
       editor.importRole(nextRole, collapsedGroupIds);
     },
-    [editor.importRole, onResetLayerView, reference.clear]
+    [editor.importRole, onRestoreLayerView, reference.clear]
   );
 
   const addReferenceImage = useCallback(async (file: File) => {

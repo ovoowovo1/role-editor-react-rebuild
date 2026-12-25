@@ -140,8 +140,16 @@ export interface TransformValues {
   posY: number;
 }
 
+export interface SerializedLayerViewState {
+  soloLayerIds: string[];
+  soloGroupIds: string[];
+  lockedLayerIds: string[];
+  lockedGroupIds: string[];
+}
+
 export interface ImportResult {
   role: RoleDocument;
   warnings: string[];
   collapsedGroupIds?: string[];
+  layerViewState?: SerializedLayerViewState;
 }

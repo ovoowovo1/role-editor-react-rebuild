@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GlobalHistoryController } from './useGlobalHistory';
 import type { ReferenceImageLayer } from '../types/referenceImage';
-import type { RoleDocument } from '../types/role';
+import type { RoleDocument, SerializedLayerViewState } from '../types/role';
 import {
   addSoloLayers as addSoloLayersToState,
   clearAllSolo as clearAllSoloState,
   createEmptyLayerViewState,
+  EMPTY_STRING_SET,
   resolveLayerViewState,
   toggleLockGroup as toggleLockGroupState,
   toggleLockLayer as toggleLockLayerState,
@@ -27,49 +29,92 @@ export interface LayerViewStateStore {
   toggleLockReferenceImage(imageId: string): void;
   unlockAllLayers(): void;
   resetViewState(): void;
+  replaceViewState(next?: SerializedLayerViewState): void;
+  applyHistoryState(next: LayerViewState): void;
   consumeResetFlag(): boolean;
 }
 
-export function useLayerViewStateStore(): LayerViewStateStore {
+export function useLayerViewStateStore(history?: GlobalHistoryController): LayerViewStateStore {
   const [state, setState] = useState<LayerViewState>(createEmptyLayerViewState);
+  const stateRef = useRef<LayerViewState>(state);
   const suppressNextAutoSoloRef = useRef(false);
 
-  const toggleSoloLayer = useCallback((id: string) => {
-    setState((current) => toggleSoloLayerState(current, id));
+  const commitTransition = useCallback((updater: (current: LayerViewState) => LayerViewState) => {
+    const before = stateRef.current;
+    const after = updater(before);
+    if (after === before) return;
+    stateRef.current = after;
+    setState(after);
+    history?.push({ domain: 'layer-view', before, after });
+  }, [history]);
+
+  const setStateSilent = useCallback((updater: (current: LayerViewState) => LayerViewState) => {
+    const before = stateRef.current;
+    const after = updater(before);
+    if (after === before) return;
+    stateRef.current = after;
+    setState(after);
   }, []);
 
+  const toggleSoloLayer = useCallback((id: string) => {
+    commitTransition((current) => toggleSoloLayerState(current, id));
+  }, [commitTransition]);
+
   const toggleSoloGroup = useCallback((groupId: string) => {
-    setState((current) => toggleSoloGroupState(current, groupId));
-  }, []);
+    commitTransition((current) => toggleSoloGroupState(current, groupId));
+  }, [commitTransition]);
 
   const addSoloLayers = useCallback((ids: readonly string[]) => {
     if (!ids.length) return;
-    setState((current) => addSoloLayersToState(current, ids));
-  }, []);
+    setStateSilent((current) => addSoloLayersToState(current, ids));
+  }, [setStateSilent]);
 
   const clearAllSolo = useCallback(() => {
-    setState((current) => clearAllSoloState(current));
-  }, []);
+    commitTransition((current) => clearAllSoloState(current));
+  }, [commitTransition]);
 
   const toggleLockLayer = useCallback((id: string) => {
-    setState((current) => toggleLockLayerState(current, id));
-  }, []);
+    commitTransition((current) => toggleLockLayerState(current, id));
+  }, [commitTransition]);
 
   const toggleLockGroup = useCallback((groupId: string) => {
-    setState((current) => toggleLockGroupState(current, groupId));
-  }, []);
+    commitTransition((current) => toggleLockGroupState(current, groupId));
+  }, [commitTransition]);
 
   const toggleLockReferenceImage = useCallback((imageId: string) => {
-    setState((current) => toggleLockReferenceImageState(current, imageId));
-  }, []);
+    commitTransition((current) => toggleLockReferenceImageState(current, imageId));
+  }, [commitTransition]);
 
   const unlockAllLayers = useCallback(() => {
-    setState((current) => unlockAllLayersState(current));
-  }, []);
+    commitTransition((current) => unlockAllLayersState(current));
+  }, [commitTransition]);
 
   const resetViewState = useCallback(() => {
     suppressNextAutoSoloRef.current = true;
-    setState(createEmptyLayerViewState());
+    const next = createEmptyLayerViewState();
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const replaceViewState = useCallback((next?: SerializedLayerViewState) => {
+    suppressNextAutoSoloRef.current = true;
+    const nextState = next
+      ? {
+          soloLayerIds: next.soloLayerIds.length ? new Set(next.soloLayerIds) : EMPTY_STRING_SET,
+          soloGroupIds: next.soloGroupIds.length ? new Set(next.soloGroupIds) : EMPTY_STRING_SET,
+          lockedLayerIds: next.lockedLayerIds.length ? new Set(next.lockedLayerIds) : EMPTY_STRING_SET,
+          lockedGroupIds: next.lockedGroupIds.length ? new Set(next.lockedGroupIds) : EMPTY_STRING_SET,
+          lockedReferenceImageIds: EMPTY_STRING_SET
+        }
+      : createEmptyLayerViewState();
+    stateRef.current = nextState;
+    setState(nextState);
+  }, []);
+
+  const applyHistoryState = useCallback((next: LayerViewState) => {
+    suppressNextAutoSoloRef.current = true;
+    stateRef.current = next;
+    setState(next);
   }, []);
 
   const consumeResetFlag = useCallback(() => {
@@ -90,12 +135,16 @@ export function useLayerViewStateStore(): LayerViewStateStore {
       toggleLockReferenceImage,
       unlockAllLayers,
       resetViewState,
+      replaceViewState,
+      applyHistoryState,
       consumeResetFlag
     }),
     [
       addSoloLayers,
+      applyHistoryState,
       clearAllSolo,
       consumeResetFlag,
+      replaceViewState,
       resetViewState,
       state,
       toggleLockGroup,

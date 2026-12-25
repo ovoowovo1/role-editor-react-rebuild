@@ -11,6 +11,7 @@ import {
 } from './editorSmoke.helpers';
 
 async function openInsertSettings(page: import('@playwright/test').Page): Promise<void> {
+  await page.getByTestId('menu-edit').click();
   await page.getByTestId('insert-settings-button').click();
   await expect(page.locator('.dialog-form')).toBeVisible();
 }

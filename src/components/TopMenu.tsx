@@ -1,8 +1,7 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { camps, genders } from '../mock/options';
 import type { GenderCode } from '../types/role';
-import { FilePickerButton } from './ui/FilePickerButton';
 
 interface TopMenuProps {
   camp: string;
@@ -24,6 +23,7 @@ interface TopMenuProps {
 }
 
 const ROLE_FILE_ACCEPT = '.twrole,.json,application/json';
+type OpenMenuId = 'file' | 'edit' | 'help' | null;
 
 export const TopMenu = memo(function TopMenu({
   camp,
@@ -43,53 +43,210 @@ export const TopMenu = memo(function TopMenu({
   onOpenInsertSettings,
   collabSlot
 }: TopMenuProps) {
+  const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
+  const menubarRef = useRef<HTMLDivElement | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const mergeInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (menubarRef.current && event.target instanceof Node && !menubarRef.current.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [openMenu]);
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>, handler: (file: File) => void) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) handler(file);
+  };
+
+  const runAndClose = (action: () => void) => {
+    setOpenMenu(null);
+    action();
+  };
+
+  const toggleMenu = (menu: Exclude<OpenMenuId, null>) => {
+    setOpenMenu((current) => (current === menu ? null : menu));
+  };
+
+  const hoverMenu = (menu: Exclude<OpenMenuId, null>) => {
+    setOpenMenu((current) => (current ? menu : current));
+  };
+
   return (
-    <header className="menu-bar">
-      <div className="menu-command-area">
-        <div className="menu-actions" role="group" aria-label={t('menu.fileActions')}>
-          <FilePickerButton
-            accept={ROLE_FILE_ACCEPT}
-            buttonTestId="import-button"
-            className="primary-button"
-            inputTestId="import-file-input"
-            onSelect={onImport}
-          >
-            {t('menu.import')}
-          </FilePickerButton>
-          <button className="primary-button" type="button" data-testid="download-twrole-button" onClick={onDownloadTwrole}>
-            {t('menu.download')}
-          </button>
-          <button className="primary-button subtle" type="button" data-testid="export-json-button" onClick={onExportJson}>
-            {t('menu.exportJson')}
-          </button>
+    <header className="menu-bar vscode-menu-header">
+      {/* Always-mounted hidden file inputs keep direct file-input selection working when menus are closed */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept={ROLE_FILE_ACCEPT}
+        data-testid="import-file-input"
+        style={{ display: 'none' }}
+        onChange={(event) => handleFileChange(event, onImport)}
+      />
+      <input
+        ref={mergeInputRef}
+        type="file"
+        accept={ROLE_FILE_ACCEPT}
+        data-testid="merge-file-input"
+        style={{ display: 'none' }}
+        onChange={(event) => handleFileChange(event, onMerge)}
+      />
+
+      <div ref={menubarRef} className="vscode-menubar" role="menubar" aria-label={t('menu.fileActions')}>
+        <div className="vscode-menu">
           <button
-            className="primary-button subtle"
             type="button"
-            data-testid="insert-settings-button"
-            onClick={onOpenInsertSettings}
+            className={`vscode-menu-trigger ${openMenu === 'file' ? 'open' : ''}`}
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'file'}
+            data-testid="menu-file"
+            onClick={() => toggleMenu('file')}
+            onPointerEnter={() => hoverMenu('file')}
           >
-            {t('menu.insertSettings')}
+            {t('menu.file')}
           </button>
-          <FilePickerButton
-            accept={ROLE_FILE_ACCEPT}
-            buttonTestId="merge-button"
-            className="primary-button subtle"
-            inputTestId="merge-file-input"
-            onSelect={onMerge}
-          >
-            {t('menu.mergeFile')}
-          </FilePickerButton>
+          {openMenu === 'file' ? (
+            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')}>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="import-button"
+                onClick={() => runAndClose(() => importInputRef.current?.click())}
+              >
+                <span>{t('menu.importFile')}</span>
+              </button>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="merge-button"
+                onClick={() => runAndClose(() => mergeInputRef.current?.click())}
+              >
+                <span>{t('menu.mergeFile')}</span>
+              </button>
+              <div className="vscode-menu-separator" role="separator" />
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="download-twrole-button"
+                onClick={() => runAndClose(onDownloadTwrole)}
+              >
+                <span>{t('menu.downloadTwrole')}</span>
+              </button>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="export-json-button"
+                onClick={() => runAndClose(onExportJson)}
+              >
+                <span>{t('menu.exportJsonFile')}</span>
+              </button>
+            </div>
+          ) : null}
         </div>
 
-        <div className="icon-actions" role="group" aria-label={t('menu.history')}>
+        <div className="vscode-menu">
+          <button
+            type="button"
+            className={`vscode-menu-trigger ${openMenu === 'edit' ? 'open' : ''}`}
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'edit'}
+            data-testid="menu-edit"
+            onClick={() => toggleMenu('edit')}
+            onPointerEnter={() => hoverMenu('edit')}
+          >
+            {t('menu.edit')}
+          </button>
+          {openMenu === 'edit' ? (
+            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')}>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                disabled={!canUndo}
+                onClick={() => runAndClose(onUndo)}
+              >
+                <span>{t('menu.undoShort')}</span>
+                <kbd>Ctrl+Z</kbd>
+              </button>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                disabled={!canRedo}
+                onClick={() => runAndClose(onRedo)}
+              >
+                <span>{t('menu.redoShort')}</span>
+                <kbd>Ctrl+Y</kbd>
+              </button>
+              <div className="vscode-menu-separator" role="separator" />
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="insert-settings-button"
+                onClick={() => runAndClose(onOpenInsertSettings)}
+              >
+                <span>{t('menu.insertSettings')}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="vscode-menu">
+          <button
+            type="button"
+            className={`vscode-menu-trigger ${openMenu === 'help' ? 'open' : ''}`}
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'help'}
+            data-testid="menu-help"
+            onClick={() => toggleMenu('help')}
+            onPointerEnter={() => hoverMenu('help')}
+          >
+            {t('menu.help')}
+          </button>
+          {openMenu === 'help' ? (
+            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')}>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(onOpenShortcuts)}
+              >
+                <span>{t('menu.shortcutsTitle')}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="icon-actions vscode-quick-history" role="group" aria-label={t('menu.history')}>
           <button type="button" title={t('menu.undo')} aria-label={t('menu.undo')} data-testid="undo-button" disabled={!canUndo} onClick={onUndo}>
             ↶
           </button>
           <button type="button" title={t('menu.redo')} aria-label={t('menu.redo')} data-testid="redo-button" disabled={!canRedo} onClick={onRedo}>
             ↷
-          </button>
-          <button type="button" className="menu-shortcuts" title={t('menu.shortcutsTitle')} onClick={onOpenShortcuts}>
-            {t('menu.shortcuts')}
           </button>
         </div>
       </div>
@@ -118,7 +275,7 @@ export const TopMenu = memo(function TopMenu({
             <select value={gender} onChange={(event) => onGenderChange(event.target.value as GenderCode)}>
               {genders.map((item) => (
                 <option key={item.code} value={item.code}>
-                  {item.name}
+                  {t(item.code === 'male' ? 'gender.male' : 'gender.female')}
                 </option>
               ))}
             </select>

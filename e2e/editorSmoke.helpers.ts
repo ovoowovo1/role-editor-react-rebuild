@@ -171,12 +171,14 @@ export async function saveDownload(download: Download, testInfo: TestInfo, name:
 
 export async function downloadJsonExport(page: Page, testInfo: TestInfo, name = 'role.json'): Promise<string> {
   const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('menu-file').click();
   await page.getByTestId('export-json-button').click();
   return saveDownload(await downloadPromise, testInfo, name);
 }
 
 export async function downloadTwrole(page: Page, testInfo: TestInfo, name = 'role.twrole'): Promise<string> {
   const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('menu-file').click();
   await page.getByTestId('download-twrole-button').click();
   return saveDownload(await downloadPromise, testInfo, name);
 }
