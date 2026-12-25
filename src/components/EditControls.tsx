@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 import { EditToolbar } from './edit-controls/EditToolbar';
 import { TransformRangePanel } from './edit-controls/TransformRangePanel';
 import { ReferenceImageControls } from './edit-controls/ReferenceImageControls';
@@ -51,6 +51,7 @@ export const EditControls = memo(function EditControls({
   onReferenceImageCommitTransform,
   onReferenceImageTransformChange
 }: EditControlsProps) {
+  useLocale();
   const imageSelected = Boolean(referenceImage);
   const roleDisabled = disabled || imageSelected || selectionLocked;
   const transformDisabled = disabled || selectionLocked;

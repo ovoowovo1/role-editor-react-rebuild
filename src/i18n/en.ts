@@ -11,6 +11,8 @@ export const en: Record<string, string> = {
   'status.mergeFailed': 'Merge failed: {message}',
   'status.downloadedTwrole': 'Downloaded legacy-compatible .twrole file',
   'status.exportedJson': 'Exported legacy-compatible compact role JSON',
+  'status.exportedPng': 'Exported PNG ({name})',
+  'status.exportPngFailed': 'PNG export failed: {message}',
   'status.addedDeco': 'Added {label}',
   'status.changedPart': 'Changed {tab} to {label}',
   'status.createdGroup': 'Created group from selected layers',
@@ -100,6 +102,8 @@ export const en: Record<string, string> = {
   'menu.downloadTwrole': 'Download .twrole',
   'menu.exportJson': 'Export JSON',
   'menu.exportJsonFile': 'Export JSON...',
+  'menu.exportPng': 'Export PNG...',
+  'menu.switchLanguage': 'Switch Language (EN / ZH-TW)',
   'menu.insertSettings': 'Insert Settings',
   'menu.mergeFile': 'Merge File',
   'menu.undo': 'Undo (Ctrl+Z)',
@@ -542,6 +546,12 @@ export const en: Record<string, string> = {
   'gender.male': 'Male',
   'gender.female': 'Female',
 
+  // Camps
+  'camp.skydow': 'Skydow Crusaders',
+  'camp.royal': 'Royal Knights',
+  'camp.third': 'Third Force',
+  'camp.civil': 'Civilian',
+
   // GAF display
   'gaf.source': 'from {texture}',
 
@@ -581,5 +591,23 @@ export const en: Record<string, string> = {
   'collab.statusReconnecting': 'Connection lost, reconnecting (offline cache active)...',
   'collab.statusPasswordRequired': 'Room password required to join',
   'collab.statusLeft': 'Left collaboration room',
-  'collab.statusCopiedLink': 'Copied room share link'
+  'collab.statusCopiedLink': 'Copied room share link',
+
+  // Export PNG dialog
+  'exportPng.title': 'Export PNG / Showcase Card',
+  'exportPng.subtitle': 'Export high-res transparent PNG or a 4-direction showcase sheet',
+  'exportPng.close': 'Close',
+  'exportPng.mode': 'Export Mode',
+  'exportPng.modeSingle': 'Single PNG',
+  'exportPng.modeShowcase': '4-Direction Showcase',
+  'exportPng.scale': 'Resolution Scale',
+  'exportPng.background': 'Background',
+  'exportPng.bgTransparent': 'Transparent',
+  'exportPng.bgDark': 'Dark Card',
+  'exportPng.trim': 'Trim transparent padding',
+  'exportPng.sizeHint': 'Output size: {size}',
+  'exportPng.cancel': 'Cancel',
+  'exportPng.submit': 'Export PNG',
+  'exportPng.exporting': 'Exporting...',
+  'exportPng.layersCount': '{count} layers'
 };

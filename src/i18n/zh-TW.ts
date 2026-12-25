@@ -11,6 +11,8 @@ export const zhTW: Record<string, string> = {
   'status.mergeFailed': '合併失敗：{message}',
   'status.downloadedTwrole': '已下載舊版相容 .twrole 檔案',
   'status.exportedJson': '已匯出舊版相容精簡角色 JSON',
+  'status.exportedPng': '已匯出 PNG 圖片（{name}）',
+  'status.exportPngFailed': '匯出 PNG 失敗：{message}',
   'status.addedDeco': '已新增 {label}',
   'status.changedPart': '已將 {tab} 更換為 {label}',
   'status.createdGroup': '已從選取圖層建立群組',
@@ -100,6 +102,8 @@ export const zhTW: Record<string, string> = {
   'menu.downloadTwrole': '下載 .twrole',
   'menu.exportJson': '匯出 JSON',
   'menu.exportJsonFile': '匯出 JSON…',
+  'menu.exportPng': '匯出 PNG…',
+  'menu.switchLanguage': '切換語言（中文 / EN）',
   'menu.insertSettings': '插入設定',
   'menu.mergeFile': '合併檔案',
   'menu.undo': '復原 (Ctrl+Z)',
@@ -542,6 +546,12 @@ export const zhTW: Record<string, string> = {
   'gender.male': '男性',
   'gender.female': '女性',
 
+  // Camps
+  'camp.skydow': '天影十字軍',
+  'camp.royal': '皇家騎士團',
+  'camp.third': '第三勢力',
+  'camp.civil': '無關陣營',
+
   // GAF display
   'gaf.source': '來自 {texture}',
 
@@ -581,5 +591,23 @@ export const zhTW: Record<string, string> = {
   'collab.statusReconnecting': '協作連線中斷，正在自動重連（本機離線緩存生效中）...',
   'collab.statusPasswordRequired': '此協作房間需要輸入密碼',
   'collab.statusLeft': '已離開協作房間',
-  'collab.statusCopiedLink': '已複製協作房間連結'
+  'collab.statusCopiedLink': '已複製協作房間連結',
+
+  // Export PNG dialog
+  'exportPng.title': '匯出 PNG / 角色展示圖',
+  'exportPng.subtitle': '輸出高解析透明去背角色圖或四方向並列展示卡',
+  'exportPng.close': '關閉',
+  'exportPng.mode': '匯出模式',
+  'exportPng.modeSingle': '單張 PNG',
+  'exportPng.modeShowcase': '四方向展示圖',
+  'exportPng.scale': '解析度倍率',
+  'exportPng.background': '背景樣式',
+  'exportPng.bgTransparent': '透明去背',
+  'exportPng.bgDark': '深色展示底',
+  'exportPng.trim': '自動裁切透明空白邊',
+  'exportPng.sizeHint': '輸出尺寸：{size}',
+  'exportPng.cancel': '取消',
+  'exportPng.submit': '匯出 PNG',
+  'exportPng.exporting': '匯出中…',
+  'exportPng.layersCount': '{count} 個圖層'
 };

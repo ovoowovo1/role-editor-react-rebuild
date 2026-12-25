@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PartOption, PartTab } from '../types/role';
 import { PART_TAB_I18N_KEYS } from '../constants/tabs';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 import { AssetPreview } from './AssetPreview';
 import {
   CHOICE_ROW_HEIGHT,
@@ -24,6 +24,7 @@ interface VirtualRow {
 }
 
 export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptionId, onPick }: ChoiceGridProps) {
+  const locale = useLocale();
   const parentRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState(initialChoiceGridViewport);
   const { columns, firstRow: startIndex, lastRowExclusive } = viewport;
@@ -56,7 +57,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
   const visibleSummary = useMemo(() => {
     const hasGaf = options.some((option) => option.source === 'gaf');
     return hasGaf ? t('choices.assetCountGaf', { count: options.length }) : t('choices.assetCountMock', { count: options.length });
-  }, [options]);
+  }, [locale, options]);
 
   return (
     <section

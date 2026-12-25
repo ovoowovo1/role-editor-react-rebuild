@@ -9,6 +9,7 @@ import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import type { DragPreview, CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
 import { applySoloVisibilityToRole, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
+import { useLocale } from '../../i18n';
 import { EditControls } from '../EditControls';
 import type { useEditorShellUiState } from './useEditorShellUiState';
 import type { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
@@ -33,6 +34,7 @@ interface EditorStagePanelProps {
 }
 
 export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, layerView, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
+  useLocale();
   const blackFillActive = shell.blackAreaFillMode !== 'off';
   const dumpDrafts = useMemo(
     () => getDumpDrafts(shell.blackAreaFillDraft),

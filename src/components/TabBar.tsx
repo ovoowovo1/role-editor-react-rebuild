@@ -1,5 +1,5 @@
 import { memo, useRef, type KeyboardEvent } from 'react';
-import { t } from '../i18n';
+import { t, useLocale } from '../i18n';
 import { TOP_BAR_I18N_KEYS, TOP_BAR_MODES, type TopBarMode } from '../constants/tabs';
 
 export type { TopBarMode } from '../constants/tabs';
@@ -10,6 +10,7 @@ interface TabBarProps {
 }
 
 export const TabBar = memo(function TabBar({ value, onChange }: TabBarProps) {
+  useLocale();
   const tabListRef = useRef<HTMLElement | null>(null);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {

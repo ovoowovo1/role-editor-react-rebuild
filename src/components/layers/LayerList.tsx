@@ -10,7 +10,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type UIEvent as ReactUIEvent
 } from 'react';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { RemotePeerPresence } from '../../types/collab';
@@ -155,6 +155,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   onToggleReferenceImageVisibility = () => undefined,
   onDeleteReferenceImage = () => undefined
 }: LayerListProps, ref) {
+  useLocale();
   const [selectItemsOpen, setSelectItemsOpen] = useState(false);
   const [viewportWindow, setViewportWindow] = useState<VirtualWindow>(() => ({
     startIndex: 0,

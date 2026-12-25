@@ -13,6 +13,8 @@ interface TopMenuProps {
   onMerge(file: File): void;
   onDownloadTwrole(): void;
   onExportJson(): void;
+  onOpenExportPng(): void;
+  onToggleLocale(): void;
   onUndo(): void;
   onRedo(): void;
   onCampChange(camp: string): void;
@@ -35,6 +37,8 @@ export const TopMenu = memo(function TopMenu({
   onMerge,
   onDownloadTwrole,
   onExportJson,
+  onOpenExportPng,
+  onToggleLocale,
   onUndo,
   onRedo,
   onCampChange,
@@ -161,6 +165,15 @@ export const TopMenu = memo(function TopMenu({
               >
                 <span>{t('menu.exportJsonFile')}</span>
               </button>
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                data-testid="export-png-button"
+                onClick={() => runAndClose(onOpenExportPng)}
+              >
+                <span>{t('menu.exportPng')}</span>
+              </button>
             </div>
           ) : null}
         </div>
@@ -237,6 +250,15 @@ export const TopMenu = memo(function TopMenu({
               >
                 <span>{t('menu.shortcutsTitle')}</span>
               </button>
+              <div className="vscode-menu-separator" role="separator" />
+              <button
+                type="button"
+                className="vscode-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(onToggleLocale)}
+              >
+                <span>{t('menu.switchLanguage')}</span>
+              </button>
             </div>
           ) : null}
         </div>
@@ -264,7 +286,7 @@ export const TopMenu = memo(function TopMenu({
             <select value={camp} onChange={(event) => onCampChange(event.target.value)}>
               {camps.map((item) => (
                 <option key={item.code} value={item.code}>
-                  {item.name}
+                  {t(`camp.${item.code}`)}
                 </option>
               ))}
             </select>

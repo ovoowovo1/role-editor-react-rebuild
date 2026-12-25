@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../i18n';
+import { t, toggleLocale, useLocale } from '../i18n';
+import { downloadBlob } from '../lib/math';
+import type { PngExportBackground, PngExportMode, PngExportScale } from '../lib/stage/rolePngExport';
 import { LayerList, type LayerListHandle } from './layers/LayerList';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
@@ -29,8 +31,12 @@ const InsertSettingsDialog = lazy(() =>
 const CollabRoomDialog = lazy(() =>
   import('./collab/CollabRoomDialog').then(({ CollabRoomDialog }) => ({ default: CollabRoomDialog }))
 );
+const ExportPngDialog = lazy(() =>
+  import('./ExportPngDialog').then(({ ExportPngDialog }) => ({ default: ExportPngDialog }))
+);
 
 export function EditorShell() {
+  const locale = useLocale();
   const history = useGlobalHistory();
   const collabBridgeRef = useRef<RoleCollabBridge | null>(null);
   const collabBridge = useMemo<RoleCollabBridge>(() => ({
@@ -55,6 +61,8 @@ export function EditorShell() {
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const [status, setStatus] = useState(t('status.ready'));
   const [collabDialogOpen, setCollabDialogOpen] = useState(false);
+  const [exportPngOpen, setExportPngOpen] = useState(false);
+  const [exportingPng, setExportingPng] = useState(false);
   const collab = useCollabSession({
     roleRef: editor.roleRef,
     setRoleDirect: editor.setRoleDirect,
@@ -188,10 +196,48 @@ export function EditorShell() {
 
   const openCollabDialog = useCallback(() => setCollabDialogOpen(true), []);
   const closeCollabDialog = useCallback(() => setCollabDialogOpen(false), []);
+  const openExportPng = useCallback(() => setExportPngOpen(true), []);
+  const closeExportPng = useCallback(() => {
+    if (!exportingPng) setExportPngOpen(false);
+  }, [exportingPng]);
+  const handleToggleLocale = useCallback(() => {
+    const prevReady = t('status.ready');
+    toggleLocale();
+    setStatus((current) => (current === prevReady ? t('status.ready') : current));
+  }, []);
+  const handleExportPng = useCallback(
+    async (options: {
+      mode: PngExportMode;
+      scale: PngExportScale;
+      background: PngExportBackground;
+      trimTransparent: boolean;
+    }) => {
+      setExportingPng(true);
+      try {
+        const exportRole = collabBridge.committedTransformRole?.() ?? editor.role;
+        const { buildPngExportFilename, renderRolePngBlob } = await import('../lib/stage/rolePngExport');
+        const filename = buildPngExportFilename(options.mode, options.scale);
+        const blob = await renderRolePngBlob(exportRole, {
+          ...options,
+          facingQuarterTurns: shell.facingQuarterTurns,
+          bodyAnimationLabel: shell.bodyAnimationLabel
+        });
+        downloadBlob(blob, filename);
+        setStatus(t('status.exportedPng', { name: filename }));
+        setExportPngOpen(false);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setStatus(t('status.exportPngFailed', { message }));
+      } finally {
+        setExportingPng(false);
+      }
+    },
+    [collabBridge, editor.role, shell.bodyAnimationLabel, shell.facingQuarterTurns]
+  );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
 
   return (
-    <div className="role-editor-page">
+    <div className="role-editor-page" data-locale={locale}>
       <div className="editor-window">
         <TopMenu
           camp={editor.role.camp}
@@ -203,6 +249,8 @@ export function EditorShell() {
           onMerge={handleMerge}
           onDownloadTwrole={handleDownloadTwrole}
           onExportJson={handleExportJson}
+          onOpenExportPng={openExportPng}
+          onToggleLocale={handleToggleLocale}
           onUndo={undo}
           onRedo={redo}
           onCampChange={editor.changeCamp}
@@ -316,6 +364,14 @@ export function EditorShell() {
               settings={editor.insertDraftSettings}
               onChange={editor.setInsertDraftSettings}
               onClose={closeInsertSettings}
+            />
+          ) : null}
+          {exportPngOpen ? (
+            <ExportPngDialog
+              open={exportPngOpen}
+              exporting={exportingPng}
+              onExport={handleExportPng}
+              onClose={closeExportPng}
             />
           ) : null}
           {isCollabDialogVisible ? (

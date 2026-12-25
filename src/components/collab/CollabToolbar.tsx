@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import type { CollabPeerProfile, CollabRoomState, RemotePeerPresence } from '../../types/collab';
 import { COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
 
@@ -26,6 +26,7 @@ export const CollabToolbar = memo(function CollabToolbar({
   onLeaveRoom,
   onUpdateProfile
 }: CollabToolbarProps) {
+  useLocale();
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftName, setDraftName] = useState(state.profile.name);
 

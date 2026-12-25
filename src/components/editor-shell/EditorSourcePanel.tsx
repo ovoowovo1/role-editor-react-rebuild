@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense } from 'react';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { colorBlockToRole } from '../../mock/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
@@ -31,6 +31,7 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
   setStatus,
   onAddReferenceImage
 }: EditorSourcePanelProps) {
+  useLocale();
   if (shell.topBarMode === 'extra') {
     return (
       <Suspense fallback={(
