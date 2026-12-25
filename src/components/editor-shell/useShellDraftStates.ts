@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   EMPTY_BLACK_AREA_FILL_DRAFT,
   getActiveDumpIndex,
@@ -71,7 +71,7 @@ export function usePinOutlineDraftState(globalHistory: GlobalHistoryController) 
     setPinOutlineLastGroupId(null);
   }, [applyPinOutlineDraft, globalHistory]);
 
-  return {
+  return useMemo(() => ({
     pinOutlineDraft,
     setPinOutlineDraft,
     applyPinOutlineDraft,
@@ -79,7 +79,14 @@ export function usePinOutlineDraftState(globalHistory: GlobalHistoryController) 
     clearPinOutlineDraft,
     pinOutlineLastGroupId,
     setPinOutlineLastGroupId
-  };
+  }), [
+    applyPinOutlineDraft,
+    clearPinOutlineDraft,
+    deleteSelectedPin,
+    pinOutlineDraft,
+    pinOutlineLastGroupId,
+    setPinOutlineDraft
+  ]);
 }
 
 export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryController) {
@@ -250,7 +257,7 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
   const dumpDrafts = getDumpDrafts(blackAreaFillDraft);
   const activeDumpDraft = dumpDrafts[activeDumpIdx];
 
-  return {
+  return useMemo(() => ({
     blackAreaFillDraft,
     blackAreaFillActiveZoneDraft: blackAreaFillDraft.activeZone === 'target' ? blackAreaFillDraft.target : activeDumpDraft,
     blackAreaFillInactiveZoneDraft: blackAreaFillDraft.activeZone === 'target' ? activeDumpDraft : blackAreaFillDraft.target,
@@ -268,5 +275,20 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
     setBlackAreaFillLastGroupId,
     blackAreaFillPreview,
     setBlackAreaFillPreview
-  };
+  }), [
+    activeDumpDraft,
+    addBlackAreaFillDumpZone,
+    applyBlackAreaFillDraft,
+    blackAreaFillDraft,
+    blackAreaFillLastGroupId,
+    blackAreaFillPreview,
+    clearBlackAreaFillDraft,
+    clearBlackAreaFillZone,
+    deleteSelectedBlackAreaFillPin,
+    removeBlackAreaFillDumpZone,
+    selectBlackAreaFillDumpZone,
+    setBlackAreaFillActiveZone,
+    setBlackAreaFillDraft,
+    updateBlackAreaFillActiveZoneDraft
+  ]);
 }

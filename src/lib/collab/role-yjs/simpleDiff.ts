@@ -4,7 +4,7 @@ import type { RoleDocument } from '../../../types/role';
 import { generateKeyBetween, generateLayerInsertKey, generateNKeysBetween, tryDenseLayerEdgeBatch } from '../fractionalIndex';
 import { hasPlacementMode } from '../rolePlacementSlots';
 import { layerOrderKey } from './read';
-import { rememberSource } from './roots';
+import { getDocOrderRevision, rememberSource } from './roots';
 import { writeDecorationMap, type ReadyWriteContext } from './writeContext';
 
 export function findSameOrderChangedDecorationIndices(
@@ -58,10 +58,16 @@ export function tryApplySimpleLayerDiff(
     before.groups !== after.groups ||
     hasPlacementMode(doc) ||
     groupMap.size > 0 ||
-    decoMap.size !== before.decorations.length
+    decoMap.size !== before.decorations.length ||
+    (source !== undefined && source.orderRevision !== undefined && source.orderRevision !== getDocOrderRevision(doc))
   ) {
     return null;
   }
+
+  const neighborExists = (id: string | null): boolean => {
+    if (id === null || id === HEAD_LAYER_ID) return true;
+    return !staleLayer(id) && decoMap.get(id) instanceof Y.Map;
+  };
 
   const bDecos = before.decorations;
   const aDecos = after.decorations;
@@ -108,9 +114,19 @@ export function tryApplySimpleLayerDiff(
     if (!(entry instanceof Y.Map)) return null;
     const leftId = targetIdx > 0 ? aOrder[targetIdx - 1] : null;
     const rightId = targetIdx + 1 < aOrder.length ? aOrder[targetIdx + 1] : null;
+    if (!neighborExists(leftId) || !neighborExists(rightId)) return null;
     const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
     const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
-    if (leftKey !== null && leftKey === rightKey) return null;
+    if (leftKey !== null && rightKey !== null && leftKey >= rightKey) return null;
+    const currentKey = entry.get('orderKey');
+    if (
+      typeof currentKey === 'string' &&
+      (leftKey === null || leftKey < currentKey) &&
+      (rightKey === null || currentKey < rightKey)
+    ) {
+      rememberSource(doc, meta, after, source);
+      return false;
+    }
     let newKey: string;
     try {
       newKey = leftKey !== null && rightKey !== null
@@ -142,9 +158,10 @@ export function tryApplySimpleLayerDiff(
     }
     const leftId = op > 0 ? aOrder[op - 1] : null;
     const rightId = os > 0 ? aOrder[aOrder.length - os] : null;
+    if (!neighborExists(leftId) || !neighborExists(rightId)) return null;
     const leftKey = leftId !== null ? layerOrderKey(leftId, meta, decoMap) : null;
     const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
-    if (leftKey !== null && leftKey === rightKey) return null;
+    if (leftKey !== null && rightKey !== null && leftKey >= rightKey) return null;
     try {
       keys = aMidCount === 1
         ? [generateLayerInsertKey(leftKey, rightKey)]

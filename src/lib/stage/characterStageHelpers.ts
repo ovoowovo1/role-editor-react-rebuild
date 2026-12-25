@@ -263,17 +263,21 @@ export function pointBounds(x: number, y: number): LocalBounds {
 }
 
 export function selectionControllerPosition(selectedDecorations: DecorationLayer[]): { x: number; y: number } {
-  if (selectedDecorations.length === 1) {
+  const count = selectedDecorations.length;
+  if (count === 0) return { x: 0, y: 0 };
+  if (count === 1) {
     const deco = selectedDecorations[0];
     return { x: deco.x, y: deco.y };
   }
-  const sum = selectedDecorations.reduce(
-    (acc, deco) => ({ x: acc.x + deco.x, y: acc.y + deco.y }),
-    { x: 0, y: 0 }
-  );
+  let sumX = 0;
+  let sumY = 0;
+  for (let i = 0; i < count; i += 1) {
+    sumX += selectedDecorations[i].x;
+    sumY += selectedDecorations[i].y;
+  }
   return {
-    x: sum.x / selectedDecorations.length,
-    y: sum.y / selectedDecorations.length
+    x: sumX / count,
+    y: sumY / count
   };
 }
 

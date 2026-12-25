@@ -84,8 +84,10 @@ export function EditorShell() {
     shell,
     history,
     collabBridge,
+    lockedReferenceImageIds: layerViewStore.state.lockedReferenceImageIds,
     onRestoreLayerView: layerViewStore.replaceViewState,
     onApplyLayerViewState: layerViewStore.applyHistoryState,
+    onSuppressNextAutoSolo: layerViewStore.suppressNextAutoSolo,
     setStatus
   });
   const layerView = useResolvedLayerViewState(editor.role, session.reference.images, layerViewStore);
@@ -103,7 +105,11 @@ export function EditorShell() {
     undo,
     redo
   } = session;
-  const layerStack = useLayerStackController({ editor, reference });
+  const layerStack = useLayerStackController({
+    editor,
+    reference,
+    lockedReferenceImageIds: layerView.activeLockedReferenceImageIds
+  });
   const reorderLayer = layerStack.reorderLayer;
   const {
     handleImport,
@@ -150,6 +156,10 @@ export function EditorShell() {
     shell.pinOutlineMode
   ]);
 
+  const canDeletePin =
+    (shell.blackAreaFillMode !== 'off' && shell.blackAreaFillActiveZoneDraft.pins.length > 0) ||
+    (shell.pinOutlineMode !== 'off' && shell.pinOutlineDraft.pins.length > 0);
+
   useEditorShellShortcuts(
     editor,
     setStatus,
@@ -158,7 +168,8 @@ export function EditorShell() {
     redo,
     scrollToSelectedLayer,
     handleDeletePinShortcut,
-    layerView.activeLockedReferenceImageIds
+    layerView.activeLockedReferenceImageIds,
+    canDeletePin
   );
 
   const openShortcuts = useCallback(() => shell.setShortcutsOpen(true), [shell.setShortcutsOpen]);
@@ -176,22 +187,32 @@ export function EditorShell() {
     [shell.setBodyAnimationLabel, shell.setBodyAnimationPlaying, shell.setBodyAnimationRestartKey]
   );
   const handleGroupSelected = useCallback(() => {
-    editor.groupSelected();
-    setStatus(t('status.createdGroup'));
+    if (editor.groupSelected()) {
+      setStatus(t('status.createdGroup'));
+    }
   }, [editor.groupSelected]);
   const handleRenameGroup = useCallback(
     (groupId: string, name: string) => {
-      editor.renameGroup(groupId, name);
-      setStatus(t('status.renamedGroup', { name: name.trim() }));
+      if (editor.renameGroup(groupId, name)) {
+        setStatus(t('status.renamedGroup', { name: name.trim() }));
+      }
     },
     [editor.renameGroup]
   );
   const handleUngroup = useCallback(
     (groupId: string) => {
-      editor.ungroup(groupId);
-      setStatus(t('status.ungrouped'));
+      if (editor.ungroup(groupId)) {
+        setStatus(t('status.ungrouped'));
+      }
     },
     [editor.ungroup]
+  );
+  const handleDeleteReferenceImage = useCallback(
+    (id: string) => {
+      if (layerView.activeLockedReferenceImageIds.has(id)) return;
+      reference.removeImage(id);
+    },
+    [layerView.activeLockedReferenceImageIds, reference.removeImage]
   );
 
   const layerViewActions = useMemo(() => ({
@@ -253,6 +274,19 @@ export function EditorShell() {
     [collabBridge, editor.role, shell.bodyAnimationLabel, shell.facingQuarterTurns]
   );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
+  const collabSlot = useMemo(
+    () => (
+      <CollabToolbar
+        state={collab.state}
+        remotePeers={collab.remotePeers}
+        onOpenDialog={openCollabDialog}
+        onCopyLink={collab.copyShareLink}
+        onLeaveRoom={collab.leaveRoom}
+        onUpdateProfile={collab.updateProfile}
+      />
+    ),
+    [collab.copyShareLink, collab.leaveRoom, collab.remotePeers, collab.state, collab.updateProfile, openCollabDialog]
+  );
 
   return (
     <div className="role-editor-page" data-locale={locale}>
@@ -275,16 +309,7 @@ export function EditorShell() {
           onGenderChange={editor.changeGender}
           onOpenShortcuts={openShortcuts}
           onOpenInsertSettings={openInsertSettings}
-          collabSlot={(
-            <CollabToolbar
-              state={collab.state}
-              remotePeers={collab.remotePeers}
-              onOpenDialog={openCollabDialog}
-              onCopyLink={collab.copyShareLink}
-              onLeaveRoom={collab.leaveRoom}
-              onUpdateProfile={collab.updateProfile}
-            />
-          )}
+          collabSlot={collabSlot}
         />
         <TabBar value={shell.topBarMode} onChange={shell.handleTopBarChange} />
 
@@ -339,7 +364,7 @@ export function EditorShell() {
             onDelete={editor.deleteDecoration}
             onSelectReferenceImage={selectReferenceImage}
             onToggleReferenceImageVisibility={reference.toggleImageVisibility}
-            onDeleteReferenceImage={reference.removeImage}
+            onDeleteReferenceImage={handleDeleteReferenceImage}
             onClearSelection={clearSelection}
           />
         </main>
@@ -368,6 +393,7 @@ export function EditorShell() {
             <ExportPngDialog
               open={exportPngOpen}
               exporting={exportingPng}
+              isSoloActive={layerView.isSoloActive}
               onExport={handleExportPng}
               onClose={closeExportPng}
             />

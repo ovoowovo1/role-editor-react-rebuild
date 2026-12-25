@@ -415,3 +415,21 @@ it('passes clicks through excluded (locked) decorations and skips them in marque
   ).toBe('lower-open');
   expect(hitTestDecorationsInRect(index, -15, -15, 15, 15, locked)).toEqual(['lower-open']);
 });
+
+it('ignores non-finite pending translations without poisoning hit entries and supports >16 selected ids', () => {
+  const layers = Array.from({ length: 20 }, (_, i) => makeDeco({ id: `d-${i}`, x: 0, y: 0 }));
+  const displays = new Map<string, DecoDisplayRecord>(
+    layers.map(({ id }) => [id, makeRecord(new Rectangle(-10, -10, 20, 20))])
+  );
+  const index = buildDecorationHitIndex(layers, displays, layers.map((l) => l.id));
+
+  index.pending = new Map([['d-19', { x: Number.NaN, y: 10 }]]);
+  flushTranslations(index);
+  expect(hitTestDecorationAt(index, 0, 0)).toBe('d-19');
+
+  const hit = hitTestDecorationAt(index, 0, 0, {
+    selectedIds: layers.map((l) => l.id),
+    selectedBoundsPadding: 4
+  });
+  expect(hit).toBe('d-19');
+});

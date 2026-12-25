@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+import { t, useLocale } from '../i18n';
 import type { PartOption } from '../types/role';
 import { shouldUseActorPartRuntimePreview } from '../lib/runtime/actorPartPreviewPolicy';
 import { getCachedAtlasTextureStatus, probeAtlasTextureUrl } from '../lib/runtime/atlasTextureAvailability';
@@ -12,7 +13,6 @@ interface AssetPreviewProps {
 type RuntimePreviewState = {
   key: string;
   dataUrl: string | null;
-  loading: boolean;
 };
 
 function runtimePreviewKey(option: PartOption | undefined): string | null {
@@ -24,7 +24,8 @@ function runtimePreviewKey(option: PartOption | undefined): string | null {
   return `${actorLibrary}:${frame}`;
 }
 
-export function AssetPreview({ option, size = 50, className = '' }: AssetPreviewProps) {
+export const AssetPreview = memo(function AssetPreview({ option, size = 50, className = '' }: AssetPreviewProps) {
+  useLocale();
   const atlasTextureUrl = option?.atlas?.texture;
   const [atlasOk, setAtlasOk] = useState<boolean | null>(() => getCachedAtlasTextureStatus(atlasTextureUrl));
   const [runtimePreview, setRuntimePreview] = useState<RuntimePreviewState | null>(null);
@@ -36,11 +37,10 @@ export function AssetPreview({ option, size = 50, className = '' }: AssetPreview
       return;
     }
     let cancelled = false;
-    setRuntimePreview({ key: actorPreviewKey, dataUrl: null, loading: true });
     void import('../lib/runtime/actorPartPreview')
       .then(({ loadActorPartPreview }) => loadActorPartPreview(option))
       .then((dataUrl) => {
-        if (!cancelled) setRuntimePreview({ key: actorPreviewKey, dataUrl, loading: false });
+        if (!cancelled) setRuntimePreview({ key: actorPreviewKey, dataUrl });
       })
       .catch(() => {
         if (!cancelled) setRuntimePreview(null);
@@ -83,8 +83,8 @@ export function AssetPreview({ option, size = 50, className = '' }: AssetPreview
       <span
         className={`atlas-preview atlas-preview--missing ${className}`}
         style={{ width: size, height: size }}
-        title="Atlas PNG missing or failed to load"
-        aria-label="Missing texture"
+        title={t('asset.missingTexture')}
+        aria-label={t('asset.missingLabel')}
       >
         ×
       </span>
@@ -103,7 +103,7 @@ export function AssetPreview({ option, size = 50, className = '' }: AssetPreview
     <span
       className={`atlas-preview ${className}`}
       style={{ width: size, height: size }}
-      title={`${option.code} from ${option.atlas.texture}`}
+      title={`${option.code} ${t('gaf.source', { texture: option.atlas.texture })}`}
     >
       <span
         className="atlas-preview-frame"
@@ -117,4 +117,4 @@ export function AssetPreview({ option, size = 50, className = '' }: AssetPreview
       />
     </span>
   );
-}
+});

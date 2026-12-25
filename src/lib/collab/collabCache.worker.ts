@@ -3,22 +3,26 @@ import { compactCollabRoomUpdates } from './indexedDbStore';
 import type { CacheWorkerJob } from './roomCacheWriter';
 
 self.onmessage = async (event: MessageEvent<CacheWorkerJob>) => {
-  const job = event.data;
-  if (job.kind === 'compact') {
-    await compactCollabRoomUpdates(job.roomId, job.minimum);
-    self.postMessage(null);
-    return;
-  }
-  const result = job.kind === 'merge' ? mergeUpdates(job.updates) : (() => {
-    // A no-history copy applies the same edits and collects deleted content,
-    // leaving the interactive document and its Undo/Redo retention untouched.
-    const copy = new Doc();
-    try {
-      applyUpdate(copy, job.snapshot);
-      return encodeStateAsUpdate(copy, job.vector);
-    } finally {
-      copy.destroy();
+  try {
+    const job = event.data;
+    if (job.kind === 'compact') {
+      await compactCollabRoomUpdates(job.roomId, job.minimum);
+      self.postMessage(null);
+      return;
     }
-  })();
-  self.postMessage(result, { transfer: [result.buffer] });
+    const result = job.kind === 'merge' ? mergeUpdates(job.updates) : (() => {
+      // A no-history copy applies the same edits and collects deleted content,
+      // leaving the interactive document and its Undo/Redo retention untouched.
+      const copy = new Doc();
+      try {
+        applyUpdate(copy, job.snapshot);
+        return encodeStateAsUpdate(copy, job.vector);
+      } finally {
+        copy.destroy();
+      }
+    })();
+    self.postMessage(result, { transfer: [result.buffer] });
+  } catch {
+    self.postMessage(null);
+  }
 };

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { isRangeValueKey } from '../../lib/keyboardShortcuts';
 import type { RangeControlProps } from './types';
 
@@ -18,21 +18,30 @@ export function RangeControl({
   onCancel,
   onChange
 }: RangeControlProps) {
+  const labelId = useId();
   const inputMin = numberMin === null ? undefined : numberMin;
   const inputMax = numberMax === null ? undefined : numberMax;
   const cancelledRange = useRef(false);
   const cancelNumberOnBlur = useRef(false);
   const [numberDraft, setNumberDraft] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!disabled) return;
+    setNumberDraft(null);
+    cancelledRange.current = false;
+    cancelNumberOnBlur.current = false;
+  }, [disabled]);
+
   const finishRange = () => {
     if (!cancelledRange.current) onCommit();
   };
 
   return (
-    <label className="range-box">
-      <span className="range-label">{label}</span>
+    <div className="range-box">
+      <span id={labelId} className="range-label">{label}</span>
       <input
         type="range"
+        aria-labelledby={labelId}
         data-testid={testId ? `${testId}-range` : undefined}
         min={min}
         max={max}
@@ -52,20 +61,23 @@ export function RangeControl({
           onCancel();
         } : undefined}
         onBlur={finishRange}
-        onKeyDown={onCancel ? (event) => {
+        onKeyDown={(event) => {
           // Keep native slider increments from triggering the canvas nudge shortcuts.
           if (isRangeValueKey(event.key)) {
             event.stopPropagation();
+            event.nativeEvent.stopPropagation();
             cancelledRange.current = false;
           }
-          if (event.key === 'Escape') {
+          if (event.key === 'Escape' && onCancel) {
+            event.preventDefault();
             event.stopPropagation();
+            event.nativeEvent.stopPropagation();
             // The browser can keep emitting input from the held pointer after blur.
             cancelledRange.current = true;
             onCancel();
             event.currentTarget.blur();
           }
-        } : undefined}
+        }}
         onChange={(event) => {
           if (cancelledRange.current) return;
           if (onCancel) onBegin();
@@ -75,6 +87,7 @@ export function RangeControl({
       <input
         className="number-box"
         type="number"
+        aria-labelledby={labelId}
         data-testid={testId ? `${testId}-number` : undefined}
         min={inputMin}
         max={inputMax}
@@ -100,7 +113,9 @@ export function RangeControl({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape' && onCancel) {
+            event.preventDefault();
             event.stopPropagation();
+            event.nativeEvent.stopPropagation();
             cancelNumberOnBlur.current = true;
           }
           if (event.key === 'Enter' || event.key === 'Escape') {
@@ -109,6 +124,6 @@ export function RangeControl({
         }}
       />
       {hint ? <span className="range-hint">{hint}</span> : null}
-    </label>
+    </div>
   );
 }

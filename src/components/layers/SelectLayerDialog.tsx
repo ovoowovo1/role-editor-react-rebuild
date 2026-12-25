@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { t } from '../../i18n';
 import { Modal } from '../ui/Modal';
-import { LayerNumberOutOfRangeError, parseLayerNumberInput } from './layerListVirtualization';
+import {
+  InvalidLayerNumberError,
+  InvalidLayerRangeError,
+  LayerNumberOutOfRangeError,
+  parseLayerNumberInput
+} from './layerListVirtualization';
 
 interface SelectableLayerNumber {
   number: number;
@@ -42,9 +47,15 @@ export function SelectLayerDialog({
     try {
       numbers = parseLayerNumberInput(inputValue, maxLayerNumber);
     } catch (error) {
-      setInputError(error instanceof LayerNumberOutOfRangeError
-        ? t('layers.layerNotFound', { missing: String(error.layerNumber) })
-        : error instanceof Error ? error.message : String(error));
+      if (error instanceof LayerNumberOutOfRangeError) {
+        setInputError(t('layers.layerNotFound', { missing: String(error.layerNumber) }));
+      } else if (error instanceof InvalidLayerRangeError) {
+        setInputError(t('layers.invalidRange', { part: error.rawPart }));
+      } else if (error instanceof InvalidLayerNumberError) {
+        setInputError(t('layers.invalidItemNumber', { part: error.rawPart }));
+      } else {
+        setInputError(error instanceof Error ? error.message : String(error));
+      }
       return;
     }
 

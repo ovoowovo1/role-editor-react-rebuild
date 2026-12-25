@@ -55,6 +55,7 @@ export function useEditorCommands({
     stableSelectedDecorations,
     baseSelectedDecorations,
     restoreSelection,
+    cancelPendingRestore,
     selectDecoration,
     clearSelection,
     selectMultipleDecorations,
@@ -73,7 +74,8 @@ export function useEditorCommands({
     selectedIdsRef,
     setSelectedLayerIds,
     activeRoleTxRef,
-    restoreSelection
+    restoreSelection,
+    cancelPendingRestore
   });
 
   const {
@@ -141,6 +143,7 @@ export function useEditorCommands({
     commitRolePreservingSelection,
     updateGroupRole,
     toggleGroupCollapsed,
+    lockedLayerIdsRef,
     lockedGroupIdsRef
   });
 

@@ -39,22 +39,30 @@ export function latestItem(doc: Y.Doc, item: Y.Item): Y.Item | undefined {
   return item;
 }
 
-function omitClocks(set: DeleteSet, omitted: Map<number, number[]>): DeleteSet {
+export function omitClocksFromDeleteSet(set: DeleteSet, omitted: ReadonlyMap<number, readonly number[]>): DeleteSet {
   const result = Y.createDeleteSet();
   for (const [client, ranges] of set.clients) {
-    const clocks = omitted.get(client)?.sort((a, b) => a - b);
-    if (!clocks) {
-      result.clients.set(client, ranges);
+    const rawClocks = omitted.get(client);
+    if (!rawClocks?.length) {
+      if (ranges.length) result.clients.set(client, ranges.map(({ clock, len }) => ({ clock, len })));
       continue;
     }
-    let i = 0;
+    const clocks = [...rawClocks].sort((a, b) => a - b);
     const kept: typeof ranges = [];
     for (const { clock, len } of ranges) {
+      let lo = 0;
+      let hi = clocks.length;
+      while (lo < hi) {
+        const mid = lo + Math.floor((hi - lo) / 2);
+        if (clocks[mid] < clock) lo = mid + 1;
+        else hi = mid;
+      }
       const end = clock + len;
       let start = clock;
-      while (i < clocks.length && clocks[i] < end) {
-        const gone = clocks[i++];
-        if (start < gone) kept.push({ clock: start, len: gone - start });
+      for (let i = lo; i < clocks.length && clocks[i] < end; i++) {
+        const gone = clocks[i];
+        if (gone < start) continue;
+        if (gone > start) kept.push({ clock: start, len: gone - start });
         start = gone + 1;
       }
       if (start < end) kept.push({ clock: start, len: end - start });
@@ -62,6 +70,10 @@ function omitClocks(set: DeleteSet, omitted: Map<number, number[]>): DeleteSet {
     if (kept.length) result.clients.set(client, kept);
   }
   return result;
+}
+
+function omitClocks(set: DeleteSet, omitted: Map<number, number[]>): DeleteSet {
+  return omitClocksFromDeleteSet(set, omitted);
 }
 
 export type DissolvedSources = ReadonlyMap<string, string>;

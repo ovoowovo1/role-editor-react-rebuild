@@ -8,9 +8,9 @@ import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
 import {
   createActorGafClip,
   createGafClip,
+  GafMovieClip,
   resolveGafTimelineId,
-  type CreateGafClipOptions,
-  type GafMovieClip
+  type CreateGafClipOptions
 } from './gafMovieClip';
 
 /**
@@ -443,22 +443,36 @@ export class ActorClip extends Container {
   }
 
   private attachWeaponClip(slot: Container, config: WeaponPreviewClipConfig | null, frame: number): void {
+    if (!config) {
+      clearSlotChildren(slot);
+      return;
+    }
+    const weaponKey = `${config.source}:${config.linkage}`;
+    const existing = slot.children.length === 1 ? slot.children[0] : null;
+    if (
+      existing instanceof GafMovieClip &&
+      existing.name === 'weaponPreview' &&
+      (existing as GafMovieClip & { __weaponKey?: string }).__weaponKey === weaponKey
+    ) {
+      existing.gotoAndStop(frame);
+      return;
+    }
     clearSlotChildren(slot);
-    if (!config) return;
-    const clip = this.createWeaponClip(config);
+    const clip = this.createWeaponClip(config, frame);
     clip.name = 'weaponPreview';
-    clip.gotoAndStop(frame);
+    (clip as GafMovieClip & { __weaponKey?: string }).__weaponKey = weaponKey;
     slot.addChild(clip);
   }
 
-  private createWeaponClip(config: WeaponPreviewClipConfig): GafMovieClip {
+  private createWeaponClip(config: WeaponPreviewClipConfig, initialFrame: number): GafMovieClip {
     if (config.source === 'actor') {
       return createActorGafClip(
         this._failedTextures,
         config.linkage,
         actorRuntimeManifest,
         gafSources.actorTexture,
-        actorAtlasFrames[config.linkage] ?? []
+        actorAtlasFrames[config.linkage] ?? [],
+        { initialFrame }
       );
     }
     return createGafClip(
@@ -466,8 +480,26 @@ export class ActorClip extends Container {
       config.linkage,
       getLoadedWeaponRuntimeManifest(),
       gafSources.assetsTexture,
-      []
+      [],
+      { initialFrame }
     );
+  }
+
+  override destroy(options?: Parameters<Container['destroy']>[0]): void {
+    super.destroy(options);
+    const owned: Container[] = [
+      this.rightHand.clip,
+      this.leftHand.clip,
+      this.headClip.container,
+      this.capeClip.container,
+      this.rightFoot.clip,
+      this.leftFoot.clip
+    ];
+    for (const part of owned) {
+      if (!part.destroyed) {
+        part.destroy(options ?? { children: true });
+      }
+    }
   }
 
   private getBodySequenceFrame(): number {

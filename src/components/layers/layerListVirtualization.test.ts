@@ -247,4 +247,19 @@ describe('layer list virtualization helpers', () => {
       intent: 'sort', placement: 'after'
     });
   });
+
+  it('blocks joining into locked groups during pointer drags', () => {
+    const targetGroup = group('g-locked', [{ type: 'layer', id: 'b' }]);
+    const locked = new Set(['g-locked']);
+    const target = {
+      rowId: `${GROUP_ROW_PREFIX}g-locked`,
+      index: 0,
+      center: 30,
+      top: 0,
+      bottom: 60,
+      row: groupRow(targetGroup)
+    };
+    expect(canJoinTargetGroup(`${ITEM_ROW_PREFIX}a`, target, [targetGroup], undefined, undefined, locked)).toBe(false);
+    expect(canJoinGroupId(`${ITEM_ROW_PREFIX}a`, 'g-locked', [targetGroup], false, undefined, undefined, locked)).toBe(false);
+  });
 });

@@ -38,6 +38,7 @@ export interface RoleSelectionState {
   stableSelectedDecorations: RoleDocument['decorations'];
   baseSelectedDecorations: RoleDocument['decorations'];
   restoreSelection(ids: string[]): void;
+  cancelPendingRestore(): void;
   selectDecoration(id: string, additive?: boolean): void;
   clearSelection(): void;
   selectMultipleDecorations(ids: string[]): void;
@@ -84,7 +85,9 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
       activeTx?.selectionBefore ?? EMPTY_SELECTION,
       selectedIdsRef.current
     );
-  }, [activeRoleTxRef, index, role, selectedLayerIds]));
+  }, [activeRoleTxRef, index, selectedLayerIds]));
+  const stableSelectedIdsRef = useRef<string[]>(stableSelectedIds);
+  stableSelectedIdsRef.current = stableSelectedIds;
 
   const stableSelectedDecorations = useStableArray(useMemo(
     () => orderedIndexedDecorations(role.decorations, index, stableSelectedIds),
@@ -96,23 +99,37 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
     [role.decorations, index, selectedDecorationIds]
   ));
 
+  const restoreTimerRef = useRef<number | null>(null);
+  const cancelPendingRestore = useCallback(() => {
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingRestore, [cancelPendingRestore]);
+
   const restoreSelection = useCallback(
     (ids: string[]) => {
+      cancelPendingRestore();
       const nextIds = [...new Set(ids.filter(Boolean))];
       if (!nextIds.length) return;
-      window.setTimeout(() => {
+      restoreTimerRef.current = window.setTimeout(() => {
+        restoreTimerRef.current = null;
         const stillValid = selectionIdsToRestoreForRole(roleRef.current, nextIds);
         if (!stillValid.length) return;
         selectedIdsRef.current = stillValid;
         setSelectedLayerIds(stillValid);
       }, 0);
     },
-    [roleRef]
+    [cancelPendingRestore, roleRef]
   );
 
   const selectDecoration = useCallback(
     (id: string, additive = false) => {
-      const isAlreadyInMultiSelection = !additive && stableSelectedIds.length > 1 && stableSelectedIds.includes(id);
+      cancelPendingRestore();
+      const currentStable = stableSelectedIdsRef.current;
+      const isAlreadyInMultiSelection = !additive && currentStable.length > 1 && currentStable.includes(id);
       if (isAlreadyInMultiSelection) return;
 
       setSelectedLayerIds((current) => {
@@ -120,32 +137,35 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
         return toggleLayerSelection(current, [id], additive);
       });
     },
-    [stableSelectedIds]
+    [cancelPendingRestore]
   );
 
   const clearSelection = useCallback(() => {
+    cancelPendingRestore();
     selectedIdsRef.current = [];
     setSelectedLayerIds([]);
-  }, []);
+  }, [cancelPendingRestore]);
 
   const selectMultipleDecorations = useCallback((ids: string[]) => {
+    cancelPendingRestore();
     selectedIdsRef.current = ids;
     setSelectedLayerIds(ids);
-  }, []);
+  }, [cancelPendingRestore]);
 
   const selectAllDecorations = useCallback(() => {
     const locked = lockedLayerIdsRef?.current;
-    const ids = layerIdsForRole(role);
+    const ids = layerIdsForRole(roleRef.current);
     selectMultipleDecorations(locked?.size ? ids.filter((id) => !locked.has(id)) : ids);
-  }, [lockedLayerIdsRef, role, selectMultipleDecorations]);
+  }, [lockedLayerIdsRef, roleRef, selectMultipleDecorations]);
 
   const selectGroup = useCallback(
     (groupId: string, additive = false) => {
-      const ids = selectedLayerIdsForGroup(role, groupId);
+      cancelPendingRestore();
+      const ids = selectedLayerIdsForGroup(roleRef.current, groupId);
       if (!ids.length) return;
       setSelectedLayerIds((current) => toggleLayerSelection(current, ids, additive));
     },
-    [role]
+    [cancelPendingRestore, roleRef]
   );
 
   return {
@@ -157,6 +177,7 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
     stableSelectedDecorations,
     baseSelectedDecorations,
     restoreSelection,
+    cancelPendingRestore,
     selectDecoration,
     clearSelection,
     selectMultipleDecorations,

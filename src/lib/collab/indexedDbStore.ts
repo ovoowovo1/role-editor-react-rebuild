@@ -154,7 +154,10 @@ export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_
   const doc = new Y.Doc();
   let next: Uint8Array;
   try {
-    Y.applyUpdate(doc, Y.mergeUpdates(capture.base ? [capture.base, ...capture.entries] : capture.entries));
+    doc.transact(() => {
+      if (capture.base) Y.applyUpdate(doc, capture.base);
+      for (const entry of capture.entries) Y.applyUpdate(doc, entry);
+    });
     next = Y.encodeStateAsUpdate(doc);
   } finally {
     doc.destroy();

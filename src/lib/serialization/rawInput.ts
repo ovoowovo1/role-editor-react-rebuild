@@ -25,9 +25,24 @@ export function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
 
+export function asFiniteNumberOrNull(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const numeric = Number(trimmed);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+  return null;
+}
+
+export function asStrictInteger(value: unknown): number | null {
+  const numeric = asFiniteNumberOrNull(value);
+  return numeric !== null && Number.isInteger(numeric) ? numeric : null;
+}
+
 export function asNumber(value: unknown, fallback = 0): number {
-  const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-  return Number.isFinite(numeric) ? numeric : fallback;
+  return asFiniteNumberOrNull(value) ?? fallback;
 }
 
 export function asBoolean(value: unknown, fallback = false): boolean {

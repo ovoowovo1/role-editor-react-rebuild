@@ -7,6 +7,7 @@ import type { LayerViewState } from '../editor/layerViewState';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
+import { asFiniteNumberOrNull } from './rawInput';
 
 interface LegacyCompactDecoEntry {
   c: string;
@@ -71,8 +72,7 @@ const LEGACY_DR_BY_CAMP: Record<string, number> = {
 };
 
 function asFiniteNumber(value: unknown, fallback: number): number {
-  const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-  return Number.isFinite(numeric) ? numeric : fallback;
+  return asFiniteNumberOrNull(value) ?? fallback;
 }
 
 function getLegacyDr(role: RoleDocument): number {
@@ -165,7 +165,7 @@ function exportLegacyDecos(role: RoleDocument): {
 }
 
 function buildLegacyEditorView(
-  role: RoleDocument,
+  exportedDecoGroups: readonly LegacyDecoGroup[],
   exportedDecoIds: readonly string[],
   layerViewState?: LayerViewState
 ): LegacyEditorView | undefined {
@@ -181,7 +181,7 @@ function buildLegacyEditorView(
   for (let i = 0; i < exportedDecoIds.length; i += 1) {
     indexByDecoId.set(exportedDecoIds[i], i);
   }
-  const validGroupIds = new Set((role.groups ?? []).map((group) => group.id));
+  const validGroupIds = new Set(exportedDecoGroups.map((group) => group.id));
 
   const mapLayerIds = (ids: ReadonlySet<string>): { indices: number[]; head: boolean } => {
     const indices: number[] = [];
@@ -228,7 +228,8 @@ export function buildLegacyCompactPayload(
   layerViewState?: LayerViewState
 ): LegacyTwrolePayload {
   const { entries, projectedLayerIds, exportedDecoIds } = exportLegacyDecos(role);
-  const editorView = buildLegacyEditorView(role, exportedDecoIds, layerViewState);
+  const decoGroups = exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds);
+  const editorView = buildLegacyEditorView(decoGroups, exportedDecoIds, layerViewState);
   return {
     data: {
       dr: getLegacyDr(role),
@@ -242,7 +243,7 @@ export function buildLegacyCompactPayload(
     },
     hash: '',
     thumb: null,
-    decoGroups: exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds),
+    decoGroups,
     ...(editorView ? { editorView } : {})
   };
 }
@@ -256,19 +257,24 @@ function cropRenderedDataUrl(rendered: RoleThumbnailCapture): string | null {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d');
-  if (!context) return null;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) return null;
 
-  const output = context.createImageData(width, height);
-  const source = rendered.imageData.data;
-  const target = output.data;
-  for (let y = 0; y < height; y += 1) {
-    const sourceOffset = ((bounds.minY + y) * rendered.width + bounds.minX) * 4;
-    const targetOffset = y * width * 4;
-    target.set(source.subarray(sourceOffset, sourceOffset + width * 4), targetOffset);
+    const output = context.createImageData(width, height);
+    const source = rendered.imageData.data;
+    const target = output.data;
+    for (let y = 0; y < height; y += 1) {
+      const sourceOffset = ((bounds.minY + y) * rendered.width + bounds.minX) * 4;
+      const targetOffset = y * width * 4;
+      target.set(source.subarray(sourceOffset, sourceOffset + width * 4), targetOffset);
+    }
+    context.putImageData(output, 0, 0);
+    return canvas.toDataURL('image/png');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
-  context.putImageData(output, 0, 0);
-  return canvas.toDataURL('image/png');
 }
 
 function thumbFromRenderedRole(rendered: RoleThumbnailCapture): LegacyTwroleThumb {

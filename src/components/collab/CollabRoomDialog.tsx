@@ -1,6 +1,6 @@
 import { Modal } from '../ui/Modal';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { t } from '../../i18n';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { t, useLocale } from '../../i18n';
 import type {
   CollabPeerProfile,
   CollabRoomState,
@@ -23,6 +23,26 @@ interface CollabRoomDialogProps {
   onLeaveRoom(): void;
 }
 
+function formatCollabError(message: string | null): string | null {
+  if (!message) return null;
+  switch (message) {
+    case 'Invalid room password':
+      return t('collab.errorInvalidPassword');
+    case 'Room not found':
+      return t('collab.errorRoomNotFound');
+    case 'Invalid room ID':
+      return t('collab.errorInvalidRoomId');
+    case 'Local room not found':
+      return t('collab.errorLocalRoomNotFound');
+    case 'Cannot restore local room data':
+      return t('collab.errorCorruptLocalRoom');
+    case 'Room has no initial document':
+      return t('collab.errorNoInitialDocument');
+    default:
+      return message;
+  }
+}
+
 export function CollabRoomDialog({
   open,
   departureNotice,
@@ -35,7 +55,10 @@ export function CollabRoomDialog({
   onCopyLink,
   onLeaveRoom
 }: CollabRoomDialogProps) {
+  useLocale();
   const initialInput = useRef<HTMLInputElement>(null);
+  const createTabRef = useRef<HTMLButtonElement>(null);
+  const joinTabRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<'create' | 'join'>('create');
   const [nickname, setNickname] = useState(state.profile.name);
   const [color, setColor] = useState(state.profile.color);
@@ -55,7 +78,16 @@ export function CollabRoomDialog({
   if (!open) return null;
 
   const isAuthRequired = state.status === 'auth-required' && Boolean(state.roomId);
-  const isConnected = state.status === 'connected' && Boolean(state.roomId);
+  const isActiveRoom = Boolean(state.roomId) && (state.status === 'connected' || state.status === 'connecting' || state.status === 'reconnecting');
+  const displayErrorMessage = formatCollabError(state.errorMessage);
+
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const nextTab = tab === 'create' ? 'join' : 'create';
+    setTab(nextTab);
+    (nextTab === 'create' ? createTabRef : joinTabRef).current?.focus();
+  };
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -135,9 +167,9 @@ export function CollabRoomDialog({
               onChange={(event) => setUnlockPassword(event.target.value)}
             />
           </label>
-          {state.errorMessage ? (
+          {displayErrorMessage ? (
             <p className="collab-error" data-testid="collab-error-message">
-              {state.errorMessage}
+              {displayErrorMessage}
             </p>
           ) : null}
           <div className="collab-dialog-actions">
@@ -154,9 +186,15 @@ export function CollabRoomDialog({
             </button>
           </div>
         </form>
-      ) : isConnected && state.roomId ? (
+      ) : isActiveRoom && state.roomId ? (
         <div className="collab-form" data-testid="collab-connected-summary">
-          <p className="collab-hint">{t('collab.shareRoomHint')}</p>
+          <p className="collab-hint">
+            {state.status === 'reconnecting'
+              ? t('collab.statusReconnecting')
+              : state.status === 'connecting'
+                ? t('collab.connectingHint')
+                : t('collab.shareRoomHint')}
+          </p>
           <label className="collab-field">
             <span>{t('collab.roomLinkLabel')}</span>
             <input
@@ -187,22 +225,32 @@ export function CollabRoomDialog({
         <>
           <div className="collab-tabs" role="tablist">
             <button
+              ref={createTabRef}
+              id="collab-tab-create"
               type="button"
               role="tab"
               aria-selected={tab === 'create'}
+              aria-controls="collab-tabpanel-create"
+              tabIndex={tab === 'create' ? 0 : -1}
               className={tab === 'create' ? 'active' : ''}
               data-testid="collab-tab-create"
               onClick={() => setTab('create')}
+              onKeyDown={handleTabKeyDown}
             >
               {t('collab.createTab')}
             </button>
             <button
+              ref={joinTabRef}
+              id="collab-tab-join"
               type="button"
               role="tab"
               aria-selected={tab === 'join'}
+              aria-controls="collab-tabpanel-join"
+              tabIndex={tab === 'join' ? 0 : -1}
               className={tab === 'join' ? 'active' : ''}
               data-testid="collab-tab-join"
               onClick={() => setTab('join')}
+              onKeyDown={handleTabKeyDown}
             >
               {t('collab.joinTab')}
             </button>
@@ -237,7 +285,13 @@ export function CollabRoomDialog({
           </div>
 
           {tab === 'create' ? (
-            <form className="collab-form" onSubmit={handleCreate}>
+            <form
+              id="collab-tabpanel-create"
+              role="tabpanel"
+              aria-labelledby="collab-tab-create"
+              className="collab-form"
+              onSubmit={handleCreate}
+            >
               <label className="collab-field">
                 <span>{t('collab.optionalPasswordLabel')}</span>
                 <input
@@ -259,9 +313,9 @@ export function CollabRoomDialog({
                 <span>{t('collab.localModeLabel')}</span>
               </label>
 
-              {state.errorMessage ? (
+              {displayErrorMessage ? (
                 <p className="collab-error" data-testid="collab-error-message">
-                  {state.errorMessage}
+                  {displayErrorMessage}
                 </p>
               ) : null}
 
@@ -277,7 +331,13 @@ export function CollabRoomDialog({
               </div>
             </form>
           ) : (
-            <form className="collab-form" onSubmit={handleJoin}>
+            <form
+              id="collab-tabpanel-join"
+              role="tabpanel"
+              aria-labelledby="collab-tab-join"
+              className="collab-form"
+              onSubmit={handleJoin}
+            >
               <label className="collab-field">
                 <span>{t('collab.roomIdOrUrlLabel')}</span>
                 <input
@@ -299,9 +359,9 @@ export function CollabRoomDialog({
                   onChange={(event) => setJoinPassword(event.target.value)}
                 />
               </label>
-              {state.errorMessage ? (
+              {displayErrorMessage ? (
                 <p className="collab-error" data-testid="collab-error-message">
-                  {state.errorMessage}
+                  {displayErrorMessage}
                 </p>
               ) : null}
               <div className="collab-dialog-actions">

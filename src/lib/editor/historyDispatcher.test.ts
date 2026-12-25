@@ -160,4 +160,20 @@ describe('historyDispatcher', () => {
     );
     expect(res).toEqual({ status: 'abort' });
   });
+
+  it('aborts composite entries without partially mutating earlier leaves when a handler is missing', () => {
+    const applyPinDraft = vi.fn();
+    const composite: GlobalHistoryEntry = {
+      domain: 'composite',
+      entries: [
+        { domain: 'pin-outline', before: EMPTY_PIN_OUTLINE_DRAFT, after: EMPTY_PIN_OUTLINE_DRAFT },
+        { domain: 'black-area-fill', before: EMPTY_BLACK_AREA_FILL_DRAFT, after: EMPTY_BLACK_AREA_FILL_DRAFT }
+      ]
+    };
+
+    expect(
+      dispatchGlobalHistoryRedo(composite, { pinOutline: { applyDraft: applyPinDraft } })
+    ).toEqual({ status: 'abort' });
+    expect(applyPinDraft).not.toHaveBeenCalled();
+  });
 });

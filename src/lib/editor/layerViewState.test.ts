@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { decorationTransformsBetween } from './decorationEdits';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
   addSoloLayers,
+  ancestorGroupIdsWithLockedDescendants,
   applySoloVisibilityToRole,
   clearAllSolo,
   createEmptyLayerViewState,
+  groupContainsLockedDescendant,
   resolveEffectiveLocksForRole,
   resolveLayerViewState,
   toggleLockGroup,
@@ -183,5 +186,44 @@ describe('layerViewState', () => {
     const clearedSolo = clearAllSolo(toggleSoloLayer(state, 'a'));
     expect(clearedSolo.soloLayerIds.size).toBe(0);
     expect(clearedSolo.soloGroupIds.size).toBe(0);
+  });
+
+  it('records incremental transform provenance when applying solo visibility', () => {
+    const role = makeRoleDocument({
+      decorations: [
+        makeDecorationLayer('a', { visible: true }),
+        makeDecorationLayer('b', { visible: true }),
+        makeDecorationLayer('c', { visible: true })
+      ]
+    });
+    const resolved = resolveLayerViewState(role, toggleSoloLayer(createEmptyLayerViewState(), 'b'));
+    const stageRole = applySoloVisibilityToRole(role, resolved);
+    expect(decorationTransformsBetween(role.decorations, stageRole.decorations)).toEqual([0, 2]);
+  });
+
+  it('detects unlocked ancestor groups containing locked child layers or subgroups', () => {
+    const groups = [
+      makeDecorationGroup('g-root', {
+        name: 'Root',
+        visible: true,
+        members: [
+          { type: 'group', id: 'g-child' },
+          { type: 'layer', id: 'a' }
+        ]
+      }),
+      makeDecorationGroup('g-child', {
+        name: 'Child',
+        visible: true,
+        members: [
+          { type: 'layer', id: 'b' },
+          { type: 'layer', id: 'c' }
+        ]
+      })
+    ];
+    const lockedLayers = new Set(['b']);
+    expect(groupContainsLockedDescendant(groups, 'g-child', lockedLayers)).toBe(true);
+    expect(groupContainsLockedDescendant(groups, 'g-root', lockedLayers)).toBe(true);
+    expect(ancestorGroupIdsWithLockedDescendants(groups, lockedLayers)).toEqual(new Set(['g-child', 'g-root']));
+    expect(ancestorGroupIdsWithLockedDescendants(groups, undefined, new Set(['g-child']))).toEqual(new Set(['g-root']));
   });
 });

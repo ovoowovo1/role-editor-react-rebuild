@@ -49,6 +49,7 @@ export const EditControls = memo(function EditControls({
   onStageScaleChange,
   onReferenceImageBeginTransform,
   onReferenceImageCommitTransform,
+  onReferenceImageCancelTransform,
   onReferenceImageTransformChange
 }: EditControlsProps) {
   useLocale();
@@ -96,6 +97,7 @@ export const EditControls = memo(function EditControls({
           disabled={referenceImageLocked}
           onBegin={onReferenceImageBeginTransform ?? NOOP}
           onCommit={onReferenceImageCommitTransform ?? NOOP}
+          onCancel={onReferenceImageCancelTransform}
           onChange={onReferenceImageTransformChange ?? NOOP}
         />
       ) : (

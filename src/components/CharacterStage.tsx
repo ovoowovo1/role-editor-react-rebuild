@@ -65,6 +65,8 @@ interface CharacterStageProps {
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
+const EMPTY_BRUSH_FILL_MASK: BrushFillMask = { points: [] };
+
 export function CharacterStage({
   role,
   selectedIds,
@@ -83,7 +85,7 @@ export function CharacterStage({
   onClearSelection,
   brushFillActive = false,
   brushFillBrushSize = 18,
-  brushFillMask = { points: [] },
+  brushFillMask = EMPTY_BRUSH_FILL_MASK,
   pinOutlineMode = 'off',
   pinOutlineDraft = EMPTY_PIN_OUTLINE_DRAFT,
   pinOutlineTheme = 'outline',

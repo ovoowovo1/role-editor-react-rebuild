@@ -97,7 +97,7 @@ export class CollabPresenceController {
   private cursor: CollabCursorPoint | null = null;
   private dragPreview: LocalDragPreview | null = null;
   private pendingDrag?: LocalDragPreview;
-  private batchMotion: { dragging: boolean } | null = null;
+  private batchMotion: { hasMotion: boolean; dragging: boolean } | null = null;
   private sequence = 0;
   private congested = false;
   private motions = new Map<number, Motion>();
@@ -151,15 +151,14 @@ export class CollabPresenceController {
   }
 
   beginLiveBatch(run: () => void): void {
-    const previous = this.peers;
-    const combined = { dragging: false };
+    const combined = { hasMotion: false, dragging: false };
     this.batchMotion = combined;
     try {
       run();
     } finally {
       this.batchMotion = null;
     }
-    if (this.peers !== previous) this.bridge.onMotion?.(this.peers, combined.dragging);
+    if (combined.hasMotion) this.bridge.onMotion?.(this.peers, combined.dragging);
   }
 
   handleIncomingLiveMotion(payload: Uint8Array): void {
@@ -189,8 +188,12 @@ export class CollabPresenceController {
       this.bridge.onPeersChange(this.peers);
     } else {
       const dragging = !!dragPreview && !unchanged;
-      if (this.batchMotion) this.batchMotion.dragging ||= dragging;
-      else this.bridge.onMotion(this.peers, dragging);
+      if (this.batchMotion) {
+        this.batchMotion.hasMotion = true;
+        this.batchMotion.dragging ||= dragging;
+      } else {
+        this.bridge.onMotion(this.peers, dragging);
+      }
     }
   }
 

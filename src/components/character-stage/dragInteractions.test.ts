@@ -283,4 +283,58 @@ describe('reference image drag selection guard', () => {
     expect(refs.dragRef.current?.visual.kind).toBe('reference-image');
     expect(refs.dragRef.current?.visual).toMatchObject({ id: 'ref-a', startX: 12, startY: 8 });
   });
+
+  it('preserves lockedReferenceImageIds and pinOutline state when committing a drag', () => {
+    const { refs, scene } = makeMultiDragRefs();
+    const lockedRefs = new Set(['ref-locked']);
+    refs.lockedReferenceImageIdsRef = { current: lockedRefs };
+    refs.pinOutlineRef = { current: { mode: 'edit' } } as never;
+    beginDecorationDrag('a', { x: 0, y: 0 }, scene.disguiseRoot, refs);
+    mocks.setDecorationInteractionEnabled.mockClear();
+
+    commitDecorationDrag(refs);
+
+    expect(mocks.setDecorationInteractionEnabled).toHaveBeenCalledWith(scene, false, lockedRefs);
+  });
+
+  it('restores start position and skips commit when cancelling a reference image drag', () => {
+    const refs = makeReferenceImageRefs('ref-a');
+    const onCommitReferenceImageDrag = vi.fn();
+    refs.callbacksRef.current.onCommitReferenceImageDrag = onCommitReferenceImageDrag;
+    const root = refs.sceneRef.current!.disguiseRoot;
+    const container = refs.sceneRef.current!.referenceImageDisplays.get('ref-a')!.container;
+
+    beginReferenceImageDrag('ref-a', { x: 12, y: 8 }, root, refs);
+    updateDecorationDrag({ x: 30, y: 24 }, refs);
+    expect(container.position).toMatchObject({ x: 30, y: 24 });
+
+    expect(commitDecorationDrag(refs, true)).toBe(true);
+    expect(container.position).toMatchObject({ x: 12, y: 8 });
+    expect(onCommitReferenceImageDrag).not.toHaveBeenCalled();
+  });
+
+  it('re-enables decoration interaction when beginDecorationDrag cannot find a display record', () => {
+    const { refs, scene } = makeMultiDragRefs();
+    refs.selectedIdsRef.current = ['a'];
+    scene.decoDisplays.delete('a');
+    mocks.setDecorationInteractionEnabled.mockClear();
+
+    beginDecorationDrag('a', { x: 0, y: 0 }, scene.disguiseRoot, refs);
+
+    expect(refs.dragRef.current).toBeNull();
+    expect(mocks.setDecorationInteractionEnabled).toHaveBeenLastCalledWith(scene, true, undefined);
+  });
+
+  it('keeps dragged display containers at the dropped position synchronously after commit until React syncs', () => {
+    const { refs, scene } = makeMultiDragRefs();
+    refs.selectedIdsRef.current = ['a'];
+    const containerA = scene.decoDisplays.get('a')!.container;
+
+    beginDecorationDrag('a', { x: 0, y: 0 }, scene.disguiseRoot, refs);
+    updateDecorationDrag({ x: 10, y: 12 }, refs);
+    expect(containerA.position).toMatchObject({ x: 20, y: 32 });
+
+    commitDecorationDrag(refs);
+    expect(containerA.position).toMatchObject({ x: 20, y: 32 });
+  });
 });

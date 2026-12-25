@@ -155,7 +155,6 @@ export interface StageSceneState {
   actorClip: ActorClip;
   disguiseRoot: Container;
   headLayerClip: GafMovieClip;
-  referenceImagesOverlay: Container;
   headLayerSelectionOverlay: Container;
   headLayerSelectionVisual: GafMovieClip;
   selectionDragController: Container;

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createReferenceImageUrlOwner, retainReferenceImageUrl } from './referenceImageUrlResources';
+import {
+  createReferenceImageUrlOwner,
+  registerReferenceImageUrlCleanup,
+  retainReferenceImageUrl
+} from './referenceImageUrlResources';
 
 function observe(owner: ReturnType<typeof createReferenceImageUrlOwner>, src: string, retained: string[] = []) {
   owner.begin(src);
@@ -108,5 +112,18 @@ describe('reference image URL resources', () => {
     owner.collect(new Set());
     owner.fail(src);
     expect(revoke).toHaveBeenCalledExactlyOnceWith(src);
+  });
+
+  it('invokes registered renderer cleanup hooks before revoking an unused URL', () => {
+    const events: string[] = [];
+    const unregister = registerReferenceImageUrlCleanup((src) => events.push(`cleanup:${src}`));
+    try {
+      const owner = createReferenceImageUrlOwner((src) => events.push(`revoke:${src}`));
+      observe(owner, 'blob:evict');
+      owner.collect(new Set());
+      expect(events).toEqual(['cleanup:blob:evict', 'revoke:blob:evict']);
+    } finally {
+      unregister();
+    }
   });
 });

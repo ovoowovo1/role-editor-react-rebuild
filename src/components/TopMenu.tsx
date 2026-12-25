@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { t } from '../i18n';
+import { memo, useEffect, useRef, useState, type ChangeEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { t, useLocale } from '../i18n';
 import { camps, genders } from '../mock/options';
 import type { GenderCode } from '../types/role';
 
@@ -25,7 +25,9 @@ interface TopMenuProps {
 }
 
 const ROLE_FILE_ACCEPT = '.twrole,.json,application/json';
-type OpenMenuId = 'file' | 'edit' | 'help' | null;
+const MENU_ORDER = ['file', 'edit', 'help'] as const;
+type MenuId = (typeof MENU_ORDER)[number];
+type OpenMenuId = MenuId | null;
 
 export const TopMenu = memo(function TopMenu({
   camp,
@@ -47,10 +49,25 @@ export const TopMenu = memo(function TopMenu({
   onOpenInsertSettings,
   collabSlot
 }: TopMenuProps) {
+  useLocale();
   const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
+  const openMenuRef = useRef<OpenMenuId>(openMenu);
+  openMenuRef.current = openMenu;
   const menubarRef = useRef<HTMLDivElement | null>(null);
+  const triggerRefs = useRef<Record<MenuId, HTMLButtonElement | null>>({
+    file: null,
+    edit: null,
+    help: null
+  });
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
+
+  const getEnabledMenuItems = () => {
+    const dropdown = dropdownRef.current;
+    if (!dropdown) return [];
+    return Array.from(dropdown.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+  };
 
   useEffect(() => {
     if (!openMenu) return;
@@ -61,17 +78,82 @@ export const TopMenu = memo(function TopMenu({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
+        const trigger = triggerRefs.current[openMenu];
         setOpenMenu(null);
+        trigger?.focus();
+        return;
+      }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        event.stopPropagation();
+        const idx = MENU_ORDER.indexOf(openMenu);
+        const delta = event.key === 'ArrowRight' ? 1 : -1;
+        const nextMenu = MENU_ORDER[(idx + delta + MENU_ORDER.length) % MENU_ORDER.length];
+        openMenuRef.current = nextMenu;
+        setOpenMenu(nextMenu);
+        triggerRefs.current[nextMenu]?.focus();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        const items = getEnabledMenuItems();
+        if (!items.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIndex = 0;
+        if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = items.length - 1;
+        else if (event.key === 'ArrowDown') nextIndex = activeIndex < 0 ? 0 : (activeIndex + 1) % items.length;
+        else nextIndex = activeIndex <= 0 ? items.length - 1 : activeIndex - 1;
+        items[nextIndex]?.focus();
+        return;
+      }
+      // Prevent global canvas shortcuts from firing behind an open dropdown menu.
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key !== 'Tab' && event.key !== 'Enter' && event.key !== ' ') {
+        event.stopPropagation();
       }
     };
+    const handleBlur = () => setOpenMenu(null);
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('blur', handleBlur);
     };
   }, [openMenu]);
+
+  const handleMenubarBlur = (event: ReactFocusEvent<HTMLDivElement>) => {
+    const activeMenu = openMenuRef.current;
+    if (!activeMenu) return;
+    const nextFocused = event.relatedTarget;
+    const activeTrigger = triggerRefs.current[activeMenu];
+    const staysInActiveMenu =
+      nextFocused instanceof Node &&
+      (nextFocused === activeTrigger || Boolean(dropdownRef.current?.contains(nextFocused)));
+    if (!staysInActiveMenu) {
+      openMenuRef.current = null;
+      setOpenMenu(null);
+    }
+  };
+
+  const handleTriggerKeyDown = (menu: MenuId, event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' && openMenu !== menu) {
+      event.preventDefault();
+      setOpenMenu(menu);
+      window.requestAnimationFrame(() => {
+        getEnabledMenuItems()[0]?.focus();
+      });
+    } else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !openMenu) {
+      event.preventDefault();
+      const idx = MENU_ORDER.indexOf(menu);
+      const delta = event.key === 'ArrowRight' ? 1 : -1;
+      triggerRefs.current[MENU_ORDER[(idx + delta + MENU_ORDER.length) % MENU_ORDER.length]]?.focus();
+    }
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>, handler: (file: File) => void) => {
     const file = event.target.files?.[0];
@@ -112,9 +194,10 @@ export const TopMenu = memo(function TopMenu({
         onChange={(event) => handleFileChange(event, onMerge)}
       />
 
-      <div ref={menubarRef} className="vscode-menubar" role="menubar" aria-label={t('menu.fileActions')}>
+      <div ref={menubarRef} className="vscode-menubar" role="menubar" aria-label={t('menu.fileActions')} onBlur={handleMenubarBlur}>
         <div className="vscode-menu">
           <button
+            ref={(el) => { triggerRefs.current.file = el; }}
             type="button"
             className={`vscode-menu-trigger ${openMenu === 'file' ? 'open' : ''}`}
             role="menuitem"
@@ -122,12 +205,13 @@ export const TopMenu = memo(function TopMenu({
             aria-expanded={openMenu === 'file'}
             data-testid="menu-file"
             onClick={() => toggleMenu('file')}
+            onKeyDown={(event) => handleTriggerKeyDown('file', event)}
             onPointerEnter={() => hoverMenu('file')}
           >
             {t('menu.file')}
           </button>
           {openMenu === 'file' ? (
-            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')}>
               <button
                 type="button"
                 className="vscode-menu-item"
@@ -180,6 +264,7 @@ export const TopMenu = memo(function TopMenu({
 
         <div className="vscode-menu">
           <button
+            ref={(el) => { triggerRefs.current.edit = el; }}
             type="button"
             className={`vscode-menu-trigger ${openMenu === 'edit' ? 'open' : ''}`}
             role="menuitem"
@@ -187,12 +272,13 @@ export const TopMenu = memo(function TopMenu({
             aria-expanded={openMenu === 'edit'}
             data-testid="menu-edit"
             onClick={() => toggleMenu('edit')}
+            onKeyDown={(event) => handleTriggerKeyDown('edit', event)}
             onPointerEnter={() => hoverMenu('edit')}
           >
             {t('menu.edit')}
           </button>
           {openMenu === 'edit' ? (
-            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')}>
               <button
                 type="button"
                 className="vscode-menu-item"
@@ -229,6 +315,7 @@ export const TopMenu = memo(function TopMenu({
 
         <div className="vscode-menu">
           <button
+            ref={(el) => { triggerRefs.current.help = el; }}
             type="button"
             className={`vscode-menu-trigger ${openMenu === 'help' ? 'open' : ''}`}
             role="menuitem"
@@ -236,12 +323,13 @@ export const TopMenu = memo(function TopMenu({
             aria-expanded={openMenu === 'help'}
             data-testid="menu-help"
             onClick={() => toggleMenu('help')}
+            onKeyDown={(event) => handleTriggerKeyDown('help', event)}
             onPointerEnter={() => hoverMenu('help')}
           >
             {t('menu.help')}
           </button>
           {openMenu === 'help' ? (
-            <div className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')}>
               <button
                 type="button"
                 className="vscode-menu-item"

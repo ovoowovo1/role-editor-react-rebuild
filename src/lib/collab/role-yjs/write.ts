@@ -723,9 +723,8 @@ export function applyRoleDiffToYDoc(
       ctx.markMutated();
     } else if (before.decorations !== after.decorations || before.layerOrder !== after.layerOrder) {
       const delta = after.decorations.length - before.decorations.length;
-      const compactSingleOrder: CompactOrder | undefined = membership.trackPlacements
-        ? undefined
-        : delta === 1 && before.groups === after.groups ? 'all'
+      const compactSingleOrder: CompactOrder | undefined =
+        delta === 1 && before.groups === after.groups ? 'all'
           : delta >= 2 && delta <= 16 && before.groups === after.groups ? 'edge-batch'
           : delta === 0 && !membership.editingMembership ? 'move' : undefined;
       applyDecorationStructureDiff(ctx, before, beforeDecoById, after, headMap, membership, compactSingleOrder, transaction, recordEntry);

@@ -8,6 +8,71 @@ import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';
 const previewCache = new Map<string, Promise<string | null>>();
 const PREVIEW_PADDING = 3;
 const MAX_PREVIEW_CANVAS_SIZE = 180;
+const SHARED_APP_IDLE_MS = 2_000;
+
+let sharedPreviewApp: Application | null = null;
+let sharedPreviewIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let renderQueue: Promise<unknown> = Promise.resolve();
+
+function destroySharedPreviewApp(): void {
+  if (sharedPreviewIdleTimer) {
+    clearTimeout(sharedPreviewIdleTimer);
+    sharedPreviewIdleTimer = null;
+  }
+  if (sharedPreviewApp) {
+    try {
+      sharedPreviewApp.destroy(true, { children: true, texture: false });
+    } catch {
+      // Ignore WebGL teardown errors on a lost context.
+    }
+    sharedPreviewApp = null;
+  }
+}
+
+function scheduleSharedAppDispose(): void {
+  if (!sharedPreviewApp) return;
+  if (sharedPreviewIdleTimer) clearTimeout(sharedPreviewIdleTimer);
+  sharedPreviewIdleTimer = setTimeout(() => {
+    sharedPreviewIdleTimer = null;
+    destroySharedPreviewApp();
+  }, SHARED_APP_IDLE_MS);
+}
+
+function isSharedAppUsable(app: Application | null): app is Application {
+  if (!app || app.stage?.destroyed) return false;
+  const gl = (app.renderer as { gl?: WebGLRenderingContext }).gl;
+  if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
+  return true;
+}
+
+function acquireSharedPreviewApp(width: number, height: number): Application {
+  if (sharedPreviewIdleTimer) {
+    clearTimeout(sharedPreviewIdleTimer);
+    sharedPreviewIdleTimer = null;
+  }
+  if (!isSharedAppUsable(sharedPreviewApp)) {
+    destroySharedPreviewApp();
+    sharedPreviewApp = new Application({
+      width,
+      height,
+      backgroundAlpha: 0,
+      antialias: true,
+      autoStart: false,
+      resolution: 1,
+      autoDensity: false,
+      preserveDrawingBuffer: true
+    });
+  } else {
+    sharedPreviewApp.renderer.resize(width, height);
+  }
+  return sharedPreviewApp;
+}
+
+function enqueuePreviewRender<T>(task: () => Promise<T>): Promise<T> {
+  const next = renderQueue.then(task, task);
+  renderQueue = next.catch(() => undefined);
+  return next;
+}
 
 function canRenderActorPartPreview(option: PartOption): boolean {
   return shouldUseActorPartRuntimePreview(option);
@@ -23,7 +88,10 @@ function safeDimension(value: number): number {
 }
 
 function actorPreviewClipOptions(option: PartOption): CreateGafClipOptions {
-  return option.category === 'cape' ? { nestedTimelineFrame: 'first' } : {};
+  return {
+    initialFrame: option.frame!,
+    ...(option.category === 'cape' ? { nestedTimelineFrame: 'first' as const } : {})
+  };
 }
 
 async function renderActorPartPreview(option: PartOption): Promise<string | null> {
@@ -35,50 +103,48 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
     return null;
   }
 
-  const failedTextures = new Set<string>();
-  const clip = createActorGafClip(
-    failedTextures,
-    option.actorLibrary!,
-    actorRuntimeManifest,
-    gafSources.actorTexture,
-    actorAtlasFrames[option.actorLibrary!] ?? [],
-    actorPreviewClipOptions(option)
-  );
+  return enqueuePreviewRender(async () => {
+    const failedTextures = new Set<string>();
+    const clip = createActorGafClip(
+      failedTextures,
+      option.actorLibrary!,
+      actorRuntimeManifest,
+      gafSources.actorTexture,
+      actorAtlasFrames[option.actorLibrary!] ?? [],
+      actorPreviewClipOptions(option)
+    );
 
-  try {
-    clip.gotoAndStop(option.frame!);
-    const bounds = clip.getLocalBounds();
-    const contentWidth = safeDimension(bounds.width);
-    const contentHeight = safeDimension(bounds.height);
-    const fitScale = Math.min(MAX_PREVIEW_CANVAS_SIZE / contentWidth, MAX_PREVIEW_CANVAS_SIZE / contentHeight, 1);
-    const width = safeDimension(contentWidth * fitScale + PREVIEW_PADDING * 2);
-    const height = safeDimension(contentHeight * fitScale + PREVIEW_PADDING * 2);
-
-    const app = new Application({
-      width,
-      height,
-      backgroundAlpha: 0,
-      antialias: true,
-      resolution: 1,
-      autoDensity: false,
-      preserveDrawingBuffer: true
-    });
-
+    let app: Application | null = null;
     try {
+      const bounds = clip.getLocalBounds();
+      const contentWidth = safeDimension(bounds.width);
+      const contentHeight = safeDimension(bounds.height);
+      const fitScale = Math.min(MAX_PREVIEW_CANVAS_SIZE / contentWidth, MAX_PREVIEW_CANVAS_SIZE / contentHeight, 1);
+      const width = safeDimension(contentWidth * fitScale + PREVIEW_PADDING * 2);
+      const height = safeDimension(contentHeight * fitScale + PREVIEW_PADDING * 2);
+
+      app = acquireSharedPreviewApp(width, height);
       clip.position.set(-bounds.x * fitScale + PREVIEW_PADDING, -bounds.y * fitScale + PREVIEW_PADDING);
       clip.scale.set(fitScale);
       app.stage.addChild(clip);
       app.renderer.render(app.stage);
       return (app.view as HTMLCanvasElement).toDataURL('image/png');
+    } catch {
+      destroySharedPreviewApp();
+      app = null;
+      return null;
     } finally {
-      app.destroy(true, { children: true, texture: false });
+      if (app && !app.stage?.destroyed && clip.parent === app.stage) {
+        app.stage.removeChild(clip);
+      }
+      if (!clip.destroyed) {
+        clip.destroy({ children: true });
+      }
+      if (sharedPreviewApp) {
+        scheduleSharedAppDispose();
+      }
     }
-  } catch {
-    if (!clip.destroyed) {
-      clip.destroy({ children: true });
-    }
-    return null;
-  }
+  });
 }
 
 export function loadActorPartPreview(option: PartOption): Promise<string | null> | null {
@@ -86,7 +152,17 @@ export function loadActorPartPreview(option: PartOption): Promise<string | null>
   const key = cacheKey(option);
   const cached = previewCache.get(key);
   if (cached) return cached;
-  const promise = renderActorPartPreview(option);
+  const promise = renderActorPartPreview(option).then((result) => {
+    if (result === null && previewCache.get(key) === promise) {
+      previewCache.delete(key);
+    }
+    return result;
+  }, () => {
+    if (previewCache.get(key) === promise) {
+      previewCache.delete(key);
+    }
+    return null;
+  });
   previewCache.set(key, promise);
   return promise;
 }

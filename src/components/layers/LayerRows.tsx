@@ -1,13 +1,14 @@
 import {
+  memo,
   useEffect,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent
 } from 'react';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { optionById } from '../../mock/options';
 import type { RemotePeerPresence } from '../../types/collab';
@@ -16,12 +17,15 @@ import { AssetPreview } from '../AssetPreview';
 import { LayerViewActionButtons } from './LayerActionButtons';
 import type { LayerRowModel } from './layerListModels';
 
-type DragHandleProps = Pick<
-  ButtonHTMLAttributes<HTMLButtonElement>,
-  'aria-pressed' | 'disabled' | 'onClick' | 'onKeyDown' | 'onPointerDown' | 'tabIndex'
->;
+type RowDragPointerDown = (rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
+type RowDragKeyDown = (rowId: string, event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 
-export function LayerItemRow({
+function peerInitial(name: string): string {
+  const first = Array.from(name.trim())[0];
+  return first ? first.toUpperCase() : '?';
+}
+
+export const LayerItemRow = memo(function LayerItemRow({
   row,
   isDragging = false,
   isSoloed = false,
@@ -29,7 +33,8 @@ export function LayerItemRow({
   isSoloDimmed = false,
   isLocked = false,
   isInheritedLock = false,
-  dragHandleProps,
+  onDragPointerDown,
+  onDragKeyDown,
   remotePeers,
   onSelect,
   onToggleVisibility,
@@ -44,7 +49,8 @@ export function LayerItemRow({
   isSoloDimmed?: boolean;
   isLocked?: boolean;
   isInheritedLock?: boolean;
-  dragHandleProps?: DragHandleProps;
+  onDragPointerDown?: RowDragPointerDown;
+  onDragKeyDown?: RowDragKeyDown;
   remotePeers?: readonly RemotePeerPresence[];
   onSelect(id: string, additive: boolean): void;
   onToggleVisibility(id: string): void;
@@ -52,6 +58,7 @@ export function LayerItemRow({
   onToggleLock?(id: string): void;
   onDelete(id: string): void;
 }) {
+  useLocale();
   const deco = row.deco!;
   const option = optionById[deco.assetId];
   const peerAccent = remotePeers?.[0]?.color;
@@ -60,6 +67,7 @@ export function LayerItemRow({
     : isLocked
       ? t('layer.unlock')
       : t('layer.lock');
+  const dragTitle = isLocked ? lockTitle : t('layer.dragHandle');
 
   return (
     <div
@@ -74,10 +82,16 @@ export function LayerItemRow({
         className="drag-handle"
         type="button"
         data-testid={`layer-drag-${deco.id}`}
-        {...dragHandleProps}
-        title={isLocked ? lockTitle : t('layer.dragHandle')}
+        aria-pressed={!isLocked && isDragging}
+        disabled={isLocked}
+        tabIndex={isLocked ? -1 : 0}
+        aria-label={dragTitle}
+        title={dragTitle}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={isLocked ? undefined : (event) => onDragPointerDown?.(row.rowId, event)}
+        onKeyDown={isLocked ? undefined : (event) => onDragKeyDown?.(row.rowId, event)}
       >
-        ⋮⋮
+        <span aria-hidden="true">⋮⋮</span>
       </button>
       <div className="layer-badge">{(row.index ?? 0) + 1}</div>
       <div className="layer-thumb">
@@ -92,7 +106,7 @@ export function LayerItemRow({
               style={{ backgroundColor: peer.color }}
               title={peer.name}
             >
-              {peer.name.slice(0, 1).toUpperCase()}
+              {peerInitial(peer.name)}
             </span>
           ))}
         </div>
@@ -118,6 +132,7 @@ export function LayerItemRow({
           type="button"
           data-testid={`layer-delete-${deco.id}`}
           disabled={isLocked}
+          aria-label={isLocked ? lockTitle : t('layer.delete')}
           title={isLocked ? lockTitle : t('layer.delete')}
           onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
@@ -129,13 +144,14 @@ export function LayerItemRow({
       </div>
     </div>
   );
-}
+});
 
-export function ReferenceImageRow({
+export const ReferenceImageRow = memo(function ReferenceImageRow({
   row,
   isDragging = false,
   isLocked = false,
-  dragHandleProps,
+  onDragPointerDown,
+  onDragKeyDown,
   onSelect,
   onToggleVisibility,
   onToggleLock,
@@ -144,14 +160,17 @@ export function ReferenceImageRow({
   row: LayerRowModel;
   isDragging?: boolean;
   isLocked?: boolean;
-  dragHandleProps?: DragHandleProps;
+  onDragPointerDown?: RowDragPointerDown;
+  onDragKeyDown?: RowDragKeyDown;
   onSelect(id: string): void;
   onToggleVisibility(id: string): void;
   onToggleLock?(id: string): void;
   onDelete(id: string): void;
 }) {
+  useLocale();
   const image = row.referenceImage!;
   const lockTitle = isLocked ? t('layer.unlock') : t('layer.lock');
+  const dragTitle = isLocked ? lockTitle : t('layer.dragHandle');
   return (
     <div
       className={`layer-row reference-image-row ${row.selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${!image.visible ? 'muted' : ''} ${isLocked ? 'locked' : ''}`}
@@ -165,10 +184,16 @@ export function ReferenceImageRow({
         className="drag-handle"
         type="button"
         data-testid={`reference-image-drag-${image.id}`}
-        {...dragHandleProps}
-        title={isLocked ? lockTitle : t('layer.dragHandle')}
+        aria-pressed={!isLocked && isDragging}
+        disabled={isLocked}
+        tabIndex={isLocked ? -1 : 0}
+        aria-label={dragTitle}
+        title={dragTitle}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={isLocked ? undefined : (event) => onDragPointerDown?.(row.rowId, event)}
+        onKeyDown={isLocked ? undefined : (event) => onDragKeyDown?.(row.rowId, event)}
       >
-        ⋮⋮
+        <span aria-hidden="true">⋮⋮</span>
       </button>
       <div className="layer-thumb"><img src={image.src} alt="" width={50} height={50} /></div>
       <div className="layer-meta"><strong title={image.name}>{image.name}</strong></div>
@@ -178,6 +203,7 @@ export function ReferenceImageRow({
           type="button"
           data-testid={`reference-image-lock-${image.id}`}
           aria-pressed={isLocked}
+          aria-label={lockTitle}
           title={lockTitle}
           onClick={(event) => { event.stopPropagation(); onToggleLock?.(image.id); }}
         >
@@ -189,6 +215,8 @@ export function ReferenceImageRow({
           className="layer-icon-button"
           type="button"
           data-testid={`reference-image-visibility-${image.id}`}
+          aria-pressed={!image.visible}
+          aria-label={image.visible ? t('layer.hide') : t('layer.show')}
           title={image.visible ? t('layer.hide') : t('layer.show')}
           onClick={(event) => { event.stopPropagation(); onToggleVisibility(image.id); }}
         >
@@ -199,15 +227,16 @@ export function ReferenceImageRow({
           type="button"
           data-testid={`reference-image-delete-${image.id}`}
           disabled={isLocked}
+          aria-label={isLocked ? lockTitle : t('layer.delete')}
           title={isLocked ? lockTitle : t('layer.delete')}
           onClick={(event) => { event.stopPropagation(); onDelete(image.id); }}
         >×</button>
       </div>
     </div>
   );
-}
+});
 
-export function HeadRow({
+export const HeadRow = memo(function HeadRow({
   row,
   headLayer,
   headOptionId,
@@ -217,7 +246,8 @@ export function HeadRow({
   isSoloDimmed = false,
   isLocked = false,
   isInheritedLock = false,
-  dragHandleProps,
+  onDragPointerDown,
+  onDragKeyDown,
   remotePeers,
   onSelect,
   onToggleVisibility,
@@ -233,13 +263,15 @@ export function HeadRow({
   isSoloDimmed?: boolean;
   isLocked?: boolean;
   isInheritedLock?: boolean;
-  dragHandleProps?: DragHandleProps;
+  onDragPointerDown?: RowDragPointerDown;
+  onDragKeyDown?: RowDragKeyDown;
   remotePeers?: readonly RemotePeerPresence[];
   onSelect(id: string, additive: boolean): void;
   onToggleVisibility(id: string): void;
   onToggleSolo?(id: string): void;
   onToggleLock?(id: string): void;
 }) {
+  useLocale();
   const option = optionById[headOptionId];
   const peerAccent = remotePeers?.[0]?.color;
   const lockTitle = isInheritedLock
@@ -247,6 +279,7 @@ export function HeadRow({
     : isLocked
       ? t('layer.unlock')
       : t('layer.lock');
+  const dragTitle = isLocked ? lockTitle : t('layer.headDrag');
 
   return (
     <div
@@ -262,10 +295,16 @@ export function HeadRow({
         className="drag-handle"
         type="button"
         data-testid="layer-drag-head"
-        {...dragHandleProps}
-        title={isLocked ? lockTitle : t('layer.headDrag')}
+        aria-pressed={!isLocked && isDragging}
+        disabled={isLocked}
+        tabIndex={isLocked ? -1 : 0}
+        aria-label={dragTitle}
+        title={dragTitle}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={isLocked ? undefined : (event) => onDragPointerDown?.(row.rowId, event)}
+        onKeyDown={isLocked ? undefined : (event) => onDragKeyDown?.(row.rowId, event)}
       >
-        ⋮⋮
+        <span aria-hidden="true">⋮⋮</span>
       </button>
       <div className="layer-badge">{(row.index ?? 0) + 1}</div>
       <div className="layer-thumb">
@@ -280,7 +319,7 @@ export function HeadRow({
               style={{ backgroundColor: peer.color }}
               title={peer.name}
             >
-              {peer.name.slice(0, 1).toUpperCase()}
+              {peerInitial(peer.name)}
             </span>
           ))}
         </div>
@@ -301,15 +340,15 @@ export function HeadRow({
           onToggleLock={onToggleLock ? () => onToggleLock(HEAD_LAYER_ID) : undefined}
           onToggleVisibility={() => onToggleVisibility(HEAD_LAYER_ID)}
         />
-        <button className="layer-delete" type="button" data-testid="layer-delete-head" disabled title={t('layer.headCantDelete')}>
+        <button className="layer-delete" type="button" data-testid="layer-delete-head" disabled aria-label={t('layer.headCantDelete')} title={t('layer.headCantDelete')}>
           ×
         </button>
       </div>
     </div>
   );
-}
+});
 
-export function GroupHeaderRow({
+export const GroupHeaderRow = memo(function GroupHeaderRow({
   row,
   isDragging = false,
   isJoinTarget = false,
@@ -318,7 +357,9 @@ export function GroupHeaderRow({
   isSoloDimmed = false,
   isLocked = false,
   isInheritedLock = false,
-  dragHandleProps,
+  hasLockedDescendant = false,
+  onDragPointerDown,
+  onDragKeyDown,
   onSelectGroup,
   onToggleGroupCollapsed,
   onToggleGroupVisibility,
@@ -335,7 +376,9 @@ export function GroupHeaderRow({
   isSoloDimmed?: boolean;
   isLocked?: boolean;
   isInheritedLock?: boolean;
-  dragHandleProps?: DragHandleProps;
+  hasLockedDescendant?: boolean;
+  onDragPointerDown?: RowDragPointerDown;
+  onDragKeyDown?: RowDragKeyDown;
   onSelectGroup(groupId: string, additive: boolean): void;
   onToggleGroupCollapsed(groupId: string): void;
   onToggleGroupVisibility(groupId: string): void;
@@ -344,12 +387,16 @@ export function GroupHeaderRow({
   onRenameGroup(groupId: string, name: string): void;
   onUngroup(groupId: string): void;
 }) {
+  useLocale();
   const group = row.group!;
+  const isStructureLocked = isLocked || hasLockedDescendant;
   const lockTitle = isInheritedLock
     ? t('layer.lockedByGroup')
     : isLocked
       ? t('layer.unlock')
       : t('layer.lock');
+  const structureLockTitle = isLocked ? lockTitle : t('layer.lockedByGroup');
+  const dragTitle = isStructureLocked ? structureLockTitle : t('layer.groupDrag');
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(group.name);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -359,15 +406,23 @@ export function GroupHeaderRow({
   }, [editing, group.name]);
 
   useEffect(() => {
-    if (editing) {
-      window.setTimeout(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }, 0);
-    }
+    if (!editing) return;
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [editing]);
 
+  useEffect(() => {
+    if (isLocked && editing) {
+      setDraftName(group.name);
+      setEditing(false);
+    }
+  }, [editing, group.name, isLocked]);
+
   const startEditing = () => {
+    if (isLocked) return;
     setDraftName(group.name);
     setEditing(true);
   };
@@ -405,15 +460,23 @@ export function GroupHeaderRow({
         className="group-drag-handle"
         type="button"
         data-testid={`group-drag-${group.id}`}
-        {...dragHandleProps}
-        title={isLocked ? lockTitle : t('layer.groupDrag')}
+        aria-pressed={!isStructureLocked && isDragging}
+        disabled={isStructureLocked}
+        tabIndex={isStructureLocked ? -1 : 0}
+        aria-label={dragTitle}
+        title={dragTitle}
+        onClick={(event) => event.stopPropagation()}
+        onPointerDown={isStructureLocked ? undefined : (event) => onDragPointerDown?.(row.rowId, event)}
+        onKeyDown={isStructureLocked ? undefined : (event) => onDragKeyDown?.(row.rowId, event)}
       >
-        ⋮⋮
+        <span aria-hidden="true">⋮⋮</span>
       </button>
       <button
         className="group-toggle"
         type="button"
         data-testid={`group-toggle-${group.id}`}
+        aria-expanded={!row.collapsed}
+        aria-label={row.collapsed ? t('layer.groupExpand') : t('layer.groupCollapse')}
         title={row.collapsed ? t('layer.groupExpand') : t('layer.groupCollapse')}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation();
@@ -451,8 +514,9 @@ export function GroupHeaderRow({
           className="layer-icon-button group-edit"
           type="button"
           data-testid={`group-edit-${group.id}`}
-          aria-label={t('layer.rename')}
-          title={t('layer.rename')}
+          disabled={isLocked}
+          aria-label={isLocked ? lockTitle : t('layer.rename')}
+          title={isLocked ? lockTitle : t('layer.rename')}
           onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
             startEditing();
@@ -481,9 +545,9 @@ export function GroupHeaderRow({
           className="layer-icon-button group-ungroup"
           type="button"
           data-testid={`group-ungroup-${group.id}`}
-          disabled={isLocked}
-          aria-label={isLocked ? lockTitle : t('layer.ungroup')}
-          title={isLocked ? lockTitle : t('layer.ungroup')}
+          disabled={isStructureLocked}
+          aria-label={isStructureLocked ? structureLockTitle : t('layer.ungroup')}
+          title={isStructureLocked ? structureLockTitle : t('layer.ungroup')}
           onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
             event.stopPropagation();
             onUngroup(group.id);
@@ -496,4 +560,4 @@ export function GroupHeaderRow({
       </div>
     </div>
   );
-}
+});

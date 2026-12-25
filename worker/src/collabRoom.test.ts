@@ -1087,3 +1087,37 @@ it.each([['count', false], ['bytes', false], ['count', true], ['bytes', true]] a
     for (const doc of [author, expected, restored, independent]) doc.destroy();
   }
 }, 60_000);
+
+it('rejects non-string auth fields cleanly and caps awareness clientClocks per socket', async () => {
+  const mock = createMockDurableObjectState();
+  const room = new CollabRoomDurableObject(mock.state, {});
+  await room.initRoom({ password: 'secret' });
+
+  const ws = createMockSocket();
+  mock.sockets.push(ws);
+  ws.serializeAttachment({ authed: false, clientClocks: {} });
+
+  // Non-string password / token must not throw TypeError or SQLite error
+  const badAuthFrame = encodePrefixedFrame(
+    MSG_CONTROL,
+    new TextEncoder().encode(JSON.stringify({ type: 'auth', password: 12345, token: { bad: true } }))
+  );
+  await room.webSocketMessage(ws as unknown as WebSocket, asBuf(badAuthFrame));
+  expect(decodeControlFrame(ws.sent[0].subarray(1))).toEqual({
+    type: 'auth-error',
+    message: 'Invalid room password'
+  });
+
+  // Cap awareness clientClocks per socket so attachment never grows unbounded
+  ws.serializeAttachment({ authed: true, clientClocks: {} });
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, 50);
+  for (let i = 1; i <= 50; i += 1) {
+    encoding.writeVarUint(enc, i);
+    encoding.writeVarUint(enc, 1);
+    encoding.writeVarString(enc, JSON.stringify({ name: `Peer ${i}` }));
+  }
+  await room.webSocketMessage(ws as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_AWARENESS, encoding.toUint8Array(enc))));
+  const attachment = ws.deserializeAttachment() as { clientClocks: Record<string, number> };
+  expect(Object.keys(attachment.clientClocks).length).toBeLessThanOrEqual(32);
+});

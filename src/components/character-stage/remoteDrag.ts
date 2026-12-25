@@ -17,6 +17,7 @@ function previewLayers(scene: StageSceneState, role: RoleDocument) {
 
 // Selection glow and hover use extra Pixi visuals, separate from the decoration.
 export function positionPreview(scene: StageSceneState, id: string, x: number, y: number): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   scene.decoDisplays.get(id)?.container.position.set(x, y);
   const visuals = scene.peerGlowLayer?.byId.get(id);
   if (visuals) for (const visual of visuals) visual.position.set(x, y);
@@ -122,6 +123,7 @@ export function syncRemoteDrags(
       for (const { id, x, y, point } of points) {
         const nextX = x + dragPreview.dx;
         const nextY = y + dragPreview.dy;
+        if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) continue;
         if (claimed) {
           if (claimed.has(id)) continue;
           claimed.add(id);
@@ -152,11 +154,14 @@ export function syncRemoteDrags(
     const points = [];
     for (const { id, x, y, rotation, scaleX, scaleY } of preview.items) {
       if (own.has(id) || !layers.has(id)) continue;
+      const nextX = x + preview.dx;
+      const nextY = y + preview.dy;
+      if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) continue;
       const existing = next.get(id);
       if (existing) (sharedIds ??= new Set()).add(id);
       const point = existing ?? { x: 0, y: 0 };
-      point.x = x + preview.dx;
-      point.y = y + preview.dy;
+      point.x = nextX;
+      point.y = nextY;
       next.set(id, point);
       if (preview.transform && rotation !== undefined && scaleX !== undefined && scaleY !== undefined) {
         transforms.set(id, { rotation, scaleX, scaleY });

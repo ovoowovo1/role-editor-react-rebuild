@@ -158,6 +158,7 @@ export function resolveLayerStackReorderAction(
 export interface UseLayerStackControllerOptions {
   editor: EditorApi;
   reference: ReferenceImageApi;
+  lockedReferenceImageIds?: ReadonlySet<string>;
 }
 
 function sameLayerToken(a: string, b: string): boolean {
@@ -166,7 +167,8 @@ function sameLayerToken(a: string, b: string): boolean {
 
 export function useLayerStackController({
   editor,
-  reference
+  reference,
+  lockedReferenceImageIds
 }: UseLayerStackControllerOptions) {
   const stableDecorationIds = useStableLayerListInput(editor.role.decorations, sameDecorationId, sameDecorationListInput);
   const normalizedTopFirst = useMemo(
@@ -200,8 +202,9 @@ export function useLayerStackController({
       editor.reorderDecorations(action.activeRowId, action.overRowId, action.options);
       return;
     }
+    if (lockedReferenceImageIds?.has(action.imageId)) return;
     reference.reorderImage(action.imageId, action.targetToken, action.placement);
-  }, [editor.reorderDecorations, groupTree, groups, reference.reorderImage, roleLayerOrder]);
+  }, [editor.reorderDecorations, groupTree, groups, lockedReferenceImageIds, reference.reorderImage, roleLayerOrder]);
 
   return { roleLayerOrder, reorderLayer };
 }

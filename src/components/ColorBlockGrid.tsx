@@ -16,11 +16,16 @@ export function ColorBlockGrid({ presets, loading = false, error, onPick }: Colo
     () =>
       new Map(
         presets.map((preset) => {
-          const options = preset.deco
-            .map((item) => findOptionByCode('deco', item.c))
-            .filter((item): item is NonNullable<typeof item> => Boolean(item));
-          const unique = options.filter((item, index) => options.findIndex((other) => other.code === item.code) === index);
-          return [preset.id, unique.slice(0, 4)] as const;
+          const unique: NonNullable<ReturnType<typeof findOptionByCode>>[] = [];
+          const seen = new Set<string>();
+          for (const item of preset.deco) {
+            const option = findOptionByCode('deco', item.c);
+            if (!option || seen.has(option.code)) continue;
+            seen.add(option.code);
+            unique.push(option);
+            if (unique.length === 4) break;
+          }
+          return [preset.id, unique] as const;
         })
       ),
     [presets]

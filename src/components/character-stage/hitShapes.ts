@@ -103,7 +103,7 @@ export function createHeadOccluder(
   headLayerClip: Container | null | undefined,
   disguiseRoot: Container
 ): StageHeadOccluder | null {
-  if (!headLayerClip || headLayerClip.visible === false || headLayerClip.alpha <= 0) {
+  if (!headLayerClip || headLayerClip.visible === false || headLayerClip.alpha * 255 < ALPHA_HIT_THRESHOLD) {
     return null;
   }
   const shapes = extractContainerSpriteShapes(headLayerClip);
@@ -155,7 +155,7 @@ export function createHeadOccluder(
         return false;
       }
       const alpha = sampleShapesAlphaAt(shapes, localX, localY, alphaSampler);
-      return alpha !== null && alpha >= ALPHA_HIT_THRESHOLD;
+      return alpha !== null && alpha * headLayerClip.alpha >= ALPHA_HIT_THRESHOLD;
     }
   };
 }

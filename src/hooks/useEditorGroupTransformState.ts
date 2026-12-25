@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
+import { normalizeDegrees } from '../lib/math';
 import {
+  applyGroupParentToItem,
   snapshotGroupSelection,
   snapshotKeyFromIds,
   type DecoGroupParentTransform,
@@ -22,6 +24,18 @@ import {
 
 const LARGE_SELECTION_SNAPSHOT_CAP = 80;
 
+function matchesDerivedTransform(
+  actual: DecorationLayer,
+  derived: { scaleX: number; scaleY: number; rotation: number }
+): boolean {
+  const rotDiff = Math.abs(normalizeDegrees(actual.rotation - derived.rotation));
+  return (
+    Math.abs(actual.scaleX - derived.scaleX) <= 1e-3 &&
+    Math.abs(actual.scaleY - derived.scaleY) <= 1e-3 &&
+    rotDiff <= 1e-2
+  );
+}
+
 export function useEditorGroupTransformState({
   role,
   roleRef,
@@ -34,8 +48,14 @@ export function useEditorGroupTransformState({
   selectedDecorations: DecorationLayer[];
 }) {
   const [groupSnapshot, setGroupSnapshot] = useState<DecoGroupSnapshot | null>(null);
+  const groupSnapshotRef = useRef<DecoGroupSnapshot | null>(null);
   const [groupTransform, setGroupTransform] = useState<DecoGroupParentTransform>(() => makeDefaultGroupTransform());
   const groupTransformRef = useRef<DecoGroupParentTransform>(groupTransform);
+
+  const setCurrentGroupSnapshot = useCallback((next: DecoGroupSnapshot | null) => {
+    groupSnapshotRef.current = next;
+    setGroupSnapshot(next);
+  }, []);
 
   const setCurrentGroupTransform = useCallback((next: DecoGroupParentTransform) => {
     groupTransformRef.current = next;
@@ -55,21 +75,21 @@ export function useEditorGroupTransformState({
 
   useEffect(() => {
     if (selectedDecorationCount < 2) {
-      setGroupSnapshot(null);
+      setCurrentGroupSnapshot(null);
       resetGroupTransform();
       return;
     }
     if (selectedDecorationCount > LARGE_SELECTION_SNAPSHOT_CAP) {
-      setGroupSnapshot(null);
+      setCurrentGroupSnapshot(null);
       resetGroupTransform();
       return;
     }
     const currentRole = roleRef.current;
     const ordered = orderedSelectedDecorations(currentRole, snapshotSelectionIds);
     const snapshot = snapshotGroupSelection(ordered);
-    setGroupSnapshot(snapshot);
+    setCurrentGroupSnapshot(snapshot);
     resetGroupTransform();
-  }, [resetGroupTransform, roleRef, selectedDecorationCount, snapshotSelectionIds]);
+  }, [resetGroupTransform, roleRef, selectedDecorationCount, setCurrentGroupSnapshot, snapshotSelectionIds]);
 
   const editValues = useMemo<TransformValues>(
     () => editValuesForGroupTransform(role, selectedDecorationIds, groupSnapshot, groupTransform),
@@ -89,27 +109,43 @@ export function useEditorGroupTransformState({
   );
 
   const ensureGroupSnapshot = useCallback((): DecoGroupSnapshot | null => {
-    if (groupSnapshot) return groupSnapshot;
     if (selectedDecorationIds.length < 2) return null;
+    const current = groupSnapshotRef.current;
+    if (current && current.key === snapshotKeyFromIds(selectedDecorationIds)) {
+      return current;
+    }
     const currentRole = roleRef.current;
     const ordered = orderedSelectedDecorations(currentRole, selectedDecorationIds);
     const snapshot = snapshotGroupSelection(ordered);
-    if (snapshot) {
-      setGroupSnapshot(snapshot);
-    }
+    setCurrentGroupSnapshot(snapshot);
+    resetGroupTransform();
     return snapshot;
-  }, [groupSnapshot, selectedDecorationIds, roleRef]);
+  }, [resetGroupTransform, roleRef, selectedDecorationIds, setCurrentGroupSnapshot]);
 
   useEffect(() => {
     if (!groupSnapshot || selectedDecorationIds.length < 2) return;
     const first = getFirstSelected(role, selectedDecorationIds);
     if (!first) return;
 
+    const derivedFirst = applyGroupParentToItem(groupTransformRef.current, groupSnapshot, first.id);
+    if (!derivedFirst || !matchesDerivedTransform(first, derivedFirst)) {
+      // External mutation (e.g. Undo/Redo or remote CRDT edit) diverged from the cached
+      // group snapshot; re-anchor snapshot and reset group parent transform to identity.
+      if (selectedDecorationIds.length > LARGE_SELECTION_SNAPSHOT_CAP) {
+        setCurrentGroupSnapshot(null);
+      } else {
+        const ordered = orderedSelectedDecorations(role, selectedDecorationIds);
+        setCurrentGroupSnapshot(snapshotGroupSelection(ordered));
+      }
+      resetGroupTransform();
+      return;
+    }
+
     const syncedTransform = syncGroupTransformToActualFirstPosition(groupTransformRef.current, groupSnapshot, first);
     if (syncedTransform !== groupTransformRef.current) {
       setCurrentGroupTransform(syncedTransform);
     }
-  }, [groupSnapshot, role, selectedDecorationIds, setCurrentGroupTransform]);
+  }, [groupSnapshot, resetGroupTransform, role, selectedDecorationIds, setCurrentGroupSnapshot, setCurrentGroupTransform]);
 
   return {
     editValues,

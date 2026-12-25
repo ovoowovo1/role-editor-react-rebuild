@@ -1,5 +1,6 @@
-import { Suspense, lazy, memo, useMemo } from 'react';
+import { Suspense, lazy, memo, useCallback, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
 import { getActiveDumpIndex, getDumpDrafts } from '../../types/blackAreaFill';
 import { replaceDecorationGroupBatchIntoRole } from '../../lib/editor/editorImportMerge';
@@ -95,9 +96,18 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
   const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsEdgePinIds : undefined;
   const activePinChange = blackFillActive ? shell.updateBlackAreaFillActiveZoneDraft : shell.setPinOutlineDraft;
 
+  const isSoloActive = layerView?.isSoloActive ?? false;
+  const effectiveSoloLayerIds = layerView?.effectiveSoloLayerIds;
+  const forcedVisibleSoloLayerIds = layerView?.forcedVisibleSoloLayerIds;
   const soloStageRole = useMemo(
-    () => (layerView ? applySoloVisibilityToRole(editor.role, layerView) : editor.role),
-    [editor.role, layerView]
+    () => (isSoloActive && effectiveSoloLayerIds && forcedVisibleSoloLayerIds
+      ? applySoloVisibilityToRole(editor.role, {
+          isSoloActive,
+          effectiveSoloLayerIds,
+          forcedVisibleSoloLayerIds
+        })
+      : editor.role),
+    [editor.role, effectiveSoloLayerIds, forcedVisibleSoloLayerIds, isSoloActive]
   );
   const stageRole = useMemo(() => {
     const preview = shell.blackAreaFillPreview;
@@ -112,13 +122,28 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
     [stageRole,soloStageRole,reference.layerOrder,reference.images]);
   const lockedLayerIds = layerView?.effectiveLockedLayerIds;
   const lockedReferenceImageIds = layerView?.activeLockedReferenceImageIds;
+  const selectedDecoOnlyIds = useMemo(
+    () => editor.selectedDecorationIds.filter((id) => id !== HEAD_LAYER_ID),
+    [editor.selectedDecorationIds]
+  );
   const allSelectedRoleLocked = Boolean(
     lockedLayerIds?.size &&
-    editor.selectedDecorationIds.length > 0 &&
-    editor.selectedDecorationIds.every((id) => lockedLayerIds.has(id))
+    selectedDecoOnlyIds.length > 0 &&
+    selectedDecoOnlyIds.every((id) => lockedLayerIds.has(id))
   );
   const selectedReferenceImageLocked = Boolean(
     reference.selectedImage && lockedReferenceImageIds?.has(reference.selectedImage.id)
+  );
+  const handleOpenWeaponAnimation = useCallback(() => shell.setWeaponAnimationOpen(true), [shell.setWeaponAnimationOpen]);
+  const handleStartWeaponAnimation = useCallback(() => shell.setBodyAnimationPlaying(true), [shell.setBodyAnimationPlaying]);
+  const handleStopWeaponAnimation = useCallback(() => shell.setBodyAnimationPlaying(false), [shell.setBodyAnimationPlaying]);
+  const selectedRefImageId = reference.selectedImage?.id ?? null;
+  const handleReferenceImageTransformChange = useCallback(
+    (patch: Parameters<ReferenceState['updateImage']>[1], commit?: boolean) => {
+      if (!selectedRefImageId || selectedReferenceImageLocked) return;
+      reference.updateImage(selectedRefImageId, patch, commit);
+    },
+    [reference.updateImage, selectedRefImageId, selectedReferenceImageLocked]
   );
 
   return (
@@ -194,9 +219,9 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
         onCenterMirrorCopyHorizontal={editor.centerMirrorCopyHorizontalSelected}
         onCenterMirrorCopyVertical={editor.centerMirrorCopyVerticalSelected}
         onFaceRotate={shell.rotateFacing}
-        onOpenWeaponAnimation={() => shell.setWeaponAnimationOpen(true)}
-        onStartWeaponAnimation={() => shell.setBodyAnimationPlaying(true)}
-        onStopWeaponAnimation={() => shell.setBodyAnimationPlaying(false)}
+        onOpenWeaponAnimation={handleOpenWeaponAnimation}
+        onStartWeaponAnimation={handleStartWeaponAnimation}
+        onStopWeaponAnimation={handleStopWeaponAnimation}
         onRestartWeaponAnimation={shell.restartBodyAnimation}
         onTogglePlaybackTool={shell.togglePlaybackToolVisible}
         onToggleHeadGlowAlwaysOn={shell.toggleHeadGlowAlwaysOn}
@@ -204,10 +229,8 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
         onStageScaleChange={editor.setStageScale}
         onReferenceImageBeginTransform={reference.beginTransform}
         onReferenceImageCommitTransform={reference.commitTransform}
-        onReferenceImageTransformChange={(patch, commit) => {
-          if (!reference.selectedImage) return;
-          reference.updateImage(reference.selectedImage.id, patch, commit);
-        }}
+        onReferenceImageCancelTransform={reference.cancelTransform}
+        onReferenceImageTransformChange={handleReferenceImageTransformChange}
       />
     </section>
   );

@@ -64,9 +64,11 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
       group.root.cacheAsBitmap = false;
       group.root.position.set(0, 0);
       const index = root.getChildIndex(batch);
+      const trailing = root.removeChildren(index + 1);
       root.removeChild(batch);
       const items = batch.removeChildren();
-      for (const [i, child] of items.entries()) root.addChildAt(child, index + i);
+      addChildren(root, items);
+      addChildren(root, trailing);
       batch.destroy();
       for (const [id, point] of positions) {
         scene.decoDisplays.get(id)?.container.position.copyFrom(point);
@@ -132,7 +134,7 @@ export function beginStaticDragCache(scene: StageSceneState, drag: DragPreview) 
         cache.removeChildren();
         cache.destroy();
       }
-      addChildren(root, original);
+      addChildren(root, original.filter((child) => !child.destroyed));
     }
   };
 }

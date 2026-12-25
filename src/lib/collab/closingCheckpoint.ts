@@ -50,16 +50,22 @@ export function saveClosingCheckpoint(roomId: string, encoded: string): ClosingC
 
 export function readClosingCheckpoints(roomId: string): ClosingCheckpoint[] {
   const records: ClosingCheckpoint[] = [];
+  const corruptKeys: string[] = [];
   try {
     const prefix = roomPrefix(roomId);
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
       if (!key?.startsWith(prefix)) continue;
       const encoded = localStorage.getItem(key);
-      if (!encoded || encoded.length > MAX_RECORD_LENGTH) continue;
+      if (!encoded || encoded.length > MAX_RECORD_LENGTH) {
+        corruptKeys.push(key);
+        continue;
+      }
       const update = decodeStoredCheckpoint(encoded);
       if (update) records.push({ key, encoded, update });
+      else corruptKeys.push(key);
     }
+    for (const key of corruptKeys) localStorage.removeItem(key);
   } catch {
     // Local storage can be disabled independently of IndexedDB.
   }

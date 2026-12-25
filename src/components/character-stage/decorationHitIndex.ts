@@ -23,6 +23,7 @@ export {
 
 const DEFAULT_CELL_SIZE = 32;
 const MAX_COVERED_CELLS_PER_ENTRY = 64;
+const selectedIdSetCache = new WeakMap<readonly string[], ReadonlySet<string>>();
 
 export interface DecorationHitIndex {
   pending?: Map<string, { x: number; y: number }>;
@@ -72,6 +73,7 @@ export function flushTranslations(index: DecorationHitIndex): void {
   const touched = new Map<DecorationHitEntry[], [number, number] | null>();
   const moved = new Set<DecorationHitEntry>();
   for (const [id, { x, y }] of pending) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const entry = index.entriesById.get(id);
     if (!entry || (entry.tx === x && entry.ty === y)) continue;
     const old = cells(index, entry);
@@ -306,15 +308,40 @@ export function hitTestDecorationAt(
   const selectedPad = options?.selectedBoundsPadding ?? 0;
   let blockingSelected: DecorationHitEntry | null = null;
   if (selectedIds?.length) {
-    for (let i = 0; i < selectedIds.length; i += 1) {
-      const id = selectedIds[i];
-      if (excludedIds?.has(id)) continue;
-      const entry = index.entriesById.get(id);
-      if (!entry) continue;
-      if (blockingSelected && entry.orderIndex <= blockingSelected.orderIndex) continue;
-      if (!entryBlocksAsSelected(entry, x, y, selectedPad, alphaSampler)) continue;
-      if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) continue;
-      blockingSelected = entry;
+    if (selectedIds.length <= 16) {
+      for (let i = 0; i < selectedIds.length; i += 1) {
+        const id = selectedIds[i];
+        if (excludedIds?.has(id)) continue;
+        const entry = index.entriesById.get(id);
+        if (!entry) continue;
+        if (blockingSelected && entry.orderIndex <= blockingSelected.orderIndex) continue;
+        if (!entryBlocksAsSelected(entry, x, y, selectedPad, alphaSampler)) continue;
+        if (headOccluder && entry.orderIndex < index.headOrderIndex && checkHeadAtCenter()) continue;
+        blockingSelected = entry;
+      }
+    } else {
+      let selectedSet = selectedIdSetCache.get(selectedIds);
+      if (!selectedSet) {
+        selectedSet = new Set(selectedIds);
+        selectedIdSetCache.set(selectedIds, selectedSet);
+      }
+      const minOrder = headOccluder && checkHeadAtCenter() ? index.headOrderIndex : -Infinity;
+      const nearbySelected = collectBoxCandidates(
+        index,
+        x - selectedPad,
+        y - selectedPad,
+        x + selectedPad,
+        y + selectedPad,
+        minOrder
+      );
+      for (let i = 0; i < nearbySelected.length; i += 1) {
+        const entry = nearbySelected[i];
+        if (!selectedSet.has(entry.id) || excludedIds?.has(entry.id)) continue;
+        if (!entryBlocksAsSelected(entry, x, y, selectedPad, alphaSampler)) continue;
+        // collectBoxCandidates is already sorted descending by orderIndex.
+        blockingSelected = entry;
+        break;
+      }
     }
   }
 

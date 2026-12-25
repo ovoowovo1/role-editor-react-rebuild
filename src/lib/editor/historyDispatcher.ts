@@ -108,6 +108,26 @@ function resolveLeaf(
   return { status: 'applied', inverse: entry };
 }
 
+function hasHandlerForLeaf(
+  entry: GlobalHistoryLeafEntry,
+  handlers: HistoryDispatchHandlers
+): boolean {
+  switch (entry.domain) {
+    case 'role-crdt':
+      return Boolean(handlers.roleCrdt);
+    case 'role':
+      return Boolean(handlers.role);
+    case 'reference-image':
+      return Boolean(handlers.referenceImage);
+    case 'pin-outline':
+      return Boolean(handlers.pinOutline);
+    case 'layer-view':
+      return Boolean(handlers.layerView);
+    case 'black-area-fill':
+      return Boolean(handlers.blackAreaFill);
+  }
+}
+
 function dispatchDirection(
   entry: GlobalHistoryEntry,
   direction: 'undo' | 'redo',
@@ -115,6 +135,10 @@ function dispatchDirection(
 ): GlobalHistoryResolveResult {
   if (entry.domain !== 'composite') {
     return resolveLeaf(entry, direction, handlers);
+  }
+
+  if (entry.entries.some((leaf) => !hasHandlerForLeaf(leaf, handlers))) {
+    return { status: 'abort' };
   }
 
   const inverseEntries: GlobalHistoryLeafEntry[] = [];

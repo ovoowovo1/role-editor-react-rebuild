@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { t } from '../i18n';
 import { downloadBlob } from '../lib/math';
 import type { LayerViewState } from '../lib/editor/layerViewState';
@@ -29,10 +29,18 @@ export function useRoleFileActions({
   mergeImportedRole,
   setStatus
 }: UseRoleFileActionsOptions) {
+  const importGenerationRef = useRef(0);
+  const importRoleRef = useRef(importRole);
+  const mergeImportedRoleRef = useRef(mergeImportedRole);
+  importRoleRef.current = importRole;
+  mergeImportedRoleRef.current = mergeImportedRole;
+
   const readRoleFile = useCallback(
     async (file: File, merge: boolean) => {
+      const generation = merge ? importGenerationRef.current : (importGenerationRef.current += 1);
       const isCurrentScope = captureFileScope();
       const cancelled = () => {
+        if (generation !== importGenerationRef.current) return true;
         if (isCurrentScope()) return false;
         setStatus(t('status.fileScopeChanged', { name: file.name }));
         return true;
@@ -44,9 +52,9 @@ export function useRoleFileActions({
         const result = await parseRoleFileWithWorkerFallback(file);
         if (cancelled()) return;
         if (merge) {
-          mergeImportedRole(result.role, result.collapsedGroupIds);
+          mergeImportedRoleRef.current(result.role, result.collapsedGroupIds);
         } else {
-          importRole(result.role, result.collapsedGroupIds, result.layerViewState);
+          importRoleRef.current(result.role, result.collapsedGroupIds, result.layerViewState);
         }
         const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
         const warnings = result.warnings.join(' ');
@@ -57,7 +65,7 @@ export function useRoleFileActions({
         setStatus(t(merge ? 'status.mergeFailed' : 'status.importFailed', { message }));
       }
     },
-    [captureFileScope, importRole, mergeImportedRole, setStatus]
+    [captureFileScope, setStatus]
   );
 
   const handleImport = useCallback((file: File) => readRoleFile(file, false), [readRoleFile]);
@@ -71,7 +79,7 @@ export function useRoleFileActions({
       setStatus(t('status.downloadedTwrole'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setStatus(`Export failed: ${message}`);
+      setStatus(t('status.exportFailed', { message }));
     }
   }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
 
@@ -83,7 +91,7 @@ export function useRoleFileActions({
       setStatus(t('status.exportedJson'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setStatus(`Export failed: ${message}`);
+      setStatus(t('status.exportFailed', { message }));
     }
   }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
 

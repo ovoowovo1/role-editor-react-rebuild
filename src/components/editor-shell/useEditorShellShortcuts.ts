@@ -20,13 +20,14 @@ export function useEditorShellShortcuts(
   redoOverride?: () => void,
   onScrollToSelected?: () => void,
   onDeletePinOverride?: (() => boolean) | undefined,
-  lockedReferenceImageIds?: ReadonlySet<string>
+  lockedReferenceImageIds?: ReadonlySet<string>,
+  canDeletePin = false
 ) {
   const shortcutActions = useMemo(
     () => ({
       hasSelection: editor.selectedDecorationIds.length > 0 || Boolean(reference?.selectedImage),
       canGroupSelected: editor.canGroupSelected,
-      editValues: editor.editValues,
+      canDeletePin,
       undo: undoOverride ?? editor.undo,
       redo: redoOverride ?? editor.redo,
       copy: editor.copySelected,
@@ -37,8 +38,9 @@ export function useEditorShellShortcuts(
       },
       groupSelected: () => {
         if (!editor.canGroupSelected) return;
-        editor.groupSelected();
-        setStatus(t('status.createdGroup'));
+        if (editor.groupSelected()) {
+          setStatus(t('status.createdGroup'));
+        }
       },
       deleteSelected: () => {
         if (onDeletePinOverride?.()) return;
@@ -63,7 +65,7 @@ export function useEditorShellShortcuts(
       ratioBy: editor.ratioSelectedBy,
       scrollToSelected: onScrollToSelected
     }),
-    [editor, lockedReferenceImageIds, onDeletePinOverride, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
+    [canDeletePin, editor, lockedReferenceImageIds, onDeletePinOverride, onScrollToSelected, reference, redoOverride, setStatus, undoOverride]
   );
 
   useKeyboardShortcuts(shortcutActions);

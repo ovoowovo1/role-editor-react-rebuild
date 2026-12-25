@@ -52,6 +52,10 @@ export function downloadBlob(blob: Blob, fileName: string): void {
 }
 
 export function safeNumber(value: unknown, fallback: number): number {
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) ? n : fallback;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return fallback;
 }

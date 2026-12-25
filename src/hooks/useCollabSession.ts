@@ -112,7 +112,13 @@ export function useCollabSession({
     activeTransform.current = null;
     motion.localTransformIds = undefined;
     const engine = engineRef.current;
-    if (!engine?.canEdit()) return false;
+    if (!engine) return undefined;
+    if (!engine.canEdit()) {
+      engine.setLocalTransformPreview(null);
+      setRoleDirect(engine.committedRole());
+      motion.draw?.(true);
+      return false;
+    }
     const before = engine.committedRole();
     const shouldCommit = commit && !session.cancelled;
     let draft = session.draft;

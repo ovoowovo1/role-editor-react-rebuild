@@ -64,13 +64,13 @@ export function useEditorShellUiState(
       if (mode !== 'extra') {
         setBrushFillActiveState(false);
         setPinOutlineModeState('off');
-        setBlackAreaFillModeState('off');
+        setBlackAreaFillMode('off');
       }
       if (mode !== 'colorBlock' && mode !== 'extra') {
         onPartTabChange(mode);
       }
     },
-    [onPartTabChange]
+    [onPartTabChange, setBlackAreaFillMode]
   );
 
   const clearBrushFillMask = useCallback(() => setBrushFillMask({ points: [] }), []);

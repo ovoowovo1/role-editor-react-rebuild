@@ -7,6 +7,7 @@ import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter
 export const IDB_ORIGIN = 'idb-cache';
 const IDB_SAVE_DEBOUNCE_MS = 450;
 const IDB_RETRY_MAX_MS = 30_000;
+const MAX_EXIT_PERSIST_RETRIES = 12;
 // Start very large disk writes immediately; medium edits still batch.
 const IMMEDIATE_DISK_WRITE_BYTES = 3 * 1024 * 1024;
 
@@ -300,9 +301,11 @@ export class CollabPersistenceManager {
         exitCheckpoint = fallback.encoded;
       }
       let delay = IDB_SAVE_DEBOUNCE_MS;
+      let attempts = 0;
       this.unsharedExitWrites += 1;
       try {
-        while (!saved) {
+        while (!saved && attempts < MAX_EXIT_PERSIST_RETRIES) {
+          attempts += 1;
           delay = Math.min(delay * 2, IDB_RETRY_MAX_MS);
           await new Promise(resolve => setTimeout(resolve, delay));
           saved = await save();
@@ -310,6 +313,7 @@ export class CollabPersistenceManager {
       } finally {
         this.unsharedExitWrites -= 1;
       }
+      if (!saved) return;
     }
     if (saved) {
       this.idbRetryDelayMs = IDB_SAVE_DEBOUNCE_MS;

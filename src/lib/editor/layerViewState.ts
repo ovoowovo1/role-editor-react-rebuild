@@ -1,6 +1,7 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
-import type { DecorationGroup, RoleDocument } from '../../types/role';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
+import { layerIndex, rememberDecorationTransforms } from './decorationEdits';
 import { createGroupTreeIndex, type GroupTreeIndex } from './groupTree';
 
 export const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
@@ -145,14 +146,27 @@ function collectDescendantGroupIds(
   }
 }
 
-function buildValidLayerIds(role: RoleDocument): Set<string> {
-  const ids = new Set<string>([HEAD_LAYER_ID]);
-  for (const deco of role.decorations) ids.add(deco.id);
-  return ids;
+interface IdMembership {
+  has(id: string): boolean;
 }
 
-function pruneToSet(source: ReadonlySet<string>, valid: { has(id: string): boolean }): ReadonlySet<string> {
+function createValidLayerMembership(decorations: DecorationLayer[]): IdMembership {
+  const index = layerIndex(decorations);
+  return {
+    has: (id: string) => id === HEAD_LAYER_ID || index.has(id)
+  };
+}
+
+function pruneToSet(source: ReadonlySet<string>, valid: IdMembership): ReadonlySet<string> {
   if (source.size === 0) return EMPTY_STRING_SET;
+  let allValid = true;
+  for (const id of source) {
+    if (!valid.has(id)) {
+      allValid = false;
+      break;
+    }
+  }
+  if (allValid) return source;
   const pruned = new Set<string>();
   for (const id of source) {
     if (valid.has(id)) pruned.add(id);
@@ -161,9 +175,9 @@ function pruneToSet(source: ReadonlySet<string>, valid: { has(id: string): boole
 }
 
 function resolveLocksWithIndex(
-  validLayerIds: ReadonlySet<string>,
+  validLayerIds: IdMembership,
   groupTree: GroupTreeIndex,
-  state: LayerViewState
+  state: Pick<LayerViewState, 'lockedLayerIds' | 'lockedGroupIds'>
 ): EffectiveLockResolution {
   if (state.lockedLayerIds.size === 0 && state.lockedGroupIds.size === 0) {
     return EMPTY_LOCK_RESOLUTION;
@@ -221,15 +235,84 @@ function resolveLocksWithIndex(
 }
 
 export function resolveEffectiveLocksForRole(
-  role: RoleDocument,
-  state: LayerViewState
+  role: Pick<RoleDocument, 'decorations' | 'groups'>,
+  state: Pick<LayerViewState, 'lockedLayerIds' | 'lockedGroupIds'>
 ): EffectiveLockResolution {
   if (state.lockedLayerIds.size === 0 && state.lockedGroupIds.size === 0) {
     return EMPTY_LOCK_RESOLUTION;
   }
-  const validLayerIds = buildValidLayerIds(role);
+  const validLayerIds = createValidLayerMembership(role.decorations);
   const groupTree = createGroupTreeIndex(role.groups ?? []);
   return resolveLocksWithIndex(validLayerIds, groupTree, state);
+}
+
+export function groupContainsLockedDescendant(
+  groups: readonly DecorationGroup[] | undefined,
+  groupId: string,
+  lockedLayerIds?: ReadonlySet<string>,
+  lockedGroupIds?: ReadonlySet<string>
+): boolean {
+  if (!groups?.length) return false;
+  const hasLockedLayers = Boolean(lockedLayerIds?.size);
+  const hasLockedGroups = Boolean(lockedGroupIds?.size);
+  if (!hasLockedLayers && !hasLockedGroups) return false;
+  const groupTree = createGroupTreeIndex(groups as DecorationGroup[]);
+  if (!groupTree.byId.has(groupId)) return false;
+  if (hasLockedLayers) {
+    for (const layerId of groupTree.descendantLayerIds(groupId)) {
+      if (lockedLayerIds!.has(layerId)) return true;
+    }
+  }
+  if (hasLockedGroups) {
+    const childGroups = new Set<string>();
+    collectDescendantGroupIds(groupTree, groupId, childGroups);
+    for (const childGroupId of childGroups) {
+      if (lockedGroupIds!.has(childGroupId)) return true;
+    }
+  }
+  return false;
+}
+
+export function ancestorGroupIdsWithLockedDescendants(
+  groups: readonly DecorationGroup[] | undefined,
+  lockedLayerIds?: ReadonlySet<string>,
+  lockedGroupIds?: ReadonlySet<string>
+): ReadonlySet<string> {
+  if (!groups?.length) return EMPTY_STRING_SET;
+  const hasLockedLayers = Boolean(lockedLayerIds?.size);
+  const hasLockedGroups = Boolean(lockedGroupIds?.size);
+  if (!hasLockedLayers && !hasLockedGroups) return EMPTY_STRING_SET;
+  const groupTree = createGroupTreeIndex(groups as DecorationGroup[]);
+  const parentGroupByChildGroup = new Map<string, string>();
+  const directParentByLayer = new Map<string, string>();
+  for (const group of groupTree.byId.values()) {
+    for (const member of groupTree.members(group)) {
+      if (member.type === 'group') {
+        if (!parentGroupByChildGroup.has(member.id)) parentGroupByChildGroup.set(member.id, group.id);
+      } else if (!directParentByLayer.has(member.id)) {
+        directParentByLayer.set(member.id, group.id);
+      }
+    }
+  }
+  const ancestors = new Set<string>();
+  const markAncestors = (startGroupId: string | undefined) => {
+    let cursor = startGroupId;
+    while (cursor && !ancestors.has(cursor)) {
+      ancestors.add(cursor);
+      cursor = parentGroupByChildGroup.get(cursor);
+    }
+  };
+  if (hasLockedLayers) {
+    for (const layerId of lockedLayerIds!) {
+      markAncestors(directParentByLayer.get(layerId));
+    }
+  }
+  if (hasLockedGroups) {
+    for (const groupId of lockedGroupIds!) {
+      markAncestors(parentGroupByChildGroup.get(groupId));
+    }
+  }
+  return ancestors.size === 0 ? EMPTY_STRING_SET : ancestors;
 }
 
 export function resolveLayerViewState(
@@ -260,7 +343,7 @@ export function resolveLayerViewState(
     };
   }
 
-  const validLayerIds = buildValidLayerIds(role);
+  const validLayerIds = createValidLayerMembership(role.decorations);
   const groups: DecorationGroup[] = role.groups ?? [];
   const groupTree = createGroupTreeIndex(groups);
   const locks = resolveLocksWithIndex(validLayerIds, groupTree, state);
@@ -329,11 +412,12 @@ export function resolveLayerViewState(
 
 export function applySoloVisibilityToRole(
   role: RoleDocument,
-  resolved: ResolvedLayerViewState
+  resolved: Pick<ResolvedLayerViewState, 'isSoloActive' | 'effectiveSoloLayerIds' | 'forcedVisibleSoloLayerIds'>
 ): RoleDocument {
   if (!resolved.isSoloActive) return role;
 
   let nextDecorations: RoleDocument['decorations'] | undefined;
+  const changedIndices: number[] = [];
   for (let i = 0; i < role.decorations.length; i += 1) {
     const deco = role.decorations[i];
     const nextVisible = resolved.effectiveSoloLayerIds.has(deco.id)
@@ -342,6 +426,7 @@ export function applySoloVisibilityToRole(
     if (nextVisible !== deco.visible) {
       nextDecorations ??= role.decorations.slice();
       nextDecorations[i] = { ...deco, visible: nextVisible };
+      changedIndices.push(i);
     }
   }
 
@@ -352,6 +437,9 @@ export function applySoloVisibilityToRole(
   const headChanged = nextHeadVisible !== headVisible;
 
   if (!nextDecorations && !headChanged) return role;
+  if (nextDecorations) {
+    rememberDecorationTransforms(role.decorations, nextDecorations, changedIndices);
+  }
 
   return {
     ...role,

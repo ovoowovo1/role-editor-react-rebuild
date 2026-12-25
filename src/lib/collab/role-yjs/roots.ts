@@ -47,25 +47,83 @@ export type SnapshotSource = {
   meta: Y.Map<unknown>;
   layers: Map<string, Y.Map<unknown>>;
   groups: Map<string, Y.Map<unknown>>;
+  orderRevision?: number;
 };
 
+interface OrderRevisionTracker {
+  rev: number;
+  inTransaction: boolean;
+  pendingSources: SnapshotSource[];
+}
+
 const sources = new WeakMap<Y.Doc, WeakMap<RoleDocument, SnapshotSource>>();
+const orderTrackers = new WeakMap<Y.Doc, OrderRevisionTracker>();
+
+function ensureOrderTracker(doc: Y.Doc): OrderRevisionTracker {
+  let tracker = orderTrackers.get(doc);
+  if (tracker) return tracker;
+  tracker = { rev: 0, inTransaction: false, pendingSources: [] };
+  orderTrackers.set(doc, tracker);
+  doc.on('beforeTransaction', () => {
+    tracker!.inTransaction = true;
+  });
+  doc.on('afterTransaction', (transaction: Y.Transaction) => {
+    tracker!.inTransaction = false;
+    const roots = getRoleYRoots(doc);
+    let orderMutated = false;
+    for (const [type, keys] of transaction.changed) {
+      if (
+        Object.is(type, roots.decorations) ||
+        Object.is(type, imports(doc)) ||
+        (Object.is(type, roots.meta) && keys.has('headLayer')) ||
+        keys.has('orderKey')
+      ) {
+        orderMutated = true;
+        break;
+      }
+    }
+    if (orderMutated) tracker!.rev += 1;
+    if (tracker!.pendingSources.length) {
+      for (const pending of tracker!.pendingSources) {
+        pending.orderRevision = tracker!.rev;
+      }
+      tracker!.pendingSources.length = 0;
+    }
+  });
+  return tracker;
+}
+
+export function getDocOrderRevision(doc: Y.Doc): number {
+  return ensureOrderTracker(doc).rev;
+}
 
 export function getSnapshotSource(doc: Y.Doc, snapshot: RoleDocument): SnapshotSource | undefined {
   return sources.get(doc)?.get(snapshot);
 }
 
 export function rememberSource(doc: Y.Doc, meta: Y.Map<unknown>, role: RoleDocument, source?: SnapshotSource) {
+  const tracker = ensureOrderTracker(doc);
   let versions = sources.get(doc);
   if (!versions) {
     versions = new WeakMap();
     sources.set(doc, versions);
   }
-  if (!source) {
-    const roots = getRoleYRoots(doc);
-    source = { meta, layers: new Map(roots.decorations.entries()), groups: new Map(roots.groups.entries()) };
+  const entry: SnapshotSource = source
+    ? { ...source }
+    : (() => {
+        const roots = getRoleYRoots(doc);
+        return {
+          meta,
+          layers: new Map(roots.decorations.entries()),
+          groups: new Map(roots.groups.entries())
+        };
+      })();
+  if (tracker.inTransaction) {
+    tracker.pendingSources.push(entry);
+  } else {
+    entry.orderRevision = tracker.rev;
   }
-  versions.set(role, source);
+  versions.set(role, entry);
   return role;
 }
 

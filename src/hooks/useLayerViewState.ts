@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import type { ReferenceImageLayer } from '../types/referenceImage';
 import type { RoleDocument, SerializedLayerViewState } from '../types/role';
+import { layerIndex } from '../lib/editor/decorationEdits';
 import {
   addSoloLayers as addSoloLayersToState,
   clearAllSolo as clearAllSoloState,
@@ -31,6 +32,7 @@ export interface LayerViewStateStore {
   resetViewState(): void;
   replaceViewState(next?: SerializedLayerViewState): void;
   applyHistoryState(next: LayerViewState): void;
+  suppressNextAutoSolo(): void;
   consumeResetFlag(): boolean;
 }
 
@@ -117,6 +119,10 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
     setState(next);
   }, []);
 
+  const suppressNextAutoSolo = useCallback(() => {
+    suppressNextAutoSoloRef.current = true;
+  }, []);
+
   const consumeResetFlag = useCallback(() => {
     if (!suppressNextAutoSoloRef.current) return false;
     suppressNextAutoSoloRef.current = false;
@@ -137,6 +143,7 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
       resetViewState,
       replaceViewState,
       applyHistoryState,
+      suppressNextAutoSolo,
       consumeResetFlag
     }),
     [
@@ -147,6 +154,7 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
       replaceViewState,
       resetViewState,
       state,
+      suppressNextAutoSolo,
       toggleLockGroup,
       toggleLockLayer,
       toggleLockReferenceImage,
@@ -178,35 +186,39 @@ export function useResolvedLayerViewState(
   referenceImages: readonly Pick<ReferenceImageLayer, 'id'>[],
   store: LayerViewStateStore
 ): ResolvedLayerViewState {
+  // layerIndex(role.decorations) preserves referential identity across point/transform edits,
+  // avoiding redundant O(N) scans during 60fps drag or slider interactions on 3000+ layers.
+  const decoIndex = layerIndex(role.decorations);
+  const roleRef = useRef(role);
+  roleRef.current = role;
   const resolved = useMemo(
-    () => resolveLayerViewState(role, store.state, referenceImages),
-    [referenceImages, role, store.state]
+    () => resolveLayerViewState(roleRef.current, store.state, referenceImages),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
+    [decoIndex, referenceImages, role.groups, store.state]
   );
 
-  const previousDecoIdsRef = useRef<Set<string>>(new Set(role.decorations.map((deco) => deco.id)));
+  const previousDecoIndexRef = useRef<ReadonlyMap<string, number>>(decoIndex);
   const wasSoloActiveRef = useRef(resolved.isSoloActive);
 
   useEffect(() => {
-    const currentDecoIds = new Set(role.decorations.map((deco) => deco.id));
-    if (store.consumeResetFlag()) {
-      previousDecoIdsRef.current = currentDecoIds;
-      wasSoloActiveRef.current = resolved.isSoloActive;
-      return;
-    }
+    const prevIndex = previousDecoIndexRef.current;
+    const wasSoloActive = wasSoloActiveRef.current;
+    previousDecoIndexRef.current = decoIndex;
+    wasSoloActiveRef.current = resolved.isSoloActive;
 
-    const addedIds = findAutoSoloAddedLayerIds(
-      previousDecoIdsRef.current,
-      currentDecoIds,
-      wasSoloActiveRef.current,
-      resolved
-    );
+    if (store.consumeResetFlag()) return;
+    if (!wasSoloActive || !resolved.isSoloActive || prevIndex === decoIndex) return;
+
+    const addedIds: string[] = [];
+    for (const id of decoIndex.keys()) {
+      if (!prevIndex.has(id) && !resolved.effectiveSoloLayerIds.has(id)) {
+        addedIds.push(id);
+      }
+    }
     if (addedIds.length > 0) {
       store.addSoloLayers(addedIds);
     }
-
-    previousDecoIdsRef.current = currentDecoIds;
-    wasSoloActiveRef.current = resolved.isSoloActive;
-  }, [resolved, role.decorations, store]);
+  }, [decoIndex, resolved.effectiveSoloLayerIds, resolved.isSoloActive, store]);
 
   return resolved;
 }

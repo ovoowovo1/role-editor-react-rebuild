@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { DecorationLayer } from '../../types/role';
+import { makeRoleDocument } from '../../test/roleFixtures';
 import {
   applyGroupParentToItem,
   deriveFirstItemPosition,
   snapshotGroupSelection,
   snapshotKeyFromIds
 } from './decoGroupTransform';
+import {
+  applySingleTransformPatchToSelectedRole,
+  nextGroupTransformForPatch,
+  selectionRatioBounds
+} from './editorGroupTransformCommands';
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {
   return {
@@ -59,5 +65,31 @@ describe('deco group transform', () => {
     expect(flipped?.x).toBeCloseTo(0);
     expect(flipped?.scaleX).toBeCloseTo(1);
     expect(flipped?.scaleY).toBeCloseTo(-1);
+  });
+
+  it('preserves negative scaleY sign on scale/ratio edits and returns ratio bounds for single head deco', () => {
+    const verticallyFlipped = layer('a', { scaleX: 1, scaleY: -1.5 });
+    const role = makeRoleDocument({ decorations: [verticallyFlipped] });
+
+    const scaled = applySingleTransformPatchToSelectedRole(role, ['a'], { scale: 2 });
+    expect(scaled.decorations[0].scaleX).toBeCloseTo(2);
+    expect(scaled.decorations[0].scaleY).toBeCloseTo(-3);
+
+    const ratioed = applySingleTransformPatchToSelectedRole(role, ['a'], { ratio: 0.5 });
+    expect(ratioed.decorations[0].scaleY).toBeCloseTo(-0.5);
+
+    const snapshot = snapshotGroupSelection([layer('a', { x: 0 }), layer('b', { x: 10 })])!;
+    const groupPatched = nextGroupTransformForPatch({
+      currentTransform: { scaleX: 1, scaleY: -1, rotationDeg: 0, dx: 0, dy: 0 },
+      snapshot,
+      first: layer('a', { x: 0 }),
+      patch: { scale: 2 },
+      scaleBounds: { min: 0.001, max: 5 },
+      positionRange: 100
+    });
+    expect(groupPatched.scaleY).toBeCloseTo(-2);
+
+    const headDeco = layer('h', { code: 'head' });
+    expect(selectionRatioBounds([headDeco], null)).toEqual({ min: 0.001, max: 5 });
   });
 });

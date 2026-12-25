@@ -5,10 +5,26 @@ interface Resource {
 }
 
 const resources = new Map<string, Resource>();
+const urlCleanups = new Set<(src: string) => void>();
+
+/** Register a renderer-side cleanup hook invoked right before an owned URL is revoked. */
+export function registerReferenceImageUrlCleanup(cleanup: (src: string) => void): () => void {
+  urlCleanups.add(cleanup);
+  return () => {
+    urlCleanups.delete(cleanup);
+  };
+}
 
 function releaseIfUnused(src: string, resource: Resource): void {
   if (resource.owned || resource.users !== 0) return;
   resources.delete(src);
+  for (const cleanup of urlCleanups) {
+    try {
+      cleanup(src);
+    } catch {
+      // Never block URL revocation if a renderer cache entry is already gone.
+    }
+  }
   resource.revoke(src);
 }
 

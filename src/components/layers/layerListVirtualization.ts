@@ -62,6 +62,18 @@ export class LayerNumberOutOfRangeError extends RangeError {
   }
 }
 
+export class InvalidLayerRangeError extends Error {
+  constructor(readonly rawPart: string) {
+    super(`Invalid range: ${rawPart}`);
+  }
+}
+
+export class InvalidLayerNumberError extends Error {
+  constructor(readonly rawPart: string) {
+    super(`Invalid item number: ${rawPart}`);
+  }
+}
+
 export function parseLayerNumberInput(value: string, maxLayerNumber = Number.MAX_SAFE_INTEGER): number[] {
   const seen = new Set<number>();
   const result: number[] = [];
@@ -73,7 +85,7 @@ export function parseLayerNumberInput(value: string, maxLayerNumber = Number.MAX
     if (rangeMatch) {
       const start = Number(rangeMatch[1]);
       const end = Number(rangeMatch[2]);
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < 1) throw new Error(`Invalid range: ${part}`);
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < 1) throw new InvalidLayerRangeError(part);
       if (start > maxLayerNumber) throw new LayerNumberOutOfRangeError(start);
       if (end > maxLayerNumber) throw new LayerNumberOutOfRangeError(end);
       const step = start <= end ? 1 : -1;
@@ -87,9 +99,9 @@ export function parseLayerNumberInput(value: string, maxLayerNumber = Number.MAX
       continue;
     }
 
-    if (!/^\d+$/.test(part)) throw new Error(`Invalid item number: ${part}`);
+    if (!/^\d+$/.test(part)) throw new InvalidLayerNumberError(part);
     const number = Number(part);
-    if (!Number.isSafeInteger(number) || number < 1) throw new Error(`Invalid item number: ${part}`);
+    if (!Number.isSafeInteger(number) || number < 1) throw new InvalidLayerNumberError(part);
     if (number > maxLayerNumber) throw new LayerNumberOutOfRangeError(number);
     if (!seen.has(number)) {
       seen.add(number);
@@ -264,10 +276,12 @@ export function canJoinTargetGroup(
   target: DraggableTarget,
   groups: DecorationGroup[],
   queries?: LayerDragGroupQueries,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  lockedGroupIds?: ReadonlySet<string>
 ): boolean {
   if (isReferenceImageRowId(activeRowId)) return false;
   if (!target.row.group || target.row.collapsed || collapsedGroupIds?.has(target.row.group.id)) return false;
+  if (lockedGroupIds?.has(target.row.group.id)) return false;
   if (target.row.type !== 'group' && !target.row.grouped) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
@@ -288,10 +302,11 @@ export function canJoinGroupId(
   groups: DecorationGroup[],
   allowExistingLayer = false,
   queries?: LayerDragGroupQueries,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  lockedGroupIds?: ReadonlySet<string>
 ): boolean {
   const targetGroup = queries ? queries.group(groupId) : groups.find((group) => group.id === groupId);
-  if (!targetGroup || collapsedGroupIds?.has(targetGroup.id)) return false;
+  if (!targetGroup || collapsedGroupIds?.has(targetGroup.id) || lockedGroupIds?.has(targetGroup.id)) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
     return targetGroup.id !== activeGroupId && !(queries
@@ -318,7 +333,8 @@ export function dropStateForTarget(
   activeRowId: string | undefined,
   groups: DecorationGroup[],
   queries?: LayerDragGroupQueries,
-  collapsedGroupIds?: ReadonlySet<string>
+  collapsedGroupIds?: ReadonlySet<string>,
+  lockedGroupIds?: ReadonlySet<string>
 ): Pick<LayerDragState, 'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'> {
   if (target.row.type === 'reference-image') {
     const yInRow = virtualY - target.top;
@@ -346,7 +362,7 @@ export function dropStateForTarget(
       const parent = placement && (queries
         ? queries.parentGroup(target.row.group.id)
         : directParentGroup(groups, { type: 'group', id: target.row.group.id }));
-      if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries, collapsedGroupIds)) {
+      if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries, collapsedGroupIds, lockedGroupIds)) {
         return {
           overRowId: target.rowId,
           intent: 'join-group',

@@ -203,9 +203,12 @@ export function reorderBaseEditorLayers(
           ? insertGroupInGroup(group, baseGroups, activeGroup.id, joinAnchorId, options.placement, joinAnchorGroupId)
           : group
       );
-    }
-
-    if (overGroupFromHeader) {
+      overIds = joinAnchorGroup
+        ? groupLayerIds(current, joinAnchorGroup)
+        : joinAnchorId
+          ? [joinAnchorId]
+          : groupLayerIds(current, joinTargetGroup);
+    } else if (overGroupFromHeader) {
       overIds = originalOverIds;
     } else if (over.kind === 'item') {
       overIds = originalOverIds;

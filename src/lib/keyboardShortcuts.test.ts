@@ -80,5 +80,17 @@ describe('keyboard shortcut helpers', () => {
     });
     expect(resolveKeyboardShortcutCommand({ key: 'f' }, { hasSelection: false, canGroupSelected: false })).toBeNull();
     expect(resolveKeyboardShortcutCommand({ key: 'Delete' }, { hasSelection: false, canGroupSelected: true })).toBeNull();
+    expect(
+      resolveKeyboardShortcutCommand({ key: 'Delete' }, { hasSelection: false, canGroupSelected: false, canDeletePin: true })
+    ).toEqual({ action: 'deleteSelected', preventDefault: true });
+    expect(
+      resolveKeyboardShortcutCommand(
+        {
+          key: 'Delete',
+          target: { closest: (sel: string) => (sel === 'dialog[open]' ? ({} as Element) : null) } as unknown as EventTarget
+        },
+        selectable
+      )
+    ).toBeNull();
   });
 });

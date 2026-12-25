@@ -434,20 +434,30 @@ export class CollabSessionEngine {
   }
 
   async submitPassword(password: string): Promise<boolean> {
-    this.password = password;
     if (this.transportMode === 'local') {
       const ok = await verifyLocalRoomPassword(this.roomId, password);
       if (this.destroyed) return false;
       if (!ok) {
+        this.password = undefined;
         this.callbacks.onStatusChange('auth-required', 'Invalid room password', true);
         return false;
       }
+      this.password = password;
       return this.unlockLocal();
     }
 
-    const token = await authenticateRemoteRoom(this.roomId, password);
+    let token: string | null = null;
+    try {
+      token = await authenticateRemoteRoom(this.roomId, password);
+    } catch {
+      if (this.destroyed) return false;
+      this.password = undefined;
+      this.callbacks.onStatusChange('auth-required', 'Failed to verify room password', true);
+      return false;
+    }
     if (this.destroyed) return false;
     if (!token) {
+      this.password = undefined;
       this.callbacks.onStatusChange('auth-required', 'Invalid room password', true);
       return false;
     }

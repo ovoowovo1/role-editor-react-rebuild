@@ -66,14 +66,35 @@ function replaceControllerVisualOrder(root: Container, visuals: Container[]): vo
   }
 }
 
+function sameControllerVisualMembers(
+  scene: StageSceneState,
+  selectedDecorations: readonly DecorationLayer[]
+): boolean {
+  const children = scene.selectionDragControllerVisuals.children;
+  if (
+    scene.selectionDragVisualsById.size !== selectedDecorations.length ||
+    children.length !== selectedDecorations.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < selectedDecorations.length; i += 1) {
+    const deco = selectedDecorations[i];
+    const visual = scene.selectionDragVisualsById.get(deco.id);
+    if (!visual || children[i] !== visual) return false;
+    if (scene.selectionDragVisualDisplayKeysById.get(deco.id) !== decorationDisplayKey(deco)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function syncSelectionDragControllerVisuals(
   scene: StageSceneState,
   selectedDecorations: DecorationLayer[],
   centerX: number,
   centerY: number
 ): void {
-  const nextKey = selectionDragVisualKey(selectedDecorations);
-  if (scene.selectionDragVisualKey !== nextKey) {
+  if (!sameControllerVisualMembers(scene, selectedDecorations)) {
     const nextDecorationsById = new Map(selectedDecorations.map((deco) => [deco.id, deco]));
 
     for (const [id, visual] of scene.selectionDragVisualsById) {
@@ -104,7 +125,7 @@ export function syncSelectionDragControllerVisuals(
         .map((deco) => scene.selectionDragVisualsById.get(deco.id))
         .filter((visual): visual is Container => Boolean(visual))
     );
-    scene.selectionDragVisualKey = nextKey;
+    scene.selectionDragVisualKey = selectionDragVisualKey(selectedDecorations);
   }
 
   for (const deco of selectedDecorations) {
@@ -160,7 +181,10 @@ export function syncSelectionDragController(
   controller.eventMode = 'none';
   controller.cursor = 'default';
   controller.hitArea = null;
-  controller.filters = [getCachedControllerGlowFilter()];
+  const glowFilter = getCachedControllerGlowFilter();
+  if (controller.filters?.[0] !== glowFilter) {
+    controller.filters = [glowFilter];
+  }
   syncSelectionDragControllerVisuals(scene, visibleSelections, center.x, center.y);
   scene.selectionDragControllerGraphic.clear();
 

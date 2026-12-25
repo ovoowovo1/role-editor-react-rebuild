@@ -58,27 +58,37 @@ export function Modal({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!dialog || !open) return;
 
-    if (open) {
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') {
-          dialog.showModal();
-        } else {
-          dialog.setAttribute('open', '');
-        }
-      }
-      const focusTarget = initialFocusRef?.current ?? closeButtonRef.current;
-      if (focusTarget) {
-        window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 0);
-      }
-    } else if (dialog.open) {
-      if (typeof dialog.close === 'function') {
-        dialog.close();
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement as FocusableElement
+      : null;
+
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
       } else {
-        dialog.removeAttribute('open');
+        dialog.setAttribute('open', '');
       }
     }
+    const focusTarget = initialFocusRef?.current ?? closeButtonRef.current;
+    const timer = focusTarget
+      ? window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 0)
+      : null;
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      if (dialog.open) {
+        if (typeof dialog.close === 'function') {
+          dialog.close();
+        } else {
+          dialog.removeAttribute('open');
+        }
+      }
+      if (previouslyFocused && previouslyFocused.isConnected && previouslyFocused !== document.body) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
   }, [initialFocusRef, open]);
 
   useEffect(() => {
@@ -124,6 +134,7 @@ export function Modal({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
+        event.nativeEvent.stopPropagation();
       }}
     >
       <header className="modal-header">

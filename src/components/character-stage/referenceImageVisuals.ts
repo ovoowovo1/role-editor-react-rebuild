@@ -1,8 +1,23 @@
-import { Container, Sprite, Texture } from 'pixi.js';
-import { retainReferenceImageUrl } from '../../lib/editor/referenceImageUrlResources';
+import { BaseTexture, Container, Sprite, Texture, utils } from 'pixi.js';
+import { registerReferenceImageUrlCleanup, retainReferenceImageUrl } from '../../lib/editor/referenceImageUrlResources';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { ReferenceImageOptions, ReferenceImageDisplayRecord } from './types';
 import type { StagePointerPosition } from './types';
+
+function evictPixiReferenceImageTexture(src: string): void {
+  const texture = utils.TextureCache?.[src];
+  if (texture) {
+    Texture.removeFromCache(src);
+    if (!texture.destroyed) texture.destroy(true);
+  }
+  const baseTexture = utils.BaseTextureCache?.[src];
+  if (baseTexture) {
+    BaseTexture.removeFromCache(src);
+    if (!baseTexture.destroyed) baseTexture.destroy();
+  }
+}
+
+registerReferenceImageUrlCleanup(evictPixiReferenceImageTexture);
 
 function imageTransformKey(image: ReferenceImageLayer): string {
   return [image.x, image.y, image.scale, image.opacity, image.visible].join('\u0000');
@@ -20,7 +35,8 @@ export function createReferenceImageDisplay(
   container.addChild(sprite);
   container.eventMode = interactionEnabled ? 'static' : 'none';
   container.cursor = interactionEnabled ? 'pointer' : 'default';
-  container.on('pointerdown', (event: { global: StagePointerPosition }) => {
+  container.on('pointerdown', (event: { button?: number; global: StagePointerPosition }) => {
+    if (event.button !== undefined && event.button !== 0) return;
     options.onPointerDown(image.id, { x: event.global.x, y: event.global.y }, root);
   });
   return {

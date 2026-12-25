@@ -126,16 +126,19 @@ export function useStageSceneLifecycle({
         drawPinOutlineOverlay(scene, stageRuntimeRefs.pinOutlineRef.current, stageScale, facingQuarterTurns);
       }
       const pinInteractive = (stageRuntimeRefs.pinOutlineRef?.current.mode ?? 'off') !== 'off';
+      const lockedReferenceImageIds = stageRuntimeRefs.lockedReferenceImageIdsRef?.current;
       setDecorationInteractionEnabled(
         scene,
-        !brushFillRef.current.active && !pinInteractive
+        !brushFillRef.current.active && !pinInteractive,
+        lockedReferenceImageIds
       );
       syncDecorationDisplayRecords(scene, currentRole);
       if (stageRuntimeRefs.referenceImagesRef) {
         syncReferenceImages(
           scene,
           stageRuntimeRefs.referenceImagesRef.current,
-          referenceImageOptions
+          referenceImageOptions,
+          lockedReferenceImageIds
         );
       }
       syncSelectionControllerForIds(
@@ -146,13 +149,16 @@ export function useStageSceneLifecycle({
       );
       syncDisguiseChildOrder(scene, currentRole, stageRuntimeRefs.layerOrderRef?.current);
       scene.updatePosition();
+      const textureWatchUrls = [
+        ...urls,
+        gafSources.actorTexture,
+        ...(currentRole.decorations.length > 0 && !scene.failedTextures.has(gafSources.decorationsTexture)
+          ? [gafSources.decorationsTexture]
+          : [])
+      ];
       const cleanupTextureListeners = ensureRenderWhenTexturesLoad(
         app,
-        [
-          ...urls,
-          gafSources.actorTexture,
-          gafSources.decorationsTexture
-        ],
+        textureWatchUrls,
         () => {
           releaseDragBatch(scene);
           scene.decorationHitIndex = null;
@@ -213,7 +219,9 @@ export function useStageSceneLifecycle({
         scene.decorationsById.clear();
         scene.selectionDragVisualsById.clear();
         scene.selectionDragVisualDisplayKeysById.clear();
-        if (!scene.referenceImagesOverlay.destroyed) scene.referenceImagesOverlay.destroy({ children: true });
+        if (scene.marqueeSelectionGraphic && !scene.marqueeSelectionGraphic.destroyed) {
+          scene.marqueeSelectionGraphic.destroy({ children: true });
+        }
         scene.lastDisguiseChildOrder = [];
         if (sceneRef.current === scene) {
           sceneRef.current = null;

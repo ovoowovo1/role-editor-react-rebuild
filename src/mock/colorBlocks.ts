@@ -1,4 +1,5 @@
 import { createId } from '../lib/math';
+import { buildLayerOrder } from '../lib/editor/layerOrdering';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../types/role';
 import { findOptionByCode } from './options';
 
@@ -55,6 +56,7 @@ export function colorBlockToRole(preset: ColorBlockPreset, baseRole: RoleDocumen
     ...baseRole,
     name: preset.name,
     camp: preset.camp,
+    layerOrder: buildLayerOrder(decorations),
     decorations,
     groups,
     updatedAt: new Date().toISOString()

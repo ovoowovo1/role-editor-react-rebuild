@@ -1,7 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
+import { getFirstSelected } from '../lib/editor/editorRoleUtils';
+import { retainEqualArray } from '../lib/editor/editorSelectionIndex';
 import { transformValuesFromSingleDeco } from '../lib/editor/editorTransformUtils';
 import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
@@ -46,18 +48,22 @@ export function useRoleTransformCommands({
     [applySilentTransformUpdate]
   );
 
-  const editableSelectedDecorationIds = useMemo(
-    () => (lockedLayerIds?.size
+  const editableSelectedIdsRef = useRef<string[]>(selectedDecorationIds);
+  const editableSelectedDecorationIds = useMemo(() => {
+    const next = lockedLayerIds?.size
       ? selectedDecorationIds.filter((id) => !lockedLayerIds.has(id))
-      : selectedDecorationIds),
-    [lockedLayerIds, selectedDecorationIds]
-  );
-  const editableBaseSelectedDecorations = useMemo(
-    () => (lockedLayerIds?.size
+      : selectedDecorationIds;
+    editableSelectedIdsRef.current = retainEqualArray(editableSelectedIdsRef.current, next);
+    return editableSelectedIdsRef.current;
+  }, [lockedLayerIds, selectedDecorationIds]);
+  const editableBaseSelectedRef = useRef<DecorationLayer[]>(baseSelectedDecorations);
+  const editableBaseSelectedDecorations = useMemo(() => {
+    const next = lockedLayerIds?.size
       ? baseSelectedDecorations.filter((deco) => !lockedLayerIds.has(deco.id))
-      : baseSelectedDecorations),
-    [baseSelectedDecorations, lockedLayerIds]
-  );
+      : baseSelectedDecorations;
+    editableBaseSelectedRef.current = retainEqualArray(editableBaseSelectedRef.current, next);
+    return editableBaseSelectedRef.current;
+  }, [baseSelectedDecorations, lockedLayerIds]);
   const hasUnlockedSelection = useCallback(() => {
     const locked = lockedLayerIdsRef?.current;
     const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
@@ -89,18 +95,25 @@ export function useRoleTransformCommands({
   const editValues = useMemo<TransformValues>(() => {
     const decoIds = stableSelectedIds.filter((id) => id !== HEAD_LAYER_ID);
     if (decoIds.length === 1) {
-      const deco = role.decorations.find((item) => item.id === decoIds[0]);
+      const deco = getFirstSelected(role, decoIds);
       if (deco) return transformValuesFromSingleDeco(deco);
     }
+    if (editableBaseSelectedDecorations.length === 0 && baseSelectedDecorations.length > 0) {
+      return transformValuesFromSingleDeco(baseSelectedDecorations[0]);
+    }
     return editValuesRaw;
-  }, [editValuesRaw, role.decorations, stableSelectedIds]);
+  }, [baseSelectedDecorations, editValuesRaw, editableBaseSelectedDecorations.length, role, stableSelectedIds]);
 
   const updateDecoration = useCallback(
     (id: string, patch: Partial<DecorationLayer>, commit?: boolean) => {
-      if (lockedLayerIdsRef?.current.has(id)) return;
+      const locked = lockedLayerIdsRef?.current;
+      if (locked?.has(id)) return;
       const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
       const selectedIds = selectionIdsForCommand(selectionBefore, selectedIdsRef.current);
-      commitDirectDecorationPatch(id, patch, selectedIds, Boolean(commit));
+      const unlockedSelectedIds = locked?.size
+        ? selectedIds.filter((selectedId) => !locked.has(selectedId))
+        : selectedIds;
+      commitDirectDecorationPatch(id, patch, unlockedSelectedIds, Boolean(commit));
     },
     [commitDirectDecorationPatch, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]
   );

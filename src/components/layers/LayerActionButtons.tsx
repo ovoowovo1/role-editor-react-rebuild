@@ -32,6 +32,7 @@ export function LayerViewActionButtons({
   onToggleLock,
   onToggleVisibility
 }: LayerViewActionButtonsProps) {
+  const soloLabel = isSoloed ? t('layer.unsolo') : t('layer.solo');
   return (
     <>
       <button
@@ -39,7 +40,8 @@ export function LayerViewActionButtons({
         type="button"
         data-testid={soloTestId}
         aria-pressed={isSoloed}
-        title={isSoloed ? t('layer.unsolo') : t('layer.solo')}
+        aria-label={soloLabel}
+        title={soloLabel}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation();
           onToggleSolo?.();
@@ -54,6 +56,7 @@ export function LayerViewActionButtons({
         type="button"
         data-testid={lockTestId}
         aria-pressed={isLocked}
+        aria-label={lockTitle}
         disabled={isInheritedLock}
         title={lockTitle}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
@@ -69,6 +72,8 @@ export function LayerViewActionButtons({
         className="layer-icon-button"
         type="button"
         data-testid={visibilityTestId}
+        aria-pressed={!isVisible}
+        aria-label={visibilityTitle}
         title={visibilityTitle}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation();

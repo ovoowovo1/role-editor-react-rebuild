@@ -576,4 +576,36 @@ describe('stage scene synchronization', () => {
       scene.headLayerSelectionOverlay
     ]);
   });
+
+  it('keeps marqueeSelectionGraphic attached above overlays when syncing disguise child order', () => {
+    const scene = makeScene();
+    const marquee = new Container();
+    scene.marqueeSelectionGraphic = marquee as never;
+    const role = makeRoleDocument({ decorations: [makeDecorationLayer('a')] });
+    syncDecorationDisplayRecords(scene, role);
+    syncDisguiseChildOrder(scene, role);
+
+    expect(scene.disguiseRoot.children).toContain(marquee);
+    expect(scene.disguiseRoot.children.indexOf(marquee)).toBe(
+      scene.disguiseRoot.children.indexOf(scene.headLayerSelectionOverlay) - 1
+    );
+  });
+
+  it('updates reference image interactivity when lockedReferenceImageIds changes while enabled stays true', () => {
+    const scene = makeScene();
+    const refContainer = new Container();
+    refContainer.eventMode = 'static';
+    refContainer.cursor = 'pointer';
+    scene.referenceImageDisplays = new Map([
+      ['ref-1', { container: refContainer, sprite: {} as never, displayKey: 'blob:1' }]
+    ]);
+
+    setDecorationInteractionEnabled(scene, true, new Set(['ref-1']));
+    expect(refContainer.eventMode).toBe('none');
+    expect(refContainer.cursor).toBe('default');
+
+    setDecorationInteractionEnabled(scene, true, new Set());
+    expect(refContainer.eventMode).toBe('static');
+    expect(refContainer.cursor).toBe('pointer');
+  });
 });

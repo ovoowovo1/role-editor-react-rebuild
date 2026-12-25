@@ -1,7 +1,7 @@
 import type { DecorationLayer, HeadLayerTransform } from '../../types/role';
 import { SAFE_SCALE_FALLBACK } from '../../constants/legacy';
 import { normalizeDegrees, safeNumber } from '../math';
-import { asRecord, readProperty } from './rawInput';
+import { asFiniteNumberOrNull, asRecord, readProperty } from './rawInput';
 
 export interface LegacyCompactDecoEntry {
   c: string;
@@ -27,6 +27,7 @@ interface LegacyRotationHint {
 
 const HEAD_DECO_CODES = new Set(['head', 'HEAD', 'lib_actor_head', 'actor_head', 'role_head', '__head__']);
 const MISSING_ASSET_ID_PREFIX = 'deco:missing:';
+const MAX_LEGACY_ROTATION_HINTS = 10_000;
 const legacyDecorationRotationHints = new Map<string, LegacyRotationHint>();
 
 export const TWROLE_HEADER = [0, 1] as const;
@@ -60,8 +61,14 @@ export function readRotationDegrees(input: unknown): number {
 }
 
 export function rememberLegacyDecorationRotation(id: string, rawRadians: unknown, rotationDegrees: number): void {
-  const radians = typeof rawRadians === 'number' ? rawRadians : typeof rawRadians === 'string' ? Number(rawRadians) : NaN;
-  if (!Number.isFinite(radians)) return;
+  const radians = asFiniteNumberOrNull(rawRadians);
+  if (radians === null) return;
+  if (legacyDecorationRotationHints.has(id)) {
+    legacyDecorationRotationHints.delete(id);
+  } else if (legacyDecorationRotationHints.size >= MAX_LEGACY_ROTATION_HINTS) {
+    const oldest = legacyDecorationRotationHints.keys().next().value;
+    if (oldest !== undefined) legacyDecorationRotationHints.delete(oldest);
+  }
   legacyDecorationRotationHints.set(id, { radians, degrees: rotationDegrees });
 }
 
@@ -74,8 +81,7 @@ export function rotationRadiansForExport(layer: DecorationLayer): number {
 }
 
 function readScaleNumber(scale: unknown): number | null {
-  const numeric = typeof scale === 'number' ? scale : typeof scale === 'string' ? Number(scale) : NaN;
-  return Number.isFinite(numeric) ? numeric : null;
+  return asFiniteNumberOrNull(scale);
 }
 
 export function readImportedScale(value: unknown, fallback = SAFE_SCALE_FALLBACK): number {
@@ -104,7 +110,7 @@ export function defaultHeadLayer(scale = SAFE_SCALE_FALLBACK): HeadLayerTransfor
 }
 
 export function normalizeHeadLayerIndex(raw: unknown, decorationCount: number, fallback = decorationCount): number {
-  const numeric = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
-  if (!Number.isFinite(numeric)) return Math.max(0, Math.min(decorationCount, fallback));
+  const numeric = asFiniteNumberOrNull(raw);
+  if (numeric === null) return Math.max(0, Math.min(decorationCount, fallback));
   return Math.max(0, Math.min(decorationCount, Math.round(numeric)));
 }

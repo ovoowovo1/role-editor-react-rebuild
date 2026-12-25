@@ -1,12 +1,13 @@
 import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } from '../../mock/options';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
+import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { BodyPartTab, DecorationLayer, GenderCode, HeadLayerTransform, PartOption, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
-import { createId, safeNumber } from '../math';
+import { clamp, createId, safeNumber } from '../math';
 import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../editor/layerOrdering';
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees, rememberLegacyDecorationRotation } from './roleSerializationLegacy';
-import { asArray, asRecord, asString, readProperty } from './rawInput';
+import { asArray, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
 interface PartSelection {
   id: string;
   frame: number;
@@ -54,17 +55,20 @@ export function readHeadLayer(input: unknown, fallbackScale = 1): HeadLayerTrans
     scaleY,
     rotation: readRotationDegrees(inputRecord),
     visible: readProperty(inputRecord, 'visible') !== false,
-    opacity: safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1)
+    opacity: clamp(safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1), 0, 1)
   };
 }
 
-export function normalizeDecoration(input: unknown, index: number): DecorationLayer {
+export function normalizeDecoration(input: unknown, index: number, seenIds?: Set<string>): DecorationLayer {
   const inputRecord = asRecord(input);
   const rawCode = readProperty(inputRecord, 'code') ?? readProperty(inputRecord, 'c') ?? readProperty(inputRecord, 'assetId');
   const code = String(rawCode ?? '').trim() || 'unknown';
   const option = resolveDecoOption(rawCode);
   const rawId = readProperty(inputRecord, 'id');
-  const id = typeof rawId === 'string' ? rawId : createId('deco');
+  const trimmedId = typeof rawId === 'string' ? rawId.trim() : '';
+  const candidateId = trimmedId && trimmedId !== HEAD_LAYER_ID ? trimmedId : createId('deco');
+  const id = seenIds && seenIds.has(candidateId) ? createId('deco') : candidateId;
+  seenIds?.add(id);
   const rotation = readRotationDegrees(inputRecord);
   if (inputRecord && Object.prototype.hasOwnProperty.call(inputRecord, 'r')) {
     rememberLegacyDecorationRotation(id, readProperty(inputRecord, 'r'), rotation);
@@ -99,7 +103,7 @@ export function normalizeDecoration(input: unknown, index: number): DecorationLa
     scaleY,
     rotation,
     visible: readProperty(inputRecord, 'visible') !== false,
-    opacity: safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1)
+    opacity: clamp(safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1), 0, 1)
   };
 }
 export function normalizeGender(value: unknown, fallback: GenderCode = 'male'): GenderCode {
@@ -117,19 +121,29 @@ export function normalizeRoleDocumentWithMeta(
   const rawCamp = readProperty(roleRecord, 'camp');
   const normalizedCamp = normalizeCampCode(typeof rawCamp === 'string' ? rawCamp : undefined);
   const base = createDefaultRole(normalizedCamp, normalizeGender(readProperty(roleRecord, 'gender')));
-  const partFrames = { ...defaultPartFrames(), ...asRecord(readProperty(roleRecord, 'partFrames')) } as RolePartFrames;
-  const partScales = { ...defaultPartScales(), ...asRecord(readProperty(roleRecord, 'partScales')) } as RolePartScales;
-  const parts = { ...base.parts, ...asRecord(readProperty(roleRecord, 'parts')) };
+  const rawPartFrames = asRecord(readProperty(roleRecord, 'partFrames'));
+  const rawParts = asRecord(readProperty(roleRecord, 'parts'));
+  const rawPartScales = asRecord(readProperty(roleRecord, 'partScales'));
+  const partFrames = { ...defaultPartFrames(), ...rawPartFrames } as RolePartFrames;
+  const partScales = { ...defaultPartScales(), ...rawPartScales } as RolePartScales;
+  const parts = { ...base.parts, ...rawParts };
 
   BODY_PART_TABS.forEach((tab) => {
-    const resolved = resolvePart(tab, parts[tab] ?? partFrames[tab], partScales[tab]);
+    const rawPart = readProperty(rawParts, tab);
+    const rawFrame = readProperty(rawPartFrames, tab);
+    const rawPartRecord = asRecord(rawPart);
+    const rawPartCode = String(readProperty(rawPartRecord, 'f') ?? readProperty(rawPartRecord, 'frame') ?? rawPart ?? '');
+    const recognizedPart = rawPart !== undefined && findOptionByCode(tab, rawPartCode) !== undefined;
+    const rawTarget = recognizedPart ? rawPart : (rawFrame ?? rawPart ?? base.parts[tab]);
+    const resolved = resolvePart(tab, rawTarget, defaultPartScales()[tab]);
     parts[tab] = resolved.id;
     partFrames[tab] = resolved.frame;
-    partScales[tab] = sanitizePartScale(partScales[tab], resolved.scale);
+    partScales[tab] = sanitizePartScale(readProperty(rawPartScales, tab), resolved.scale);
   });
 
+  const seenDecorationIds = new Set<string>();
   const rawDecorations = Array.isArray(readProperty(roleRecord, 'decorations'))
-    ? asArray(readProperty(roleRecord, 'decorations')).map((item, index) => normalizeDecoration(item, index))
+    ? asArray(readProperty(roleRecord, 'decorations')).map((item, index) => normalizeDecoration(item, index, seenDecorationIds))
     : [];
   const headLayer = readHeadLayer(readProperty(roleRecord, 'headLayer'), partScales.head);
   const rawLayerOrder = readProperty(roleRecord, 'layerOrder');
@@ -149,8 +163,8 @@ export function normalizeRoleDocumentWithMeta(
     decorations = rawDecorations;
   }
   const prRaw = readProperty(roleRecord, 'positionRange');
-  const prNum = typeof prRaw === 'number' ? prRaw : typeof prRaw === 'string' ? Number(prRaw) : NaN;
-  const positionRange = Number.isFinite(prNum) && prNum > 0
+  const prNum = asFiniteNumberOrNull(prRaw);
+  const positionRange = prNum !== null && prNum > 0
     ? Math.min(prNum, MAX_POSITION_RANGE)
     : base.positionRange ?? DEFAULT_POSITION_RANGE;
   const rawName = asString(readProperty(roleRecord, 'name'), base.name);

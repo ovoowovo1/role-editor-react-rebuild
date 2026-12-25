@@ -2,6 +2,7 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { GenderCode, ImportResult, RoleDocument, SerializedLayerViewState } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
+import { asStrictInteger } from './rawInput';
 
 interface LegacyCampGender {
   camp: string;
@@ -37,8 +38,8 @@ function readPath(root: unknown, path: string[]): unknown {
 
 export function getLegacyCampGender(payload: unknown): LegacyCampGender | null {
   const rawDr = readPath(payload, ['data', 'dr']) ?? readPath(payload, ['dr']);
-  const dr = typeof rawDr === 'number' ? rawDr : typeof rawDr === 'string' ? Number(rawDr) : NaN;
-  if (!Number.isInteger(dr)) return null;
+  const dr = asStrictInteger(rawDr);
+  if (dr === null) return null;
   return CAMP_GENDER_BY_LEGACY_DR[dr] ?? null;
 }
 
@@ -58,8 +59,8 @@ function normalizeLegacyEditorView(raw: unknown, role: RoleDocument): Serialized
     }
     if (Array.isArray(indicesRaw)) {
       for (const value of indicesRaw) {
-        const idx = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-        if (!Number.isInteger(idx) || idx < 0 || idx >= bottomFirstDecoIds.length) continue;
+        const idx = asStrictInteger(value);
+        if (idx === null || idx < 0 || idx >= bottomFirstDecoIds.length) continue;
         const id = bottomFirstDecoIds[idx];
         if (!seen.has(id)) {
           seen.add(id);
@@ -99,12 +100,21 @@ function normalizeLegacyEditorView(raw: unknown, role: RoleDocument): Serialized
   };
 }
 
-export function applyLegacyPayloadMetadata(result: ImportResult, payload: unknown): ImportResult {
-  const rawGroups =
-    readPath(payload, ['decoGroups']) ??
-    readPath(payload, ['data', 'decoGroups']) ??
-    readPath(payload, ['data', 'cr', 'decoGroups']);
-  const { groups, collapsedGroupIds } = normalizeLegacyDecoGroupsWithCollapsed(rawGroups, result.role);
+export function applyLegacyPayloadMetadata(
+  result: ImportResult,
+  payload: unknown,
+  options: { preserveExistingGroups?: boolean } = {}
+): ImportResult {
+  const rawGroups = options.preserveExistingGroups
+    ? undefined
+    : (
+        readPath(payload, ['decoGroups']) ??
+        readPath(payload, ['data', 'decoGroups']) ??
+        readPath(payload, ['data', 'cr', 'decoGroups'])
+      );
+  const { groups, collapsedGroupIds } = rawGroups
+    ? normalizeLegacyDecoGroupsWithCollapsed(rawGroups, result.role)
+    : { groups: [], collapsedGroupIds: [] };
   const campGender = getLegacyCampGender(payload);
   const nextCollapsedGroupIds = groups.length ? collapsedGroupIds : result.collapsedGroupIds;
   const nextRole: RoleDocument = {

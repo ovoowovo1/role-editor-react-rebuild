@@ -8,6 +8,7 @@ import {
 
 const presetCache = new Map<ColorBlockPresetCacheKey, ColorBlockPreset[]>();
 const pendingPresetRequests = new Map<ColorBlockPresetCacheKey, Promise<ColorBlockPreset[]>>();
+let cacheGeneration = 0;
 
 export function getColorBlockApiBase(): string {
   const configured = import.meta.env.VITE_COLOR_BLOCK_API_BASE;
@@ -66,6 +67,7 @@ async function requestColorBlockPresets(cacheKey: ColorBlockPresetCacheKey): Pro
 }
 
 export function clearColorBlockPresetCache(): void {
+  cacheGeneration += 1;
   presetCache.clear();
   pendingPresetRequests.clear();
 }
@@ -80,13 +82,18 @@ export async function fetchColorBlockPresets(camp: string): Promise<ColorBlockPr
   const pendingRequest = pendingPresetRequests.get(cacheKey);
   if (pendingRequest) return pendingRequest;
 
+  const generation = cacheGeneration;
   const request = requestColorBlockPresets(cacheKey)
     .then((presets) => {
-      presetCache.set(cacheKey, presets);
+      if (generation === cacheGeneration) {
+        presetCache.set(cacheKey, presets);
+      }
       return presets;
     })
     .finally(() => {
-      pendingPresetRequests.delete(cacheKey);
+      if (pendingPresetRequests.get(cacheKey) === request) {
+        pendingPresetRequests.delete(cacheKey);
+      }
     });
 
   pendingPresetRequests.set(cacheKey, request);

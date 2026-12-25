@@ -51,13 +51,19 @@ export function ensureRenderWhenTexturesLoad(
     if (!url) continue;
     const baseTexture = Texture.from(url).baseTexture;
     if (baseTexture.valid) continue;
+    let fired = false;
     const onReady = () => {
+      if (fired) return;
+      fired = true;
+      baseTexture.off('loaded', onReady);
+      baseTexture.off('update', onReady);
       onTextureLoaded?.();
       requestStageRender(app);
     };
     baseTexture.once('loaded', onReady);
     baseTexture.once('update', onReady);
     cleanups.push(() => {
+      fired = true;
       baseTexture.off('loaded', onReady);
       baseTexture.off('update', onReady);
     });

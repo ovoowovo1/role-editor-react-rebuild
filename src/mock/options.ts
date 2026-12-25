@@ -117,11 +117,17 @@ export const partOptions: Record<PartTab, PartOption[]> = {
   cape: makeActorFrameOptions('cape')
 };
 
-export const optionById: Record<string, PartOption> = Object.fromEntries(
-  Object.values(partOptions).flat().map((option) => [option.id, option])
+export const optionById: Record<string, PartOption> = Object.assign(
+  Object.create(null) as Record<string, PartOption>,
+  Object.fromEntries(
+    Object.values(partOptions).flat().map((option) => [option.id, option])
+  )
 );
-const decoOptionByCode: Record<string, PartOption> = Object.fromEntries(
-  partOptions.deco.flatMap((option) => [[option.code, option], [option.id, option]])
+const decoOptionByCode: Record<string, PartOption> = Object.assign(
+  Object.create(null) as Record<string, PartOption>,
+  Object.fromEntries(
+    partOptions.deco.flatMap((option) => [[option.code, option], [option.id, option]])
+  )
 );
 
 export const camps: CampOption[] = [

@@ -105,8 +105,9 @@ export function useBodyAnimationPlayback({
         range,
         accumulated
       );
-      if (advance.nextFrame !== null) {
+      if (advance.nextFrame !== null && advance.nextFrame !== scene.actorClip.body.currentFrame) {
         scene.actorClip.setBodyFrame(advance.nextFrame);
+        scene.peerCursors?.refresh();
         const app = appRef.current;
         if (app && !app.stage?.destroyed) {
           app.render();
@@ -170,6 +171,7 @@ export function useBodyAnimationPlayback({
         recovered
       ) {
         scene.actorClip.setBodyFrame(bodyAnimationLabel);
+        scene.peerCursors?.refresh();
         lastPlaybackResetRef.current = {
           sceneVersion,
           label: bodyAnimationLabel,

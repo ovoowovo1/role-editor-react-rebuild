@@ -36,6 +36,8 @@ const LARGE_SNAPSHOT_BYTES = 256 * 1024;
 const IDLE_REPLAY_BYTES = 32 * 1024;
 const IDLE_REPLAY_UPDATES = 48;
 const AUTH_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_CLIENT_CLOCKS_PER_SOCKET = 32;
+const MAX_AWARENESS_BYTES = 16 * 1024;
 
 interface SocketAttachment {
   authed: boolean;
@@ -167,17 +169,6 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       .exec<RoomMetaRow>('SELECT password_salt, password_hash, created_at, updated_at FROM room_meta WHERE id = 1')
       .toArray();
     return rows[0] ?? null;
-  }
-
-  private ensureRoomMeta(now = Date.now()): RoomMetaRow {
-    const existing = this.getRoomMeta();
-    if (existing) return existing;
-    this.ctx.storage.sql.exec(
-      'INSERT INTO room_meta (id, password_salt, password_hash, created_at, updated_at) VALUES (1, NULL, NULL, ?, ?)',
-      now,
-      now
-    );
-    return { password_salt: null, password_hash: null, created_at: now, updated_at: now };
   }
 
   private issueAuthToken(now = Date.now()): string {
@@ -493,13 +484,16 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   private broadcastAwarenessRemoval(sender: WebSocket, clientClocks: Record<string, number>): void {
-    const entries = Object.entries(clientClocks);
-    if (!entries.length) return;
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, entries.length);
-    for (const [rawId, clock] of entries) {
+    const validEntries: Array<[number, number]> = [];
+    for (const [rawId, clock] of Object.entries(clientClocks)) {
       const clientId = Number(rawId);
-      if (!Number.isFinite(clientId)) continue;
+      if (!Number.isFinite(clientId) || !Number.isFinite(clock)) continue;
+      validEntries.push([clientId, clock]);
+    }
+    if (!validEntries.length) return;
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, validEntries.length);
+    for (const [clientId, clock] of validEntries) {
       encoding.writeVarUint(enc, clientId);
       encoding.writeVarUint(enc, clock + 1);
       encoding.writeVarString(enc, 'null');
@@ -515,7 +509,8 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     const url = new URL(request.url);
     const roomId = url.pathname.split('/').at(-2) ?? '';
     if (!supportsPlacementRoom(url, roomId)) return new Response(PLACEMENT_UPGRADE_MESSAGE, { status: 426 });
-    const meta = this.ensureRoomMeta();
+    const meta = this.getRoomMeta();
+    if (!meta) return new Response('Room not found', { status: 404 });
     const hasPassword = Boolean(meta.password_hash);
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -554,25 +549,38 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         return;
       }
       if (!control || control.type !== 'auth') return;
-      const meta = this.ensureRoomMeta();
+      if (attachment.authed) return;
+      const meta = this.getRoomMeta();
+      if (!meta) {
+        try {
+          ws.send(encodeControlFrame({ type: 'error', message: 'Room not found' }));
+          ws.close(1008, 'Room not found');
+        } catch { /* Closed socket. */ }
+        return;
+      }
       const hasPassword = Boolean(meta.password_hash);
-      // Public sockets already received auth-ok and Step 1 when opened.
-      // A retained creation token must not start a second sync handshake.
-      if (!hasPassword && attachment.authed) return;
       let ok = !hasPassword;
-      if (!ok && this.verifyAuthToken(control.token)) {
+      const controlToken = typeof control.token === 'string' ? control.token : undefined;
+      const controlPassword = typeof control.password === 'string' ? control.password : undefined;
+      if (!ok && this.verifyAuthToken(controlToken)) {
         ok = true;
-      } else if (!ok && control.password && meta.password_salt && meta.password_hash) {
-        ok = await verifyRoomPassword(control.password.trim(), meta.password_salt, meta.password_hash);
+      } else if (!ok && controlPassword && meta.password_salt && meta.password_hash) {
+        ok = await verifyRoomPassword(controlPassword.trim(), meta.password_salt, meta.password_hash);
       }
 
       if (!ok) {
-        ws.send(encodeControlFrame({ type: 'auth-error', message: 'Invalid room password' }));
+        try {
+          ws.send(encodeControlFrame({ type: 'auth-error', message: 'Invalid room password' }));
+        } catch { /* Closed socket. */ }
         return;
       }
-      writeAttachment(ws, { ...attachment, authed: true });
-      this.sendAuthOk(ws, hasPassword);
-      this.sendSyncStep1(ws);
+      const latestAttachment = readAttachment(ws);
+      if (latestAttachment.authed) return;
+      writeAttachment(ws, { ...latestAttachment, authed: true });
+      try {
+        this.sendAuthOk(ws, hasPassword);
+        this.sendSyncStep1(ws);
+      } catch { /* Closed socket. */ }
       return;
     }
 
@@ -679,12 +687,14 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
 
     if (frameType === MSG_AWARENESS) {
+      if (bytes.length > MAX_AWARENESS_BYTES) return;
       this.motionRelay.discard(ws);
       // Track client IDs + clocks announced on this socket so we can remove them on disconnect.
       try {
         const decoder = decoding.createDecoder(payload);
         const count = decoding.readVarUint(decoder);
         const nextClocks = { ...attachment.clientClocks };
+        let clockCount = Object.keys(nextClocks).length;
         let changed = false;
         for (let i = 0; i < count; i += 1) {
           const clientId = decoding.readVarUint(decoder);
@@ -694,10 +704,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
           if (stateJson === 'null') {
             if (key in nextClocks) {
               delete nextClocks[key];
+              clockCount -= 1;
               changed = true;
             }
-          } else if (nextClocks[key] !== clock) {
+          } else if (key in nextClocks) {
+            if (nextClocks[key] !== clock) {
+              nextClocks[key] = clock;
+              changed = true;
+            }
+          } else if (clockCount < MAX_CLIENT_CLOCKS_PER_SOCKET) {
             nextClocks[key] = clock;
+            clockCount += 1;
             changed = true;
           }
         }
@@ -705,7 +722,8 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
           writeAttachment(ws, { ...attachment, clientClocks: nextClocks });
         }
       } catch {
-        // Forward valid awareness updates even if parsing metadata fails.
+        // Drop malformed awareness frames instead of rebroadcasting invalid bytes.
+        return;
       }
       this.broadcastToOthers(ws, bytes);
     }

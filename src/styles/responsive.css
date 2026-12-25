@@ -1,4 +1,80 @@
 @layer utilities {
+@media (max-width: 77.5em) {
+  .menu-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .menu-context-area {
+    justify-content: space-between;
+  }
+
+  .status-pill {
+    max-width: none;
+    flex: 1 1 16.25rem;
+  }
+
+  .collab-profile-popover {
+    left: 0;
+    right: auto;
+    min-width: min(13.125rem, calc(100vw - 1.5rem));
+    max-width: calc(100vw - 1.5rem);
+  }
+}
+
+@media (max-width: 68.75em) {
+  html, body, #root {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  .role-editor-page {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .editor-window {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .bottom-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
+  }
+
+  .choice-list, .edit-list, .edit-block {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    resize: none;
+  }
+
+  .choice-list {
+    height: clamp(18.75rem, 44vh, 26.875rem);
+  }
+
+  .edit-block {
+    min-height: 40.625rem;
+    overflow: visible;
+    contain: layout style;
+  }
+
+  .stage-panel {
+    height: 26.875rem;
+    flex: none;
+  }
+
+  .edit-list {
+    height: 23.75rem;
+  }
+}
+
 @media (max-width: 45em) {
   .range-box, .position-row {
     grid-template-columns: 1fr;
@@ -33,13 +109,13 @@
     width: 100%;
   }
 
-  .icon-actions {
+  .icon-actions:not(.vscode-quick-history) {
     width: 100%;
     padding: 0;
     border-left: 0;
   }
 
-  .icon-actions button {
+  .icon-actions:not(.vscode-quick-history) button {
     flex: 1 1 auto;
   }
 
@@ -122,75 +198,6 @@
 
   .shortcut-grid, .weapon-animation-list {
     grid-template-columns: minmax(0, 1fr);
-    max-height: calc(100dvh - 10.625rem);
-  }
-}
-
-@media (max-width: 77.5em) {
-  .menu-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .menu-context-area {
-    justify-content: space-between;
-  }
-
-  .status-pill {
-    max-width: none;
-    flex: 1 1 16.25rem;
-  }
-}
-
-@media (max-width: 68.75em) {
-  html, body, #root {
-    height: auto;
-    min-height: 100%;
-  }
-
-  body {
-    overflow: auto;
-  }
-
-  .role-editor-page {
-    height: auto;
-    min-height: 100dvh;
-  }
-
-  .editor-window {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-
-  .bottom-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    flex: none;
-  }
-
-  .choice-list, .edit-list, .edit-block {
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    resize: none;
-  }
-
-  .choice-list {
-    height: clamp(18.75rem, 44vh, 26.875rem);
-  }
-
-  .edit-block {
-    min-height: 40.625rem;
-    overflow: visible;
-  }
-
-  .stage-panel {
-    height: 26.875rem;
-    flex: none;
-  }
-
-  .edit-list {
-    height: 23.75rem;
   }
 }
 

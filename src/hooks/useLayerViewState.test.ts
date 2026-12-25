@@ -78,6 +78,9 @@ describe('useLayerViewState', () => {
     capturedStore.resetViewState();
     expect(capturedStore.consumeResetFlag()).toBe(true);
     expect(capturedStore.consumeResetFlag()).toBe(false);
+    capturedStore.suppressNextAutoSolo();
+    expect(capturedStore.consumeResetFlag()).toBe(true);
+    expect(capturedStore.consumeResetFlag()).toBe(false);
   });
 
   it('pushes manual solo/lock toggles to history while keeping addSoloLayers silent', () => {

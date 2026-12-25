@@ -45,6 +45,7 @@ export interface EditControlsProps {
   onStageScaleChange(scale: number): void;
   onReferenceImageBeginTransform?(): void;
   onReferenceImageCommitTransform?(): void;
+  onReferenceImageCancelTransform?(): void;
   onReferenceImageTransformChange?(patch: { x?: number; y?: number; scale?: number; opacity?: number }, commit?: boolean): void;
 }
 

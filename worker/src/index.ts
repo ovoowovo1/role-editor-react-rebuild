@@ -8,6 +8,8 @@ import { Client } from 'pg';
 import { colorBlockPresets } from './db/schema';
 import { getCorsHeaders, jsonResponse } from './http';
 import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_SPECIFIC_CAMPS } from '../../src/constants/colorBlocks';
+import * as Y from 'yjs';
+import { base64ToBytes } from '../../src/lib/collab/collabFrameProtocol';
 import { CollabRoomDurableObject } from './collabRoom';
 import { generateRoomId } from './collabProtocol';
 
@@ -19,12 +21,33 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
 }
 
+const MAX_INITIAL_STATE_BASE64_LENGTH = 16 * 1024 * 1024;
+const PRESETS_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidInitialStateBase64(value: string): boolean {
+  if (value.length > MAX_INITIAL_STATE_BASE64_LENGTH) return false;
+  if (value.length % 4 === 1 || !/^[A-Za-z0-9+/_-]*={0,2}$/.test(value)) return false;
+  if (!value) return true;
+  try {
+    const bytes = base64ToBytes(value);
+    if (bytes.byteLength > 0) Y.decodeUpdate(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function listColorBlockPresets(request: Request, env: Env) {
   const url = new URL(request.url);
   const camp = url.searchParams.get('camp')?.trim();
   const allCamps = !camp || COLOR_BLOCK_ALL_CAMPS.has(camp);
+  const cacheHeaders = { 'Cache-Control': PRESETS_CACHE_CONTROL };
   if (!allCamps && !COLOR_BLOCK_SPECIFIC_CAMPS.has(camp)) {
-    return jsonResponse(request, env, []);
+    return jsonResponse(request, env, [], { headers: cacheHeaders });
   }
   const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
 
@@ -42,7 +65,7 @@ async function listColorBlockPresets(request: Request, env: Env) {
 
     if (allCamps) {
       const rows = await db.select(columns).from(colorBlockPresets).orderBy(asc(colorBlockPresets.sortOrder), asc(colorBlockPresets.id));
-      return jsonResponse(request, env, rows);
+      return jsonResponse(request, env, rows, { headers: cacheHeaders });
     }
 
     const rows = await db
@@ -50,7 +73,7 @@ async function listColorBlockPresets(request: Request, env: Env) {
       .from(colorBlockPresets)
       .where(eq(colorBlockPresets.camp, camp))
       .orderBy(asc(colorBlockPresets.sortOrder), asc(colorBlockPresets.id));
-    return jsonResponse(request, env, rows);
+    return jsonResponse(request, env, rows, { headers: cacheHeaders });
   } finally {
     await client.end().catch(() => undefined);
   }
@@ -66,15 +89,24 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
 
   // POST /api/collab/rooms -> create room (compact-placement-v1 only)
   if (path === '/api/collab/rooms' && request.method === 'POST') {
-    let body: { password?: unknown; initialStateBase64?: unknown } = {};
+    let body: Record<string, unknown> = {};
     try {
       const text = await request.text();
-      if (text.trim()) body = JSON.parse(text) as typeof body;
+      if (text.trim()) {
+        const parsed: unknown = JSON.parse(text);
+        if (!isPlainObject(parsed)) {
+          return jsonResponse(request, env, { error: 'Request body must be a JSON object' }, { status: 400 });
+        }
+        body = parsed;
+      }
     } catch {
       return jsonResponse(request, env, { error: 'Invalid JSON body' }, { status: 400 });
     }
     const password = typeof body.password === 'string' ? body.password : undefined;
     const initialStateBase64 = typeof body.initialStateBase64 === 'string' ? body.initialStateBase64 : undefined;
+    if (initialStateBase64 !== undefined && !isValidInitialStateBase64(initialStateBase64)) {
+      return jsonResponse(request, env, { error: 'Invalid initial state payload' }, { status: 400 });
+    }
     const roomId = placementRoomId(generateRoomId());
     const stub = env.COLLAB_ROOMS.getByName(roomId);
     const created = await stub.initRoom({ password, initialStateBase64 });
@@ -108,9 +140,13 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
   }
 
   if (action === 'auth' && request.method === 'POST') {
-    let body: { password?: unknown } = {};
+    let body: Record<string, unknown> = {};
     try {
-      body = (await request.json()) as { password?: unknown };
+      const parsed: unknown = await request.json();
+      if (!isPlainObject(parsed)) {
+        return jsonResponse(request, env, { error: 'Request body must be a JSON object' }, { status: 400 });
+      }
+      body = parsed;
     } catch {
       return jsonResponse(request, env, { error: 'Invalid JSON body' }, { status: 400 });
     }
@@ -156,8 +192,8 @@ export default {
 
       return jsonResponse(request, env, { error: 'Not found' }, { status: 404 });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return jsonResponse(request, env, { error: message }, { status: 500 });
+      console.error('Worker request failed', error);
+      return jsonResponse(request, env, { error: 'Internal server error' }, { status: 500 });
     }
   }
 } satisfies ExportedHandler<Env>;

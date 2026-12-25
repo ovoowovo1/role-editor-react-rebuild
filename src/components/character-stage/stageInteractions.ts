@@ -53,6 +53,16 @@ function isUnselectedReferenceImageTarget(
   return false;
 }
 
+const selectedIdsSetCache = new WeakMap<readonly string[], ReadonlySet<string>>();
+function getSelectedIdsSet(selectedIds: readonly string[]): ReadonlySet<string> {
+  let cached = selectedIdsSetCache.get(selectedIds);
+  if (!cached) {
+    cached = new Set(selectedIds);
+    selectedIdsSetCache.set(selectedIds, cached);
+  }
+  return cached;
+}
+
 function hitTestStageDecoration(
   scene: StageSceneState,
   role: RoleDocument,
@@ -102,6 +112,8 @@ export function createStagePointerHandlers(
   let pendingHover: StagePointerPosition | null = null;
   let hoverRafId = 0;
   let pendingSelectRafId = 0;
+  let pendingSelectQueue: Array<{ id: string; additive: boolean }> = [];
+  let selectionBeforeQueue: string[] | null = null;
   let marquee: MarqueeSelectionState | null = null;
 
   const pointerMovedFromDown = (event: FederatedPointerEvent): boolean => {
@@ -149,7 +161,7 @@ export function createStagePointerHandlers(
       canvas.style.cursor = hitId ? 'pointer' : '';
     }
 
-    const hoverDeco = hitId && !refs.selectedIdsRef.current.includes(hitId)
+    const hoverDeco = hitId && !getSelectedIdsSet(refs.selectedIdsRef.current).has(hitId)
       ? (scene.decorationsById?.get(hitId) ??
         refs.roleRef.current.decorations.find((deco) => deco.id === hitId) ??
         null)
@@ -227,12 +239,36 @@ export function createStagePointerHandlers(
     return true;
   };
 
-  const scheduleSelectDecoration = (id: string, additive: boolean) => {
+  const cancelScheduledSelect = () => {
     if (pendingSelectRafId) cancelAnimationFrame(pendingSelectRafId);
-    pendingSelectRafId = requestAnimationFrame(() => {
-      pendingSelectRafId = 0;
-      refs.callbacksRef.current.onSelectDecoration?.(id, additive);
-    });
+    pendingSelectRafId = 0;
+    pendingSelectQueue = [];
+    if (selectionBeforeQueue !== null) {
+      refs.selectedIdsRef.current = selectionBeforeQueue;
+      selectionBeforeQueue = null;
+    }
+  };
+
+  const scheduleSelectDecoration = (id: string, additive: boolean, previousSelection: string[]) => {
+    if (pendingSelectQueue.length === 0 && selectionBeforeQueue === null) {
+      selectionBeforeQueue = previousSelection;
+    }
+    if (!additive) {
+      pendingSelectQueue = [{ id, additive: false }];
+    } else {
+      pendingSelectQueue.push({ id, additive: true });
+    }
+    if (!pendingSelectRafId) {
+      pendingSelectRafId = requestAnimationFrame(() => {
+        pendingSelectRafId = 0;
+        const queued = pendingSelectQueue;
+        pendingSelectQueue = [];
+        selectionBeforeQueue = null;
+        for (const item of queued) {
+          refs.callbacksRef.current.onSelectDecoration?.(item.id, item.additive);
+        }
+      });
+    }
   };
 
   // The active drag owns its initiating pointer until release or cancel.
@@ -244,6 +280,22 @@ export function createStagePointerHandlers(
     clearHover();
     dragFromClient = null;
     const scene = refs.sceneRef.current;
+
+    if (refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
+      pointerDown = {
+        x: event.global.x,
+        y: event.global.y,
+        pointerId: event.pointerId,
+        emptyStageTarget: false
+      };
+      beginPinOutlinePointerDown(event, pointerPosition(event), refs);
+      onRenderRequest?.();
+      return;
+    }
+
+    // Only primary mouse button (or touch/synthetic tests with undefined button) starts brush/drag/marquee.
+    if (event.button !== undefined && event.button !== 0) return;
+
     const isPassThroughTarget =
       event.target === event.currentTarget ||
       isUnselectedReferenceImageTarget(scene, refs.selectedReferenceImageIdRef.current, event.target);
@@ -256,12 +308,6 @@ export function createStagePointerHandlers(
 
     if (refs.brushFillRef.current.active) {
       beginBrushFillDraw(pointerPosition(event), refs);
-      onRenderRequest?.();
-      return;
-    }
-
-    if (refs.pinOutlineRef && refs.pinOutlineRef.current.mode !== 'off') {
-      beginPinOutlinePointerDown(event, pointerPosition(event), refs);
       onRenderRequest?.();
       return;
     }
@@ -279,11 +325,16 @@ export function createStagePointerHandlers(
       refs.selectedIdsRef.current,
       refs.lockedLayerIdsRef?.current
     );
+    const clickSelectDisabled = refs.stageDecoClickSelectRef?.current === false;
     if (!hitId) {
+      if (clickSelectDisabled) {
+        pointerDown.emptyStageTarget = false;
+        return;
+      }
+      cancelScheduledSelect();
       marquee = beginMarqueeSelection(local.x, local.y, additive);
       return;
     }
-    const clickSelectDisabled = refs.stageDecoClickSelectRef?.current === false;
     if (clickSelectDisabled && (additive || !refs.selectedIdsRef.current.includes(hitId))) {
       // Click-to-select disabled: an unselected deco cannot be picked on stage. Keep the current selection.
       // Already-selected decos still fall through below so they can be dragged.
@@ -308,7 +359,7 @@ export function createStagePointerHandlers(
         ? currentSelected.filter((id) => id !== hitId)
         : [...currentSelected, hitId];
       refs.selectedIdsRef.current = nextSelected;
-      scheduleSelectDecoration(hitId, true);
+      scheduleSelectDecoration(hitId, true, currentSelected);
       if (nextSelected.includes(hitId)) {
         const dragIds = unlockedForDrag(nextSelected);
         if (dragIds.length) {
@@ -332,7 +383,7 @@ export function createStagePointerHandlers(
 
     refs.selectedIdsRef.current = [hitId];
     beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs, [hitId]);
-    scheduleSelectDecoration(hitId, false);
+    scheduleSelectDecoration(hitId, false, currentSelected);
   };
 
   const hasCombinedDragPresence = () => {
@@ -380,6 +431,7 @@ export function createStagePointerHandlers(
     const activeMarquee = marquee;
     marquee = null;
     if (commitMarqueeSelection(activeMarquee, refs)) {
+      cancelScheduledSelect();
       onRenderRequest?.();
       return true;
     }
@@ -413,6 +465,8 @@ export function createStagePointerHandlers(
     if (finishPointerOperation(event)) return;
 
     if (shouldClearSelection) {
+      cancelScheduledSelect();
+      refs.selectedIdsRef.current = [];
       refs.callbacksRef.current.onClearSelection();
     }
   };
@@ -425,7 +479,7 @@ export function createStagePointerHandlers(
 
   const cancelDecorationDrag = (): boolean => {
     const drag = refs.dragRef.current;
-    if (!drag || drag.visual.kind === 'reference-image') return false;
+    if (!drag) return false;
     pointerDown = null;
     dragFromClient = null;
     cancelScheduledMove();
@@ -458,8 +512,7 @@ export function createStagePointerHandlers(
     marquee = null;
     drawMarqueeSelectionBox(refs, null);
     clearHover();
-    if (pendingSelectRafId) cancelAnimationFrame(pendingSelectRafId);
-    pendingSelectRafId = 0;
+    cancelScheduledSelect();
     cancelScheduledMove();
   };
 

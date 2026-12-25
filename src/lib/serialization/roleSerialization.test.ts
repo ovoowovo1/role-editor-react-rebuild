@@ -301,4 +301,42 @@ describe('role serialization', () => {
     expect(result.role.headLayer).toMatchObject({ x: 3, y: 4, rotation: 45 });
     expect(result.warnings[0]).toContain('legacy or foreign role file');
   });
+
+  it('normalizes corrupted twrole headers, clamps opacity, deduplicates invalid deco IDs, and ignores blank dr', () => {
+    expect(() => decodeRolePayload(Uint8Array.of(0, 1, 0xff, 0x00, 0x11))).toThrow(Error);
+
+    const baseRole = role({ camp: 'third', gender: 'female' });
+    const payload = {
+      ...baseRole,
+      decorations: [
+        { ...baseRole.decorations[0], id: '__head_layer__', opacity: 5 },
+        { ...baseRole.decorations[0], id: 'dup', opacity: -2 },
+        { ...baseRole.decorations[1], id: 'dup', opacity: 0.5 },
+        { ...baseRole.decorations[1], id: '   ', opacity: 0.25 }
+      ],
+      dr: ''
+    };
+    const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
+    expect(result.role.camp).toBe('third');
+    expect(result.role.gender).toBe('female');
+    const ids = result.role.decorations.map((d) => d.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids).not.toContain('__head_layer__');
+    expect(ids.every((id) => id.trim().length > 0)).toBe(true);
+    expect(result.role.decorations.map((d) => d.opacity)).toEqual([1, 0, 0.5, 0.25]);
+  });
+
+  it('preserves object-form part scale in v1 imports when top-level partScales is omitted', () => {
+    const baseRole = role();
+    const payload = {
+      ...baseRole,
+      parts: {
+        ...baseRole.parts,
+        head: { f: 5, s: 1.8 }
+      },
+      partScales: undefined
+    };
+    const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
+    expect(result.role.partScales?.head).toBeCloseTo(1.8);
+  });
 });

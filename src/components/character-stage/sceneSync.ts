@@ -37,6 +37,7 @@ const referenceSyncCache = new WeakMap<StageSceneState, {
   options: ReferenceImageOptions;
   lockedReferenceImageIds?: ReadonlySet<string>;
 }>();
+const interactionLockCache = new WeakMap<StageSceneState, ReadonlySet<string> | undefined>();
 const orderCache = new WeakMap<StageSceneState, OrderCache>();
 const hitIndexSources = new WeakMap<DecorationHitIndex, readonly DecorationLayer[]>();
 // Preview writers may replace entries in the same pending map.
@@ -179,6 +180,7 @@ export function syncDisguiseChildOrder(
     scene.selectionDragController ? [scene.selectionDragController] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
     scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
+    scene.marqueeSelectionGraphic ? [scene.marqueeSelectionGraphic] : [],
     scene.headLayerSelectionOverlay ? [scene.headLayerSelectionOverlay] : []
   );
   scene.layerOrder = [...requestedOrder];
@@ -198,8 +200,10 @@ export function setDecorationInteractionEnabled(
   enabled: boolean,
   lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
-  if (scene.decorationInteractionEnabled === enabled) return;
+  const prevLocked = interactionLockCache.get(scene);
+  if (scene.decorationInteractionEnabled === enabled && prevLocked === lockedReferenceImageIds) return;
   scene.decorationInteractionEnabled = enabled;
+  interactionLockCache.set(scene, lockedReferenceImageIds);
   if (!enabled) {
     hideHoverHighlight(scene);
   }
@@ -402,6 +406,7 @@ export function syncReferenceImages(
     previous.options === options &&
     previous.lockedReferenceImageIds === lockedReferenceImageIds
   ) return;
+  releaseDragBatch(scene);
   if (!previous || previous.images.length !== images.length || images.some((image) =>
     scene.referenceImageDisplays.get(image.id)?.displayKey !== image.src)) {
     orderCache.delete(scene);

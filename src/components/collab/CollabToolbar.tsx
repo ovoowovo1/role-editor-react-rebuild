@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import type { CollabPeerProfile, CollabRoomState, RemotePeerPresence } from '../../types/collab';
 import { COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
@@ -15,7 +15,7 @@ interface CollabToolbarProps {
 function peerInitials(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return '?';
-  return trimmed.slice(0, 2).toUpperCase();
+  return Array.from(trimmed).slice(0, 2).join('').toUpperCase();
 }
 
 export const CollabToolbar = memo(function CollabToolbar({
@@ -29,6 +29,43 @@ export const CollabToolbar = memo(function CollabToolbar({
   useLocale();
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftName, setDraftName] = useState(state.profile.name);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (state.status === 'disconnected' && !state.roomId) {
+      setEditingProfile(false);
+    }
+  }, [state.roomId, state.status]);
+
+  useEffect(() => {
+    if (!editingProfile) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        (popoverRef.current?.contains(target) || avatarButtonRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setEditingProfile(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setEditingProfile(false);
+        avatarButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [editingProfile]);
 
   if (state.status === 'disconnected' && !state.roomId) {
     return (
@@ -78,10 +115,12 @@ export const CollabToolbar = memo(function CollabToolbar({
 
       <div className="collab-peers" data-testid="collab-peer-list" aria-label={t('collab.onlinePeers')}>
         <button
+          ref={avatarButtonRef}
           type="button"
           className="collab-peer-avatar collab-peer-self"
           style={{ backgroundColor: state.profile.color }}
           title={t('collab.editProfileTitle', { name: state.profile.name })}
+          aria-expanded={editingProfile}
           data-testid="collab-self-avatar"
           onClick={() => {
             setDraftName(state.profile.name);
@@ -108,7 +147,7 @@ export const CollabToolbar = memo(function CollabToolbar({
       </div>
 
       {editingProfile ? (
-        <div className="collab-profile-popover" data-testid="collab-profile-popover">
+        <div ref={popoverRef} className="collab-profile-popover" data-testid="collab-profile-popover">
           <input
             type="text"
             value={draftName}
@@ -117,6 +156,15 @@ export const CollabToolbar = memo(function CollabToolbar({
             data-testid="collab-nickname-input"
             onChange={(event) => setDraftName(event.target.value)}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                event.nativeEvent.stopPropagation();
+                setEditingProfile(false);
+                avatarButtonRef.current?.focus();
+                return;
+              }
               if (event.key === 'Enter') {
                 onUpdateProfile({ name: draftName });
                 setEditingProfile(false);
@@ -131,6 +179,7 @@ export const CollabToolbar = memo(function CollabToolbar({
                 className={`collab-color-swatch ${state.profile.color === color ? 'active' : ''}`}
                 style={{ backgroundColor: color }}
                 aria-label={color}
+                aria-pressed={state.profile.color === color}
                 onClick={() => onUpdateProfile({ color })}
               />
             ))}
@@ -160,7 +209,10 @@ export const CollabToolbar = memo(function CollabToolbar({
         type="button"
         className="primary-button subtle"
         data-testid="collab-leave-button"
-        onClick={onLeaveRoom}
+        onClick={() => {
+          setEditingProfile(false);
+          onLeaveRoom();
+        }}
       >
         {t('collab.leave')}
       </button>

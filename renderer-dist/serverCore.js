@@ -2,14 +2,37 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 export const DEFAULT_BODY_LIMIT = '25mb';
+export const MAX_RENDER_DIMENSION = 4096;
+export const MAX_BATCH_ITEMS = 500;
+export const DEFAULT_MAX_QUEUE_DEPTH = 32;
 export const RENDERER_NAME = 'role-editor-react-rebuild';
 export const RENDERER_VERSION = 'v1';
 export const RENDERER_BACKEND = 'node-express-playwright-chromium';
-export function createTaskQueue() {
+export class QueueFullError extends Error {
+    status = 503;
+    constructor(message = 'Renderer queue is full. Please retry later.') {
+        super(message);
+        this.name = 'QueueFullError';
+    }
+}
+export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH) {
     let chain = Promise.resolve();
+    let pending = 0;
     return {
         enqueue(task) {
-            const next = chain.then(task.run, task.run);
+            if (pending >= maxPending) {
+                return Promise.reject(new QueueFullError());
+            }
+            pending += 1;
+            const run = async () => {
+                try {
+                    return await task.run();
+                }
+                finally {
+                    pending = Math.max(0, pending - 1);
+                }
+            };
+            const next = chain.then(run, run);
             chain = next.catch(() => undefined);
             return next;
         }
@@ -28,7 +51,9 @@ function requireObject(value, label) {
 }
 function numberOrDefault(value, fallback) {
     const numeric = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-    return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : fallback;
+    if (!Number.isFinite(numeric) || numeric <= 0)
+        return fallback;
+    return Math.min(MAX_RENDER_DIMENSION, Math.max(1, Math.round(numeric)));
 }
 export function validateRenderRoleRequest(body) {
     const request = requireObject(body, 'Request body');
@@ -45,10 +70,26 @@ export function validateBatchRequest(body) {
     const request = requireObject(body, 'Request body');
     if (!Array.isArray(request.items))
         throw new Error('items must be an array.');
+    if (request.items.length > MAX_BATCH_ITEMS) {
+        throw new Error(`items cannot exceed ${MAX_BATCH_ITEMS} entries.`);
+    }
+    const width = numberOrDefault(request.width, 128);
+    const height = numberOrDefault(request.height, width);
+    const items = request.items.map((item, index) => {
+        const entry = requireObject(item, `items[${index}]`);
+        const itemWidth = entry.width !== undefined ? numberOrDefault(entry.width, width) : undefined;
+        const itemHeight = entry.height !== undefined ? numberOrDefault(entry.height, itemWidth ?? height) : undefined;
+        return {
+            ...entry,
+            ...(itemWidth !== undefined ? { width: itemWidth } : {}),
+            ...(itemHeight !== undefined ? { height: itemHeight } : {})
+        };
+    });
     return {
         ...request,
-        width: numberOrDefault(request.width, 128),
-        height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
+        items,
+        width,
+        height,
         background: request.background ?? 'transparent'
     };
 }
@@ -96,14 +137,26 @@ export async function healthPayload(renderer, commit) {
     };
 }
 function sendError(response, status, error) {
+    if (response.headersSent || response.writableEnded || response.destroyed)
+        return;
     response.status(status).json({ ok: false, error: errorMessage(error) });
 }
-async function handleJson(response, action) {
+async function handleJson(response, queue, action) {
     try {
-        response.json(await action());
+        const result = await queue.enqueue({
+            run: async () => {
+                if (response.destroyed || response.writableEnded)
+                    return undefined;
+                return action();
+            }
+        });
+        if (response.headersSent || response.writableEnded || response.destroyed)
+            return;
+        response.json(result);
     }
     catch (error) {
-        sendError(response, 500, error);
+        const status = error instanceof QueueFullError ? error.status : 500;
+        sendError(response, status, error);
     }
 }
 export function createRendererApp(options) {
@@ -112,7 +165,7 @@ export function createRendererApp(options) {
     const app = express();
     app.use(express.json({ limit: bodyLimit }));
     app.get('/health', (_request, response) => {
-        void handleJson(response, () => queue.enqueue({ run: () => healthPayload(renderer, commit) }));
+        void handleJson(response, queue, () => healthPayload(renderer, commit));
     });
     app.post('/render-role', (request, response) => {
         let payload;
@@ -123,7 +176,7 @@ export function createRendererApp(options) {
             sendError(response, 400, error);
             return;
         }
-        void handleJson(response, () => queue.enqueue({ run: () => renderer.call('renderRole', payload) }));
+        void handleJson(response, queue, () => renderer.call('renderRole', payload));
     });
     app.post('/render-role-batch', (request, response) => {
         let payload;
@@ -134,7 +187,7 @@ export function createRendererApp(options) {
             sendError(response, 400, error);
             return;
         }
-        void handleJson(response, () => queue.enqueue({ run: () => renderer.call('renderRoleBatch', payload) }));
+        void handleJson(response, queue, () => renderer.call('renderRoleBatch', payload));
     });
     app.post('/score-role', (request, response) => {
         let payload;
@@ -145,7 +198,7 @@ export function createRendererApp(options) {
             sendError(response, 400, error);
             return;
         }
-        void handleJson(response, () => queue.enqueue({ run: () => renderer.call('scoreRole', payload) }));
+        void handleJson(response, queue, () => renderer.call('scoreRole', payload));
     });
     app.post('/render-ablation', (request, response) => {
         let payload;
@@ -156,7 +209,7 @@ export function createRendererApp(options) {
             sendError(response, 400, error);
             return;
         }
-        void handleJson(response, () => queue.enqueue({ run: () => renderer.call('renderAblation', payload) }));
+        void handleJson(response, queue, () => renderer.call('renderAblation', payload));
     });
     if (staticDir && existsSync(staticDir)) {
         app.use(express.static(staticDir));
@@ -172,5 +225,15 @@ export function createRendererApp(options) {
             response.sendFile(path.join(staticDir, 'index.html'));
         });
     }
+    app.use((error, _request, response, next) => {
+        if (!error)
+            return next();
+        const status = typeof error.status === 'number'
+            ? error.status
+            : typeof error.statusCode === 'number'
+                ? error.statusCode
+                : 400;
+        sendError(response, status >= 400 && status < 600 ? status : 400, error);
+    });
     return app;
 }

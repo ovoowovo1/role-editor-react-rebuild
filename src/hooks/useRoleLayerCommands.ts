@@ -5,6 +5,8 @@ import type { RoleDocument } from '../types/role';
 import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
 import { rememberDraggedLayer } from '../lib/editor/ungroupCommandIntent';
 import { parseLayerDragTarget } from '../lib/editor/layerOrdering';
+import { groupForLayer } from '../lib/editor/groupTree';
+import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
 import { reorderGroupWithoutUngrouping } from '../lib/editor/editorGroupReorder';
@@ -34,10 +36,34 @@ export function useRoleLayerCommands({
   const reorderDecorations = useCallback(
     (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
       if (activeRowId === overRowId) return;
+      const lockedLayers = lockedLayerIdsRef?.current;
+      const lockedGroups = lockedGroupIdsRef?.current;
       const active = parseLayerDragTarget(activeRowId);
-      if (active.kind === 'head' && lockedLayerIdsRef?.current.has(HEAD_LAYER_ID)) return;
-      if (active.kind === 'item' && lockedLayerIdsRef?.current.has(active.id)) return;
-      if (active.kind === 'group' && lockedGroupIdsRef?.current.has(active.id)) return;
+      if (active.kind === 'head' && lockedLayers?.has(HEAD_LAYER_ID)) return;
+      if (active.kind === 'item' && lockedLayers?.has(active.id)) return;
+      if (active.kind === 'group') {
+        if (lockedGroups?.has(active.id)) return;
+        if (groupContainsLockedDescendant(roleRef.current.groups, active.id, lockedLayers, lockedGroups)) return;
+      }
+
+      if (options.intent === 'join-group' && lockedGroups?.size) {
+        if (options.parentGroupId && lockedGroups.has(options.parentGroupId)) return;
+        const over = parseLayerDragTarget(overRowId);
+        if (over.kind === 'group' && lockedGroups.has(over.id)) return;
+        if (over.kind === 'item' || over.kind === 'head') {
+          const overLayerId = over.kind === 'head' ? HEAD_LAYER_ID : over.id;
+          const overGroup = groupForLayer(roleRef.current.groups ?? [], overLayerId);
+          if (overGroup && lockedGroups.has(overGroup.id)) return;
+        }
+      }
+
+      const unlockedSelectedLayerIds = lockedLayers?.size
+        ? selectedLayerIds.filter((id) => !lockedLayers.has(id))
+        : selectedLayerIds;
+      const unlockedSelectedDecorationIds = lockedLayers?.size
+        ? selectedDecorationIds.filter((id) => !lockedLayers.has(id))
+        : selectedDecorationIds;
+
       const commitDrag = (next: RoleDocument) => commitRole(
         active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next
       );
@@ -52,7 +78,13 @@ export function useRoleLayerCommands({
         return;
       }
 
-      const headNextRole = reorderIncludingHead(roleRef.current, activeRowId, overRowId, selectedLayerIds, resolvedOptions);
+      const headNextRole = reorderIncludingHead(
+        roleRef.current,
+        activeRowId,
+        overRowId,
+        unlockedSelectedLayerIds,
+        resolvedOptions
+      );
       if (headNextRole) {
         commitDrag(headNextRole);
         return;
@@ -62,7 +94,7 @@ export function useRoleLayerCommands({
         roleRef.current,
         activeRowId,
         overRowId,
-        selectedDecorationIds,
+        unlockedSelectedDecorationIds,
         resolvedOptions
       );
       if (baseNextRole) commitDrag(baseNextRole);

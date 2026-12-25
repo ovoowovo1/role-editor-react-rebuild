@@ -151,7 +151,7 @@ export function addRoleDisplay(
   role: RoleDocument,
   failedTextures: Set<string>,
   options: NormalizedRenderOptions
-): void {
+): Container {
   const actorStage = new Container();
   actorStage.position.set(options.width / 2, options.height / 2);
   actorStage.scale.set(options.stageScale);
@@ -170,7 +170,10 @@ export function addRoleDisplay(
 
   const { disguiseRoot, headLayerClip } = prepareBaseDisguiseRoot(role, failedTextures);
   headLayerClip.visible =
-    headLayerClip.visible && !options.debug.hideHeadLayer && !options.debug.hideParts.includes('head');
+    headLayerClip.visible &&
+    !options.debug.hideHeadLayer &&
+    !options.debug.hideParts.includes('head') &&
+    !options.debug.onlyDecorations;
   actorClip.headClip.setDisguise(disguiseRoot);
 
   const topFirstChildren: Container[] = [];
@@ -194,17 +197,27 @@ export function addRoleDisplay(
     const visual = createDecorationVisual(deco, failedTextures);
     if (visual) topFirstChildren.push(visual);
   }
-  disguiseRoot.addChild(...topFirstChildren.reverse());
+  topFirstChildren.reverse();
+  const ADD_CHUNK = 1000;
+  for (let i = 0; i < topFirstChildren.length; i += ADD_CHUNK) {
+    disguiseRoot.addChild(...topFirstChildren.slice(i, i + ADD_CHUNK));
+  }
+  return actorStage;
 }
 
 function readCanvasImageData(canvas: HTMLCanvasElement): ImageData | null {
   const copy = document.createElement('canvas');
   copy.width = canvas.width;
   copy.height = canvas.height;
-  const context = copy.getContext('2d', { willReadFrequently: true });
-  if (!context) return null;
-  context.drawImage(canvas, 0, 0);
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+  try {
+    const context = copy.getContext('2d', { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(canvas, 0, 0);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    copy.width = 0;
+    copy.height = 0;
+  }
 }
 
 function alphaStats(canvas: HTMLCanvasElement, imageData?: ImageData | null): Pick<FullRoleRenderResult, 'alphaPixels' | 'nonTransparentBounds'> {
@@ -253,6 +266,7 @@ async function withRenderedRoleCanvas<T>(
 
   const app = new Application({
     antialias: true,
+    autoStart: false,
     background: background.color,
     backgroundAlpha: background.alpha,
     width: options.width,
@@ -268,6 +282,71 @@ async function withRenderedRoleCanvas<T>(
     await waitForNextFrame();
     app.renderer.render(app.stage);
     return capture({ canvas: app.view as HTMLCanvasElement, warnings, missingTextureCount: failedTextures.size });
+  } finally {
+    app.destroy(true, { children: true, texture: false });
+  }
+}
+
+export interface RenderedDirectionFrame {
+  canvas: HTMLCanvasElement;
+  facingQuarterTurns: number;
+  width: number;
+  height: number;
+  nonTransparentBounds: FullRoleRenderResult['nonTransparentBounds'];
+}
+
+/**
+ * Render one or more quarter-turn angles using a single offscreen Pixi
+ * Application and a single asset/display preparation pass. The callback runs
+ * synchronously for each rendered frame while the WebGL canvas is valid.
+ */
+export async function renderRoleDirectionsWithSingleApp(
+  rawRole: unknown,
+  renderOptions: FullRoleRenderOptions & {
+    directions: readonly number[];
+    computeAlphaBounds?: boolean;
+  },
+  onFrame: (frame: RenderedDirectionFrame) => void | Promise<void>
+): Promise<void> {
+  const { directions, computeAlphaBounds = false, ...baseOptions } = renderOptions;
+  if (!directions.length) return;
+  const options = normalizeRenderOptions({ ...baseOptions, facingQuarterTurns: directions[0] });
+  const background = parseBackground(options.background);
+  const input = describeRoleForCapture(rawRole);
+  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
+
+  const app = new Application({
+    antialias: true,
+    autoStart: false,
+    background: background.color,
+    backgroundAlpha: background.alpha,
+    width: options.width,
+    height: options.height,
+    resolution: 1,
+    autoDensity: false,
+    preserveDrawingBuffer: true
+  });
+
+  try {
+    const actorStage = addRoleDisplay(app, input.role, failedTextures, options);
+    const canvas = app.view as HTMLCanvasElement;
+    app.renderer.render(app.stage);
+    await waitForNextFrame();
+
+    for (const dir of directions) {
+      actorStage.rotation = (((Math.round(dir) % 4) + 4) % 4) * (Math.PI / 2);
+      app.renderer.render(app.stage);
+      const nonTransparentBounds = computeAlphaBounds
+        ? alphaStats(canvas, readCanvasImageData(canvas)).nonTransparentBounds
+        : null;
+      await onFrame({
+        canvas,
+        facingQuarterTurns: dir,
+        width: canvas.width,
+        height: canvas.height,
+        nonTransparentBounds
+      });
+    }
   } finally {
     app.destroy(true, { children: true, texture: false });
   }

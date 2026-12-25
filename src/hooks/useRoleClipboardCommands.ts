@@ -33,6 +33,7 @@ export function useRoleClipboardCommands({
   const [localClipboard, setLocalClipboard] = useState<DecorationLayer[]>([]);
 
   const copySelected = useCallback(() => {
+    if (!stableSelectedDecorations.length && !baseSelectedDecorations.length) return;
     if (stableSelectedDecorations.length) {
       setLocalClipboard(clipboardDecorationsFromSelection(stableSelectedDecorations));
     }
@@ -98,7 +99,7 @@ export function useRoleClipboardCommands({
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   return {
-    clipboardCount: baseClipboard.length,
+    clipboardCount: localClipboard.length || baseClipboard.length,
     copySelected,
     pasteClipboard,
     mirrorCopyHorizontalSelected,

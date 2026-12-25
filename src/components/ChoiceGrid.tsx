@@ -42,8 +42,24 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
     return () => observer.disconnect();
   }, []);
 
+  useLayoutEffect(() => {
+    const node = parentRef.current;
+    if (!node) return;
+    node.scrollTop = 0;
+    setViewport((previous) => resizeChoiceGridViewport(previous, node.clientWidth, node.clientHeight, 0));
+  }, [tab]);
+
   const rowCount = Math.ceil(options.length / columns);
   const totalHeight = rowCount * CHOICE_ROW_HEIGHT;
+  useLayoutEffect(() => {
+    const node = parentRef.current;
+    if (!node) return;
+    const maxScrollTop = Math.max(0, totalHeight - node.clientHeight);
+    if (node.scrollTop > maxScrollTop) {
+      node.scrollTop = maxScrollTop;
+      setViewport((previous) => updateChoiceGridViewport(previous, maxScrollTop, previous.columns, previous.viewportHeight));
+    }
+  }, [totalHeight]);
   const endIndex = Math.min(rowCount, lastRowExclusive);
   const rows: VirtualRow[] = useMemo(
     () =>

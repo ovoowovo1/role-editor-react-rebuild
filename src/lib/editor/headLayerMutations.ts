@@ -13,6 +13,7 @@ import {
   parseLayerDragTarget,
   type LayerDragTarget
 } from './layerOrdering';
+import { rememberDecorationTransforms } from './decorationEdits';
 import { applyGroupVisibilityToDraft, groupForItem } from './editorGroupMutations';
 import { syncGroups } from './editorRoleUtils';
 import {
@@ -151,25 +152,37 @@ export function reorderIncludingHead(
 
   const movingSet = new Set(movingAtoms);
   const overSet = new Set(overAtoms);
-  const sourceIndexes = originalAtoms.map((id, index) => (movingSet.has(id) ? index : -1)).filter((index) => index >= 0);
-  const overIndexes = originalAtoms.map((id, index) => (overSet.has(id) ? index : -1)).filter((index) => index >= 0);
-  if (!sourceIndexes.length || !overIndexes.length) return role;
-
-  const sourceStart = Math.min(...sourceIndexes);
-  const overStart = Math.min(...overIndexes);
-  const remainingAtoms = originalAtoms.filter((id) => !movingSet.has(id));
-  const remainingOverIndexes = remainingAtoms.map((id, index) => (overSet.has(id) ? index : -1)).filter((index) => index >= 0);
-  if (!remainingOverIndexes.length) return role;
+  let sourceStart = -1;
+  let overStart = -1;
+  let firstRemainingOver = -1;
+  let lastRemainingOver = -1;
+  const remainingAtoms: typeof originalAtoms = [];
+  for (let index = 0; index < originalAtoms.length; index += 1) {
+    const atom = originalAtoms[index];
+    if (movingSet.has(atom)) {
+      if (sourceStart < 0) sourceStart = index;
+      continue;
+    }
+    if (overSet.has(atom)) {
+      if (overStart < 0) {
+        overStart = index;
+        firstRemainingOver = remainingAtoms.length;
+      }
+      lastRemainingOver = remainingAtoms.length;
+    }
+    remainingAtoms.push(atom);
+  }
+  if (sourceStart < 0 || overStart < 0 || firstRemainingOver < 0) return role;
 
   const targetIndex = options.intent === 'join-group' && over.kind === 'group' && !options.anchorGroupId
-    ? Math.min(...remainingOverIndexes)
+    ? firstRemainingOver
     : options.placement === 'before'
-      ? Math.min(...remainingOverIndexes)
+      ? firstRemainingOver
       : options.placement === 'after'
-        ? Math.max(...remainingOverIndexes) + 1
+        ? lastRemainingOver + 1
         : sourceStart < overStart
-          ? Math.max(...remainingOverIndexes) + 1
-          : Math.min(...remainingOverIndexes);
+          ? lastRemainingOver + 1
+          : firstRemainingOver;
   const nextAtoms = [...remainingAtoms.slice(0, targetIndex), ...movingAtoms, ...remainingAtoms.slice(targetIndex)];
   const nextRole = deriveRoleFromAtoms(role, nextAtoms);
   syncGroupsForMovedAtoms(nextRole, active, over, movingAtoms, options);
@@ -336,11 +349,16 @@ export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleD
   const groupMembers = group ? membersForGroup(group) : [];
   const parent = group ? directParentGroup(groups, { type: 'group', id: groupId }) : undefined;
   let decorations = role.decorations;
+  const changedIndices: number[] = [];
   for (let index = 0; index < role.decorations.length; index += 1) {
     const item = role.decorations[index];
     if (item.visible === true || !ids.has(item.id)) continue;
     if (decorations === role.decorations) decorations = role.decorations.slice();
     decorations[index] = { ...item, visible: true };
+    changedIndices.push(index);
+  }
+  if (decorations !== role.decorations) {
+    rememberDecorationTransforms(role.decorations, decorations, changedIndices);
   }
   return {
     ...role,

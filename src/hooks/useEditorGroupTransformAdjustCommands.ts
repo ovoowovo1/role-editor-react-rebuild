@@ -16,7 +16,7 @@ import {
 type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: boolean) => void;
 
 export function useEditorGroupTransformAdjustCommands({
-  role,
+  role: _role,
   roleRef,
   selectedDecorationIds,
   updateRole,
@@ -39,10 +39,10 @@ export function useEditorGroupTransformAdjustCommands({
       const snapshot = ensureGroupSnapshot();
       const current = snapshot && selectedDecorationIds.length > 1
         ? groupTransformRef.current.rotationDeg
-        : getFirstSelected(role, selectedDecorationIds)?.rotation ?? 0;
+        : getFirstSelected(roleRef.current, selectedDecorationIds)?.rotation ?? 0;
       updateSelectedTransform({ rotate: normalizeDegrees(current + degrees) }, commit);
     },
-    [ensureGroupSnapshot, groupTransformRef, role, selectedDecorationIds, updateSelectedTransform]
+    [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, updateSelectedTransform]
   );
 
   const scaleSelectedBy = useCallback(
@@ -51,16 +51,17 @@ export function useEditorGroupTransformAdjustCommands({
       if (snapshot && selectedDecorationIds.length > 1) {
         const currentGroupTransform = groupTransformRef.current;
         const signX = currentGroupTransform.scaleX >= 0 ? 1 : -1;
-        const target = Math.abs(currentGroupTransform.scaleX) + amount;
+        const target = Math.max(0, Math.abs(currentGroupTransform.scaleX) + amount);
         updateSelectedTransform({ scale: target * signX }, commit);
         return;
       }
-      const first = getFirstSelected(role, selectedDecorationIds);
+      const first = getFirstSelected(roleRef.current, selectedDecorationIds);
       if (!first) return;
       const signX = first.scaleX >= 0 ? 1 : -1;
-      updateSelectedTransform({ scale: (Math.abs(first.scaleX) + amount) * signX }, commit);
+      const target = Math.max(0, Math.abs(first.scaleX) + amount);
+      updateSelectedTransform({ scale: target * signX }, commit);
     },
-    [ensureGroupSnapshot, groupTransformRef, role, selectedDecorationIds, updateSelectedTransform]
+    [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, updateSelectedTransform]
   );
 
   const ratioSelectedBy = useCallback(
@@ -68,16 +69,16 @@ export function useEditorGroupTransformAdjustCommands({
       const snapshot = ensureGroupSnapshot();
       if (snapshot && selectedDecorationIds.length > 1) {
         const currentGroupTransform = groupTransformRef.current;
-        const ratio = currentGroupTransform.scaleY / (currentGroupTransform.scaleX || 1);
-        updateSelectedTransform({ ratio: ratio + amount }, commit);
+        const ratio = Math.abs(currentGroupTransform.scaleY / (currentGroupTransform.scaleX || 1));
+        updateSelectedTransform({ ratio: Math.max(0, ratio + amount) }, commit);
         return;
       }
-      const first = getFirstSelected(role, selectedDecorationIds);
+      const first = getFirstSelected(roleRef.current, selectedDecorationIds);
       if (!first) return;
-      const ratio = first.scaleY / (first.scaleX || 1);
-      updateSelectedTransform({ ratio: ratio + amount }, commit);
+      const ratio = Math.abs(first.scaleY / (first.scaleX || 1));
+      updateSelectedTransform({ ratio: Math.max(0, ratio + amount) }, commit);
     },
-    [ensureGroupSnapshot, groupTransformRef, role, selectedDecorationIds, updateSelectedTransform]
+    [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, updateSelectedTransform]
   );
 
   const flipSelected = useCallback((commit = true) => {

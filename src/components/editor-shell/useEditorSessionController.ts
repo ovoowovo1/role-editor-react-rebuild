@@ -1,8 +1,10 @@
 import { useCallback, useEffect } from 'react';
 import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
+import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
+import { layerIndex } from '../../lib/editor/decorationEdits';
 import {
   dispatchGlobalHistoryRedo,
   dispatchGlobalHistoryUndo,
@@ -26,9 +28,17 @@ interface UseEditorSessionControllerOptions {
   shell: ShellDraftHistoryTarget;
   history: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
+  lockedReferenceImageIds?: ReadonlySet<string>;
   onRestoreLayerView?(state?: SerializedLayerViewState): void;
   onApplyLayerViewState?(state: LayerViewState): void;
+  onSuppressNextAutoSolo?(): void;
   setStatus(message: string): void;
+}
+
+function hasRoleHistoryDomain(entry: GlobalHistoryEntry): boolean {
+  if (entry.domain === 'role' || entry.domain === 'role-crdt') return true;
+  if (entry.domain === 'composite') return entry.entries.some(hasRoleHistoryDomain);
+  return false;
 }
 
 export function useEditorSessionController({
@@ -36,8 +46,10 @@ export function useEditorSessionController({
   shell,
   history,
   collabBridge,
+  lockedReferenceImageIds,
   onRestoreLayerView,
   onApplyLayerViewState,
+  onSuppressNextAutoSolo,
   setStatus
 }: UseEditorSessionControllerOptions) {
   const reference = useReferenceImageLayers({
@@ -79,10 +91,11 @@ export function useEditorSessionController({
   }, [editor.clearSelection, reference.selectImage]);
 
   const commitReferenceImageDrag = useCallback((id: string, dx: number, dy: number) => {
+    if (lockedReferenceImageIds?.has(id)) return;
     const image = reference.images.find((entry) => entry.id === id);
     if (!image) return;
     reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
-  }, [reference.images, reference.updateImage]);
+  }, [lockedReferenceImageIds, reference.images, reference.updateImage]);
 
   const buildHandlers = useCallback((): HistoryDispatchHandlers => ({
     role: {
@@ -118,14 +131,44 @@ export function useEditorSessionController({
   ]);
 
   const undo = useCallback(() => {
+    editor.commitTransient?.();
+    reference.commitTransform();
     const handlers = buildHandlers();
-    history.undo((entry) => dispatchGlobalHistoryUndo(entry, handlers));
-  }, [buildHandlers, history]);
+    history.undo((entry) => {
+      const roleEntry = hasRoleHistoryDomain(entry);
+      const beforeDecoIndex = roleEntry && editor.roleRef
+        ? layerIndex(editor.roleRef.current.decorations)
+        : null;
+      const inverse = dispatchGlobalHistoryUndo(entry, handlers);
+      if (roleEntry) {
+        const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
+        if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
+          onSuppressNextAutoSolo?.();
+        }
+      }
+      return inverse;
+    });
+  }, [buildHandlers, editor.commitTransient, editor.roleRef, history, onSuppressNextAutoSolo, reference.commitTransform]);
 
   const redo = useCallback(() => {
+    editor.commitTransient?.();
+    reference.commitTransform();
     const handlers = buildHandlers();
-    history.redo((entry) => dispatchGlobalHistoryRedo(entry, handlers));
-  }, [buildHandlers, history]);
+    history.redo((entry) => {
+      const roleEntry = hasRoleHistoryDomain(entry);
+      const beforeDecoIndex = roleEntry && editor.roleRef
+        ? layerIndex(editor.roleRef.current.decorations)
+        : null;
+      const inverse = dispatchGlobalHistoryRedo(entry, handlers);
+      if (roleEntry) {
+        const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
+        if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
+          onSuppressNextAutoSolo?.();
+        }
+      }
+      return inverse;
+    });
+  }, [buildHandlers, editor.commitTransient, editor.roleRef, history, onSuppressNextAutoSolo, reference.commitTransform]);
 
   const importRole = useCallback(
     (

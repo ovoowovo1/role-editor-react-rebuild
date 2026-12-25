@@ -1,6 +1,7 @@
 import { createDefaultRole, normalizeCampCode } from '../../mock/options';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import type { BodyPartTab, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
+import { createId } from '../math';
 import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
 import { buildLayerOrder } from '../editor/layerOrdering';
 import { BODY_PART_TABS } from '../runtime/twlibPartRuntime';
@@ -42,6 +43,7 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
   let decorationCountAtLastHead = -1;
   let headLayer = defaultHeadLayer(fallbackHeadScale);
 
+  const seenDecorationIds = new Set<string>();
   list.forEach((item, originalIndex) => {
     const raw = asRecord(item);
     const code = readProperty(raw, 'code') ?? readProperty(raw, 'c') ?? readProperty(raw, 'assetId');
@@ -57,7 +59,11 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
       return;
     }
 
-    const deco = normalizeDecoration(raw, decorationsBottomToTop.length);
+    let deco = normalizeDecoration(raw, decorationsBottomToTop.length);
+    if (seenDecorationIds.has(deco.id)) {
+      deco = { ...deco, id: createId('deco') };
+    }
+    seenDecorationIds.add(deco.id);
     decorationsBottomToTop.push(deco);
     originalIndexToId[originalIndex] = deco.id;
   });
@@ -74,7 +80,7 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
   return { decorations, originalIndexToId, layerOrder, headLayer };
 }
 
-export function convertLegacyRole(raw: unknown, envelope?: unknown): RoleDocument {
+export function convertLegacyRole(raw: unknown, envelope?: unknown, skipGroups = false): RoleDocument {
   const rawRecord = asRecord(raw) ?? {};
   const envelopeRecord = asRecord(envelope);
   const defaultRole = asRecord(extractDefaultRole(rawRecord));
@@ -124,6 +130,7 @@ export function convertLegacyRole(raw: unknown, envelope?: unknown): RoleDocumen
     updatedAt: new Date().toISOString()
   };
 
+  if (skipGroups) return roleWithoutGroups;
   return {
     ...roleWithoutGroups,
     groups: normalizeLegacyDecoGroups(readProperty(rawRecord, 'decoGroups') ?? readProperty(envelopeRecord, 'decoGroups'), roleWithoutGroups)

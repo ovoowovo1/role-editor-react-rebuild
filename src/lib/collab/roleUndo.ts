@@ -5,7 +5,7 @@ import type { CollabHistoryStepStatus } from '../../types/collab';
 import { applyRoleDiffToYDoc, getRoleYRoots, LOCAL_YJS_ORIGIN, yDocToRoleDocument } from './roleYjsSchema';
 import { roleWithUngrouped } from '../editor/editorGroupMutations';
 import { rememberExplicitUngroup } from '../editor/ungroupCommandIntent';
-import { advanceShadowedMemberships, canReplayDeferredVisibility, recordDeferredVisibilityAfterUndo, captureDissolvedSources, recordHistoricalMembershipReplays, removedGroupRoots, remotelyDissolvedGroups, stampRestoredGroups, type DissolvedSources, captureShadowedMemberships, filterSupersededMembershipRestores, type ShadowedMemberships } from './roleUndoMembership';
+import { advanceShadowedMemberships, canReplayDeferredVisibility, recordDeferredVisibilityAfterUndo, captureDissolvedSources, recordHistoricalMembershipReplays, removedGroupRoots, remotelyDissolvedGroups, stampRestoredGroups, type DissolvedSources, captureShadowedMemberships, filterSupersededMembershipRestores, omitClocksFromDeleteSet, type ShadowedMemberships } from './roleUndoMembership';
 
 type Scalar = number | string | boolean;
 
@@ -80,6 +80,7 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
   // Only enable remote-map restoration for a pure reorder. Each retained
   // key must still be the local write, or carry an exact maintenance marker.
   function scopedOrderRestore(item: HistoryItem) {
+    const { meta } = getRoleYRoots(doc);
     const insertions: Y.Item[] = [];
     const deletions: Y.Item[] = [];
     let marked = false;
@@ -90,7 +91,7 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
         for (let i = Y.findIndexSS(structs, clock); i < structs.length && structs[i].id.clock < clock + len; i++) {
           const entry = structs[i];
           if (!(entry instanceof Y.Item) || !(entry.parent instanceof Y.Map)) return undefined;
-          if (entry.parentSub === 'updatedAt' && !entry.parent._item) continue;
+          if (entry.parentSub === 'updatedAt' && (entry.parent === meta || !entry.parent._item)) continue;
           if (entry.parentSub !== 'orderKey') return undefined;
           if (entry.parent._item?.deleted) continue;
           const current = entry.parent._map.get('orderKey');
@@ -125,7 +126,6 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
 
   type HistoryItem = Y.UndoManager['undoStack'][number];
   function omitItems(set: HistoryItem['insertions'], skip: Set<Y.Item>) {
-    const filtered = Y.createDeleteSet();
     const byClient = new Map<number, number[]>();
     for (const { id: { client, clock } } of skip) {
       if (!set.clients.has(client)) continue;
@@ -136,36 +136,7 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
       }
       clocks.push(clock);
     }
-    for (const [client, ranges] of set.clients) {
-      const clocks = byClient.get(client);
-      if (!clocks?.length) {
-        if (ranges.length) filtered.clients.set(client, ranges.map(({ clock, len }) => ({ clock, len })));
-        continue;
-      }
-      clocks.sort((a, b) => a - b);
-      const kept: typeof ranges = [];
-      for (const { clock, len } of ranges) {
-        // Seek to the first omitted clock in this interval, then visit only
-        // omissions within it. Other intervals and authors do no extra work.
-        let lo = 0, hi = clocks.length;
-        while (lo < hi) {
-          const mid = lo + Math.floor((hi - lo) / 2);
-          if (clocks[mid] < clock) lo = mid + 1;
-          else hi = mid;
-        }
-        const end = clock + len;
-        let start = clock;
-        for (let i = lo; i < clocks.length && clocks[i] < end; i++) {
-          const omit = clocks[i];
-          if (omit < start) continue;
-          if (omit > start) kept.push({ clock: start, len: omit - start });
-          start = omit + 1;
-        }
-        if (start < end) kept.push({ clock: start, len: end - start });
-      }
-      if (kept.length) filtered.clients.set(client, kept);
-    }
-    return filtered;
+    return omitClocksFromDeleteSet(set, byClient);
   }
 
   function omitMaintenance(item: HistoryItem) {

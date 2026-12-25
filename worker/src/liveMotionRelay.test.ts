@@ -47,4 +47,21 @@ describe('live collaboration relay', () => {
     relay.enqueue(1, move(1));
     expect(send).toHaveBeenCalledWith(2, move(1));
   });
+
+  it('discards stale queued frames when a room shrinks to two sockets', () => {
+    vi.useFakeTimers();
+    let peers = [{ socket: 1, batch: true }, { socket: 2, batch: true }, { socket: 3, batch: true }];
+    const send = vi.fn<(socket: number, frame: Uint8Array) => void>();
+    const relay = createLiveMotionRelay(() => peers, send, () => peers.length);
+
+    relay.enqueue(1, move(1, 1));
+    // Room shrinks to 2 sockets before the 16ms window flushes.
+    peers = [{ socket: 1, batch: true }, { socket: 2, batch: true }];
+    relay.enqueue(1, move(1, 2));
+    expect(send.mock.calls).toEqual([[2, move(1, 2)]]);
+
+    vi.advanceTimersByTime(16);
+    // Older move(1, 1) must never flush after newer move(1, 2).
+    expect(send.mock.calls).toEqual([[2, move(1, 2)]]);
+  });
 });

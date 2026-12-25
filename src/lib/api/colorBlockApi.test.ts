@@ -86,4 +86,25 @@ describe('color block API helpers', () => {
     await expect(fetchColorBlockPresets('not-real')).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('prevents an in-flight fetch started before clearColorBlockPresetCache from poisoning the cache', async () => {
+    let resolveFirst!: (res: Response) => void;
+    const firstPromise = new Promise<Response>((resolve) => { resolveFirst = resolve; });
+    const freshPreset: ColorBlockPreset = { ...preset, id: 'p-fresh', name: 'Fresh' };
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce(jsonResponse([freshPreset]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const staleRequest = fetchColorBlockPresets('third');
+    clearColorBlockPresetCache();
+    const freshRequest = fetchColorBlockPresets('third');
+
+    resolveFirst(jsonResponse([preset]));
+    await expect(staleRequest).resolves.toEqual([preset]);
+    await expect(freshRequest).resolves.toEqual([freshPreset]);
+    await expect(fetchColorBlockPresets('third')).resolves.toEqual([freshPreset]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

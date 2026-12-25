@@ -7,6 +7,9 @@ import type express from 'express';
 import {
   createRendererApp,
   createTaskQueue,
+  MAX_BATCH_ITEMS,
+  MAX_RENDER_DIMENSION,
+  QueueFullError,
   type EvaluateMethod,
   type RendererClient
 } from './serverCore';
@@ -149,5 +152,63 @@ describe('renderer server core', () => {
 
     await expect(failed).rejects.toThrow('first failed');
     await expect(passed).resolves.toBe('second passed');
+  });
+
+  it('returns JSON 400 on malformed JSON bodies and caps render dimensions', async () => {
+    const calls: RendererCall[] = [];
+    const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
+
+    await withServer(app, async (baseUrl) => {
+      const badJson = await fetch(`${baseUrl}/render-role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid-json'
+      });
+      expect(badJson.status).toBe(400);
+      expect(badJson.headers.get('content-type')).toContain('application/json');
+      await expect(badJson.json()).resolves.toMatchObject({ ok: false });
+
+      const capped = await postJson(baseUrl, '/render-role', {
+        payload: { id: 'big' },
+        width: 999_999,
+        height: 50_000
+      });
+      expect(capped.status).toBe(200);
+    });
+
+    expect(calls).toEqual([
+      {
+        method: 'renderRole',
+        payload: {
+          payload: { id: 'big' },
+          width: MAX_RENDER_DIMENSION,
+          height: MAX_RENDER_DIMENSION,
+          background: 'transparent'
+        }
+      }
+    ]);
+  });
+
+  it('rejects oversized batch requests with 400 and enforces queue depth backpressure with 503', async () => {
+    const calls: RendererCall[] = [];
+    const queue = createTaskQueue(1);
+    const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test', queue });
+
+    await withServer(app, async (baseUrl) => {
+      const oversized = await postJson(baseUrl, '/render-role-batch', {
+        items: Array.from({ length: MAX_BATCH_ITEMS + 1 }, () => ({ payload: {} }))
+      });
+      expect(oversized.status).toBe(400);
+
+      let release!: () => void;
+      const blocker = new Promise<void>((resolve) => { release = resolve; });
+      const held = queue.enqueue({ run: () => blocker });
+      const rejected = await postJson(baseUrl, '/render-role', { payload: { id: 'queued' } });
+      expect(rejected.status).toBe(503);
+      release();
+      await held;
+    });
+
+    await expect(createTaskQueue(0).enqueue({ run: async () => 'x' })).rejects.toBeInstanceOf(QueueFullError);
   });
 });

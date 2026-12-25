@@ -171,6 +171,11 @@ export function useStageDisplaySync({
     };
   }, [motion, appRef, sceneRef, roleRef, dragRef]);
 
+  const layerOrderRef = useRef(layerOrder);
+  layerOrderRef.current = layerOrder;
+  const headGlowAlwaysOnRef = useRef(headGlowAlwaysOn);
+  headGlowAlwaysOnRef.current = headGlowAlwaysOn;
+
   useEffect(() => {
     let cleanupTextureListeners: (() => void) | undefined;
     const syncDisplays = (repairDependentPaths: boolean) => {
@@ -194,22 +199,25 @@ export function useStageDisplaySync({
           currentScene,
           selectedIdsRef.current,
           Boolean(activeDrag),
-          headGlowAlwaysOn
+          headGlowAlwaysOnRef.current
         );
         syncDisguiseChildOrder(
           currentScene,
           currentRole,
-          layerOrder
+          layerOrderRef.current
         );
       }
       syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag, false, motion?.localTransformIds);
       if (repairDependentPaths) syncPeerGlows(currentScene, peersRef.current, selectedIdsRef.current);
+      const watchUrls = [
+        ...(currentRole.decorations.length > 0 && !currentScene.failedTextures.has(gafSources.decorationsTexture)
+          ? [gafSources.decorationsTexture]
+          : []),
+        ...referenceImages.map((img) => img.src)
+      ];
       cleanupTextureListeners = ensureRenderWhenTexturesLoad(
         appRef.current,
-        [
-          gafSources.decorationsTexture,
-          ...referenceImages.map((img) => img.src)
-        ],
+        watchUrls,
         () => {
           releaseDragBatch(currentScene);
           currentScene.decorationHitIndex = null;
@@ -219,7 +227,8 @@ export function useStageDisplaySync({
     };
 
     const previous = sceneRef.current?.displaySync?.decorations;
-    const knownTransforms = previous && decorationTransformsBetween(previous, role.decorations);
+    const sameDecorations = previous === role.decorations;
+    const knownTransforms = sameDecorations || Boolean(previous && decorationTransformsBetween(previous, role.decorations));
     const deferred = !knownTransforms && role.decorations.length >= DEFER_STAGE_SYNC_DECO_COUNT;
     if (deferred) {
       scheduleDeferredStageSync(() => syncDisplays(true));
@@ -239,7 +248,6 @@ export function useStageDisplaySync({
     role.decorations,
     referenceImages,
     lockedReferenceImageIds,
-    layerOrder,
     referenceImageOptions,
     role.headLayer,
     role.partFrames?.head,
@@ -249,7 +257,6 @@ export function useStageDisplaySync({
     sceneRef,
     scheduleDeferredStageSync,
     selectedIdsRef,
-    headGlowAlwaysOn,
     motion,
     sceneVersion
   ]);

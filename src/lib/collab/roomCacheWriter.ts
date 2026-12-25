@@ -2,38 +2,59 @@ import { mergeUpdates } from 'yjs';
 import { appendCollabRoomUpdate, collabCacheCompactCount, loadCollabRoomState } from './indexedDbStore';
 
 const running = new Map<string, Promise<void>>();
+const compactRetryAfter = new Map<string, number>();
+const COMPACT_TIMEOUT_MS = 15_000;
+const COMPACT_FAILURE_BACKOFF_MS = 10_000;
 
 export type CacheWorkerJob =
   | { kind: 'merge'; updates: Uint8Array[] }
   | { kind: 'compact'; roomId: string; minimum: number }
   | { kind: 'sync'; snapshot: Uint8Array; vector: Uint8Array };
 
-function runCacheJob(job: CacheWorkerJob, timeoutMs = 2_000): Promise<Uint8Array | null> {
+function runCacheJob(
+  job: CacheWorkerJob,
+  timeoutMs = 2_000,
+  onTimeoutOrError?: () => void
+): Promise<Uint8Array | null> {
   let worker: Worker;
   try {
     worker = new Worker(new URL('./collabCache.worker.ts', import.meta.url), { type: 'module' });
   } catch {
+    onTimeoutOrError?.();
     return Promise.resolve(null);
   }
   return new Promise(resolve => {
-    const finish = (result: Uint8Array | null) => {
+    let settled = false;
+    const finish = (result: Uint8Array | null, failed = false) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(deadline);
       worker.terminate();
+      if (failed) onTimeoutOrError?.();
       resolve(result);
     };
-    const deadline = setTimeout(() => finish(null), timeoutMs);
+    const deadline = setTimeout(() => finish(null, true), timeoutMs);
     worker.onmessage = event => finish(event.data instanceof Uint8Array ? event.data : null);
-    worker.onerror = () => finish(null);
-    worker.onmessageerror = () => finish(null);
-    try { worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []); } catch { finish(null); }
+    worker.onerror = () => finish(null, true);
+    worker.onmessageerror = () => finish(null, true);
+    try { worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []); } catch { finish(null, true); }
   });
 }
 
 function requestCompaction(roomId: string, minimum: number): Promise<void> {
   const existing = running.get(roomId);
   if (existing) return existing;
-  const completion = runCacheJob({ kind: 'compact', roomId, minimum }).then(() => undefined)
-    .finally(() => running.delete(roomId));
+  const retryAt = compactRetryAfter.get(roomId);
+  if (retryAt !== undefined && Date.now() < retryAt) return Promise.resolve();
+  let failed = false;
+  const completion = runCacheJob(
+    { kind: 'compact', roomId, minimum },
+    COMPACT_TIMEOUT_MS,
+    () => { failed = true; }
+  ).then(() => {
+    if (failed) compactRetryAfter.set(roomId, Date.now() + COMPACT_FAILURE_BACKOFF_MS);
+    else compactRetryAfter.delete(roomId);
+  }).finally(() => running.delete(roomId));
   running.set(roomId, completion);
   return completion;
 }

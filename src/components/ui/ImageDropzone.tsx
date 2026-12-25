@@ -58,6 +58,7 @@ export function ImageDropzone({
         accept={accept}
         hidden
         disabled={disabled}
+        onClick={(event) => event.stopPropagation()}
         onChange={(event) => {
           onSelect(event.currentTarget.files?.[0]);
           event.currentTarget.value = '';

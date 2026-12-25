@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
 
 const PLAYBACK_TOOL_VISIBLE_STORAGE_KEY = 'role-editor:playback-tool-visible';
@@ -39,7 +39,7 @@ export function usePlaybackUiState() {
     setBodyAnimationPlaying(false);
   }, []);
 
-  return {
+  return useMemo(() => ({
     bodyAnimationLabel,
     setBodyAnimationLabel,
     bodyAnimationPlaying,
@@ -55,5 +55,18 @@ export function usePlaybackUiState() {
     stageDecoClickSelect,
     toggleStageDecoClickSelect,
     restartBodyAnimation
-  };
+  }), [
+    bodyAnimationLabel,
+    bodyAnimationPlaying,
+    bodyAnimationRestartKey,
+    facingQuarterTurns,
+    headGlowAlwaysOn,
+    playbackToolVisible,
+    restartBodyAnimation,
+    rotateFacing,
+    stageDecoClickSelect,
+    toggleHeadGlowAlwaysOn,
+    togglePlaybackToolVisible,
+    toggleStageDecoClickSelect
+  ]);
 }

@@ -1,11 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { resolveKeyboardShortcutCommand } from '../lib/keyboardShortcuts';
-import type { TransformValues } from '../types/role';
 
 interface ShortcutActions {
   hasSelection: boolean;
   canGroupSelected: boolean;
-  editValues: TransformValues;
+  canDeletePin?: boolean;
   undo(): void;
   redo(): void;
   copy(): void;
@@ -23,11 +22,16 @@ interface ShortcutActions {
 }
 
 export function useKeyboardShortcuts(actions: ShortcutActions) {
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const current = actionsRef.current;
       const command = resolveKeyboardShortcutCommand(event, {
-        hasSelection: actions.hasSelection,
-        canGroupSelected: actions.canGroupSelected
+        hasSelection: current.hasSelection,
+        canGroupSelected: current.canGroupSelected,
+        canDeletePin: current.canDeletePin
       });
 
       if (!command) return;
@@ -35,46 +39,46 @@ export function useKeyboardShortcuts(actions: ShortcutActions) {
 
       switch (command.action) {
         case 'moveSelectedToBoundary':
-          actions.moveSelectedToBoundary(command.boundary);
+          current.moveSelectedToBoundary(command.boundary);
           return;
         case 'undo':
-          actions.undo();
+          current.undo();
           return;
         case 'redo':
-          actions.redo();
+          current.redo();
           return;
         case 'copy':
-          actions.copy();
+          current.copy();
           return;
         case 'paste':
-          actions.paste();
+          current.paste();
           return;
         case 'selectAll':
-          actions.selectAll();
+          current.selectAll();
           return;
         case 'groupSelected':
-          actions.groupSelected();
+          current.groupSelected();
           return;
         case 'clearSelection':
-          actions.clearSelection();
+          current.clearSelection();
           return;
         case 'deleteSelected':
-          actions.deleteSelected();
+          current.deleteSelected();
           return;
         case 'nudge':
-          actions.nudge(command.dx, command.dy);
+          current.nudge(command.dx, command.dy);
           return;
         case 'rotateBy':
-          actions.rotateBy(command.degrees);
+          current.rotateBy(command.degrees);
           return;
         case 'scaleBy':
-          actions.scaleBy(command.amount);
+          current.scaleBy(command.amount);
           return;
         case 'ratioBy':
-          actions.ratioBy(command.amount);
+          current.ratioBy(command.amount);
           return;
         case 'scrollToSelected':
-          actions.scrollToSelected?.();
+          current.scrollToSelected?.();
           return;
         default:
           return;
@@ -83,5 +87,5 @@ export function useKeyboardShortcuts(actions: ShortcutActions) {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [actions]);
+  }, []);
 }

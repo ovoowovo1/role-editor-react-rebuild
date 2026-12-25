@@ -690,4 +690,39 @@ describe('stage pointer interactions', () => {
     expect(refs.selectedIdsRef.current).toEqual(['deco-bottom']);
     expect(onSelectDecoration).toHaveBeenCalledWith('deco-bottom', false);
   });
+
+  it('ignores non-primary mouse buttons and blocks empty-stage marquee/clear when stageDecoClickSelect is false', () => {
+    const refs = makeRuntimeRefs();
+    refs.stageDecoClickSelectRef = { current: false };
+    const disguiseRoot = new Container();
+    disguiseRoot.toLocal = (pt) => pt as never;
+    const hitContainer = new Container();
+    hitContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
+    const deco = {
+      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
+      x: 50, y: 50, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+    };
+    const decoDisplays = new Map([['deco-a', { container: hitContainer, displayKey: 'k', transformKey: 't' }]]);
+    refs.roleRef.current = { decorations: [deco] } as never;
+    refs.sceneRef.current = {
+      disguiseRoot,
+      decorationInteractionEnabled: true,
+      decoDisplays,
+      decorationHitIndex: buildDecorationHitIndex([deco], decoDisplays)
+    } as never;
+
+    const handlers = createStagePointerHandlers(refs);
+    const stage = {};
+
+    // Empty-stage click with stageDecoClickSelect === false must not clear selection
+    handlers.handlePointerDown(pointerEvent(0, 0, stage, stage));
+    handlers.handleUp(pointerEvent(0, 0, stage, stage));
+    expect(refs.callbacksRef.current.onClearSelection).not.toHaveBeenCalled();
+
+    // Right-click on decoration must not start a drag even when click-select is enabled
+    refs.stageDecoClickSelectRef.current = true;
+    const rightClick = { ...pointerEvent(50, 50, stage, stage), button: 2 } as unknown as FederatedPointerEvent;
+    handlers.handlePointerDown(rightClick);
+    expect(beginDecorationDrag).not.toHaveBeenCalled();
+  });
 });

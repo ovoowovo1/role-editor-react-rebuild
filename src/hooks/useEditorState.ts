@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   EDITOR_STAGE_MAX_SCALE,
   EDITOR_STAGE_MIN_SCALE,
@@ -21,10 +21,6 @@ export function useEditorState() {
   const [selectedTab, setSelectedTab] = useState<PartTab>('deco');
   const [stageScale, setStageScaleState] = useState(EDITOR_STAGE_MIN_SCALE);
   const [insertDraftSettings, setInsertDraftSettingsState] = useState<InsertDraftSettings>(DEFAULT_INSERT_SETTINGS);
-
-  useEffect(() => {
-    collapsedGroupIdsRef.current = collapsedGroupIds;
-  }, [collapsedGroupIds]);
 
   const setRoleDirect = useCallback((nextRole: RoleDocument) => {
     // A passive effect from an earlier render must not roll this reference back.

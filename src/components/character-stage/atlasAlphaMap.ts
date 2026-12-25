@@ -87,10 +87,10 @@ export function getAtlasAlphaMap(baseTexture: BaseTexture | null | undefined): A
     return null;
   }
 
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
       alphaMapCache.set(baseTexture, null);
@@ -110,6 +110,9 @@ export function getAtlasAlphaMap(baseTexture: BaseTexture | null | undefined): A
   } catch {
     alphaMapCache.set(baseTexture, null);
     return null;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 

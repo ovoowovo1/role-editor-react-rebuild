@@ -3,6 +3,7 @@ import { clamp } from './math';
 export interface KeyboardShortcutState {
   hasSelection: boolean;
   canGroupSelected: boolean;
+  canDeletePin?: boolean;
 }
 
 export interface KeyboardEventLike {
@@ -74,7 +75,11 @@ export function resolveKeyboardShortcutCommand(
 ): KeyboardShortcutCommand | null {
   // A nested control (keyboard drag, tab navigation, etc.) already owns this key.
   if (event.defaultPrevented) return null;
-  const target = event.target as EditableTargetLike | null | undefined;
+  const target = event.target as (EditableTargetLike & { closest?(selector: string): Element | null }) | null | undefined;
+  // Never fire canvas shortcuts behind an open modal dialog.
+  if (target?.closest?.('dialog[open]') || (typeof document !== 'undefined' && document.querySelector?.('dialog[open]'))) {
+    return null;
+  }
   // Native range adjustment must not also nudge a selected canvas layer.
   if (isRangeValueKey(event.key) && target?.tagName?.toLowerCase() === 'input' && target.type === 'range') return null;
 
@@ -111,7 +116,13 @@ export function resolveKeyboardShortcutCommand(
     }
   }
 
-  if (editable || !state.hasSelection) return null;
+  if (editable) return null;
+  if (!state.hasSelection) {
+    if (state.canDeletePin && (key === 'delete' || key === 'backspace')) {
+      return { action: 'deleteSelected', preventDefault: true };
+    }
+    return null;
+  }
 
   switch (key) {
     case 'escape':

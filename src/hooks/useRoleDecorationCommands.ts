@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
+import { HEAD_LAYER_ID } from '../constants/layers';
 import { findOptionByCode, optionById, partOptions } from '../mock/options';
 import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
 import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
+import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
 import {
@@ -92,9 +94,10 @@ export function useRoleDecorationCommands({
         commitRole(nextRole, [deco.id]);
         return;
       }
+      if (tab === 'head' && lockedLayerIdsRef?.current.has(HEAD_LAYER_ID)) return;
       updateBaseRoleAppearance({ type: 'part', tab, option });
     },
-    [commitRole, insertDraftSettings, roleRef, updateBaseRoleAppearance]
+    [commitRole, insertDraftSettings, lockedLayerIdsRef, roleRef, updateBaseRoleAppearance]
   );
 
   const updatePartById = useCallback(
@@ -122,8 +125,10 @@ export function useRoleDecorationCommands({
   const deleteDecoration = useCallback(
     (id: string) => {
       if (lockedLayerIdsRef?.current.has(id)) return;
-      const nextRole = roleWithDeletedDecoration(roleRef.current, id);
-      commitRole(nextRole, selectedIdsRef.current.filter((item) => item !== id));
+      const current = roleRef.current;
+      const nextRole = roleWithDeletedDecoration(current, id);
+      if (nextRole === current) return;
+      commitRole(syncGroups(touch(nextRole)), selectedIdsRef.current.filter((item) => item !== id));
     },
     [commitRole, lockedLayerIdsRef, roleRef, selectedIdsRef]
   );

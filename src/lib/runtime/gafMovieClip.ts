@@ -1,4 +1,4 @@
-import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture } from 'pixi.js';
+import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
 import { clamp01 } from '../math';
 import type {
   ActorGafRuntimeManifest,
@@ -43,7 +43,7 @@ function timelineRenderOrder(
 
 
 export type GafMovieClipSpec =
-  | { kind: 'atlas'; frames: readonly GafAtlasFrame[] }
+  | { kind: 'atlas'; frames: readonly GafAtlasFrame[]; initialFrame?: number }
   | {
       kind: 'timeline';
       manifest: GafRuntimeManifest;
@@ -57,6 +57,7 @@ export type GafMovieClipSpec =
       timelineScale?: number;
       /** Render frame 1 through the renderer-neutral flattened display list. */
       frameOneDisplayList?: boolean;
+      initialFrame?: number;
     };
 
 export interface CreateGafClipOptions {
@@ -67,6 +68,7 @@ export interface CreateGafClipOptions {
   nestedTimelineFrame?: NestedTimelineFrameMode;
   timelineScale?: number;
   frameOneDisplayList?: boolean;
+  initialFrame?: number;
 }
 
 function createAlphaMaskColorFilter(): ColorMatrixFilter {
@@ -145,11 +147,16 @@ export function createGafClip(
         dedupeNamedParts: options.dedupeNamedParts,
         nestedTimelineFrame: options.nestedTimelineFrame,
         timelineScale: options.timelineScale ?? manifest.timelineScale,
-        frameOneDisplayList: options.frameOneDisplayList
+        frameOneDisplayList: options.frameOneDisplayList,
+        initialFrame: options.initialFrame
       });
     }
   }
-  return new GafMovieClip(failedTextures, { kind: 'atlas', frames: atlasFallback });
+  return new GafMovieClip(failedTextures, {
+    kind: 'atlas',
+    frames: atlasFallback,
+    initialFrame: options.initialFrame
+  });
 }
 
 export function createActorGafClip(
@@ -198,7 +205,7 @@ export class GafMovieClip extends Container {
     this._spec = spec;
     if (spec.kind === 'atlas') {
       this._atlasFrames = spec.frames;
-      if (spec.frames.length > 0) this.gotoAndStop(1);
+      if (spec.frames.length > 0) this.gotoAndStop(spec.initialFrame ?? 1);
       return;
     }
     this._manifest = spec.manifest;
@@ -215,7 +222,7 @@ export class GafMovieClip extends Container {
       console.warn(`[GafMovieClip] Unknown timeline "${spec.timelineId}"`);
       return;
     }
-    if (this._timeline.framesCount > 0) this.gotoAndStop(1);
+    if (this._timeline.framesCount > 0) this.gotoAndStop(spec.initialFrame ?? 1);
   }
 
   get currentFrame(): number {
@@ -288,12 +295,28 @@ export class GafMovieClip extends Container {
     return this._currentFrame;
   }
 
+  override destroy(options?: boolean | IDestroyOptions): void {
+    const resolved: IDestroyOptions =
+      options === undefined
+        ? { children: true, texture: true, baseTexture: false }
+        : typeof options === 'boolean'
+          ? { children: options, texture: options, baseTexture: false }
+          : {
+              ...options,
+              texture: options.texture ?? Boolean(options.children),
+              baseTexture: options.baseTexture ?? false
+            };
+    this._clearNamedChildProps();
+    this._sprite = null;
+    super.destroy(resolved);
+  }
+
   private _destroyLayerChildren(): void {
     this._clearNamedChildProps();
     while (this.children.length > 0) {
       const child = this.removeChild(this.children[0]);
       if (!child.destroyed) {
-        child.destroy({ children: true });
+        child.destroy({ children: true, texture: true, baseTexture: false });
       }
     }
     this._sprite = null;
@@ -332,7 +355,7 @@ export class GafMovieClip extends Container {
     if (this._sprite) {
       this.removeChild(this._sprite);
       if (!this._sprite.destroyed) {
-        this._sprite.destroy({ children: false });
+        this._sprite.destroy({ children: false, texture: true, baseTexture: false });
       }
       this._sprite = null;
     }
@@ -408,13 +431,14 @@ export class GafMovieClip extends Container {
           manifest,
           timelineId: nestedId,
           textureUrl: this._textureUrl,
+          alphaMask: this._alphaMask,
           hiddenNamedParts: [...this._hiddenNamedParts],
           hideUnnamedTextureInstances: this._hideUnnamedTextureInstances,
           dedupeNamedParts: this._dedupeNamedParts,
           nestedTimelineFrame: this._nestedTimelineFrame,
-          timelineScale: this._timelineScale
+          timelineScale: this._timelineScale,
+          initialFrame: this._nestedFrameForChild()
         });
-        nested.gotoAndStop(this._nestedFrameForChild());
         nested.alpha = clamp01(inst.alpha, 1);
         applyMatrixToDisplayObject(nested, instanceMatrix(inst.matrix));
         this.addChild(nested);

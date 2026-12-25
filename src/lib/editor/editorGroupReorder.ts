@@ -14,8 +14,20 @@ export function reorderGroupWithoutUngrouping(
   if (options.intent === 'join-group') return null;
   if (!activeRowId.startsWith(GROUP_ROW_PREFIX)) return null;
   const activeGroupId = activeRowId.slice(GROUP_ROW_PREFIX.length);
+  const groups = role.groups ?? [];
+  const sourceParent = directParentGroup(groups, { type: 'group', id: activeGroupId });
+  const targetMember = overRowId.startsWith(GROUP_ROW_PREFIX)
+    ? { type: 'group' as const, id: overRowId.slice(GROUP_ROW_PREFIX.length) }
+    : overRowId === HEAD_ROW_ID
+      ? { type: 'layer' as const, id: HEAD_LAYER_ID }
+      : { type: 'layer' as const, id: overRowId.startsWith(ITEM_ROW_PREFIX) ? overRowId.slice(ITEM_ROW_PREFIX.length) : overRowId };
+  const targetParent = directParentGroup(groups, targetMember);
+  const expandedOverRowId =
+    !overRowId.startsWith(GROUP_ROW_PREFIX) && targetParent && targetParent.id !== sourceParent?.id
+      ? `${GROUP_ROW_PREFIX}${targetParent.id}`
+      : overRowId;
   const movingAtoms = rowIdToAtoms(role, activeRowId);
-  const overAtoms = rowIdToAtoms(role, overRowId);
+  const overAtoms = rowIdToAtoms(role, expandedOverRowId);
   if (!movingAtoms.length || !overAtoms.length) return null;
   const overSet = new Set(overAtoms);
   if (movingAtoms.some((atom) => overSet.has(atom))) return null;
@@ -48,13 +60,6 @@ export function reorderGroupWithoutUngrouping(
   const targetIndex = insertAfter ? lastRemainingOver + 1 : firstRemainingOver;
   const nextAtoms = [...remainingAtoms.slice(0, targetIndex), ...movingAtoms, ...remainingAtoms.slice(targetIndex)];
   const nextRole = deriveRoleFromAtoms(role, nextAtoms);
-  const sourceParent = directParentGroup(role.groups ?? [], { type: 'group', id: activeGroupId });
-  const targetMember = overRowId.startsWith(GROUP_ROW_PREFIX)
-    ? { type: 'group' as const, id: overRowId.slice(GROUP_ROW_PREFIX.length) }
-    : overRowId === HEAD_ROW_ID
-      ? { type: 'layer' as const, id: HEAD_LAYER_ID }
-      : { type: 'layer' as const, id: overRowId.startsWith(ITEM_ROW_PREFIX) ? overRowId.slice(ITEM_ROW_PREFIX.length) : overRowId };
-  const targetParent = directParentGroup(role.groups ?? [], targetMember);
   if (sourceParent && sourceParent.id !== targetParent?.id) {
     nextRole.groups = (nextRole.groups ?? []).map((group) => {
       if (group.id !== sourceParent.id) return group;

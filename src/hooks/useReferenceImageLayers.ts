@@ -121,6 +121,9 @@ export function useReferenceImageLayers({
   }, [applySnapshot, globalHistory]);
 
   const selectImage = useCallback((id: string | null) => {
+    if (currentRef.current.selectedId !== id) {
+      currentRef.current = { ...currentRef.current, selectedId: id };
+    }
     setSelectedId((current) => current === id ? current : id);
   }, []);
 
@@ -227,6 +230,12 @@ export function useReferenceImageLayers({
 
   const syncRoleLayerOrder = useCallback((roleLayerOrder: readonly string[]) => {
     const current = currentRef.current;
+    if (current.images.length === 0) {
+      if (current.layerOrder?.length) {
+        commitSnapshot({ ...current, layerOrder: EMPTY_LAYER_ORDER }, false);
+      }
+      return;
+    }
     const nextOrder = reconcileReferenceImageLayerOrder(
       current.layerOrder ?? [],
       roleLayerOrder,

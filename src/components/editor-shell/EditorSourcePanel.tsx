@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense } from 'react';
+import { lazy, memo, Suspense, useCallback } from 'react';
 import { t, useLocale } from '../../i18n';
 import { colorBlockToRole } from '../../mock/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
@@ -32,6 +32,17 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
   onAddReferenceImage
 }: EditorSourcePanelProps) {
   useLocale();
+  const handlePickOption = useCallback(
+    (option: PartOption) => {
+      editor.choosePart(editor.selectedTab, option);
+      setStatus(
+        editor.selectedTab === 'deco'
+          ? t('status.addedDeco', { label: option.label })
+          : t('status.changedPart', { tab: t(PART_TAB_I18N_KEYS[editor.selectedTab]), label: option.label })
+      );
+    },
+    [editor.choosePart, editor.selectedTab, setStatus]
+  );
   if (shell.topBarMode === 'extra') {
     return (
       <Suspense fallback={(
@@ -89,14 +100,7 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
       tab={editor.selectedTab}
       options={editor.visibleOptionsByTab[editor.selectedTab]}
       selectedOptionId={selectedOptionId}
-      onPick={(option: PartOption) => {
-        editor.choosePart(editor.selectedTab, option);
-        setStatus(
-          editor.selectedTab === 'deco'
-            ? t('status.addedDeco', { label: option.label })
-            : t('status.changedPart', { tab: t(PART_TAB_I18N_KEYS[editor.selectedTab]), label: option.label })
-        );
-      }}
+      onPick={handlePickOption}
     />
   );
 });

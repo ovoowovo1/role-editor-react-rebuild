@@ -23,6 +23,11 @@ describe('math utils', () => {
     expect(safeNumber('12.5', 0)).toBe(12.5);
     expect(safeNumber(Number.NaN, 7)).toBe(7);
     expect(safeNumber('nope', 3)).toBe(3);
+    expect(safeNumber(null, 1)).toBe(1);
+    expect(safeNumber('', 1)).toBe(1);
+    expect(safeNumber('   ', 1)).toBe(1);
+    expect(safeNumber(false, 1)).toBe(1);
+    expect(safeNumber(true, 0.5)).toBe(0.5);
   });
 
   it('creates prefixed UUID-backed ids with zero collisions across 5,000 generated ids', () => {

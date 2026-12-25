@@ -17,7 +17,7 @@ import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
-import type { ResolvedLayerViewState } from '../../lib/editor/layerViewState';
+import { ancestorGroupIdsWithLockedDescendants, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
 import {
   applyLayerSelection,
@@ -188,15 +188,21 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   }, [onClearSelection, onSelect, onSelectMany]);
 
   const layerCount = decorations.length + 1 + referenceImages.length;
+  const effectiveLayerOrder = imageRows.length ? layerOrder : EMPTY_LAYER_ORDER;
   const virtualRows = useMemo<VirtualLayerRow[]>(
-    () => [...mergeReferenceImageRows(rowModels, imageRows, layerOrder), LAYER_SPACER],
-    [layerOrder, imageRows, rowModels]
+    () => [...mergeReferenceImageRows(rowModels, imageRows, effectiveLayerOrder), LAYER_SPACER],
+    [effectiveLayerOrder, imageRows, rowModels]
   );
   const virtualGeometry = useMemo(
     () => buildVirtualGeometry(virtualRows),
     [virtualRows]
   );
   const { totalHeight, offsets, heights, rowIndexById, draggableTargets } = virtualGeometry;
+
+  const ancestorLockedGroupIds = useMemo(
+    () => ancestorGroupIdsWithLockedDescendants(groups, effectiveLockedLayerIds, effectiveLockedGroupIds),
+    [effectiveLockedGroupIds, effectiveLockedLayerIds, groups]
+  );
 
   const updateWindow = useCallback((scrollTop: number, viewportHeight: number) => {
     setViewportWindow((previous) => updateVirtualWindow(
@@ -212,7 +218,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   const isRowLocked = useCallback((rowId: string): boolean => {
     if (rowId === HEAD_ROW_ID) return effectiveLockedLayerIds.has(HEAD_LAYER_ID);
     if (rowId.startsWith(GROUP_ROW_PREFIX)) {
-      return effectiveLockedGroupIds.has(rowId.slice(GROUP_ROW_PREFIX.length));
+      const groupId = rowId.slice(GROUP_ROW_PREFIX.length);
+      return effectiveLockedGroupIds.has(groupId) || ancestorLockedGroupIds.has(groupId);
     }
     if (rowId.startsWith(ITEM_ROW_PREFIX)) {
       return effectiveLockedLayerIds.has(rowId.slice(ITEM_ROW_PREFIX.length));
@@ -221,13 +228,14 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
       return lockedReferenceImageIds.has(rowId.slice(REFERENCE_IMAGE_LAYER_PREFIX.length));
     }
     return false;
-  }, [effectiveLockedGroupIds, effectiveLockedLayerIds, lockedReferenceImageIds]);
+  }, [ancestorLockedGroupIds, effectiveLockedGroupIds, effectiveLockedLayerIds, lockedReferenceImageIds]);
 
   const {
     dragState,
     insertionIndicatorTop,
     joinTargetGroupId,
-    dragHandlePropsForRow
+    handleDragPointerDown,
+    handleDragKeyDown
   } = useLayerListDrag({
     scrollRef,
     virtualRows,
@@ -237,6 +245,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     draggableTargets,
     groups,
     collapsedGroupIds,
+    lockedGroupIds: effectiveLockedGroupIds,
     isRowLocked,
     onReorder
   });
@@ -438,7 +447,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   row={row}
                   isDragging={dragState?.activeRowId === row.rowId}
                   isLocked={lockedReferenceImageIds.has(row.referenceImage.id)}
-                  dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  onDragPointerDown={handleDragPointerDown}
+                  onDragKeyDown={handleDragKeyDown}
                   onSelect={onSelectReferenceImage}
                   onToggleVisibility={onToggleReferenceImageVisibility}
                   onToggleLock={onToggleLockReferenceImage}
@@ -454,7 +464,9 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   isSoloDimmed={isSoloActive && !effectiveSoloGroupIds.has(row.group.id)}
                   isLocked={effectiveLockedGroupIds.has(row.group.id)}
                   isInheritedLock={inheritedLockedGroupIds.has(row.group.id)}
-                  dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  hasLockedDescendant={ancestorLockedGroupIds.has(row.group.id)}
+                  onDragPointerDown={handleDragPointerDown}
+                  onDragKeyDown={handleDragKeyDown}
                   onSelectGroup={onSelectGroup}
                   onToggleGroupCollapsed={onToggleGroupCollapsed}
                   onToggleGroupVisibility={onToggleGroupVisibility}
@@ -474,7 +486,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   isSoloDimmed={isSoloActive && !effectiveSoloLayerIds.has(HEAD_LAYER_ID)}
                   isLocked={effectiveLockedLayerIds.has(HEAD_LAYER_ID)}
                   isInheritedLock={inheritedLockedLayerIds.has(HEAD_LAYER_ID)}
-                  dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  onDragPointerDown={handleDragPointerDown}
+                  onDragKeyDown={handleDragKeyDown}
                   remotePeers={remotePeersByLayerId?.get(HEAD_LAYER_ID)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}
@@ -490,7 +503,8 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
                   isSoloDimmed={isSoloActive && !effectiveSoloLayerIds.has(row.deco.id)}
                   isLocked={effectiveLockedLayerIds.has(row.deco.id)}
                   isInheritedLock={inheritedLockedLayerIds.has(row.deco.id)}
-                  dragHandleProps={dragHandlePropsForRow(row.rowId)}
+                  onDragPointerDown={handleDragPointerDown}
+                  onDragKeyDown={handleDragKeyDown}
                   remotePeers={remotePeersByLayerId?.get(row.deco.id)}
                   onSelect={onSelect}
                   onToggleVisibility={onToggleVisibility}

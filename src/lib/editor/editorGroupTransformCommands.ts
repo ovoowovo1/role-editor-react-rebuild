@@ -87,7 +87,9 @@ export function selectionRatioBounds(
   selectedDecorations: DecorationLayer[],
   groupBounds: ValueBounds | null
 ): ValueBounds {
-  if (selectedDecorations.length === 1) return decorationScaleBounds(selectedDecorations[0]);
+  if (selectedDecorations.length === 1) {
+    return { min: ORIGINAL_DECO_MIN_RATIO, max: ORIGINAL_DECO_MAX_RATIO };
+  }
   return groupBounds ?? { min: ORIGINAL_DECO_MIN_RATIO, max: ORIGINAL_DECO_MAX_RATIO };
 }
 
@@ -158,14 +160,16 @@ export function nextGroupTransformForPatch({
   }
   if (typeof patch.scale === 'number') {
     const signX = nextGroupTransform.scaleX < 0 ? -1 : 1;
+    const signY = nextGroupTransform.scaleY < 0 ? -1 : 1;
     const ratio = Math.abs(nextGroupTransform.scaleY / (nextGroupTransform.scaleX || 1));
     const abs = clamp(Math.abs(patch.scale), scaleBounds.min, scaleBounds.max);
     nextGroupTransform.scaleX = signX * abs;
-    nextGroupTransform.scaleY = abs * ratio;
+    nextGroupTransform.scaleY = signY * abs * ratio;
   }
   if (typeof patch.ratio === 'number') {
+    const signY = nextGroupTransform.scaleY < 0 ? -1 : 1;
     const magnitude = clampDecoRatio(patch.ratio);
-    nextGroupTransform.scaleY = Math.abs(nextGroupTransform.scaleX) * magnitude;
+    nextGroupTransform.scaleY = signY * Math.abs(nextGroupTransform.scaleX) * magnitude;
   }
   if (typeof patch.posX === 'number') {
     nextGroupTransform.dx += patch.posX - first.x;
@@ -299,12 +303,14 @@ export function applySingleTransformPatchToSelectedRole(
     if (typeof patch.scale === 'number') {
       const ratio = Math.abs(item.scaleY / (item.scaleX || 1));
       const signX = item.scaleX < 0 ? -1 : 1;
+      const signY = item.scaleY < 0 ? -1 : 1;
       const newScale = clampDecoScaleForLayer(patch.scale, item);
       next.scaleX = signX * newScale;
-      next.scaleY = newScale * ratio;
+      next.scaleY = signY * newScale * ratio;
     }
     if (typeof patch.ratio === 'number') {
-      next.scaleY = Math.abs(item.scaleX) * clampDecoRatio(patch.ratio);
+      const signY = item.scaleY < 0 ? -1 : 1;
+      next.scaleY = signY * Math.abs(item.scaleX) * clampDecoRatio(patch.ratio);
     }
     if (shouldClampPosition) {
       const disc = clampToDisc(item.x + deltaX, item.y + deltaY, range);

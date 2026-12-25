@@ -197,7 +197,7 @@ export function createRoleTransactionDraft(
       if (id === HEAD_LAYER_ID) {
         current = touch({
           ...current,
-          headLayer: { ...current.headLayer, visible: !current.headLayer.visible }
+          headLayer: { ...current.headLayer, visible: current.headLayer.visible === false }
         });
         touchedHead = true;
         return true;

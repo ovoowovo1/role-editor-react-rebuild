@@ -6,6 +6,7 @@ import {
   resolveEffectiveLocksForRole,
   type LayerViewState
 } from '../lib/editor/layerViewState';
+import { layerIndex } from '../lib/editor/decorationEdits';
 import {
   type InsertDraftPlacement,
   type InsertDraftScopes,
@@ -47,9 +48,18 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     setInsertDraftSettings
   } = useEditorState();
 
+  const decoIndex = layerIndex(role.decorations);
+  const lockedLayerInput = layerViewState?.lockedLayerIds;
+  const lockedGroupInput = layerViewState?.lockedGroupIds;
   const lockResolution = useMemo(
-    () => (layerViewState ? resolveEffectiveLocksForRole(role, layerViewState) : EMPTY_LOCK_RESOLUTION),
-    [layerViewState, role]
+    () => (lockedLayerInput && lockedGroupInput
+      ? resolveEffectiveLocksForRole(roleRef.current, {
+          lockedLayerIds: lockedLayerInput,
+          lockedGroupIds: lockedGroupInput
+        })
+      : EMPTY_LOCK_RESOLUTION),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
+    [decoIndex, lockedGroupInput, lockedLayerInput, role.groups]
   );
   const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedLayerIds);
   const lockedGroupIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedGroupIds);
@@ -81,7 +91,9 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     role,
     selectedLayerIds: commands.selectedLayerIds,
     selectedDecorationIds: commands.rawSelectedDecorationIds,
-    stableSelectedDecorations: commands.stableSelectedDecorations
+    stableSelectedDecorations: commands.stableSelectedDecorations,
+    lockedLayerIds: lockResolution.effectiveLockedLayerIds,
+    lockedGroupIds: lockResolution.effectiveLockedGroupIds
   });
 
   return useMemo(() => ({
