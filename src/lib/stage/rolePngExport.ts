@@ -83,7 +83,11 @@ export async function renderRolePngBlob(
         try {
           const ctx = canvas.getContext('2d');
           if (!ctx) throw new Error('Canvas 2D context is unavailable.');
-          ctx.drawImage(frame.canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+          if (frame.imageData) {
+            ctx.putImageData(frame.imageData, -crop.x, -crop.y, crop.x, crop.y, crop.width, crop.height);
+          } else {
+            ctx.drawImage(frame.canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
+          }
           resultBlob = await canvasToPngBlob(canvas);
         } finally {
           canvas.width = 0;

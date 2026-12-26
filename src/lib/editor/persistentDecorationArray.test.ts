@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DecorationLayer } from '../../types/role';
 import {
   PERSISTENT_VECTOR_THRESHOLD,
+  diffPersistentDecorationArray,
   samePersistentDecorationArray,
   updateDecorationArray
 } from './persistentDecorationArray';
@@ -27,6 +28,34 @@ function makeArray(count: number): DecorationLayer[] {
 }
 
 describe('persistentDecorationArray', () => {
+  it('reports absolute indices across shared branches and the final partial leaf', () => {
+    const base = makeArray(5000);
+    const before = updateDecorationArray(base, new Map([[0, base[0]]]));
+    const indices = [0, 31, 32, 1023, 1024, 4999];
+    const after = updateDecorationArray(before, new Map(indices.map(i => [i, makeLayer(i, 5)])));
+    const visited: number[] = [];
+    expect(diffPersistentDecorationArray(before, after, (_, layer, index) => {
+      visited.push(index);
+      return layer === after[index];
+    })).toBe(true);
+    expect(visited).toEqual(indices);
+  });
+
+  it.each([PERSISTENT_VECTOR_THRESHOLD, PERSISTENT_VECTOR_THRESHOLD + 1])(
+    'ignores invalid indices without overwriting layers at size %i',
+    count => {
+      const base = makeArray(count);
+      const replacement = makeLayer(2, 99);
+      const updates = new Map([NaN, 1.5, -1, count].map(index => [index, replacement] as const));
+      updates.set(2, replacement);
+      const result = updateDecorationArray(base, updates);
+      expect(result[0]).toBe(base[0]);
+      expect(result[1]).toBe(base[1]);
+      expect(result[2]).toBe(replacement);
+      expect(result).not.toHaveProperty(['1.5']);
+    }
+  );
+
   it('preserves immutability and Array semantics at threshold boundaries and deep trees', () => {
     for (const count of [PERSISTENT_VECTOR_THRESHOLD, PERSISTENT_VECTOR_THRESHOLD + 1, 1025, 10_000]) {
       const base = makeArray(count);
@@ -97,5 +126,26 @@ describe('persistent snapshot equality', () => {
     expect(samePersistentDecorationArray(third, [...third], sameFields)).toBeUndefined();
     const shorter = updateDecorationArray(makeArray(count + 1), new Map([[0, makeLayer(0, 10)]]));
     expect(samePersistentDecorationArray(shorter, third, sameId)).toBe(false);
+  });
+
+  it('diffs persistent decoration arrays by visiting only differing leaves and aborting on ID mismatch', () => {
+    const base = makeArray(500);
+    const v1 = updateDecorationArray(base, new Map([[10, makeLayer(10, 1)]]));
+    const v2 = updateDecorationArray(v1, new Map([[400, makeLayer(400, 99)], [12, makeLayer(12, 42)]]));
+
+    const visited: Array<[string, number, number]> = [];
+    const ok = diffPersistentDecorationArray(v1, v2, (left, right) => {
+      visited.push([left.id, left.x, right.x]);
+      return left.id === right.id;
+    });
+    expect(ok).toBe(true);
+    expect(visited).toEqual([
+      ['d-12', 0, 42],
+      ['d-400', 0, 99]
+    ]);
+
+    const mismatch = updateDecorationArray(v1, new Map([[400, { ...makeLayer(400), id: 'different-id' }]]));
+    expect(diffPersistentDecorationArray(v1, mismatch, (left, right) => left.id === right.id)).toBe(false);
+    expect(diffPersistentDecorationArray(base, v2, () => true)).toBeUndefined();
   });
 });

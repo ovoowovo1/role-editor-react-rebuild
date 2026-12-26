@@ -5,6 +5,7 @@ import path from 'node:path';
 export const DEFAULT_BODY_LIMIT = '25mb';
 export const MAX_RENDER_DIMENSION = 4096;
 export const MAX_BATCH_ITEMS = 500;
+export const MAX_ABLATION_MODES = 32;
 export const DEFAULT_MAX_QUEUE_DEPTH = 32;
 export const RENDERER_NAME = 'role-editor-react-rebuild';
 export const RENDERER_VERSION = 'v1';
@@ -44,7 +45,7 @@ export class QueueFullError extends Error {
 }
 
 export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH): TaskQueue {
-  let chain: Promise<unknown> = Promise.resolve();
+  let chain: Promise<void> = Promise.resolve();
   let pending = 0;
 
   return {
@@ -60,8 +61,9 @@ export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH): TaskQueue
           pending = Math.max(0, pending - 1);
         }
       };
-      const next = chain.then(run, run);
-      chain = next.catch(() => undefined);
+      const next = chain.then(run);
+      // Keep only the completion signal, never the last batch of PNG payloads.
+      chain = next.then(() => undefined, () => undefined);
       return next;
     }
   };
@@ -124,6 +126,8 @@ export function validateBatchRequest(body: unknown): Record<string, unknown> {
   };
 }
 
+const FORBIDDEN_MODE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function validateScoreRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
   if (typeof request.targetPngBase64 !== 'string' || !request.targetPngBase64) {
@@ -131,8 +135,12 @@ export function validateScoreRequest(body: unknown): Record<string, unknown> {
   }
   if (!Object.prototype.hasOwnProperty.call(request, 'candidate')) throw new Error('candidate is required.');
   if (!Array.isArray(request.metrics)) throw new Error('metrics must be an array.');
+  const width = request.width !== undefined ? numberOrDefault(request.width, 128) : undefined;
+  const height = request.height !== undefined ? numberOrDefault(request.height, width ?? 128) : undefined;
   return {
     ...request,
+    ...(width !== undefined ? { width } : {}),
+    ...(height !== undefined ? { height } : {}),
     background: request.background ?? 'transparent'
   };
 }
@@ -141,8 +149,18 @@ export function validateAblationRequest(body: unknown): Record<string, unknown> 
   const request = requireObject(body, 'Request body');
   if (!Object.prototype.hasOwnProperty.call(request, 'payload')) throw new Error('payload is required.');
   if (!Array.isArray(request.modes)) throw new Error('modes must be an array.');
+  if (request.modes.length > MAX_ABLATION_MODES) {
+    throw new Error(`modes cannot exceed ${MAX_ABLATION_MODES} items.`);
+  }
+  const modes = request.modes.map((mode, index) => {
+    if (typeof mode !== 'string' || !mode.trim() || FORBIDDEN_MODE_KEYS.has(mode)) {
+      throw new Error(`modes[${index}] must be a valid mode name.`);
+    }
+    return mode;
+  });
   return {
     ...request,
+    modes,
     width: numberOrDefault(request.width, 128),
     height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
     background: request.background ?? 'transparent'

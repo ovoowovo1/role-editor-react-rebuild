@@ -1,7 +1,6 @@
 import { createDefaultRole, normalizeCampCode } from '../../mock/options';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import type { BodyPartTab, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
-import { createId } from '../math';
 import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
 import { buildLayerOrder } from '../editor/layerOrdering';
 import { BODY_PART_TABS } from '../runtime/twlibPartRuntime';
@@ -59,11 +58,7 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
       return;
     }
 
-    let deco = normalizeDecoration(raw, decorationsBottomToTop.length);
-    if (seenDecorationIds.has(deco.id)) {
-      deco = { ...deco, id: createId('deco') };
-    }
-    seenDecorationIds.add(deco.id);
+    const deco = normalizeDecoration(raw, decorationsBottomToTop.length, seenDecorationIds);
     decorationsBottomToTop.push(deco);
     originalIndexToId[originalIndex] = deco.id;
   });

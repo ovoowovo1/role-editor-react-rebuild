@@ -130,6 +130,7 @@ export const TopMenu = memo(function TopMenu({
     const activeMenu = openMenuRef.current;
     if (!activeMenu) return;
     const nextFocused = event.relatedTarget;
+    if (nextFocused === null) return;
     const activeTrigger = triggerRefs.current[activeMenu];
     const staysInActiveMenu =
       nextFocused instanceof Node &&
@@ -170,7 +171,8 @@ export const TopMenu = memo(function TopMenu({
     setOpenMenu((current) => (current === menu ? null : menu));
   };
 
-  const hoverMenu = (menu: Exclude<OpenMenuId, null>) => {
+  const hoverMenu = (menu: Exclude<OpenMenuId, null>, pointerType: string) => {
+    if (pointerType && pointerType !== 'mouse') return;
     setOpenMenu((current) => (current ? menu : current));
   };
 
@@ -206,12 +208,12 @@ export const TopMenu = memo(function TopMenu({
             data-testid="menu-file"
             onClick={() => toggleMenu('file')}
             onKeyDown={(event) => handleTriggerKeyDown('file', event)}
-            onPointerEnter={() => hoverMenu('file')}
+            onPointerEnter={(event) => hoverMenu('file', event.pointerType)}
           >
             {t('menu.file')}
           </button>
           {openMenu === 'file' ? (
-            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')} onMouseDown={(event) => event.preventDefault()}>
               <button
                 type="button"
                 className="vscode-menu-item"
@@ -273,12 +275,12 @@ export const TopMenu = memo(function TopMenu({
             data-testid="menu-edit"
             onClick={() => toggleMenu('edit')}
             onKeyDown={(event) => handleTriggerKeyDown('edit', event)}
-            onPointerEnter={() => hoverMenu('edit')}
+            onPointerEnter={(event) => hoverMenu('edit', event.pointerType)}
           >
             {t('menu.edit')}
           </button>
           {openMenu === 'edit' ? (
-            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')} onMouseDown={(event) => event.preventDefault()}>
               <button
                 type="button"
                 className="vscode-menu-item"
@@ -324,12 +326,12 @@ export const TopMenu = memo(function TopMenu({
             data-testid="menu-help"
             onClick={() => toggleMenu('help')}
             onKeyDown={(event) => handleTriggerKeyDown('help', event)}
-            onPointerEnter={() => hoverMenu('help')}
+            onPointerEnter={(event) => hoverMenu('help', event.pointerType)}
           >
             {t('menu.help')}
           </button>
           {openMenu === 'help' ? (
-            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')}>
+            <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')} onMouseDown={(event) => event.preventDefault()}>
               <button
                 type="button"
                 className="vscode-menu-item"

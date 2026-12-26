@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
+import { diffPersistentDecorationArray } from '../../editor/persistentDecorationArray';
 import type { RoleDocument } from '../../../types/role';
 import { generateKeyBetween, generateLayerInsertKey, generateNKeysBetween, tryDenseLayerEdgeBatch } from '../fractionalIndex';
 import { hasPlacementMode } from '../rolePlacementSlots';
@@ -27,6 +28,13 @@ export function findSameOrderChangedDecorationIndices(
     return undefined;
   }
   const indices: number[] = [];
+  if (before.decorations === after.decorations) return indices;
+  const sameOrder = diffPersistentDecorationArray(before.decorations, after.decorations, (prev, next, index) => {
+    if (prev.id !== next.id) return false;
+    indices.push(index);
+    return true;
+  });
+  if (sameOrder !== undefined) return sameOrder ? indices : undefined;
   for (let i = 0; i < before.decorations.length; i += 1) {
     const prev = before.decorations[i];
     const next = after.decorations[i];
@@ -46,6 +54,7 @@ export function tryApplySimpleLayerDiff(
   origin: unknown
 ): boolean | null {
   const { meta, decoMap, groupMap, source, staleLayer } = ctx;
+  const placementMode = hasPlacementMode(doc);
   if (
     before.name !== after.name ||
     before.camp !== after.camp ||
@@ -56,10 +65,9 @@ export function tryApplySimpleLayerDiff(
     before.partScales !== after.partScales ||
     before.headLayer !== after.headLayer ||
     before.groups !== after.groups ||
-    hasPlacementMode(doc) ||
     groupMap.size > 0 ||
     decoMap.size !== before.decorations.length ||
-    (source !== undefined && source.orderRevision !== undefined && source.orderRevision !== getDocOrderRevision(doc))
+    source?.orderRevision !== getDocOrderRevision(doc)
   ) {
     return null;
   }
@@ -124,7 +132,7 @@ export function tryApplySimpleLayerDiff(
       (leftKey === null || leftKey < currentKey) &&
       (rightKey === null || currentKey < rightKey)
     ) {
-      rememberSource(doc, meta, after, source);
+      rememberSource(doc, meta, after, source, false);
       return false;
     }
     let newKey: string;
@@ -140,7 +148,7 @@ export function tryApplySimpleLayerDiff(
         entry.set('orderKey', newKey);
         ctx.markMutated();
       }
-      rememberSource(doc, meta, after, source);
+      rememberSource(doc, meta, after, source, true);
       ctx.commitUpdatedAt();
     }, origin);
     return ctx.isMutated();
@@ -154,7 +162,13 @@ export function tryApplySimpleLayerDiff(
   let keys: string[] = [];
   if (aMidCount > 0) {
     for (let i = p; i < aDecos.length - s; i += 1) {
-      if (staleLayer(aDecos[i].id) || decoMap.has(aDecos[i].id)) return null;
+      if (
+        staleLayer(aDecos[i].id) ||
+        decoMap.has(aDecos[i].id) ||
+        (placementMode && decoMap._map.get(aDecos[i].id)?.deleted)
+      ) {
+        return null;
+      }
     }
     const leftId = op > 0 ? aOrder[op - 1] : null;
     const rightId = os > 0 ? aOrder[aOrder.length - os] : null;
@@ -198,7 +212,7 @@ export function tryApplySimpleLayerDiff(
       nextSource?.layers.set(deco.id, entry);
       ctx.markMutated();
     }
-    rememberSource(doc, meta, after, nextSource);
+    rememberSource(doc, meta, after, nextSource, true);
     ctx.commitUpdatedAt();
   }, origin);
   return true;

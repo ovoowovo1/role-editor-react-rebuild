@@ -108,8 +108,7 @@ export function useRoleTransformCommands({
     (id: string, patch: Partial<DecorationLayer>, commit?: boolean) => {
       const locked = lockedLayerIdsRef?.current;
       if (locked?.has(id)) return;
-      const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-      const selectedIds = selectionIdsForCommand(selectionBefore, selectedIdsRef.current);
+      const selectedIds = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
       const unlockedSelectedIds = locked?.size
         ? selectedIds.filter((selectedId) => !locked.has(selectedId))
         : selectedIds;

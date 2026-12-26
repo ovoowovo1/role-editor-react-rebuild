@@ -53,7 +53,9 @@ function beginDirectDrag(
       kind: 'direct',
       container: record.container,
       startX: start.x,
-      startY: start.y
+      startY: start.y,
+      currentX: start.x,
+      currentY: start.y
     }
   };
   return true;
@@ -88,7 +90,9 @@ export function beginReferenceImageDrag(
       id,
       container: record.container,
       startX: start.x,
-      startY: start.y
+      startY: start.y,
+      currentX: start.x,
+      currentY: start.y
     }
   };
 }
@@ -133,6 +137,7 @@ function beginPreviewDrag(
 
   const preview = createLargeMultiDragPreview(summary.maxX - summary.minX, summary.maxY - summary.minY);
   preview.position.set(summary.centerX, summary.centerY);
+  scene.dragPreviewContainer = preview;
   scene.disguiseRoot.addChild(preview);
 
   const local = root.toLocal(global);
@@ -146,7 +151,9 @@ function beginPreviewDrag(
       kind: 'preview',
       container: preview,
       startX: summary.centerX,
-      startY: summary.centerY
+      startY: summary.centerY,
+      currentX: summary.centerX,
+      currentY: summary.centerY
     }
   };
 }
@@ -323,12 +330,20 @@ export function updateDecorationDrag(
     const dx = next.x - drag.visual.startX;
     const dy = next.y - drag.visual.startY;
     for (const item of drag.visual.items) {
-      item.container.position.set(item.startX + dx, item.startY + dy);
+      if (!item.container.destroyed) {
+        item.container.position.set(item.startX + dx, item.startY + dy);
+      }
     }
   } else {
-    drag.visual.container.position.set(next.x, next.y);
+    drag.visual.currentX = next.x;
+    drag.visual.currentY = next.y;
+    if (!drag.visual.container.destroyed) {
+      drag.visual.container.position.set(next.x, next.y);
+    }
   }
-  alignPeerGlows(scene, drag.selectionIds);
+  if (drag.selectionIds.length) {
+    alignPeerGlows(scene, drag.selectionIds);
+  }
   const publish = refs.callbacksRef.current.onCollabDragPreview;
   if (publish && drag.visual.kind !== 'reference-image') {
     if (!drag.preview) {
@@ -342,27 +357,42 @@ export function updateDecorationDrag(
     if (cursor === undefined) publish(preview);
     else publish(preview, cursor);
   }
-  scene.selectionDragController.position.set(
-    drag.controllerStartX + next.x - drag.visual.startX,
-    drag.controllerStartY + next.y - drag.visual.startY
-  );
+  if (drag.visual.kind !== 'reference-image' && !scene.selectionDragController.destroyed) {
+    scene.selectionDragController.position.set(
+      drag.controllerStartX + next.x - drag.visual.startX,
+      drag.controllerStartY + next.y - drag.visual.startY
+    );
+  }
   return true;
 }
 
-export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false): boolean {
+export function commitDecorationDrag(
+  refs: StageRuntimeRefs,
+  cancelled = false,
+  onRenderRequest?: () => void
+): boolean {
   const drag = refs.dragRef.current;
   if (!drag) return false;
 
   refs.dragRef.current = null;
   const scene = refs.sceneRef.current;
   const { visual } = drag;
-  const currentX = visual.kind === 'multi' ? visual.currentX : visual.container.position.x;
-  const currentY = visual.kind === 'multi' ? visual.currentY : visual.container.position.y;
+  const currentX = visual.kind === 'multi'
+    ? visual.currentX
+    : visual.currentX ?? (visual.container.destroyed ? visual.startX : visual.container.position.x);
+  const currentY = visual.kind === 'multi'
+    ? visual.currentY
+    : visual.currentY ?? (visual.container.destroyed ? visual.startY : visual.container.position.y);
   const dx = currentX - visual.startX;
   const dy = currentY - visual.startY;
 
-  if (visual.kind === 'preview' && !visual.container.destroyed) {
-    visual.container.destroy({ children: true });
+  if (visual.kind === 'preview') {
+    if (scene?.dragPreviewContainer === visual.container) {
+      scene.dragPreviewContainer = null;
+    }
+    if (!visual.container.destroyed) {
+      visual.container.destroy({ children: true });
+    }
   }
 
   if (scene && cancelled) {
@@ -401,7 +431,10 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
       refs.lockedReferenceImageIdsRef?.current
     );
     syncDisguiseChildOrder(scene, refs.roleRef.current, refs.layerOrderRef?.current);
-    if (visual.kind !== 'reference-image') {
+    if (
+      visual.kind !== 'reference-image' &&
+      (cancelled || (dx === 0 && dy === 0) || !scene.selectionDragController.visible)
+    ) {
       syncSelectionControllerForIds(
         scene,
         refs.selectedIdsRef.current,
@@ -434,6 +467,7 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
         const refRecord = scene.referenceImageDisplays?.get(visual.id);
         if (refRecord && !refRecord.container.destroyed) {
           refRecord.container.position.set(visual.startX, visual.startY);
+          onRenderRequest?.();
         }
       });
     }
@@ -448,7 +482,7 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
       scene &&
       !cancelled &&
       (dx !== 0 || dy !== 0) &&
-      (visual.kind === 'direct' || visual.kind === 'multi') &&
+      (visual.kind === 'direct' || visual.kind === 'multi' || visual.kind === 'preview') &&
       typeof requestAnimationFrame === 'function'
     ) {
       requestAnimationFrame(() => {
@@ -459,8 +493,10 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
         ) {
           return;
         }
-        for (const layer of selectedDecorationsForDrag(roleBeforeCommit.decorations, drag.selectionIds)) {
-          positionPreview(scene, layer.id, layer.x, layer.y);
+        if (visual.kind !== 'preview') {
+          for (const layer of selectedDecorationsForDrag(roleBeforeCommit.decorations, drag.selectionIds)) {
+            positionPreview(scene, layer.id, layer.x, layer.y);
+          }
         }
         syncSelectionControllerForIds(
           scene,
@@ -468,6 +504,7 @@ export function commitDecorationDrag(refs: StageRuntimeRefs, cancelled = false):
           false,
           refs.headGlowAlwaysOnRef?.current ?? false
         );
+        onRenderRequest?.();
       });
     }
   }

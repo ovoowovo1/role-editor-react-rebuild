@@ -337,4 +337,33 @@ describe('reference image drag selection guard', () => {
     commitDecorationDrag(refs);
     expect(containerA.position).toMatchObject({ x: 20, y: 32 });
   });
+
+  it('survives mid-drag container destruction without throwing or freezing stage interaction', () => {
+    const { refs, scene } = makeMultiDragRefs();
+    refs.selectedIdsRef.current = ['a'];
+    const containerA = scene.decoDisplays.get('a')!.container;
+    const onCommitDrag = refs.callbacksRef.current.onCommitDrag;
+
+    beginDecorationDrag('a', { x: 0, y: 0 }, scene.disguiseRoot, refs);
+    updateDecorationDrag({ x: 5, y: 8 }, refs);
+    containerA.destroy({ children: true });
+    mocks.setDecorationInteractionEnabled.mockClear();
+
+    expect(() => updateDecorationDrag({ x: 10, y: 12 }, refs)).not.toThrow();
+    expect(() => commitDecorationDrag(refs)).not.toThrow();
+    expect(onCommitDrag).toHaveBeenCalledWith(['a'], 10, 12);
+    expect(mocks.setDecorationInteractionEnabled).toHaveBeenLastCalledWith(scene, true, undefined);
+  });
+
+  it('does not shift selectionDragController while dragging a reference image', () => {
+    const refs = makeReferenceImageRefs('ref-a');
+    const scene = refs.sceneRef.current!;
+    scene.selectionDragController.position.set(100, 200);
+
+    beginReferenceImageDrag('ref-a', { x: 12, y: 8 }, scene.disguiseRoot, refs);
+    updateDecorationDrag({ x: 40, y: 50 }, refs);
+
+    expect(scene.selectionDragController.position).toMatchObject({ x: 100, y: 200 });
+    commitDecorationDrag(refs, true);
+  });
 });

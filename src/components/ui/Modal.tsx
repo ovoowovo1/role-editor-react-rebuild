@@ -60,6 +60,7 @@ export function Modal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !open) return;
+    ignoreCloseEventsRef.current = 0;
 
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement as FocusableElement
@@ -80,7 +81,9 @@ export function Modal({
     return () => {
       if (timer !== null) window.clearTimeout(timer);
       if (dialog.open) {
-        ignoreCloseEventsRef.current += 1;
+        if (dialog.isConnected) {
+          ignoreCloseEventsRef.current += 1;
+        }
         if (typeof dialog.close === 'function') {
           dialog.close();
         } else {

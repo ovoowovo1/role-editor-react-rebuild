@@ -35,6 +35,8 @@ const ExportPngDialog = lazy(() =>
   import('./ExportPngDialog').then(({ ExportPngDialog }) => ({ default: ExportPngDialog }))
 );
 
+const RecoveryDialog = lazy(() => import('./collab/RecoveryDialog'));
+
 export function EditorShell() {
   const locale = useLocale();
   const history = useGlobalHistory();
@@ -61,6 +63,8 @@ export function EditorShell() {
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const [status, setStatus] = useState(t('status.ready'));
   const [collabDialogOpen, setCollabDialogOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const closeRecovery = useCallback(() => setRecoveryOpen(false), []);
   const [exportPngOpen, setExportPngOpen] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
   const collab = useCollabSession({
@@ -72,6 +76,9 @@ export function EditorShell() {
     bridgeRef: collabBridgeRef
   });
   const previousRoomIdRef = useRef<string | null>(collab.state.roomId);
+  useEffect(() => {
+    setRecoveryOpen(false);
+  }, [collab.state.roomId, collab.state.status]);
   useEffect(() => {
     if (previousRoomIdRef.current !== collab.state.roomId) {
       previousRoomIdRef.current = collab.state.roomId;
@@ -280,6 +287,7 @@ export function EditorShell() {
         state={collab.state}
         remotePeers={collab.remotePeers}
         onOpenDialog={openCollabDialog}
+        onRecovery={() => setRecoveryOpen(true)}
         onCopyLink={collab.copyShareLink}
         onLeaveRoom={collab.leaveRoom}
         onUpdateProfile={collab.updateProfile}
@@ -370,6 +378,12 @@ export function EditorShell() {
         </main>
 
         <Suspense fallback={null}>
+          {recoveryOpen && collab.state.roomId && collab.state.status === 'connected' && (
+            <RecoveryDialog room={collab.state.transportMode + ':' + collab.state.roomId}
+              role={editor.role} roleRef={editor.roleRef} lockedLayerIds={editor.lockedLayerIds}
+              lockedGroupIds={editor.lockedGroupIds} canEdit={collab.canRecover}
+              commit={editor.commitRecovery} onClose={closeRecovery} />
+          )}
           {shell.shortcutsOpen ? (
             <ShortcutHelpModal open={shell.shortcutsOpen} onClose={closeShortcuts} />
           ) : null}

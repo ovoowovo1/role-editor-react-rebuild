@@ -259,15 +259,15 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       if (pendingChanged || applied.length > 1) this.ctx.storage.transactionSync(append);
       else append();
     } catch (error) {
+      // Failed SQL rolled back the applied rows, not the in-memory counters.
+      this.pendingUpdateCount = previousCount;
+      this.pendingUpdateBytes = previousBytes;
       // A large import may exceed one SQLite row even when it is entirely
       // pending on missing dependencies. Both kinds of state can be kept
       // in a verified, atomically installed split V1 snapshot.
       const oversized = (pending?.byteLength ?? 0) > SNAPSHOT_PART_BYTES ||
         applied.some(update => update.byteLength > SNAPSHOT_PART_BYTES);
       if (!isOversizedSqliteWrite(error) || !oversized) throw error;
-      // Failed SQL rolled back the applied rows, not the in-memory counters.
-      this.pendingUpdateCount = previousCount;
-      this.pendingUpdateBytes = previousBytes;
       // The preceding unresolved state is already durable. The original
       // V1 increment replays both applied and pending changes; avoid
       // rewriting the oversized checkpoint or duplicating the applied rows.
@@ -585,7 +585,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
 
     if (!attachment.authed) {
-      ws.send(encodeControlFrame({ type: 'auth-required' }));
+      this.safeSend(ws, encodeControlFrame({ type: 'auth-required' }));
       return;
     }
 
@@ -634,7 +634,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         this.lastFullSyncAt = now;
         const cached = fullSyncReplyCache.get(doc, now);
         if (cached) {
-          ws.send(cached);
+          this.safeSend(ws, cached);
           return;
         }
       } else if (payload[0] !== syncProtocol.messageYjsSyncStep1) {
@@ -665,7 +665,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         this.doc = null;
         doc.destroy();
         console.error('Collaboration sync failed', error);
-        ws.close(1011, 'Room sync failed');
+        this.safeClose(ws, 1011, 'Room sync failed');
         return;
       } finally {
         doc.off('update', onUpdate);
@@ -681,7 +681,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       if (encoding.length(replyEncoder) > 0) {
         const reply = encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(replyEncoder));
         if (burst) fullSyncReplyCache.set(doc, reply, Date.now());
-        ws.send(reply);
+        this.safeSend(ws, reply);
       }
       return;
     }
@@ -729,19 +729,50 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
   }
 
+  private safeSend(ws: WebSocket, frame: Uint8Array): void {
+    try {
+      ws.send(frame);
+    } catch { /* Closed socket. */ }
+  }
+
+  private safeClose(ws: WebSocket, code: number, reason: string): void {
+    try {
+      ws.close(code, reason);
+    } catch { /* Closed socket. */ }
+  }
+
   async webSocketClose(ws: WebSocket): Promise<void> {
     this.motionRelay.discard(ws);
     const attachment = readAttachment(ws);
     if (Object.keys(attachment.clientClocks).length > 0) {
       this.broadcastAwarenessRemoval(ws, attachment.clientClocks);
     }
-    if (this.ctx.getWebSockets().length > 1) return;
+    if (this.ctx.getWebSockets().some((peer) => peer !== ws)) return;
     if (this.doc) fullSyncReplyCache.invalidate(this.doc);
     this.lastFullSyncAt = -Infinity;
+    if (!this.doc) {
+      const journal = this.ctx.storage.sql
+        .exec<{ count: number; bytes: number }>(
+          'SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(payload)), 0) AS bytes FROM y_updates WHERE seq > 0'
+        )
+        .one();
+      if (journal.count === 0) return;
+      const hasPending = this.ctx.storage.sql.exec('SELECT 1 FROM y_pending WHERE id = 1').toArray().length > 0;
+      if (!hasPending && journal.count <= IDLE_REPLAY_UPDATES && journal.bytes <= IDLE_REPLAY_BYTES) {
+        const snap = this.ctx.storage.sql
+          .exec<{ bytes: number }>(
+            'SELECT COALESCE((SELECT LENGTH(state) FROM y_snapshots WHERE id = 1), 0) + COALESCE((SELECT SUM(LENGTH(payload)) FROM y_updates WHERE seq < 0), 0) AS bytes'
+          )
+          .one();
+        if (snap.bytes >= LARGE_SNAPSHOT_BYTES) return;
+      }
+      this.compactPersistedRoom(true);
+      return;
+    }
     if (this.pendingUpdateCount === 0) return;
     // The journal is already durable. Replay a bounded small tail rather
     // than rewriting a large snapshot just because everyone left.
-    if (this.doc && !this.durablePending && this.snapshotBytes >= LARGE_SNAPSHOT_BYTES &&
+    if (!this.durablePending && this.snapshotBytes >= LARGE_SNAPSHOT_BYTES &&
         this.pendingUpdateCount <= IDLE_REPLAY_UPDATES && this.pendingUpdateBytes <= IDLE_REPLAY_BYTES) return;
     this.compactPersistedRoom(true);
   }

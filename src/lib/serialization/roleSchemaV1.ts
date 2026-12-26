@@ -7,7 +7,7 @@ import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } f
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees, rememberLegacyDecorationRotation } from './roleSerializationLegacy';
-import { asArray, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
+import { asArray, asCoercedString, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
 interface PartSelection {
   id: string;
   frame: number;
@@ -17,7 +17,7 @@ interface PartSelection {
 export function resolvePart(tab: BodyPartTab, raw: unknown, fallbackScale = 1): PartSelection {
   const rawRecord = asRecord(raw);
   const frameValue = readProperty(rawRecord, 'f') ?? readProperty(rawRecord, 'frame') ?? raw;
-  const code = String(frameValue ?? '');
+  const code = asCoercedString(frameValue);
   const option = findOptionByCode(tab, code) ?? partOptions[tab][0];
   const frame = getPartFrame(option) ?? sanitizePartFrame(tab, frameValue);
   const scale = rawRecord
@@ -28,7 +28,7 @@ export function resolvePart(tab: BodyPartTab, raw: unknown, fallbackScale = 1): 
 }
 
 function resolveDecoOption(code: unknown): PartOption | null {
-  const normalized = String(code ?? '').trim();
+  const normalized = asCoercedString(code).trim();
   if (!normalized) return null;
   return findOptionByCode('deco', normalized) ?? null;
 }
@@ -62,7 +62,7 @@ export function readHeadLayer(input: unknown, fallbackScale = 1): HeadLayerTrans
 export function normalizeDecoration(input: unknown, index: number, seenIds?: Set<string>): DecorationLayer {
   const inputRecord = asRecord(input);
   const rawCode = readProperty(inputRecord, 'code') ?? readProperty(inputRecord, 'c') ?? readProperty(inputRecord, 'assetId');
-  const code = String(rawCode ?? '').trim() || 'unknown';
+  const code = asCoercedString(rawCode).trim() || 'unknown';
   const option = resolveDecoOption(rawCode);
   const rawId = readProperty(inputRecord, 'id');
   const trimmedId = typeof rawId === 'string' ? rawId.trim() : '';
@@ -124,15 +124,15 @@ export function normalizeRoleDocumentWithMeta(
   const rawPartFrames = asRecord(readProperty(roleRecord, 'partFrames'));
   const rawParts = asRecord(readProperty(roleRecord, 'parts'));
   const rawPartScales = asRecord(readProperty(roleRecord, 'partScales'));
-  const partFrames = { ...defaultPartFrames(), ...rawPartFrames } as RolePartFrames;
-  const partScales = { ...defaultPartScales(), ...rawPartScales } as RolePartScales;
-  const parts = { ...base.parts, ...rawParts };
+  const partFrames: RolePartFrames = defaultPartFrames();
+  const partScales: RolePartScales = defaultPartScales();
+  const parts = { ...base.parts };
 
   BODY_PART_TABS.forEach((tab) => {
     const rawPart = readProperty(rawParts, tab);
     const rawFrame = readProperty(rawPartFrames, tab);
     const rawPartRecord = asRecord(rawPart);
-    const rawPartCode = String(readProperty(rawPartRecord, 'f') ?? readProperty(rawPartRecord, 'frame') ?? rawPart ?? '');
+    const rawPartCode = asCoercedString(readProperty(rawPartRecord, 'f') ?? readProperty(rawPartRecord, 'frame') ?? rawPart);
     const recognizedPart = rawPart !== undefined && findOptionByCode(tab, rawPartCode) !== undefined;
     const rawTarget = recognizedPart ? rawPart : (rawFrame ?? rawPart ?? base.parts[tab]);
     const resolved = resolvePart(tab, rawTarget, defaultPartScales()[tab]);

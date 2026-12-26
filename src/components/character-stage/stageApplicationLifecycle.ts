@@ -18,12 +18,16 @@ export function cancelStageRender(app: Application | null | undefined): void {
   }
 }
 
+export function isPixiAppUsable(app: Application | null | undefined): app is Application {
+  return Boolean(app && app.stage && !app.stage.destroyed && app.renderer);
+}
+
 /**
  * Coalesce multiple scene/selection/transform updates within the same frame
  * into a single imperative Pixi render, avoiding idle 60fps ticker burn.
  */
 export function requestStageRender(app: Application | null | undefined, beforeRender?: () => void): void {
-  if (!app || app.stage?.destroyed) return;
+  if (!isPixiAppUsable(app)) return;
   const existing = pendingStageRenders.get(app);
   if (existing) {
     if (beforeRender) (existing.beforeRender ??= new Set()).add(beforeRender);
@@ -32,7 +36,7 @@ export function requestStageRender(app: Application | null | undefined, beforeRe
   const pending: StageRender = { frame: 0, beforeRender: beforeRender ? new Set([beforeRender]) : undefined };
   pending.frame = requestAnimationFrame(() => {
     pendingStageRenders.delete(app);
-    if (!app.stage?.destroyed) {
+    if (isPixiAppUsable(app)) {
       if (pending.beforeRender) for (const callback of pending.beforeRender) callback();
       app.render();
     }
@@ -45,7 +49,7 @@ export function ensureRenderWhenTexturesLoad(
   urls: readonly string[],
   onTextureLoaded?: () => void
 ): () => void {
-  if (!app || app.stage?.destroyed || !urls.length) return () => {};
+  if (!isPixiAppUsable(app) || !urls.length) return () => {};
   const cleanups: Array<() => void> = [];
   for (const url of new Set(urls)) {
     if (!url) continue;
@@ -140,7 +144,7 @@ export function usePixiApplicationLifecycle({
       if (appRef.current === app) {
         appRef.current = null;
       }
-      if (!app.stage?.destroyed) {
+      if (isPixiAppUsable(app)) {
         app.destroy(true, { children: true, texture: false });
       }
     };

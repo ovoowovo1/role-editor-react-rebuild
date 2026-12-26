@@ -798,6 +798,33 @@ test('6. full Presence lifecycle: nickname/color edit, live canvas cursor broadc
   expectNoPageErrors(monitorC);
 });
 
+test('local recovery is room-scoped and a storage failure does not lose the edit', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await createWsRoom(page, { local: true });
+  await page.evaluate(() => {
+    const open = indexedDB.open.bind(indexedDB);
+    indexedDB.open = (name, version) => {
+      if (name === 'role-editor-local-recovery') {
+        indexedDB.open = open;
+        throw new DOMException('Unavailable', 'QuotaExceededError');
+      }
+      return open(name, version);
+    };
+  });
+  await page.locator('.choice-block').first().click();
+  await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
+  await expect(page.getByText(/本機修改紀錄未能保存|Local history could not be saved/)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.getByTestId('collab-recovery').click();
+  await expect(page.getByTestId('recover-x-before')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('collab-leave-button').click();
+  await createWsRoom(page, { local: true });
+  await page.getByTestId('collab-recovery').click();
+  await expect(page.getByText(/尚無本機修改|No local edits yet/)).toBeVisible();
+});
+
 test('immediate reload preserves a local room edit before the debounce expires', async ({ page }) => {
   const monitor = watchPageErrors(page);
   await page.goto('/');
@@ -944,6 +971,59 @@ function makeLargeCollabRole(decoCount: number): RoleDocument {
   };
 }
 
+test('a losing offline edit can be recovered after reload without replacing another field', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const { b, url } = await pair(page, info);
+  const read = (p: Page) => p.evaluate(() => {
+    const layer = (window as Probe).engine.committedRole().decorations[0];
+    return [layer.x, layer.y];
+  });
+  const connected = (p: Page) => expect(p.getByTestId('collab-status-chip'))
+    .toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+  const source = (p: Page) => p.evaluate(() => String((window as Probe).engine.doc.clientID));
+  const sources = await Promise.all([source(page), source(b)]);
+  await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
+  collabServer.setAcceptingWs(false);
+  collabServer.dropAllSockets();
+  try {
+    for (const peer of [page, b]) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+    await page.keyboard.press('ArrowRight');
+    await b.keyboard.press('ArrowLeft');
+    expect(await read(page)).toEqual([1, 0]);
+    expect(await read(b)).toEqual([-1, 0]);
+  } finally {
+    collabServer.setAcceptingWs(true);
+  }
+  await Promise.all([connected(page), connected(b)]);
+  await expect.poll(async () => (await read(page))[0] === (await read(b))[0]).toBe(true);
+  const x = (await read(page))[0];
+  expect([-1, 1]).toContain(x);
+  const loser = x === 1 ? b : page;
+  const winner = x === 1 ? page : b;
+  await winner.keyboard.press('ArrowDown');
+  await expect.poll(() => read(loser)).toEqual([x, 1]);
+  await loser.reload();
+  await connected(loser);
+  await loser.bringToFront();
+  await loser.getByTestId('collab-recovery').click();
+  const select = loser.getByTestId('recovery-entry');
+  const option = select.locator('option').filter({ hasText: sources[x === 1 ? 1 : 0] });
+  await expect(option).toHaveCount(1);
+  await select.selectOption({ label: await option.innerText() });
+  await winner.keyboard.press('ArrowDown');
+  await expect.poll(() => read(loser)).toEqual([x, 2]);
+  await loser.getByTestId('recover-x-after').click();
+  await expect(loser.getByText(/角色已變更|The role changed/)).toBeVisible();
+  expect(await read(loser)).toEqual([x, 2]);
+  await loser.getByTestId('recover-x-after').click();
+  await expect.poll(() => read(winner)).toEqual([-x, 2]);
+  const late = await page.context().newPage();
+  await observeStage(late);
+  await late.goto(url);
+  await connected(late);
+  await expect.poll(() => read(late)).toEqual([-x, 2]);
+});
+
 test('undo after concurrent offline nudges keeps a valid coordinate on both peers', async ({ page }, info) => {
   const { b } = await pair(page, info);
   const read = (p: Page) => p.evaluate(() => (window as Probe).engine.committedRole().decorations[0].x);
@@ -1058,6 +1138,7 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
   expect(await visibleLayerIds(pageB)).toEqual(await visibleLayerIds(page));
 
   // Group multi-select transform (nudge + rotate + scale) -> syncs all transformed fields to Page B
+  await page.bringToFront();
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
   await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
@@ -1075,7 +1156,9 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
   await page.keyboard.press('+');
 
   await expect.poll(async () => {
+    await page.bringToFront();
     const expA = await downloadJsonExport(page, testInfo, 'collab-batch-group-a.json');
+    await pageB.bringToFront();
     const expB = await downloadJsonExport(pageB, testInfo, 'collab-batch-group-b.json');
     const pA = await readLegacyPayload(expA);
     const pB = await readLegacyPayload(expB);
@@ -1094,6 +1177,7 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
   const idsBeforeDelete = await visibleLayerIds(page);
 
   // Page A bulk-deletes the group's 2 decorations -> both disappear on Page B, then Page A Undo restores both
+  await page.bringToFront();
   await page.getByTestId(`group-row-${groupId}`).locator('.group-meta').click();
   await expect(page.getByTestId('layer-row-e2e-deco-1')).toHaveClass(/selected/);
   await expect(page.getByTestId('layer-row-e2e-deco-2')).toHaveClass(/selected/);
@@ -3296,8 +3380,11 @@ for (const selectionSize of [1, 2]) {
     }
     collabServer.setAcceptingWs(true);
     const tied = multi ? order(1, 5, 7, 9, 10, 6, 8, 2, 3, 4, 11) : order(1, 5, 6, 7, 2, 3, 4, 8);
+    // Reconnect backoff can reach 15s. Check ordering only once every peer is online.
+    await Promise.all(peers.map(p =>
+      expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 })
+    ));
     await Promise.all(peers.map(p => hasOrder(p, tied)));
-    await joined(splitter);
 
     await sortBefore(splitter, multi ? 11 : 8, multi ? 7 : 6);
     const split = multi ? order(1, 5, 11, 7, 9, 10, 6, 8, 2, 3, 4) : order(1, 5, 8, 6, 7, 2, 3, 4);

@@ -90,12 +90,74 @@ describe('shared frame-one geometry ownership', () => {
       expect(second.children.every((child) => !child.destroyed)).toBe(true);
       expect((second.children[0] as Sprite).texture.baseTexture).toBe(texture.baseTexture);
       expect(texture.baseTexture.destroyed).toBe(false);
+
+      // Destroying with { children: true, texture: false } (as pixi app.destroy does)
+      // must still release owned subtextures while preserving the shared baseTexture.
+      const secondTextures = second.children.map((child) => (child as Sprite).texture);
+      second.destroy({ children: true, texture: false });
+      expect(secondTextures.every((tex) => tex.destroyed)).toBe(true);
+      expect(texture.baseTexture.destroyed).toBe(false);
     } finally {
       failed.destroy({ children: true });
       if (!first.destroyed) first.destroy({ children: true, texture: true, baseTexture: false });
-      second.destroy({ children: true, texture: true, baseTexture: false });
+      if (!second.destroyed) second.destroy({ children: true, texture: true, baseTexture: false });
       fromSource.mockRestore();
       texture.destroy(true);
+    }
+  });
+
+  it('reuses matching nested GafMovieClip instances across frames instead of destroying them', () => {
+    const metadata = {
+      linkage: '',
+      framesCount: 2,
+      bounds: { x: 0, y: 0, width: 0, height: 0 },
+      pivot: { x: 0, y: 0 }
+    };
+    const makeInst = (objectId: string, tx: number): GafFrameInstanceSerialized => ({
+      objectId,
+      zIndex: 1,
+      alpha: 1,
+      maskId: null,
+      colorTransform: null,
+      matrix: { a: 1, b: 0, c: 0, d: 1, tx, ty: 0 }
+    });
+    const manifest: GafRuntimeManifest = {
+      elements: {},
+      timelinesByLinkage: {},
+      timelinesById: {
+        parent: {
+          ...metadata,
+          id: 'parent',
+          animationObjects: {
+            slot: { regionId: 'child', type: 'timeline', mask: false }
+          },
+          namedParts: { slot: 'animation' },
+          frames: {
+            '1': [makeInst('slot', 10)],
+            '2': [makeInst('slot', 25)]
+          }
+        },
+        child: { ...metadata, id: 'child', animationObjects: {}, frames: { '1': [], '2': [] } }
+      }
+    };
+    const clip = new GafMovieClip(new Set(), {
+      kind: 'timeline',
+      manifest,
+      timelineId: 'parent',
+      textureUrl: 'unused'
+    });
+    try {
+      const firstNested = clip.children[0] as GafMovieClip;
+      expect(firstNested).toBeInstanceOf(GafMovieClip);
+      expect(firstNested.currentFrame).toBe(1);
+      clip.gotoAndStop(2);
+      const secondNested = clip.children[0] as GafMovieClip;
+      expect(secondNested).toBe(firstNested);
+      expect(secondNested.destroyed).toBe(false);
+      expect(secondNested.currentFrame).toBe(2);
+      expect(secondNested.position.x).toBe(25);
+    } finally {
+      clip.destroy({ children: true });
     }
   });
 });

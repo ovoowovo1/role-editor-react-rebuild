@@ -7,6 +7,7 @@ import type express from 'express';
 import {
   createRendererApp,
   createTaskQueue,
+  MAX_ABLATION_MODES,
   MAX_BATCH_ITEMS,
   MAX_RENDER_DIMENSION,
   QueueFullError,
@@ -210,5 +211,47 @@ describe('renderer server core', () => {
     });
 
     await expect(createTaskQueue(0).enqueue({ run: async () => 'x' })).rejects.toBeInstanceOf(QueueFullError);
+  });
+
+  it('caps /score-role dimensions and rejects invalid or oversized /render-ablation modes', async () => {
+    const calls: RendererCall[] = [];
+    const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
+
+    await withServer(app, async (baseUrl) => {
+      const scored = await postJson(baseUrl, '/score-role', {
+        targetPngBase64: 'abc',
+        candidate: { id: 'role' },
+        metrics: [],
+        width: 99_999,
+        height: 99_999
+      });
+      expect(scored.status).toBe(200);
+
+      const oversizedModes = await postJson(baseUrl, '/render-ablation', {
+        payload: { id: 'role' },
+        modes: Array.from({ length: MAX_ABLATION_MODES + 1 }, (_, i) => `m${i}`)
+      });
+      expect(oversizedModes.status).toBe(400);
+
+      const protoMode = await postJson(baseUrl, '/render-ablation', {
+        payload: { id: 'role' },
+        modes: ['__proto__']
+      });
+      expect(protoMode.status).toBe(400);
+    });
+
+    expect(calls).toEqual([
+      {
+        method: 'scoreRole',
+        payload: {
+          targetPngBase64: 'abc',
+          candidate: { id: 'role' },
+          metrics: [],
+          width: MAX_RENDER_DIMENSION,
+          height: MAX_RENDER_DIMENSION,
+          background: 'transparent'
+        }
+      }
+    ]);
   });
 });

@@ -1,14 +1,20 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
 import type { DecorationLayer, PartOption } from '../../types/role';
 import { decorationAtlasFrames, gafSources } from '../../mock/gafManifest';
 import { optionById } from '../../mock/options';
 import { applyGafAtlasToSprite, getCachedSubTexture } from '../runtime/gafAtlasSprite';
-import { createGafClip, drawGafFrameOne, resolveGafTimelineId } from '../runtime/gafMovieClip';
+import { createGafClip, drawGafFrameOne, resolveGafTimelineId, resolveOwnedSubTextureDestroyOptions } from '../runtime/gafMovieClip';
 import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { isMissingDecoAssetId } from '../serialization/roleSerializationLegacy';
 import { displayTransformPatchForDecoration } from './characterStageHelpers';
 
 const ALPHA_MASK_DECO_CODES: Set<string> = new Set();
+
+class OwnedSubTextureContainer extends Container {
+  override destroy(options?: boolean | IDestroyOptions): void {
+    super.destroy(resolveOwnedSubTextureDestroyOptions(options));
+  }
+}
 
 function makeOptionSprite(option: PartOption | undefined, failedTextures: Set<string>): Sprite | null {
   if (!option?.atlas) {
@@ -74,18 +80,16 @@ export function applyDecorationVisualTransform(wrapper: Container, deco: Decorat
 export function createDecorationVisual(deco: DecorationLayer, failedTextures: Set<string>): Container | null {
   const option = optionById[deco.assetId];
   const missing = !option || isMissingDecoAssetId(deco.assetId);
-  const wrapper = new Container();
-  applyDecorationVisualTransform(wrapper, deco);
-  wrapper.eventMode = 'none';
 
-  if (missing) {
-    wrapper.addChild(makeMissingDecoGraphic(28));
-  } else if (decorationRuntimeManifest) {
+  if (!missing && decorationRuntimeManifest) {
     const linkage = option.code || deco.code;
     const timelineId = resolveGafTimelineId(decorationRuntimeManifest, linkage);
     if (timelineId && (decorationRuntimeManifest.timelinesById[timelineId]?.framesCount ?? 0) > 0) {
-      // Decorations hold frame one; the already-positioned wrapper can own
-      // the sprites directly without an extra identity MovieClip container.
+      // Decorations hold frame one; the already-positioned wrapper owns
+      // the sprites and their per-sprite sub-textures directly.
+      const wrapper = new OwnedSubTextureContainer();
+      applyDecorationVisualTransform(wrapper, deco);
+      wrapper.eventMode = 'none';
       drawGafFrameOne(
         wrapper,
         failedTextures,
@@ -97,6 +101,9 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
       );
       return wrapper;
     }
+    const wrapper = new Container();
+    applyDecorationVisualTransform(wrapper, deco);
+    wrapper.eventMode = 'none';
     const fallback = option.atlas
       ? [option.atlas]
       : decorationAtlasFrames[linkage]
@@ -115,6 +122,15 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
       }
     );
     wrapper.addChild(clip);
+    return wrapper;
+  }
+
+  const wrapper = new Container();
+  applyDecorationVisualTransform(wrapper, deco);
+  wrapper.eventMode = 'none';
+
+  if (missing) {
+    wrapper.addChild(makeMissingDecoGraphic(28));
   } else {
     const sprite = makeOptionSprite(option, failedTextures);
     if (!sprite) return null;

@@ -191,6 +191,11 @@ export function useCollabSession({
     return () => isCurrentAttempt(attempt) && engineRef.current === engine && engine?.canEdit() === editable;
   }, [isCurrentAttempt]);
 
+  const canRecover = useCallback(() => {
+    const engine = engineRef.current;
+    return !!engine && engine.canEdit() && engine.isSynced() && !activeTransform.current;
+  }, []);
+
   const teardownEngine = useCallback(() => {
     finishTransformPreview(false);
     if (engineRef.current) {
@@ -234,6 +239,7 @@ export function useCollabSession({
         password: options.password,
         fallbackRole: options.fallbackRole,
         callbacks: {
+          onRecoveryFailure: () => setStatus(t('collab.recoveryFailed')),
           onStatusChange: (status, errorMessage = null, hasPassword) => {
             setState((prev) => ({
               ...prev,
@@ -388,15 +394,15 @@ export function useCollabSession({
   }, [clearHistory, setRoleDirect, setStatus, state.hasPassword, teardownEngine]);
 
   const updateProfile = useCallback((next: Partial<CollabPeerProfile>) => {
-    setState((prev) => {
-      const merged: CollabPeerProfile = {
-        name: (next.name ?? prev.profile.name).trim().slice(0, 24) || prev.profile.name,
-        color: next.color ?? prev.profile.color
-      };
-      saveStoredProfile(merged);
-      engineRef.current?.setLocalProfile(merged);
-      return { ...prev, profile: merged };
-    });
+    const prev = profileRef.current;
+    const merged: CollabPeerProfile = {
+      name: (next.name ?? prev.name).trim().slice(0, 24) || prev.name,
+      color: next.color ?? prev.color
+    };
+    profileRef.current = merged;
+    saveStoredProfile(merged);
+    engineRef.current?.setLocalProfile(merged);
+    setState((current) => ({ ...current, profile: merged }));
   }, []);
 
   const updateDragPreview = useCallback((preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
@@ -482,6 +488,7 @@ export function useCollabSession({
     remotePeersByLayerId,
     departureNotice: departure.length ? t('collab.peerLeft', { name: departure.join(', ') }) : '',
     captureFileScope,
+    canRecover,
     createRoom,
     joinRoom,
     submitPassword,

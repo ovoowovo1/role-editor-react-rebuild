@@ -6,7 +6,7 @@ import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers.ts';
 
 const outDir = 'node_modules/.cache/collab-latency';
 const senderScheduler = process.argv.includes('--sender-scheduler');
-const reportDir = senderScheduler ? 'reports/collab-sender' : 'reports/collab-latency';
+const reportDir = process.env.COLLAB_BENCH_OUTPUT ?? (senderScheduler ? 'reports/collab-sender' : 'reports/collab-latency');
 const origin = 'http://127.0.0.1:18925';
 const layers = 3000;
 const id = 'latency-0';
@@ -141,11 +141,13 @@ const hooks = new Map([
     ['scene.dragBatch?.release();',
       'const releaseStart = window.__latency.now(); scene.dragBatch?.release(); window.__latency.cache("releases", releaseStart, !!scene.dragBatch);']
   ]],
+  ['collabPresenceController.ts', [
+    ['this.motions.set(motion.client,',
+      'window.__latency.accept(motion.client, motion.sequence, nextPreview); this.motions.set(motion.client,']
+  ]],
   ['collabSession.ts', [
-    ['this.motions.set(motion.client, motion);',
-      'this.motions.set(motion.client, motion); window.__latency.accept(motion.client, motion.sequence, motion.dragPreview);'],
-    ['this.callbacks.onRemoteRoleChange(this.readRole());\n      }',
-      'this.callbacks.onRemoteRoleChange(this.readRole()); window.__latency.apply();\n      }']
+    ['this.callbacks.onRemoteRoleChange(this.readRole(), replaced);',
+      'this.callbacks.onRemoteRoleChange(this.readRole(), replaced); window.__latency.apply();']
   ]],
   ['stageSceneLifecycle.ts', [['sceneRef.current = scene;', 'sceneRef.current = scene; window.__latency.scene = scene;']]],
   ['stageApplicationLifecycle.ts', [['app.render();', 'const renderStart = window.__latency.now(); app.render(); window.__latency.paint(renderStart);']]]

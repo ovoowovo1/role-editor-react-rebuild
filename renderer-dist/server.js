@@ -41,6 +41,7 @@ function withTimeout(promise, timeoutMs, label) {
 }
 class BrowserRenderer {
     browser = null;
+    launchingBrowser = null;
     page = null;
     booting = null;
     closed = false;
@@ -64,6 +65,11 @@ class BrowserRenderer {
         return this.getPage();
     }
     async closeBrowserOnly() {
+        const launching = this.launchingBrowser;
+        if (launching) {
+            this.launchingBrowser = null;
+            await launching.close().catch(() => undefined);
+        }
         if (this.booting) {
             await this.booting.catch(() => undefined);
         }
@@ -105,8 +111,12 @@ class BrowserRenderer {
             }, { methodName: method, arg: payload }), EVALUATE_TIMEOUT_MS, `Renderer method ${method}`);
         }
         catch (error) {
-            if (!retry || this.closed)
+            if (this.closed)
                 throw error;
+            if (!retry) {
+                await this.closeBrowserOnly();
+                throw error;
+            }
             await this.restart();
             return this.call(method, payload, false);
         }
@@ -124,6 +134,11 @@ class BrowserRenderer {
             headless: true,
             args: ['--disable-dev-shm-usage']
         });
+        if (this.closed) {
+            await browser.close().catch(() => undefined);
+            throw new Error('Browser renderer was closed during startup.');
+        }
+        this.launchingBrowser = browser;
         try {
             const page = await browser.newPage({
                 viewport: { width: 512, height: 512 },
@@ -152,6 +167,10 @@ class BrowserRenderer {
         catch (error) {
             await browser.close().catch(() => undefined);
             throw error;
+        }
+        finally {
+            if (this.launchingBrowser === browser)
+                this.launchingBrowser = null;
         }
     }
 }

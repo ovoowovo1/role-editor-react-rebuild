@@ -1,4 +1,4 @@
-import type { Container } from 'pixi.js';
+import type { BaseTexture, Container } from 'pixi.js';
 import type { DecorationLayer } from '../../types/role';
 import { displayTransformPatchForDecoration } from '../../lib/stage/characterStageHelpers';
 import {
@@ -99,6 +99,86 @@ function localBoundsForContainer(container: Container): {
   };
 }
 
+interface CachedHeadShapes {
+  nodes: readonly unknown[];
+  hasUnextractedNodes: boolean;
+  invalidBaseTextures: readonly BaseTexture[];
+  shapes: readonly SpriteHitShape[];
+  localBounds: {
+    localMinX: number;
+    localMinY: number;
+    localMaxX: number;
+    localMaxY: number;
+  } | null;
+}
+
+const headShapesCache = new WeakMap<Container, CachedHeadShapes>();
+
+function collectHeadTreeNodes(container: Container, out: unknown[]): void {
+  const children = container.children;
+  if (!children) return;
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
+    out.push(child);
+    if ('children' in child && Array.isArray((child as Container).children) && (child as Container).children.length > 0) {
+      collectHeadTreeNodes(child as Container, out);
+    }
+  }
+}
+
+function matchesHeadTreeNodes(container: Container, expected: readonly unknown[]): boolean {
+  let cursor = 0;
+  const walk = (node: Container): boolean => {
+    const children = node.children;
+    if (!children) return true;
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      if (cursor >= expected.length || expected[cursor] !== child) return false;
+      cursor += 1;
+      if ('children' in child && Array.isArray((child as Container).children) && (child as Container).children.length > 0) {
+        if (!walk(child as Container)) return false;
+      }
+    }
+    return true;
+  };
+  return walk(container) && cursor === expected.length;
+}
+
+function resolveHeadLayerShapes(headLayerClip: Container): {
+  shapes: readonly SpriteHitShape[];
+  localBounds: CachedHeadShapes['localBounds'];
+} {
+  const cached = headShapesCache.get(headLayerClip);
+  if (
+    cached &&
+    matchesHeadTreeNodes(headLayerClip, cached.nodes) &&
+    !cached.hasUnextractedNodes &&
+    !cached.invalidBaseTextures.some((bt) => bt.valid)
+  ) {
+    return { shapes: cached.shapes, localBounds: cached.localBounds };
+  }
+
+  const shapes = extractContainerSpriteShapes(headLayerClip);
+  const localBounds = shapes.length ? computeShapesTightLocalBounds(shapes) : null;
+  const nodes: unknown[] = [];
+  collectHeadTreeNodes(headLayerClip, nodes);
+  const invalidBaseTextures: BaseTexture[] = [];
+  for (const shape of shapes) {
+    if (shape.baseTexture && !shape.baseTexture.valid) {
+      invalidBaseTextures.push(shape.baseTexture);
+    }
+  }
+  const hasUnextractedNodes = shapes.length === 0 && nodes.length > 0;
+  headShapesCache.set(headLayerClip, {
+    nodes,
+    hasUnextractedNodes,
+    invalidBaseTextures,
+    shapes,
+    localBounds
+  });
+  return { shapes, localBounds };
+}
+
 export function createHeadOccluder(
   headLayerClip: Container | null | undefined,
   disguiseRoot: Container
@@ -106,11 +186,8 @@ export function createHeadOccluder(
   if (!headLayerClip || headLayerClip.visible === false || headLayerClip.alpha * 255 < ALPHA_HIT_THRESHOLD) {
     return null;
   }
-  const shapes = extractContainerSpriteShapes(headLayerClip);
-  if (!shapes.length) return null;
-
-  const localBounds = computeShapesTightLocalBounds(shapes);
-  if (!localBounds) return null;
+  const { shapes, localBounds } = resolveHeadLayerShapes(headLayerClip);
+  if (!shapes.length || !localBounds) return null;
 
   let matrix = directDisplayTransformInRoot(headLayerClip, disguiseRoot);
   if (!matrix) {

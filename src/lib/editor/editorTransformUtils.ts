@@ -1,5 +1,5 @@
 import { round } from '../math';
-import { editDecorations, layerIndex } from './decorationEdits';
+import { cachedLayerIndex, editDecorations, layerIndex } from './decorationEdits';
 import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { normalizeLayerOrder } from './layerOrdering';
@@ -158,6 +158,20 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
 
 export function validSelectionIds(role: RoleDocument, ids: string[]): string[] {
   if (!ids.length) return [];
+
+  const cachedIndex = cachedLayerIndex(role.decorations);
+  if (cachedIndex) {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      if (id === HEAD_LAYER_ID || cachedIndex.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+    }
+    return result;
+  }
 
   // Most operations validate a small selection on a large role. Track only
   // requested IDs, and stop scanning as soon as every one has been found.

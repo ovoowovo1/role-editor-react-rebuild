@@ -189,6 +189,7 @@ export function useEditorCommands({
     canUndo,
     canRedo,
     beginTransient,
+    commitRecovery: commitRolePreservingSelection,
     commitTransient,
     cancelTransient,
     applyUndoEntry,

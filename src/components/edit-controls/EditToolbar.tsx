@@ -1,4 +1,5 @@
-import { t } from '../../i18n';
+import { memo } from 'react';
+import { t, useLocale } from '../../i18n';
 import { EDITOR_STAGE_SCALE_STEP } from '../../constants/editor';
 
 interface EditToolbarProps {
@@ -31,7 +32,7 @@ interface EditToolbarProps {
   onStageScaleChange(scale: number): void;
 }
 
-export function EditToolbar({
+export const EditToolbar = memo(function EditToolbar({
   disabled,
   selectionDisabled = disabled,
   faceDisabled,
@@ -60,6 +61,7 @@ export function EditToolbar({
   onToggleStageDecoClickSelect,
   onStageScaleChange
 }: EditToolbarProps) {
+  useLocale();
   const playbackToggleLabel = playbackToolVisible ? t('edit.hidePlaybackTool') : t('edit.showPlaybackTool');
   const headGlowToggleLabel = headGlowAlwaysOn ? t('edit.disableHeadGlowAlwaysOn') : t('edit.enableHeadGlowAlwaysOn');
 
@@ -287,4 +289,4 @@ export function EditToolbar({
       ) : null}
     </div>
   );
-}
+});

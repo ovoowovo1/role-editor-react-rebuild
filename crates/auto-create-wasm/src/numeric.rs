@@ -210,6 +210,20 @@ impl TargetMomentIndex {
     }
 }
 
+#[test]
+fn focus_bounds_count_only_masked_focus_pixels_in_partial_cells() {
+    let mut target = [0.0; 20];
+    target[0] = 1.0;
+    target[16] = 2.0;
+    let field = ErrorField::new(
+        &[0.0; 20], &target, &[1, 1, 0, 1, 1], &[1, 0, 1, 1, 1], 5, 1, 4,
+    );
+    assert_eq!(field.total_sse, 5.0);
+    assert_eq!(field.cell_pixels, [vec![0, 3], vec![4]]);
+    assert_eq!(field.focus_sse_upper_bound([0, 0, 4, 1]), 1.04);
+    assert_eq!(field.focus_sse_upper_bound([4, 0, 5, 1]), 4.02);
+}
+
 pub struct ErrorField {
     pub cell: i32,
     pub gw: i32,
@@ -219,8 +233,6 @@ pub struct ErrorField {
     error_map: Vec<f32>,
     cell_w: Vec<f64>,
     cell_w_cum: Vec<f64>,
-    cell_color: Vec<f32>,
-    cell_mask_count: Vec<i32>,
     cell_pixels: Vec<Vec<usize>>,
     masked_pixels: Vec<usize>,
     focus_pixels: Vec<usize>,
@@ -232,7 +244,6 @@ impl ErrorField {
     pub fn new(
         canvas: &[f32],
         target: &[f32],
-        target_straight: &[u8],
         mask: &[u8],
         focus_mask: &[u8],
         width: i32,
@@ -245,8 +256,6 @@ impl ErrorField {
         let n_cells = (gw * gh) as usize;
         let n_pixels = (width * height) as usize;
 
-        let mut cell_mask_count = vec![0i32; n_cells];
-        let mut color_sums = vec![0.0f64; n_cells * 3];
         let mut cell_pixels = vec![Vec::new(); n_cells];
         let mut masked_pixels = Vec::new();
         let mut focus_pixels = Vec::new();
@@ -271,24 +280,6 @@ impl ErrorField {
                 focus_pixels.push(p);
                 let c = cell_row + (x / cu);
                 cell_pixels[c].push(p);
-                cell_mask_count[c] += 1;
-                let o = p * 4;
-                let b = c * 3;
-                color_sums[b] += target_straight[o] as f64;
-                color_sums[b + 1] += target_straight[o + 1] as f64;
-                color_sums[b + 2] += target_straight[o + 2] as f64;
-            }
-        }
-
-        let mut cell_color = vec![0.0f32; n_cells * 3];
-        for c in 0..n_cells {
-            let cnt = cell_mask_count[c];
-            if cnt > 0 {
-                let cf = cnt as f64;
-                let b = c * 3;
-                cell_color[b] = (color_sums[b] / cf) as f32;
-                cell_color[b + 1] = (color_sums[b + 1] / cf) as f32;
-                cell_color[b + 2] = (color_sums[b + 2] / cf) as f32;
             }
         }
 
@@ -301,8 +292,6 @@ impl ErrorField {
             error_map: vec![0.0f32; n_pixels],
             cell_w: vec![0.0f64; n_cells],
             cell_w_cum: vec![0.0f64; n_cells],
-            cell_color,
-            cell_mask_count,
             cell_pixels,
             masked_pixels,
             focus_pixels,
@@ -395,7 +384,7 @@ impl ErrorField {
             let row = (cy * self.gw) as usize;
             for cx in c_left..=c_right {
                 let cell = row + cx as usize;
-                upper += self.cell_w[cell].max(0.0) + (self.cell_mask_count[cell] as f64) * 0.02;
+                upper += self.cell_w[cell].max(0.0) + (self.cell_pixels[cell].len() as f64) * 0.02;
             }
         }
         upper

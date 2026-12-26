@@ -5,7 +5,12 @@ import type {
   HeadLayerTransform,
   RoleDocument
 } from '../../types/role';
-import { applyPartialDecorationPatch, editDecorations, layerIndex } from './decorationEdits';
+import {
+  applyPartialDecorationPatch,
+  decorationTransformsBetween,
+  editDecorations,
+  layerIndex
+} from './decorationEdits';
 import {
   roleWithSelectedVisibility,
   roleWithToggledDecorationVisibility
@@ -61,6 +66,7 @@ export interface ActiveRoleTransaction {
   draft: RoleTransactionDraft;
   selectionBefore: string[];
   preview: boolean;
+  startedInCollab?: boolean;
   transformTargetsBefore: DecorationTransformTarget[] | null;
 }
 
@@ -165,11 +171,27 @@ export function createRoleTransactionDraft(
     },
 
     applyTransformUpdater(updater, touchedIds) {
-      const next = applyTransformUpdate(current, updater);
-      if (next === current) return false;
+      const previous = current;
+      const next = applyTransformUpdate(previous, updater);
+      if (next === previous) return false;
       current = next;
+      if (next.headLayer !== previous.headLayer) {
+        touchedHead = true;
+      }
       if (next.decorations.length !== base.decorations.length) {
         usedDiffFallback = true;
+      } else if (next.decorations !== previous.decorations) {
+        const changedIndices = decorationTransformsBetween(previous.decorations, next.decorations);
+        if (changedIndices) {
+          for (const index of changedIndices) {
+            const item = next.decorations[index];
+            if (item?.id && item.id !== HEAD_LAYER_ID) touchedDecorationIds.add(item.id);
+          }
+        } else if (touchedIds.length > 0) {
+          markDecorations(touchedIds);
+        } else {
+          usedDiffFallback = true;
+        }
       } else {
         markDecorations(touchedIds);
       }

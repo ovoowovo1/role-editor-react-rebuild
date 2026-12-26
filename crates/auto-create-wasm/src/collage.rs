@@ -353,7 +353,6 @@ impl CollageEngine {
         self.errors = Some(ErrorField::new(
             &self.canvas,
             &self.target_premult,
-            &self.target_straight,
             &self.mask,
             &self.focus_mask,
             self.width,

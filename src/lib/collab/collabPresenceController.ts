@@ -341,13 +341,14 @@ export class CollabPresenceController {
         this.remoteDrags.set(id, { preview: next, order: ++this.dragOrder });
       }
     }
+    const currentById = new Map(this.peers.map((peer) => [peer.clientId, peer]));
     // Awareness retains clocks for removed clients. On reconnect it emits
     // "updated" instead of "added", so compare against visible membership.
     const returning = changed.some(
       (id) =>
         id !== this.doc.clientID &&
         states.has(id) &&
-        !this.peers.some((peer) => peer.clientId === id)
+        !currentById.has(id)
     );
     const affected = new Set(changed);
     const peers: RemotePeerPresence[] = [];
@@ -355,7 +356,7 @@ export class CollabPresenceController {
       if (clientId === this.doc.clientID) return;
       const state = rawState as AwarenessUserState | null;
       if (!state || typeof state.name !== 'string') return;
-      const current = this.peers.find((peer) => peer.clientId === clientId);
+      const current = currentById.get(clientId);
       if (current && !affected.has(clientId)) {
         peers.push(current);
         return;

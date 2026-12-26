@@ -443,7 +443,7 @@ export function createStagePointerHandlers(
       onRenderRequest?.();
       return true;
     }
-    if (commitDecorationDrag(refs)) {
+    if (commitDecorationDrag(refs, false, onRenderRequest)) {
       onRenderRequest?.();
       return true;
     }

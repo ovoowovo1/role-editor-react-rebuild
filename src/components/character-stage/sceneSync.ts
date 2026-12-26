@@ -178,6 +178,7 @@ export function syncDisguiseChildOrder(
     scene.peerGlowLayer ? [scene.peerGlowLayer.root] : [],
     scene.hoverHighlightOverlay ? [scene.hoverHighlightOverlay] : [],
     scene.selectionDragController ? [scene.selectionDragController] : [],
+    scene.dragPreviewContainer && !scene.dragPreviewContainer.destroyed ? [scene.dragPreviewContainer] : [],
     scene.brushFillOverlay ? [scene.brushFillOverlay] : [],
     scene.pinOutlineOverlay ? [scene.pinOutlineOverlay] : [],
     scene.marqueeSelectionGraphic ? [scene.marqueeSelectionGraphic] : [],

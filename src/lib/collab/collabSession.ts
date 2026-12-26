@@ -1,5 +1,8 @@
 import { collabRoomPath, placementProtocolForRoom, COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE } from './placementRoomProtocol';
 import { enablePlacementSlots } from './rolePlacementSlots';
+import { createRoleHistoryPatch } from '../editor/editorRoleHistoryPatch';
+import { recoveryChanges } from './recoveryChanges';
+import { saveRecovery } from './recoveryStore';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
@@ -75,6 +78,7 @@ interface CollabTransport {
 }
 
 export interface CollabSessionCallbacks {
+  onRecoveryFailure?(): void;
   onStatusChange(status: CollabConnectionStatus, errorMessage?: string | null, hasPassword?: boolean): void;
   onRemoteRoleChange(role: RoleDocument, replaced?: boolean): void;
   onMotion?(peers: RemotePeerPresence[], dragging: boolean): void;
@@ -296,16 +300,17 @@ export class CollabSessionEngine {
         this.hasPassword
       );
       const url = toWebSocketUrl(getCollabApiBase(), collabRoomPath(this.roomId, 'ws'));
-      ws = new WebSocket(url);
-      ws.binaryType = 'arraybuffer';
+      const socket = new WebSocket(url);
+      ws = socket;
+      socket.binaryType = 'arraybuffer';
 
-      ws.onopen = () => {
-        if (this.destroyed) {
-          ws?.close();
+      socket.onopen = () => {
+        if (this.destroyed || closedByUser || socket !== ws) {
+          socket.close();
           return;
         }
         if (this.authToken || this.password) {
-          ws?.send(
+          socket.send(
             encodeControlFrame({
               type: 'auth',
               ...(this.authToken ? { token: this.authToken } : {}),
@@ -315,7 +320,6 @@ export class CollabSessionEngine {
         }
       };
 
-      const socket = ws;
       armSyncTimer(socket);
       // Keep sync packets behind the authenticated cache restore, in wire order.
       let incoming = Promise.resolve();
@@ -361,7 +365,14 @@ export class CollabSessionEngine {
             const waitingForPassword =
               control?.type === 'auth-error' ||
               (control?.type === 'auth-required' && !this.authToken && !this.password);
-            if (waitingForPassword || control?.type === 'error') clearSyncTimer();
+            if (control?.type === 'error') {
+              closedByUser = true;
+              clearSyncTimer();
+              this.callbacks.onStatusChange('error', control.message, this.hasPassword);
+              socket.close();
+              return;
+            }
+            if (waitingForPassword) clearSyncTimer();
 
             if (this.authed && bytes[0] === MSG_SYNC) {
               const decoder = decoding.createDecoder(bytes.subarray(1));
@@ -578,36 +589,60 @@ export class CollabSessionEngine {
     }
   };
 
-  applyLocalPatch(before: RoleDocument, after: RoleDocument, patch: RoleHistoryPatch, txId?: string): boolean {
+  private recoverySequence = 0;
+
+  private async recordEdit(before: RoleDocument, after: RoleDocument, patch?: RoleHistoryPatch) {
+    if (typeof indexedDB === 'undefined') throw new Error('Local history unavailable');
+    const delta = patch ?? createRoleHistoryPatch(before, after);
+    if (!delta) return;
+    const changes = recoveryChanges(delta);
+    if (!changes.length) return;
+    const source = String(this.doc.clientID);
+    await saveRecovery({
+      room: this.transportMode + ':' + this.roomId,
+      source, operation: source + ':' + ++this.recoverySequence, created: Date.now(), changes
+    });
+  }
+
+  private commitEdit(before: RoleDocument, after: RoleDocument, txId?: string, patch?: RoleHistoryPatch): boolean {
     if (!this.canEdit()) return false;
     if (txId !== undefined) this.undoManager.beginTaggedTransaction(txId);
     try {
-      const mutated = applyRolePatchToYDoc(this.doc, before, after, patch, LOCAL_YJS_ORIGIN);
-      if (mutated) this.undoManager.stopCapturing();
+      const mutated = patch
+        ? applyRolePatchToYDoc(this.doc, before, after, patch, LOCAL_YJS_ORIGIN)
+        : applyRoleDiffToYDoc(this.doc, before, after, LOCAL_YJS_ORIGIN);
+      if (mutated) {
+        this.undoManager.stopCapturing();
+        this.saveLocalHistory(before, after, patch);
+      }
       return mutated;
     } finally {
       if (txId !== undefined) this.undoManager.endTaggedTransaction();
     }
   }
 
+  private saveLocalHistory(before: RoleDocument, after: RoleDocument, patch?: RoleHistoryPatch) {
+    void this.recordEdit(before, after, patch).catch(() => {
+      if (!this.destroyed) this.callbacks.onRecoveryFailure?.();
+    });
+  }
+
+  applyLocalPatch(before: RoleDocument, after: RoleDocument, patch: RoleHistoryPatch, txId?: string): boolean {
+    return this.commitEdit(before, after, txId, patch);
+  }
+
   applyLocalDiff(before: RoleDocument, after: RoleDocument, txId?: string): boolean {
-    if (!this.canEdit()) return false;
-    if (txId !== undefined) this.undoManager.beginTaggedTransaction(txId);
-    try {
-      const mutated = applyRoleDiffToYDoc(this.doc, before, after, LOCAL_YJS_ORIGIN);
-      if (mutated) this.undoManager.stopCapturing();
-      return mutated;
-    } finally {
-      if (txId !== undefined) this.undoManager.endTaggedTransaction();
-    }
+    return this.commitEdit(before, after, txId);
   }
 
   replaceFromRole(role: RoleDocument, txId?: string): void {
     if (!this.canEdit()) return;
+    const before = this.readRole();
     if (txId !== undefined) this.undoManager.beginTaggedTransaction(txId);
     try {
       replaceYDocFromRole(this.doc, role, LOCAL_YJS_ORIGIN);
       this.undoManager.stopCapturing();
+      this.saveLocalHistory(before, role);
     } finally {
       if (txId !== undefined) this.undoManager.endTaggedTransaction();
     }

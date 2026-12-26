@@ -92,7 +92,14 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
   }
 
   if (shell.topBarMode === 'colorBlock') {
-    return <EditorColorBlockPanel role={editor.role} onMerge={editor.mergeImportedRole} setStatus={setStatus} />;
+    return (
+      <EditorColorBlockPanel
+        camp={editor.role.camp}
+        roleRef={editor.roleRef}
+        onMerge={editor.mergeImportedRole}
+        setStatus={setStatus}
+      />
+    );
   }
 
   return (
@@ -105,21 +112,31 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
   );
 });
 
-function EditorColorBlockPanel({ role, onMerge, setStatus }: {
-  role: EditorApi['role'];
+const EditorColorBlockPanel = memo(function EditorColorBlockPanel({
+  camp,
+  roleRef,
+  onMerge,
+  setStatus
+}: {
+  camp: EditorApi['role']['camp'];
+  roleRef: EditorApi['roleRef'];
   onMerge: EditorApi['mergeImportedRole'];
   setStatus(message: string): void;
 }) {
-  const { presets, loading, error } = useColorBlockPresets(role.camp, setStatus);
+  const { presets, loading, error } = useColorBlockPresets(camp, setStatus);
+  const handlePick = useCallback(
+    (preset: Parameters<typeof colorBlockToRole>[0]) => {
+      onMerge(colorBlockToRole(preset, roleRef.current));
+      setStatus(t('status.addedColorBlock', { label: preset.label }));
+    },
+    [onMerge, roleRef, setStatus]
+  );
   return (
     <ColorBlockGrid
       presets={presets}
       loading={loading}
       error={error}
-      onPick={(preset) => {
-        onMerge(colorBlockToRole(preset, role));
-        setStatus(t('status.addedColorBlock', { label: preset.label }));
-      }}
+      onPick={handlePick}
     />
   );
-}
+});

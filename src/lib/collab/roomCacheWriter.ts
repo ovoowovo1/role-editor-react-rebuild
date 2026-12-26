@@ -34,7 +34,13 @@ function runCacheJob(
       resolve(result);
     };
     const deadline = setTimeout(() => finish(null, true), timeoutMs);
-    worker.onmessage = event => finish(event.data instanceof Uint8Array ? event.data : null);
+    worker.onmessage = event => {
+      if (event.data === false) {
+        finish(null, true);
+        return;
+      }
+      finish(event.data instanceof Uint8Array ? event.data : null);
+    };
     worker.onerror = () => finish(null, true);
     worker.onmessageerror = () => finish(null, true);
     try { worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []); } catch { finish(null, true); }
@@ -52,8 +58,14 @@ function requestCompaction(roomId: string, minimum: number): Promise<void> {
     COMPACT_TIMEOUT_MS,
     () => { failed = true; }
   ).then(() => {
-    if (failed) compactRetryAfter.set(roomId, Date.now() + COMPACT_FAILURE_BACKOFF_MS);
-    else compactRetryAfter.delete(roomId);
+    if (failed) {
+      const now = Date.now();
+      // A room may never be opened again after a failed worker launch.
+      for (const [id, deadline] of compactRetryAfter) {
+        if (deadline <= now) compactRetryAfter.delete(id);
+      }
+      compactRetryAfter.set(roomId, now + COMPACT_FAILURE_BACKOFF_MS);
+    } else compactRetryAfter.delete(roomId);
   }).finally(() => running.delete(roomId));
   running.set(roomId, completion);
   return completion;

@@ -34,6 +34,8 @@ export type DragVisual =
       container: Container;
       startX: number;
       startY: number;
+      currentX?: number;
+      currentY?: number;
     }
   | {
       kind: 'multi';
@@ -48,6 +50,8 @@ export type DragVisual =
       container: Container;
       startX: number;
       startY: number;
+      currentX?: number;
+      currentY?: number;
     }
   | {
       kind: 'reference-image';
@@ -55,6 +59,8 @@ export type DragVisual =
       container: Container;
       startX: number;
       startY: number;
+      currentX?: number;
+      currentY?: number;
     };
 
 export interface DragState {
@@ -160,6 +166,7 @@ export interface StageSceneState {
   selectionDragController: Container;
   selectionDragControllerGraphic: Graphics;
   selectionDragControllerVisuals: Container;
+  dragPreviewContainer?: Container | null;
   hoverHighlightOverlay?: Container;
   hoverHighlightDecoId?: string | null;
   hoverHighlightDisplayKey?: string;

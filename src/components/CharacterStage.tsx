@@ -195,6 +195,8 @@ export function CharacterStage({
     appRef: stageRuntime.appRef,
     roleRef: stageRuntime.roleRef,
     selectedIdsRef: stageRuntime.selectedIdsRef,
+    layerOrderRef: stageRuntime.layerOrderRef,
+    headGlowAlwaysOnRef: stageRuntime.headGlowAlwaysOnRef,
     sceneRef: stageRuntime.sceneRef,
     dragRef: stageRuntime.dragRef,
     brushDrawRef: stageRuntime.brushDrawRef,

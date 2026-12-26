@@ -176,7 +176,7 @@ export function normalizeCampCode(raw: string | null | undefined): string | unde
   if (typeof raw !== 'string') return undefined;
   const code = raw.trim();
   if (!code) return undefined;
-  return legacyCampCodeMap[code] ?? code;
+  return Object.prototype.hasOwnProperty.call(legacyCampCodeMap, code) ? legacyCampCodeMap[code] : code;
 }
 
 function toPlayerCampCode(raw: string | null | undefined): PlayerCampCode | 'civil' | null {

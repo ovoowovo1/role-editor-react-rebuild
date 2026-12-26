@@ -130,6 +130,30 @@ test('restores the recorded selection when undoing and redoing a paste', async (
   expectNoPageErrors(monitor);
 });
 
+test('toolbar icon fallback text cannot shift the stage hit coordinates', async ({ page }) => {
+  await page.goto('/');
+  const stage = page.locator('.stage-viewport');
+  await expect(stage.locator('canvas')).toBeVisible();
+  const sizes = await page.evaluate(() => {
+    const stage = document.querySelector('.stage-viewport')!;
+    const toolbar = document.querySelector('.tool-row')!;
+    const measure = () => {
+      const { x, y, width, height } = stage.getBoundingClientRect();
+      return [x, y, width, height, toolbar.clientHeight];
+    };
+    // Compare full ligature names with single glyphs even when the font is cached.
+    const style = document.createElement('style');
+    style.textContent = '.tool-icon-btn .material-icons { font-family: serif !important }';
+    document.head.appendChild(style);
+    const fallback = measure();
+    const icons = Array.from(toolbar.querySelectorAll('.material-icons'));
+    for (const icon of icons) icon.textContent = 'X';
+    return { count: icons.length, fallback, loaded: measure() };
+  });
+  expect(sizes.count).toBeGreaterThan(0);
+  expect(sizes.fallback).toEqual(sizes.loaded);
+});
+
 test('stage scrollbars stay stable during resize and zoom changes', async ({ page }) => {
   await page.goto('/');
   const stage = page.locator('.stage-viewport');

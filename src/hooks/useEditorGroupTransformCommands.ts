@@ -60,12 +60,21 @@ export function useEditorGroupTransformCommands({
           patch.rotate === undefined && patch.scale === undefined && patch.ratio === undefined;
         if (positionOnly) {
           // A shared offset preserves each item's dimensions and avoids rounding through the group matrix.
-          const baseline = activeRoleTxRef.current?.transformTargetsBefore ?? null;
-          const origin = baseline?.find(item => item.id === first.id);
-          const origins = origin && baseline ? new Map(baseline.map(item => [item.id, item])) : undefined;
+          const rawBaseline = activeRoleTxRef.current?.transformTargetsBefore ?? null;
+          const selectedIdSet = rawBaseline ? new Set(selectedDecorationIds) : null;
+          const filteredBaseline = rawBaseline && selectedIdSet
+            ? rawBaseline.filter(item => selectedIdSet.has(item.id))
+            : null;
+          const completeBaseline = filteredBaseline && filteredBaseline.length === selectedDecorationIds.length
+            ? filteredBaseline
+            : null;
+          const origin = completeBaseline?.find(item => item.id === first.id);
+          const origins = origin && completeBaseline
+            ? new Map(completeBaseline.map(item => [item.id, item]))
+            : undefined;
           const { dx, dy } = groupTranslationForPatch(
             currentGroupTransform, snapshot, origin ?? first, patch, positionRangeFromRole(currentRole),
-            origins ? baseline : null
+            origins ? completeBaseline : null
           );
           setCurrentGroupTransform({
             ...currentGroupTransform,

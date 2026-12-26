@@ -53,7 +53,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
   const lockedGroupInput = layerViewState?.lockedGroupIds;
   const lockResolution = useMemo(
     () => (lockedLayerInput && lockedGroupInput
-      ? resolveEffectiveLocksForRole(roleRef.current, {
+      ? resolveEffectiveLocksForRole(role, {
           lockedLayerIds: lockedLayerInput,
           lockedGroupIds: lockedGroupInput
         })
@@ -63,8 +63,6 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
   );
   const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedLayerIds);
   const lockedGroupIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedGroupIds);
-  lockedLayerIdsRef.current = lockResolution.effectiveLockedLayerIds;
-  lockedGroupIdsRef.current = lockResolution.effectiveLockedGroupIds;
   useLayoutEffect(() => {
     lockedLayerIdsRef.current = lockResolution.effectiveLockedLayerIds;
     lockedGroupIdsRef.current = lockResolution.effectiveLockedGroupIds;
@@ -123,6 +121,9 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     canRedo: commands.canRedo,
     beginTransient: commands.beginTransient,
     commitTransient: commands.commitTransient,
+    commitRecovery: commands.commitRecovery,
+    lockedLayerIds: lockResolution.effectiveLockedLayerIds,
+    lockedGroupIds: lockResolution.effectiveLockedGroupIds,
     cancelTransient: commands.cancelTransient,
     applyUndoEntry: commands.applyUndoEntry,
     applyRedoEntry: commands.applyRedoEntry,
@@ -176,6 +177,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     collapsedGroupIds,
     commands,
     derived,
+    lockResolution,
     insertDraftSettings,
     role,
     selectedTab,

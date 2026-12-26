@@ -192,6 +192,8 @@ async function runAutoCreateTwroleInternal({
     ? null
     : (diagnostics ? diagnostics.measure('engineInit', () => createTsCollage(rng)) : createTsCollage(rng));
 
+  // Snapshot restore may throw after the native engine has been created.
+  try {
   let didResume = false;
   if (canResume && resumeSnapshot) {
     if (wasmEngine) {
@@ -221,7 +223,6 @@ async function runAutoCreateTwroleInternal({
   const activeEngine = (): CollageProgressSource => wasmEngine ?? tsCollage!;
   const engineKind = (): 'wasm' | 'ts' => (wasmEngine ? 'wasm' : 'ts');
 
-  try {
   const buildResult = (previewDataUrl: string): AutoCreateTwroleResult => {
     const engine = activeEngine();
     const { decorations, legacy } = wasmEngine ? wasmEngine.exportResultTiles() : tsCollage!.exportResultTiles();

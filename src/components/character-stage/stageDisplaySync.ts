@@ -61,6 +61,8 @@ interface StageDisplaySyncOptions {
   appRef: MutableRefObject<Application | null>;
   roleRef: MutableRefObject<RoleDocument>;
   selectedIdsRef: MutableRefObject<string[]>;
+  layerOrderRef: MutableRefObject<string[]>;
+  headGlowAlwaysOnRef: MutableRefObject<boolean>;
   sceneRef: MutableRefObject<StageSceneState | null>;
   dragRef: MutableRefObject<DragState | null>;
   brushDrawRef: MutableRefObject<BrushDrawState | null>;
@@ -99,6 +101,8 @@ export function useStageDisplaySync({
   appRef,
   roleRef,
   selectedIdsRef,
+  layerOrderRef,
+  headGlowAlwaysOnRef,
   sceneRef,
   dragRef,
   brushDrawRef,
@@ -170,11 +174,6 @@ export function useStageDisplaySync({
       delete motion.draw;
     };
   }, [motion, appRef, sceneRef, roleRef, dragRef]);
-
-  const layerOrderRef = useRef(layerOrder);
-  layerOrderRef.current = layerOrder;
-  const headGlowAlwaysOnRef = useRef(headGlowAlwaysOn);
-  headGlowAlwaysOnRef.current = headGlowAlwaysOn;
 
   useEffect(() => {
     let cleanupTextureListeners: (() => void) | undefined;

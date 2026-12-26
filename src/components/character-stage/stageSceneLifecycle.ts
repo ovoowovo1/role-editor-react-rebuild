@@ -196,7 +196,16 @@ export function useStageSceneLifecycle({
         scene.peerCursors?.destroy();
         clearPeerGlows(scene);
         hideHoverHighlight(scene);
+        const activeDrag = dragRef.current;
         dragRef.current = null;
+        if (activeDrag?.visual.kind === 'preview' && !activeDrag.visual.container.destroyed) {
+          activeDrag.visual.container.destroy({ children: true });
+        }
+        if (scene.dragPreviewContainer && !scene.dragPreviewContainer.destroyed) {
+          scene.dragPreviewContainer.destroy({ children: true });
+        }
+        scene.dragPreviewContainer = null;
+        scene.pinOutlineLabelPool = [];
         stageRuntimeRefs.brushDrawRef.current = null;
         if (stageRuntimeRefs.pinOutlineDragRef) {
           stageRuntimeRefs.pinOutlineDragRef.current = null;

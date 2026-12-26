@@ -12,7 +12,7 @@ const SHARED_APP_IDLE_MS = 2_000;
 
 let sharedPreviewApp: Application | null = null;
 let sharedPreviewIdleTimer: ReturnType<typeof setTimeout> | null = null;
-let renderQueue: Promise<unknown> = Promise.resolve();
+let renderQueue: Promise<void> = Promise.resolve();
 
 function destroySharedPreviewApp(): void {
   if (sharedPreviewIdleTimer) {
@@ -39,7 +39,7 @@ function scheduleSharedAppDispose(): void {
 }
 
 function isSharedAppUsable(app: Application | null): app is Application {
-  if (!app || app.stage?.destroyed) return false;
+  if (!app || !app.stage || app.stage.destroyed || !app.renderer) return false;
   const gl = (app.renderer as { gl?: WebGLRenderingContext }).gl;
   if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
   return true;
@@ -69,8 +69,8 @@ function acquireSharedPreviewApp(width: number, height: number): Application {
 }
 
 function enqueuePreviewRender<T>(task: () => Promise<T>): Promise<T> {
-  const next = renderQueue.then(task, task);
-  renderQueue = next.catch(() => undefined);
+  const next = renderQueue.then(task);
+  renderQueue = next.then(() => undefined, () => undefined);
   return next;
 }
 
@@ -128,13 +128,18 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
       clip.scale.set(fitScale);
       app.stage.addChild(clip);
       app.renderer.render(app.stage);
+      if (!isSharedAppUsable(app)) {
+        destroySharedPreviewApp();
+        app = null;
+        return null;
+      }
       return (app.view as HTMLCanvasElement).toDataURL('image/png');
     } catch {
       destroySharedPreviewApp();
       app = null;
       return null;
     } finally {
-      if (app && !app.stage?.destroyed && clip.parent === app.stage) {
+      if (app && app.stage && !app.stage.destroyed && clip.parent === app.stage) {
         app.stage.removeChild(clip);
       }
       if (!clip.destroyed) {

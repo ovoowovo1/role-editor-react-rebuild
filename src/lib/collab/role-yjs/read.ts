@@ -443,7 +443,8 @@ export function projectRoleDocument(
   const layerSource = previous
     ? previous.sources?.size === layers.decorations.length ? previous.sources : undefined
     : decoMap;
-  const canonical = !hasPlacementMode(doc) && groupsAlreadyCanonical(projectedGroups, layers, layerSource);
+  const canonical = (!hasPlacementMode(doc) || (overlay !== undefined && !dissolved.size)) &&
+    groupsAlreadyCanonical(projectedGroups, layers, layerSource);
   const conflicts = canonical ? undefined : conflictingMemberships(doc, groupMap, decoMap, headMap, overlay?.memberships);
   if (conflicts?.size) {
     for (const { group } of sortableGroups) {
@@ -467,5 +468,5 @@ export function projectRoleDocument(
     // and the existing validator proves every projected membership is canonical.
     groups: canonical || (overlay && !conflicts?.size && groupsAlreadyCanonical(projectedGroups, layers, layerSource))
       ? projectedGroups : normalizeGroupsForRole(roleDraft)
-  }, previous?.sources && { meta, layers: previous.sources, groups: new Map(groupMap.entries()) });
+  }, previous?.sources && { meta, layers: previous.sources, groups: new Map(groupMap.entries()) }, true);
 }

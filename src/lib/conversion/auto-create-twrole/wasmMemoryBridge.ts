@@ -5,23 +5,43 @@ import type { AutoCreateWasmExports } from './wasmCollageEngine';
 
 export type RestoredExperienceState = NonNullable<ReturnType<ExperienceMemory['prepareSnapshotState']>>;
 
+// A later allocation can throw before the caller reaches its own finally block.
+export function allocateBuffers(wasm: AutoCreateWasmExports, sizes: number[]): number[] {
+  const pointers: number[] = [];
+  try {
+    for (const size of sizes) pointers.push(size ? wasm.wasm_alloc(size) : 0);
+    return pointers;
+  } catch (error) {
+    freeBuffers(wasm, sizes, pointers);
+    throw error;
+  }
+}
+
+function freeBuffers(wasm: AutoCreateWasmExports, sizes: number[], pointers: number[]) {
+  pointers.forEach((ptr, i) => { if (ptr) wasm.wasm_dealloc(ptr, sizes[i]); });
+}
+
+export function withBuffers<T>(wasm: AutoCreateWasmExports, sizes: number[], use: (ptrs: number[]) => T): T {
+  const pointers = allocateBuffers(wasm, sizes);
+  try {
+    return use(pointers);
+  } finally {
+    freeBuffers(wasm, sizes, pointers);
+  }
+}
+
 export function readWasmExportedTiles<T>(
   wasm: AutoCreateWasmExports,
   ptr: number,
   count: number,
   mapTiles: (ids: Uint32Array, params: Float64Array) => T
 ): T {
-  const idsPtr = wasm.wasm_alloc(count * 4);
-  const paramsPtr = wasm.wasm_alloc(count * 6 * 8);
-  try {
+  return withBuffers(wasm, [count * 4, count * 48], ([idsPtr, paramsPtr]) => {
     wasm.engine_export_tiles(ptr, idsPtr, paramsPtr);
     const ids = new Uint32Array(wasm.memory.buffer, idsPtr, count);
     const params = new Float64Array(wasm.memory.buffer, paramsPtr, count * 6);
     return mapTiles(ids, params);
-  } finally {
-    wasm.wasm_dealloc(idsPtr, count * 4);
-    wasm.wasm_dealloc(paramsPtr, count * 6 * 8);
-  }
+  });
 }
 
 export function exportWasmExperienceState(
@@ -32,9 +52,7 @@ export function exportWasmExperienceState(
   const nSources = sources.length;
   const sourceStats: Record<string, MemoryStat> = {};
   if (nSources > 0) {
-    const countsPtr = wasm.wasm_alloc(nSources * 2 * 4);
-    const floatsPtr = wasm.wasm_alloc(nSources * 2 * 8);
-    try {
+    withBuffers(wasm, [nSources * 8, nSources * 16], ([countsPtr, floatsPtr]) => {
       wasm.engine_export_source_stats(ptr, countsPtr, floatsPtr);
       const counts = new Int32Array(wasm.memory.buffer, countsPtr, nSources * 2);
       const floats = new Float64Array(wasm.memory.buffer, floatsPtr, nSources * 2);
@@ -46,19 +64,13 @@ export function exportWasmExperienceState(
           ema_gain: floats[i * 2 + 1]
         };
       }
-    } finally {
-      wasm.wasm_dealloc(countsPtr, nSources * 2 * 4);
-      wasm.wasm_dealloc(floatsPtr, nSources * 2 * 8);
-    }
+    });
   }
 
   const colorCount = wasm.engine_color_stat_count(ptr);
   const colorStats: Record<string, MemoryStat> = {};
   if (colorCount > 0) {
-    const keysPtr = wasm.wasm_alloc(colorCount * 8);
-    const countsPtr = wasm.wasm_alloc(colorCount * 2 * 4);
-    const floatsPtr = wasm.wasm_alloc(colorCount * 2 * 8);
-    try {
+    withBuffers(wasm, [colorCount * 8, colorCount * 8, colorCount * 16], ([keysPtr, countsPtr, floatsPtr]) => {
       wasm.engine_export_color_stats(ptr, keysPtr, countsPtr, floatsPtr);
       const keyWords = new Uint32Array(wasm.memory.buffer, keysPtr, colorCount * 2);
       const counts = new Int32Array(wasm.memory.buffer, countsPtr, colorCount * 2);
@@ -78,11 +90,7 @@ export function exportWasmExperienceState(
           ema_gain: floats[i * 2 + 1]
         };
       }
-    } finally {
-      wasm.wasm_dealloc(keysPtr, colorCount * 8);
-      wasm.wasm_dealloc(countsPtr, colorCount * 2 * 4);
-      wasm.wasm_dealloc(floatsPtr, colorCount * 2 * 8);
-    }
+    });
   }
 
   const sortStats = (stats: Record<string, MemoryStat>): Record<string, MemoryStat> =>
@@ -124,8 +132,6 @@ export function restoreWasmEngineState(
   }
 
   const nSources = sources.length;
-  const srcCountsPtr = nSources > 0 ? wasm.wasm_alloc(nSources * 2 * 4) : 0;
-  const srcFloatsPtr = nSources > 0 ? wasm.wasm_alloc(nSources * 2 * 8) : 0;
   const colorEntries: Array<{ lo: number; stat: MemoryStat }> = [];
   for (const [key, stat] of Object.entries(restoredExperience.color_stats)) {
     const sep = key.lastIndexOf('|');
@@ -149,13 +155,9 @@ export function restoreWasmEngineState(
   }
 
   const nColor = colorEntries.length;
-  const colorKeysPtr = nColor > 0 ? wasm.wasm_alloc(nColor * 8) : 0;
-  const colorCountsPtr = nColor > 0 ? wasm.wasm_alloc(nColor * 2 * 4) : 0;
-  const colorFloatsPtr = nColor > 0 ? wasm.wasm_alloc(nColor * 2 * 8) : 0;
-  const tileIdsPtr = count > 0 ? wasm.wasm_alloc(count * 4) : 0;
-  const tileParamsPtr = count > 0 ? wasm.wasm_alloc(count * 6 * 8) : 0;
-
-  try {
+  return withBuffers(wasm, [
+    nSources * 8, nSources * 16, nColor * 8, nColor * 8, nColor * 16, count * 4, count * 48
+  ], ([srcCountsPtr, srcFloatsPtr, colorKeysPtr, colorCountsPtr, colorFloatsPtr, tileIdsPtr, tileParamsPtr]) => {
     if (nSources > 0) {
       const sc = new Int32Array(wasm.memory.buffer, srcCountsPtr, nSources * 2);
       const sf = new Float64Array(wasm.memory.buffer, srcFloatsPtr, nSources * 2);
@@ -218,13 +220,5 @@ export function restoreWasmEngineState(
       snapshot.rngSpareNormal ?? 0
     );
     return true;
-  } finally {
-    if (srcCountsPtr) wasm.wasm_dealloc(srcCountsPtr, nSources * 2 * 4);
-    if (srcFloatsPtr) wasm.wasm_dealloc(srcFloatsPtr, nSources * 2 * 8);
-    if (colorKeysPtr) wasm.wasm_dealloc(colorKeysPtr, nColor * 8);
-    if (colorCountsPtr) wasm.wasm_dealloc(colorCountsPtr, nColor * 2 * 4);
-    if (colorFloatsPtr) wasm.wasm_dealloc(colorFloatsPtr, nColor * 2 * 8);
-    if (tileIdsPtr) wasm.wasm_dealloc(tileIdsPtr, count * 4);
-    if (tileParamsPtr) wasm.wasm_dealloc(tileParamsPtr, count * 6 * 8);
-  }
+  });
 }

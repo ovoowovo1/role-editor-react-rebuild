@@ -13,7 +13,7 @@ import {
   parseLayerDragTarget,
   type LayerDragTarget
 } from './layerOrdering';
-import { rememberDecorationTransforms } from './decorationEdits';
+import { editDecorationArrayByIds } from './decorationEdits';
 import { applyGroupVisibilityToDraft, groupForItem } from './editorGroupMutations';
 import { syncGroups } from './editorRoleUtils';
 import {
@@ -348,18 +348,9 @@ export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleD
   const ids = new Set(group ? descendantLayerIdsForGroup(groups, group.id) : []);
   const groupMembers = group ? membersForGroup(group) : [];
   const parent = group ? directParentGroup(groups, { type: 'group', id: groupId }) : undefined;
-  let decorations = role.decorations;
-  const changedIndices: number[] = [];
-  for (let index = 0; index < role.decorations.length; index += 1) {
-    const item = role.decorations[index];
-    if (item.visible === true || !ids.has(item.id)) continue;
-    if (decorations === role.decorations) decorations = role.decorations.slice();
-    decorations[index] = { ...item, visible: true };
-    changedIndices.push(index);
-  }
-  if (decorations !== role.decorations) {
-    rememberDecorationTransforms(role.decorations, decorations, changedIndices);
-  }
+  const decorations = editDecorationArrayByIds(role.decorations, ids, (item) =>
+    item.visible === true ? item : { ...item, visible: true }
+  );
   return {
     ...role,
     groups: groups

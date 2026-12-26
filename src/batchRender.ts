@@ -49,7 +49,7 @@ interface RenderRoleResponse {
 }
 
 interface RenderBatchRequest {
-  items: Array<{ id: string; payload: unknown }>;
+  items: Array<{ id: string; payload: unknown; width?: number; height?: number }>;
   width?: number;
   height?: number;
   background?: FullRoleRenderOptions['background'];
@@ -173,8 +173,8 @@ async function renderRoleBatch(request: RenderBatchRequest): Promise<RenderBatch
     try {
       const rendered = await renderRole({
         payload: item.payload,
-        width: request.width,
-        height: request.height,
+        width: item.width ?? request.width,
+        height: item.height ?? request.height,
         background: request.background,
         debug: request.debug
       });
@@ -202,10 +202,15 @@ async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error('Could not create 2D context for target PNG.');
-  context.drawImage(image, 0, 0);
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+  try {
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) throw new Error('Could not create 2D context for target PNG.');
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 function ablationOptions(mode: RenderMode): FullRoleRenderOptions['debug'] {

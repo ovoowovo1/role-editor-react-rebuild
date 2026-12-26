@@ -1,4 +1,5 @@
 import type { PartOption, RoleDocument } from '../../types/role';
+import { gafSources } from '../../mock/gafManifest';
 import { getBodyPartOption, optionById } from '../../mock/options';
 
 /**
@@ -49,6 +50,7 @@ export async function partitionAtlasTextureUrls(
 /** All atlas texture URLs needed to draw the current role in the stage (body parts + decorations). */
 export function collectAtlasTextureUrlsForRole(role: RoleDocument): string[] {
   const urls = new Set<string>();
+  if (gafSources.actorTexture) urls.add(gafSources.actorTexture);
   const add = (opt?: PartOption) => {
     if (opt?.atlas?.texture) urls.add(opt.atlas.texture);
   };
@@ -56,6 +58,9 @@ export function collectAtlasTextureUrlsForRole(role: RoleDocument): string[] {
   add(getBodyPartOption('hand', role.parts.hand));
   add(getBodyPartOption('foot', role.parts.foot));
   add(getBodyPartOption('cape', role.parts.cape));
+  if (role.decorations.length > 0 && gafSources.decorationsTexture) {
+    urls.add(gafSources.decorationsTexture);
+  }
   for (const deco of role.decorations) {
     add(optionById[deco.assetId]);
   }

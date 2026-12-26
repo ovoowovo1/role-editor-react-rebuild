@@ -7,7 +7,8 @@ import type {
   RolePartFrames,
   RolePartScales
 } from '../../types/role';
-import { editDecorationArray, editDecorationArrayByPredicate, layerIndex } from './decorationEdits';
+import { decorationTransformsBetween, editDecorationArrayByIds } from './decorationEdits';
+import { diffPersistentDecorationArray } from './persistentDecorationArray';
 import { cloneGroup } from './groupTree';
 import {
   type HistoryIdPool,
@@ -78,14 +79,6 @@ function sameStringOrder(a: readonly string[] | undefined, b: readonly string[] 
   return true;
 }
 
-function sameIdOrder<T extends { id: string }>(before: readonly T[], after: readonly T[]): boolean {
-  if (before.length !== after.length) return false;
-  for (let index = 0; index < before.length; index += 1) {
-    if (before[index] !== after[index] && before[index].id !== after[index].id) return false;
-  }
-  return true;
-}
-
 /** Ordinary edits retain membership and order; only structural edits need ID maps and order arrays. */
 function diffHistoryCollection<T extends { id: string }>(
   before: readonly T[],
@@ -95,11 +88,23 @@ function diffHistoryCollection<T extends { id: string }>(
   presence: (before: T | undefined, after: T | undefined, index: number) => void
 ): HistoryValueChange<Uint32Array> | null {
   if (before === after) return null;
-  if (sameIdOrder(before, after)) {
+  if (before.length === after.length) {
+    let sameOrder = true;
+    const diffs: Array<[T, T]> = [];
     for (let index = 0; index < before.length; index += 1) {
-      if (before[index] !== after[index]) update(before[index], after[index]);
+      const prev = before[index];
+      const next = after[index];
+      if (prev === next) continue;
+      if (prev.id !== next.id) {
+        sameOrder = false;
+        break;
+      }
+      diffs.push([prev, next]);
     }
-    return null;
+    if (sameOrder) {
+      for (const [prev, next] of diffs) update(prev, next);
+      return null;
+    }
   }
 
   const remaining = new Map(after.map((value) => [value.id, value]));
@@ -116,6 +121,53 @@ function diffHistoryCollection<T extends { id: string }>(
     before: Uint32Array.from(before, (item) => internHistoryId(idPool, item.id)),
     after: Uint32Array.from(after, (item) => internHistoryId(idPool, item.id))
   };
+}
+
+function diffDecorationHistoryCollection(
+  before: readonly DecorationLayer[],
+  after: readonly DecorationLayer[],
+  idPool: HistoryIdPool,
+  update: (before: DecorationLayer, after: DecorationLayer) => void,
+  presence: (before: DecorationLayer | undefined, after: DecorationLayer | undefined, index: number) => void
+): HistoryValueChange<Uint32Array> | null {
+  if (before === after) return null;
+  if (before.length === after.length) {
+    const knownChanged = decorationTransformsBetween(before, after);
+    if (knownChanged) {
+      let valid = true;
+      const seen = knownChanged.length > 1 ? new Set<number>() : null;
+      const diffs: Array<[DecorationLayer, DecorationLayer]> = [];
+      for (const index of knownChanged) {
+        if (seen) {
+          if (seen.has(index)) continue;
+          seen.add(index);
+        }
+        const prev = before[index];
+        const next = after[index];
+        if (!prev || !next || prev.id !== next.id) {
+          valid = false;
+          break;
+        }
+        if (prev !== next) diffs.push([prev, next]);
+      }
+      if (valid) {
+        for (const [prev, next] of diffs) update(prev, next);
+        return null;
+      }
+    }
+
+    const persistentDiffs: Array<[DecorationLayer, DecorationLayer]> = [];
+    const persistentSameOrder = diffPersistentDecorationArray(before, after, (prev, next) => {
+      if (prev.id !== next.id) return false;
+      persistentDiffs.push([prev, next]);
+      return true;
+    });
+    if (persistentSameOrder === true) {
+      for (const [prev, next] of persistentDiffs) update(prev, next);
+      return null;
+    }
+  }
+  return diffHistoryCollection(before, after, idPool, update, presence);
 }
 
 function membersEqual(a: DecorationGroup['members'], b: DecorationGroup['members']): boolean {
@@ -235,7 +287,7 @@ export function createRoleHistoryPatch(
   const visibilityIndices: number[] = [];
   const visibilityBefore: number[] = [];
   const visibilityAfter: number[] = [];
-  patch.decorations.order = diffHistoryCollection(before.decorations, after.decorations, idPool, (beforeLayer, afterLayer) => {
+  patch.decorations.order = diffDecorationHistoryCollection(before.decorations, after.decorations, idPool, (beforeLayer, afterLayer) => {
     if (beforeLayer.visible !== afterLayer.visible) {
       visibilityIndices.push(internHistoryId(idPool, beforeLayer.id));
       visibilityBefore.push(beforeLayer.visible ? 1 : 0);
@@ -363,15 +415,7 @@ function applyDecorationFieldOnlyChanges<C>(
   update: (item: DecorationLayer, change: C) => DecorationLayer
 ): DecorationLayer[] {
   if (changes.size === 0) return items;
-  const indexMap = layerIndex(items);
-  // Fall back to linear scan if malformed legacy input has duplicate IDs.
-  if (indexMap.size === items.length) {
-    return editDecorationArray(items, changes.keys(), (item) => {
-      const change = changes.get(item.id);
-      return change === undefined ? item : update(item, change);
-    });
-  }
-  return editDecorationArrayByPredicate(items, (item) => {
+  return editDecorationArrayByIds(items, new Set(changes.keys()), (item) => {
     const change = changes.get(item.id);
     return change === undefined ? item : update(item, change);
   });

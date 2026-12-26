@@ -13,6 +13,8 @@ import { canvasToDataUrl, createCanvas, get2d } from './platform';
 import { variantGeometry } from './variantCache';
 import { buildCollageSnapshot, validateAndBuildRestoredTiles } from './collageSnapshot';
 import {
+  allocateBuffers,
+  withBuffers,
   exportWasmExperienceState,
   readWasmExportedTiles,
   restoreWasmEngineState
@@ -122,7 +124,10 @@ export function loadAutoCreateWasmExports(): Promise<AutoCreateWasmExports | nul
       console.warn('[AutoCreateTwrole] Failed to load Wasm module; falling back to TypeScript engine.', error);
       return null;
     }
-  })();
+  })().then(exports => {
+    if (!exports) cachedWasmPromise = null;
+    return exports;
+  });
   return cachedWasmPromise;
 }
 
@@ -157,12 +162,7 @@ export class WasmCollageEngine {
     private readonly diagnostics: AutoCreateDiagnosticsCollector | null = null
   ) {
     const nPixels = width * height;
-    const targetPtr = wasm.wasm_alloc(nPixels * 4);
-    const maskPtr = wasm.wasm_alloc(nPixels);
-    const placementPtr = wasm.wasm_alloc(nPixels);
-    const settingsPtr = wasm.wasm_alloc(27 * 8);
-
-    try {
+    this.ptr = withBuffers(wasm, [nPixels * 4, nPixels, nPixels, 27 * 8], ([targetPtr, maskPtr, placementPtr, settingsPtr]) => {
       new Uint8Array(wasm.memory.buffer, targetPtr, nPixels * 4).set(targetStraight);
       new Uint8Array(wasm.memory.buffer, maskPtr, nPixels).set(mask);
       new Uint8Array(wasm.memory.buffer, placementPtr, nPixels).set(placementMask);
@@ -195,45 +195,43 @@ export class WasmCollageEngine {
       sArr[25] = settings.errorCellSize;
       sArr[26] = DEFAULT_ROLE_EXPORT_MAX_SIDE;
 
-      this.ptr = wasm.engine_create(width, height, seed >>> 0, targetPtr, maskPtr, placementPtr, settingsPtr);
-    } finally {
-      wasm.wasm_dealloc(targetPtr, nPixels * 4);
-      wasm.wasm_dealloc(maskPtr, nPixels);
-      wasm.wasm_dealloc(placementPtr, nPixels);
-      wasm.wasm_dealloc(settingsPtr, 27 * 8);
-    }
+      return wasm.engine_create(width, height, seed >>> 0, targetPtr, maskPtr, placementPtr, settingsPtr);
+    });
 
-    for (const source of sources) {
-      const straight = source.thumbStraight ?? get2d(source.canvas).getImageData(0, 0, source.thumbW, source.thumbH).data;
-      const srcPtr = wasm.wasm_alloc(straight.length);
-      try {
-        new Uint8Array(wasm.memory.buffer, srcPtr, straight.length).set(straight);
-        wasm.engine_add_source(
-          this.ptr,
-          source.thumbW,
-          source.thumbH,
-          source.origW,
-          source.origH,
-          source.sFactor,
-          source.meanRgb[0],
-          source.meanRgb[1],
-          source.meanRgb[2],
-          source.stdRgb[0],
-          source.stdRgb[1],
-          source.stdRgb[2],
-          source.alphaRatio,
-          srcPtr
-        );
-      } finally {
-        wasm.wasm_dealloc(srcPtr, straight.length);
+    try {
+      for (const source of sources) {
+        const straight = source.thumbStraight ?? get2d(source.canvas).getImageData(0, 0, source.thumbW, source.thumbH).data;
+        const srcPtr = wasm.wasm_alloc(straight.length);
+        try {
+          new Uint8Array(wasm.memory.buffer, srcPtr, straight.length).set(straight);
+          wasm.engine_add_source(
+            this.ptr,
+            source.thumbW,
+            source.thumbH,
+            source.origW,
+            source.origH,
+            source.sFactor,
+            source.meanRgb[0],
+            source.meanRgb[1],
+            source.meanRgb[2],
+            source.stdRgb[0],
+            source.stdRgb[1],
+            source.stdRgb[2],
+            source.alphaRatio,
+            srcPtr
+          );
+        } finally {
+          wasm.wasm_dealloc(srcPtr, straight.length);
+        }
       }
-    }
 
-    wasm.engine_finalize_init(this.ptr);
-    this.statsPtr = wasm.wasm_alloc(5 * 4);
-    this.diagPtr = wasm.wasm_alloc(12 * 8);
-    this.previewBytes = nPixels * 4;
-    this.previewPtr = wasm.wasm_alloc(this.previewBytes);
+      wasm.engine_finalize_init(this.ptr);
+      this.previewBytes = nPixels * 4;
+      [this.statsPtr, this.diagPtr, this.previewPtr] = allocateBuffers(wasm, [5 * 4, 12 * 8, this.previewBytes]);
+    } catch (error) {
+      wasm.engine_destroy(this.ptr);
+      throw error;
+    }
   }
 
   private refreshStats(): void {

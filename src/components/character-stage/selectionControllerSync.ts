@@ -4,9 +4,7 @@ import type { DecorationLayer } from '../../types/role';
 import { clamp } from '../../lib/math';
 import {
   decorationDisplayKey,
-  selectionControllerPosition,
-  selectionDragVisualKey,
-  shouldUsePointBoundsForSelection
+  selectionControllerPosition
 } from '../../lib/stage/characterStageHelpers';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
 import { getCachedControllerGlowFilter, getCachedHoverGlowFilter } from './stageOverlayVisuals';
@@ -125,7 +123,6 @@ export function syncSelectionDragControllerVisuals(
         .map((deco) => scene.selectionDragVisualsById.get(deco.id))
         .filter((visual): visual is Container => Boolean(visual))
     );
-    scene.selectionDragVisualKey = selectionDragVisualKey(selectedDecorations);
   }
 
   for (const deco of selectedDecorations) {
@@ -188,17 +185,13 @@ export function syncSelectionDragController(
   syncSelectionDragControllerVisuals(scene, visibleSelections, center.x, center.y);
   scene.selectionDragControllerGraphic.clear();
 
-  if (shouldUsePointBoundsForSelection(visibleSelections.length)) {
-    stableSelectionOverlays.set(scene, {
-      selected: visibleSelections.length === selectedDecorations.length ? visibleSelections : selectedDecorations.slice(),
-      controller,
-      targetId: target.id,
-      centerX: center.x,
-      centerY: center.y
-    });
-  } else {
-    stableSelectionOverlays.delete(scene);
-  }
+  stableSelectionOverlays.set(scene, {
+    selected: visibleSelections.length === selectedDecorations.length ? visibleSelections : selectedDecorations.slice(),
+    controller,
+    targetId: target.id,
+    centerX: center.x,
+    centerY: center.y
+  });
 }
 
 export function hideHoverHighlight(scene: StageSceneState): void {

@@ -62,7 +62,7 @@ const orderTrackers = new WeakMap<Y.Doc, OrderRevisionTracker>();
 function ensureOrderTracker(doc: Y.Doc): OrderRevisionTracker {
   let tracker = orderTrackers.get(doc);
   if (tracker) return tracker;
-  tracker = { rev: 0, inTransaction: false, pendingSources: [] };
+  tracker = { rev: 0, inTransaction: doc._transaction !== null, pendingSources: [] };
   orderTrackers.set(doc, tracker);
   doc.on('beforeTransaction', () => {
     tracker!.inTransaction = true;
@@ -101,7 +101,13 @@ export function getSnapshotSource(doc: Y.Doc, snapshot: RoleDocument): SnapshotS
   return sources.get(doc)?.get(snapshot);
 }
 
-export function rememberSource(doc: Y.Doc, meta: Y.Map<unknown>, role: RoleDocument, source?: SnapshotSource) {
+export function rememberSource(
+  doc: Y.Doc,
+  meta: Y.Map<unknown>,
+  role: RoleDocument,
+  source?: SnapshotSource,
+  fromLiveDoc = !source
+) {
   const tracker = ensureOrderTracker(doc);
   let versions = sources.get(doc);
   if (!versions) {
@@ -118,10 +124,12 @@ export function rememberSource(doc: Y.Doc, meta: Y.Map<unknown>, role: RoleDocum
           groups: new Map(roots.groups.entries())
         };
       })();
-  if (tracker.inTransaction) {
-    tracker.pendingSources.push(entry);
-  } else {
-    entry.orderRevision = tracker.rev;
+  if (fromLiveDoc) {
+    if (tracker.inTransaction) {
+      tracker.pendingSources.push(entry);
+    } else {
+      entry.orderRevision = tracker.rev;
+    }
   }
   versions.set(role, entry);
   return role;

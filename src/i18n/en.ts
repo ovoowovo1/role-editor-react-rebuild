@@ -589,6 +589,8 @@ export const en: Record<string, string> = {
   'collab.shareRoomHint': 'Share this link with teammates to edit together in real time (Ctrl+Z only undoes your own edits).',
   'collab.roomLinkLabel': 'Room Share URL',
   'collab.statusConnected': 'Connected to collab room {roomId}',
+  'collab.recoveryFailed': 'Local history could not be saved. Export a backup of your role.',
+  'collab.recovery': 'Local edit history',
   'collab.statusReconnecting': 'Connection lost, reconnecting (offline cache active)...',
   'collab.statusPasswordRequired': 'Room password required to join',
   'collab.statusLeft': 'Left collaboration room',

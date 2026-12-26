@@ -8,23 +8,11 @@ import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
 import { asFiniteNumberOrNull } from './rawInput';
-
-interface LegacyCompactDecoEntry {
-  c: string;
-  x: number;
-  y: number;
-  sx: number;
-  sy: number;
-  r: number;
-}
-
-interface LegacyCompactRoleConfig {
-  head: { f: number; s: number };
-  cape: { f: number; s: number };
-  hand: { f: number; s: number };
-  foot: { f: number; s: number };
-  deco: LegacyCompactDecoEntry[];
-}
+import {
+  TWROLE_HEADER,
+  type LegacyCompactDecoEntry,
+  type LegacyCompactRoleConfig
+} from './roleSerializationLegacy';
 
 export interface LegacyTwroleThumb {
   dataUrl: string;
@@ -54,8 +42,6 @@ interface LegacyTwrolePayload {
   editorView?: LegacyEditorView;
 }
 
-const TWROLE_HEADER = [0, 1] as const;
-
 const LEGACY_DR_BY_CAMP: Record<string, number> = {
   skydow: 0,
   camp1: 0,
@@ -76,7 +62,10 @@ function asFiniteNumber(value: unknown, fallback: number): number {
 }
 
 function getLegacyDr(role: RoleDocument): number {
-  const baseDr = LEGACY_DR_BY_CAMP[String(role.camp ?? '').trim()] ?? DEFAULT_LEGACY_DR;
+  const campKey = String(role.camp ?? '').trim();
+  const baseDr = Object.prototype.hasOwnProperty.call(LEGACY_DR_BY_CAMP, campKey)
+    ? LEGACY_DR_BY_CAMP[campKey]
+    : DEFAULT_LEGACY_DR;
   return baseDr + (role.gender === 'female' ? 1 : 0);
 }
 

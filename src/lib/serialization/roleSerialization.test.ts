@@ -186,6 +186,21 @@ describe('role serialization', () => {
     }
   });
 
+  it('terminates a stalled import worker and retries from the original buffer', async () => {
+    vi.useFakeTimers();
+    const terminate = vi.fn();
+    vi.stubGlobal('Worker', class {
+      terminate = terminate;
+      postMessage() {}
+    });
+    const { file, arrayBuffer } = mockFile(new TextEncoder().encode(JSON.stringify(role({ name: 'stalled' }))));
+    const pending = parseRoleFileWithWorkerFallback(file);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect((await pending).role.name).toBe('stalled');
+    expect(arrayBuffer).toHaveBeenCalledTimes(1);
+  });
+
   it('uses one file read and a transferable copy when the worker succeeds', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-02T03:04:05.000Z'));
@@ -338,5 +353,39 @@ describe('role serialization', () => {
     };
     const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
     expect(result.role.partScales?.head).toBeCloseTo(1.8);
+  });
+
+  it('strips untrusted extra keys on parts, partFrames, and partScales in v1 imports', () => {
+    const baseRole = role();
+    const payload = {
+      ...baseRole,
+      parts: { ...baseRole.parts, extraEvil: 'x' },
+      partFrames: { ...baseRole.partFrames, extraFrame: 99 },
+      partScales: { ...baseRole.partScales, extraScale: 5 }
+    };
+    const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
+    expect(Object.keys(result.role.parts).sort()).toEqual(['cape', 'foot', 'hand', 'head']);
+    expect(Object.keys(result.role.partFrames).sort()).toEqual(['cape', 'foot', 'hand', 'head']);
+    expect(Object.keys(result.role.partScales).sort()).toEqual(['cape', 'foot', 'hand', 'head']);
+  });
+
+  it('safely handles non-primitive objects in code/frame/item fields and prototype keys in camp export', async () => {
+    const evilObject = { toString: null, valueOf: null };
+    const payload = {
+      schemaVersion: 1,
+      name: 'Corrupt',
+      camp: 'toString',
+      gender: 'male',
+      parts: { head: evilObject, hand: evilObject, foot: evilObject, cape: evilObject },
+      decorations: [{ id: 'd1', code: evilObject, x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }],
+      decoGroups: [{ id: 'g1', name: 'G', itemIds: [evilObject, 'd1'] }]
+    };
+    const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
+    expect(result.role.decorations).toHaveLength(1);
+    expect(result.role.decorations[0].code).toBe('unknown');
+
+    const blob = await createTwroleBlobWithThumb(role({ camp: 'toString' }));
+    const decoded = decodeRolePayload(new Uint8Array(await blob.arrayBuffer())) as { data: { dr: unknown } };
+    expect(typeof decoded.data.dr).toBe('number');
   });
 });

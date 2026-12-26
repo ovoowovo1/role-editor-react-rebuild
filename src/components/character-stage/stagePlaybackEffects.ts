@@ -2,7 +2,7 @@ import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
 import { BODY_ANIMATION_FRAME_MS } from '../../constants/stage';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
-import { requestStageRender } from './stageApplicationLifecycle';
+import { isPixiAppUsable, requestStageRender } from './stageApplicationLifecycle';
 import type { StageSceneState } from './types';
 import {
   clearLoadedWeaponAtlasFailure,
@@ -92,7 +92,11 @@ export function useBodyAnimationPlayback({
     let contentSkipped = false;
 
     const isActive = () => !cancelled && sceneRef.current === scene && !scene.actorClip.destroyed;
-    const canAnimate = () => isActive() && bodyAnimationPlaying && !document.hidden && !contentSkipped;
+    const hasAnimatedFrames = () => {
+      const range = scene.actorClip.getBodyFrameRange(bodyAnimationLabel);
+      return range.endFrame > range.startFrame;
+    };
+    const canAnimate = () => isActive() && bodyAnimationPlaying && !document.hidden && !contentSkipped && hasAnimatedFrames();
 
     const tick = (time: number) => {
       rafId = 0;
@@ -100,6 +104,7 @@ export function useBodyAnimationPlayback({
       accumulated += time - lastTime;
       lastTime = time;
       const range = scene.actorClip.getBodyFrameRange(bodyAnimationLabel);
+      if (range.endFrame <= range.startFrame) return;
       const advance = calculateBodyAnimationAdvance(
         scene.actorClip.body.currentFrame,
         range,
@@ -109,7 +114,7 @@ export function useBodyAnimationPlayback({
         scene.actorClip.setBodyFrame(advance.nextFrame);
         scene.peerCursors?.refresh();
         const app = appRef.current;
-        if (app && !app.stage?.destroyed) {
+        if (isPixiAppUsable(app)) {
           app.render();
         }
       }

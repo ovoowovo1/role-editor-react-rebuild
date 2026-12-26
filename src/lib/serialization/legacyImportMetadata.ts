@@ -2,14 +2,12 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { GenderCode, ImportResult, RoleDocument, SerializedLayerViewState } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
-import { asStrictInteger } from './rawInput';
+import { asRecord, asStrictInteger, readPath } from './rawInput';
 
 interface LegacyCampGender {
   camp: string;
   gender: GenderCode;
 }
-
-type LegacyPayload = Record<string, unknown>;
 
 const CAMP_GENDER_BY_LEGACY_DR: Record<number, LegacyCampGender> = {
   0: { camp: 'skydow', gender: 'male' },
@@ -21,20 +19,6 @@ const CAMP_GENDER_BY_LEGACY_DR: Record<number, LegacyCampGender> = {
   13: { camp: 'civil', gender: 'male' },
   14: { camp: 'civil', gender: 'female' }
 };
-
-function asRecord(value: unknown): LegacyPayload | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as LegacyPayload : null;
-}
-
-function readPath(root: unknown, path: string[]): unknown {
-  let current: unknown = root;
-  for (const key of path) {
-    const record = asRecord(current);
-    if (!record) return undefined;
-    current = record[key];
-  }
-  return current;
-}
 
 export function getLegacyCampGender(payload: unknown): LegacyCampGender | null {
   const rawDr = readPath(payload, ['data', 'dr']) ?? readPath(payload, ['dr']);

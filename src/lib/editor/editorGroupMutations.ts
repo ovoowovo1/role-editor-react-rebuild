@@ -1,5 +1,5 @@
-import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import { rememberDecorationTransforms } from './decorationEdits';
+import type { DecorationGroup, RoleDocument } from '../../types/role';
+import { editDecorationArrayByIds } from './decorationEdits';
 import { syncGroups, touch } from './editorRoleUtils';
 import {
   descendantLayerIdsForGroup,
@@ -64,20 +64,9 @@ export function applyGroupVisibilityToDraft(
   }
 
   draft.groups = groups.map((item) => (groupIds.has(item.id) && item.visible !== visible ? { ...item, visible } : item));
-  let nextDecorations: DecorationLayer[] | undefined;
-  const changedIndices: number[] = [];
-  for (let index = 0; index < draft.decorations.length; index += 1) {
-    const item = draft.decorations[index];
-    if (layerIds.has(item.id) && item.visible !== visible) {
-      nextDecorations ??= draft.decorations.slice();
-      nextDecorations[index] = { ...item, visible };
-      changedIndices.push(index);
-    }
-  }
-  if (nextDecorations) {
-    rememberDecorationTransforms(draft.decorations, nextDecorations, changedIndices);
-    draft.decorations = nextDecorations;
-  }
+  draft.decorations = editDecorationArrayByIds(draft.decorations, layerIds, (item) =>
+    item.visible !== visible ? { ...item, visible } : item
+  );
   return layerIds;
 }
 
@@ -109,24 +98,14 @@ export function roleWithUngrouped(role: RoleDocument, groupId: string): RoleDocu
       }
       return item;
     });
-  let nextDecorations: DecorationLayer[] | undefined;
-  const changedIndices: number[] = [];
-  for (let index = 0; index < role.decorations.length; index += 1) {
-    const item = role.decorations[index];
-    if (itemIds.has(item.id) && !item.visible) {
-      nextDecorations ??= role.decorations.slice();
-      nextDecorations[index] = { ...item, visible: true };
-      changedIndices.push(index);
-    }
-  }
-  if (nextDecorations) {
-    rememberDecorationTransforms(role.decorations, nextDecorations, changedIndices);
-  }
+  const nextDecorations = editDecorationArrayByIds(role.decorations, itemIds, (item) =>
+    !item.visible ? { ...item, visible: true } : item
+  );
   return syncGroups(
     touch({
       ...role,
       groups: nextGroups,
-      decorations: nextDecorations ?? role.decorations
+      decorations: nextDecorations
     })
   );
 }

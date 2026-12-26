@@ -85,6 +85,9 @@ export function useLayerListPointerDrag({
     [collapsedGroupIds, dragStateRef, draggableTargets, groupQueries, groups, lockedGroupIds, scrollRef, setDragState]
   );
 
+  const updatePointerOverRef = useRef(updatePointerOver);
+  updatePointerOverRef.current = updatePointerOver;
+
   const stopPointerMoveFrame = useCallback(() => {
     if (pointerMoveFrameRef.current != null) {
       cancelAnimationFrame(pointerMoveFrameRef.current);
@@ -133,34 +136,96 @@ export function useLayerListPointerDrag({
         autoScrollFrameRef.current = null;
         return;
       }
-      updatePointerOver(y, rect);
+      updatePointerOverRef.current(y, rect);
       autoScrollFrameRef.current = requestAnimationFrame(tick);
     };
 
     autoScrollFrameRef.current = requestAnimationFrame(tick);
-  }, [scrollRef, updatePointerOver]);
+  }, [scrollRef]);
 
   const flushPointerMove = useCallback(() => {
     stopPointerMoveFrame();
     if (dragPointerIdRef.current != null) {
-      updatePointerOver(latestPointerYRef.current);
+      updatePointerOverRef.current(latestPointerYRef.current);
     }
-  }, [stopPointerMoveFrame, updatePointerOver]);
+  }, [stopPointerMoveFrame]);
 
   const schedulePointerMove = useCallback(() => {
     if (pointerMoveFrameRef.current != null) return;
     pointerMoveFrameRef.current = requestAnimationFrame(() => {
       pointerMoveFrameRef.current = null;
       if (dragPointerIdRef.current == null) return;
-      updatePointerOver(latestPointerYRef.current);
+      updatePointerOverRef.current(latestPointerYRef.current);
       startAutoScroll();
     });
-  }, [startAutoScroll, updatePointerOver]);
+  }, [startAutoScroll]);
+
+  const windowListenersAttachedRef = useRef(false);
+  const finishPointerDragRef = useRef<(commit: boolean) => void>(() => {});
+
+  const handleWindowPointerMove = useCallback(
+    (event: PointerEvent) => {
+      if (dragPointerIdRef.current !== event.pointerId) return;
+      if (event.pointerType === 'mouse' && event.buttons === 0) {
+        latestPointerYRef.current = event.clientY;
+        finishPointerDragRef.current(true);
+        return;
+      }
+      event.preventDefault();
+      latestPointerYRef.current = event.clientY;
+      schedulePointerMove();
+    },
+    [schedulePointerMove]
+  );
+
+  const handleWindowPointerUp = useCallback((event: PointerEvent) => {
+    if (dragPointerIdRef.current !== event.pointerId) return;
+    event.preventDefault();
+    latestPointerYRef.current = event.clientY;
+    finishPointerDragRef.current(true);
+  }, []);
+
+  const handleWindowPointerCancel = useCallback((event: PointerEvent) => {
+    if (dragPointerIdRef.current !== event.pointerId) return;
+    finishPointerDragRef.current(false);
+  }, []);
+
+  const handleWindowBlur = useCallback(() => {
+    finishPointerDragRef.current(false);
+  }, []);
+
+  const handleWindowKeyDown = useCallback((event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    finishPointerDragRef.current(false);
+  }, []);
+
+  const detachWindowListeners = useCallback(() => {
+    if (!windowListenersAttachedRef.current) return;
+    windowListenersAttachedRef.current = false;
+    window.removeEventListener('pointermove', handleWindowPointerMove);
+    window.removeEventListener('pointerup', handleWindowPointerUp);
+    window.removeEventListener('pointercancel', handleWindowPointerCancel);
+    window.removeEventListener('blur', handleWindowBlur);
+    window.removeEventListener('keydown', handleWindowKeyDown, true);
+  }, [handleWindowBlur, handleWindowKeyDown, handleWindowPointerCancel, handleWindowPointerMove, handleWindowPointerUp]);
+
+  const attachWindowListeners = useCallback(() => {
+    if (windowListenersAttachedRef.current) return;
+    windowListenersAttachedRef.current = true;
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: false });
+    window.addEventListener('pointerup', handleWindowPointerUp, { passive: false });
+    window.addEventListener('pointercancel', handleWindowPointerCancel);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('keydown', handleWindowKeyDown, true);
+  }, [handleWindowBlur, handleWindowKeyDown, handleWindowPointerCancel, handleWindowPointerMove, handleWindowPointerUp]);
 
   const stopPointerDragEffects = useCallback(() => {
     stopPointerMoveFrame();
     stopAutoScroll();
-  }, [stopAutoScroll, stopPointerMoveFrame]);
+    detachWindowListeners();
+  }, [detachWindowListeners, stopAutoScroll, stopPointerMoveFrame]);
 
   const finishPointerDrag = useCallback(
     (commit: boolean) => {
@@ -177,34 +242,7 @@ export function useLayerListPointerDrag({
     },
     [dragStateRef, flushPointerMove, onReorder, setDragState, stopPointerDragEffects]
   );
-
-  const handlePointerMove = useCallback(
-    (event: PointerEvent) => {
-      if (dragPointerIdRef.current !== event.pointerId) return;
-      event.preventDefault();
-      latestPointerYRef.current = event.clientY;
-      schedulePointerMove();
-    },
-    [schedulePointerMove]
-  );
-
-  const handlePointerUp = useCallback(
-    (event: PointerEvent) => {
-      if (dragPointerIdRef.current !== event.pointerId) return;
-      event.preventDefault();
-      latestPointerYRef.current = event.clientY;
-      finishPointerDrag(true);
-    },
-    [finishPointerDrag]
-  );
-
-  const handlePointerCancel = useCallback(
-    (event: PointerEvent) => {
-      if (dragPointerIdRef.current !== event.pointerId) return;
-      finishPointerDrag(false);
-    },
-    [finishPointerDrag]
-  );
+  finishPointerDragRef.current = finishPointerDrag;
 
   const startPointerDrag = useCallback(
     (rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -221,9 +259,10 @@ export function useLayerListPointerDrag({
         intent: 'sort'
       };
       dragStateRef.current = next;
+      attachWindowListeners();
       setDragState(next);
     },
-    [dragStateRef, setDragState, stopPointerDragEffects]
+    [attachWindowListeners, dragStateRef, setDragState, stopPointerDragEffects]
   );
 
   const cancelPointerDrag = useCallback(() => {
@@ -232,9 +271,6 @@ export function useLayerListPointerDrag({
 
   return {
     startPointerDrag,
-    handlePointerMove,
-    handlePointerUp,
-    handlePointerCancel,
     cancelPointerDrag,
     stopPointerDragEffects
   };

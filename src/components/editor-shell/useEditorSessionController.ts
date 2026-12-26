@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
@@ -97,6 +97,9 @@ export function useEditorSessionController({
     reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
   }, [lockedReferenceImageIds, reference.images, reference.updateImage]);
 
+  const latestRoleRef = useRef(editor.role);
+  latestRoleRef.current = editor.role;
+
   const buildHandlers = useCallback((): HistoryDispatchHandlers => ({
     role: {
       applyUndo: editor.applyUndoEntry,
@@ -104,7 +107,7 @@ export function useEditorSessionController({
     },
     roleCrdt: {
       bridge: collabBridge,
-      getCurrentRole: () => editor.roleRef?.current ?? editor.role,
+      getCurrentRole: () => editor.roleRef?.current ?? latestRoleRef.current,
       restoreSelection: (ids) => editor.restoreHistorySelection?.(ids)
     },
     referenceImage: {
@@ -122,7 +125,6 @@ export function useEditorSessionController({
     editor.applyRedoEntry,
     editor.applyUndoEntry,
     editor.restoreHistorySelection,
-    editor.role,
     editor.roleRef,
     onApplyLayerViewState,
     reference.applySnapshot,

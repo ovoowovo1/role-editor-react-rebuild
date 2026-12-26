@@ -12,6 +12,7 @@ export interface KeyboardEventLike {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
+  altKey?: boolean;
   target?: EventTarget | null;
   defaultPrevented?: boolean;
 }
@@ -74,7 +75,9 @@ export function resolveKeyboardShortcutCommand(
   state: KeyboardShortcutState
 ): KeyboardShortcutCommand | null {
   // A nested control (keyboard drag, tab navigation, etc.) already owns this key.
-  if (event.defaultPrevented) return null;
+  // Also skip Alt-modified keys so browser navigation (Alt+ArrowLeft/Right, Alt+D)
+  // and European AltGr (Ctrl+Alt) layouts are never hijacked.
+  if (event.defaultPrevented || event.altKey) return null;
   const target = event.target as (EditableTargetLike & { closest?(selector: string): Element | null }) | null | undefined;
   // Never fire canvas shortcuts behind an open modal dialog.
   if (target?.closest?.('dialog[open]') || (typeof document !== 'undefined' && document.querySelector?.('dialog[open]'))) {

@@ -1,6 +1,6 @@
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { touch } from './editorRoleUtils';
-import { editDecorationArray, layerIndex } from './decorationEdits';
+import { editDecorationArray, layerIndex, rememberDecorationTransforms } from './decorationEdits';
 import { PERSISTENT_VECTOR_THRESHOLD } from './persistentDecorationArray';
 
 /** Only for pure transform commands; structural/mutating commands use updateRole. */
@@ -41,6 +41,7 @@ export function mapSelectedDecorationTransforms(
   }
 
   let decorations: DecorationLayer[] | undefined;
+  const changedIndices: number[] = [];
   for (let index = 0; index < items.length; index++) {
     const before = items[index];
     if (!selected.has(before.id)) continue;
@@ -48,6 +49,9 @@ export function mapSelectedDecorationTransforms(
     if (before === after) continue;
     decorations ??= items.slice();
     decorations[index] = after;
+    changedIndices.push(index);
   }
-  return decorations ? { ...role, decorations } : role;
+  if (!decorations) return role;
+  rememberDecorationTransforms(items, decorations, changedIndices);
+  return { ...role, decorations };
 }

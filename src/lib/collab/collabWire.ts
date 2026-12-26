@@ -120,7 +120,9 @@ export async function authenticateRemoteRoom(roomId: string, password: string): 
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ password })
   });
-  if (!response.ok) return null;
+  if (response.status === 401) return null;
+  if (response.status === 426) throw new Error(PLACEMENT_UPGRADE_MESSAGE);
+  if (!response.ok) throw new Error(`Failed to verify room password (${response.status})`);
   const data = (await response.json()) as { authToken?: string };
   return data.authToken ?? null;
 }

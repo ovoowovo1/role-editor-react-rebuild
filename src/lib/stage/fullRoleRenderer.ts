@@ -289,6 +289,7 @@ async function withRenderedRoleCanvas<T>(
 
 export interface RenderedDirectionFrame {
   canvas: HTMLCanvasElement;
+  imageData: ImageData | null;
   facingQuarterTurns: number;
   width: number;
   height: number;
@@ -336,11 +337,13 @@ export async function renderRoleDirectionsWithSingleApp(
     for (const dir of directions) {
       actorStage.rotation = (((Math.round(dir) % 4) + 4) % 4) * (Math.PI / 2);
       app.renderer.render(app.stage);
+      const imageData = computeAlphaBounds ? readCanvasImageData(canvas) : null;
       const nonTransparentBounds = computeAlphaBounds
-        ? alphaStats(canvas, readCanvasImageData(canvas)).nonTransparentBounds
+        ? alphaStats(canvas, imageData).nonTransparentBounds
         : null;
       await onFrame({
         canvas,
+        imageData,
         facingQuarterTurns: dir,
         width: canvas.width,
         height: canvas.height,

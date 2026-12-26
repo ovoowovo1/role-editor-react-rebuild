@@ -136,21 +136,36 @@ export function appendCollabRoomUpdate(roomId: string, update: Uint8Array): Prom
 // Executed in a worker. Compute outside the shared object-store lock.
 // Journal records are immutable after append; a reset or another compaction
 // removes their keys, while newly appended keys are safe to leave untouched.
-export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_CACHE_COMPACT_COUNT): Promise<void> {
+export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_CACHE_COMPACT_COUNT): Promise<boolean> {
   const range = journal(roomId);
-  const capture = await accessRoom<{ base: Uint8Array | null; entries: Uint8Array[]; keys: IDBValidKey[] } | null>(
-    'readonly', null, (store, setResult) => {
+  type CaptureResult =
+    | { status: 'failed' }
+    | { status: 'skip' }
+    | { status: 'ready'; base: Uint8Array | null; entries: Uint8Array[]; keys: IDBValidKey[] };
+  const capture = await accessRoom<CaptureResult>(
+    'readonly',
+    { status: 'failed' },
+    (store, setResult) => {
       const keys = store.getAllKeys(range);
       keys.onsuccess = () => {
-        if (!keys.result.length || keys.result.length < minimum) return;
+        if (!keys.result.length || keys.result.length < minimum) {
+          setResult({ status: 'skip' });
+          return;
+        }
         readUpdates(store, roomId, (base, entries) => {
           // Avoid deleting an unrecognized record that wasn't in the merge.
-          if (keys.result.length === entries.length) setResult({base, entries, keys: keys.result});
+          if (keys.result.length === entries.length) {
+            setResult({ status: 'ready', base, entries, keys: keys.result });
+          } else {
+            setResult({ status: 'skip' });
+          }
         });
       };
-    }
+    },
+    { status: 'skip' }
   );
-  if (!capture) return;
+  if (capture.status === 'failed') return false;
+  if (capture.status === 'skip') return true;
   const doc = new Y.Doc();
   let next: Uint8Array;
   try {
@@ -163,20 +178,27 @@ export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_
     doc.destroy();
   }
 
-  await accessRoom<void>('readwrite', undefined, store => {
+  return accessRoom<boolean>('readwrite', false, (store, setResult) => {
     const currentBase = store.get(roomId);
     const keys = store.getAllKeys(range);
     keys.onsuccess = () => {
-      if (!equalBytes(capture.base, bytes(currentBase.result))) return;
+      if (!equalBytes(capture.base, bytes(currentBase.result))) {
+        setResult(true);
+        return;
+      }
       let matched = 0;
       for (const key of keys.result) {
         if (indexedDB.cmp(key, capture.keys[matched]) === 0) matched++;
         if (matched === capture.keys.length) break;
       }
-      if (matched !== capture.keys.length) return;
+      if (matched !== capture.keys.length) {
+        setResult(true);
+        return;
+      }
       store.put(next, roomId);
       if (matched === keys.result.length) store.delete(range);
       else for (const key of capture.keys) store.delete(key);
+      setResult(true);
     };
   });
 }

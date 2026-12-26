@@ -32,8 +32,25 @@ export function touch(role: RoleDocument): RoleDocument {
 
 export function orderedSelectedDecorations(role: RoleDocument, selectedIds: string[]): DecorationLayer[] {
   if (selectedIds.length === 0) return [];
+  const items = role.decorations;
+  if (selectedIds.length < items.length / 4) {
+    const index = cachedLayerIndex(items);
+    if (index?.size === items.length) {
+      const positions: number[] = [];
+      const seen = new Set<number>();
+      for (const id of selectedIds) {
+        const position = index.get(id);
+        if (position !== undefined && !seen.has(position)) {
+          seen.add(position);
+          positions.push(position);
+        }
+      }
+      positions.sort((a, b) => a - b);
+      return positions.map((position) => items[position]);
+    }
+  }
   const selected = new Set(selectedIds);
-  return role.decorations.filter((deco) => selected.has(deco.id));
+  return items.filter((deco) => selected.has(deco.id));
 }
 
 export function getFirstSelected(role: RoleDocument, selectedIds: string[]): DecorationLayer | undefined {

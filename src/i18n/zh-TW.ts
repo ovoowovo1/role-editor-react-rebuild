@@ -589,6 +589,8 @@ export const zhTW: Record<string, string> = {
   'collab.shareRoomHint': '將以下連結分享給隊友，開啟即可即時共同編輯（Ctrl+Z 只會復原自己的操作）。',
   'collab.roomLinkLabel': '房間分享連結',
   'collab.statusConnected': '已連線至協作房間 {roomId}',
+  'collab.recoveryFailed': '本機修改紀錄未能保存，請匯出角色備份。',
+  'collab.recovery': '本機修改紀錄',
   'collab.statusReconnecting': '協作連線中斷，正在自動重連（本機離線緩存生效中）...',
   'collab.statusPasswordRequired': '此協作房間需要輸入密碼',
   'collab.statusLeft': '已離開協作房間',

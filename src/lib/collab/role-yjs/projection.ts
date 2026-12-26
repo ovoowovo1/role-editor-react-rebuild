@@ -139,6 +139,7 @@ export function createRoleProjection(doc: Y.Doc) {
   let current: RoleDocument | undefined;
   let previous: RoleDocument | undefined;
   let layerOrderDirty = false;
+  let layersSourceDirty = false;
   let positions = new WeakMap<object, number>();
   const pending = new Set<number>();
   const deferredVisibility = new Set<Y.Map<unknown>>();
@@ -156,6 +157,7 @@ export function createRoleProjection(doc: Y.Doc) {
     // A sparse insert, removal or reorder may not have been read yet.
     // Once we discard that list the retained layer order is no longer usable.
     if (pendingStructIds.size) layerOrderDirty = true;
+    layersSourceDirty = false;
     pendingStructIds.clear();
     pendingGroupFields.clear();
     onlyTransforms = true;
@@ -178,6 +180,7 @@ export function createRoleProjection(doc: Y.Doc) {
     const newEntries = new Set<object>();
     if (changedEntries && (boundedDeletion || (sparse && pendingStructIds.size + changedEntries.size <= 16)) &&
         [...changedEntries].every(key => typeof key === 'string' && key !== HEAD_LAYER_ID)) {
+      layersSourceDirty = true;
       for (const id of changedEntries as Set<string>) {
         pendingStructIds.add(id);
         const entry = decorations.get(id);
@@ -212,7 +215,7 @@ export function createRoleProjection(doc: Y.Doc) {
       // A pure layer-order key cannot change standard-room group membership.
       // If another structural change follows, the existing invalidation path
       // still discards this pending move before a full projection.
-      if (current && !placementMode && !layerOrderDirty && orderChanged && keys.size === 1 && index !== undefined &&
+      if (current && (!placementMode || compactMode) && !layerOrderDirty && orderChanged && keys.size === 1 && index !== undefined &&
           pendingStructIds.size === 0 && !headChanged) {
         pendingStructIds.add(current.decorations[index].id);
         continue;
@@ -296,6 +299,7 @@ export function createRoleProjection(doc: Y.Doc) {
       }) : readLayer, timestamp => { overlayTime = timestamp; }, retainedLayers);
       previous = undefined;
       layerOrderDirty = false;
+      layersSourceDirty = false;
       pending.clear();
       if (!retainedLayers) indexLayers(current.decorations);
       groupPositions = new WeakMap();
@@ -316,6 +320,10 @@ export function createRoleProjection(doc: Y.Doc) {
     let { decorations: items, layerOrder } = current;
     if (layerOrderDirty) {
       pendingStructIds.clear();
+      if (layersSourceDirty) {
+        source = undefined;
+        layersSourceDirty = false;
+      }
       const oldItems = items;
       ({ decorations: items, layerOrder } = readOrderedLayers(
         decorations, meta.get('headLayer') as Y.Map<unknown> | undefined,
@@ -342,6 +350,7 @@ export function createRoleProjection(doc: Y.Doc) {
           return read();
         }
         source = undefined;
+        layersSourceDirty = false;
         ({ decorations: items, layerOrder } = applied);
       } else if (onlyTransforms && pending.size) rememberDecorationTransforms(current.decorations, items, [...pending]);
     }
@@ -363,7 +372,7 @@ export function createRoleProjection(doc: Y.Doc) {
     }
     pendingGroupFields.clear();
     current = { ...current, decorations: items, layerOrder, groups: projectedGroups, updatedAt: readUpdatedAt(meta, overlayTime) };
-    return rememberSource(doc, meta, current, source);
+    return rememberSource(doc, meta, current, source, true);
   }
 
   doc.on('afterTransaction', observe);

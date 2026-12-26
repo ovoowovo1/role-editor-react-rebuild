@@ -93,4 +93,10 @@ describe('keyboard shortcut helpers', () => {
       )
     ).toBeNull();
   });
+
+  it('ignores Alt-modified keys so browser navigation and AltGr layouts are not hijacked', () => {
+    expect(resolveKeyboardShortcutCommand({ key: 'ArrowLeft', altKey: true }, selectable)).toBeNull();
+    expect(resolveKeyboardShortcutCommand({ key: 'd', altKey: true }, selectable)).toBeNull();
+    expect(resolveKeyboardShortcutCommand({ key: 'c', ctrlKey: true, altKey: true }, selectable)).toBeNull();
+  });
 });

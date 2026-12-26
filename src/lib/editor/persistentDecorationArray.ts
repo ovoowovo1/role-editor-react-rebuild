@@ -43,6 +43,10 @@ function getAt(state: VectorState, index: number): DecorationLayer | undefined {
   return (node as DecorationLayer[])[index & MASK];
 }
 
+function isValidIndex(index: number, length: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index < length;
+}
+
 function batchSetVector(state: VectorState, updates: ReadonlyMap<number, DecorationLayer>): VectorState {
   const cloned = new Set<object>();
   let root = state.root;
@@ -55,7 +59,7 @@ function batchSetVector(state: VectorState, updates: ReadonlyMap<number, Decorat
 
   root = cloneNode(root);
   for (const [index, value] of updates) {
-    if (index < 0 || index >= state.length) continue;
+    if (!isValidIndex(index, state.length)) continue;
     let node: TrieNode = root;
     for (let shift = state.shift; shift > 0; shift -= BITS) {
       const slot = (index >>> shift) & MASK;
@@ -72,7 +76,7 @@ function batchSetVector(state: VectorState, updates: ReadonlyMap<number, Decorat
 function parseArrayIndex(prop: string | symbol, length: number): number {
   if (typeof prop !== 'string') return -1;
   const idx = Number(prop);
-  return Number.isInteger(idx) && idx >= 0 && idx < length && String(idx) === prop ? idx : -1;
+  return isValidIndex(idx, length) && String(idx) === prop ? idx : -1;
 }
 
 function createPersistentProxy(state: VectorState): DecorationLayer[] {
@@ -125,7 +129,7 @@ export function updateDecorationArray(
   if (items.length <= PERSISTENT_VECTOR_THRESHOLD) {
     const next = items.slice();
     for (const [index, value] of updates) {
-      if (index >= 0 && index < next.length) next[index] = value;
+      if (isValidIndex(index, next.length)) next[index] = value;
     }
     return next;
   }
@@ -171,4 +175,49 @@ export function samePersistentDecorationArray(
   if (a.length !== b.length) return false;
   if (a.shift !== b.shift) return undefined;
   return sameTrie(a.root, b.root, a.shift, sameItem);
+}
+
+function diffTrie(
+  left: TrieNode,
+  right: TrieNode,
+  shift: number,
+  onDiff: (left: DecorationLayer, right: DecorationLayer, index: number) => boolean,
+  offset = 0
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  if (shift === 0) {
+    const a = left as DecorationLayer[];
+    const b = right as DecorationLayer[];
+    for (let index = 0; index < a.length; index++) {
+      if (a[index] !== b[index] && !onDiff(a[index], b[index], offset + index)) return false;
+    }
+  } else {
+    const a = left as TrieNode[];
+    const b = right as TrieNode[];
+    for (let index = 0; index < a.length; index++) {
+      if (a[index] !== b[index] &&
+          !diffTrie(a[index], b[index], shift - BITS, onDiff, offset + index * 2 ** shift)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Visit only differing leaves between two persistent decoration arrays of equal length
+ * without hitting Proxy traps or scanning shared immutable subtrees.
+ * Returns `true` if every differing pair satisfied `onDiff`, `false` if lengths differ
+ * or `onDiff` returned `false`, and `undefined` if either array lacks a vector state.
+ */
+export function diffPersistentDecorationArray(
+  left: readonly DecorationLayer[],
+  right: readonly DecorationLayer[],
+  onDiff: (left: DecorationLayer, right: DecorationLayer, index: number) => boolean
+): boolean | undefined {
+  const a = vectorStates.get(left);
+  const b = vectorStates.get(right);
+  if (!a || !b) return undefined;
+  if (a.length !== b.length) return false;
+  if (a.shift !== b.shift) return undefined;
+  return diffTrie(a.root, b.root, a.shift, onDiff);
 }

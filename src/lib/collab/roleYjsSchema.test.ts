@@ -1185,3 +1185,65 @@ it('reuses grouped standard-room projection for pure layer moves and invalidates
     doc.destroy();
   }
 });
+
+import { computeMinimalOrderKeyUpdates } from './role-yjs/orderKeys';
+
+it('expands right across unanchored items without invalid fractional bounds', () => {
+  const target = ['A', 'B', 'X', 'C', 'Y', 'D'];
+  const current = new Map([['A', '0'], ['B', '0'], ['C', '00'], ['D', '00']]);
+  const updates = computeMinimalOrderKeyUpdates(target, current);
+  const resolved = target.map((id) => updates.get(id) ?? current.get(id)!);
+  for (let i = 1; i < resolved.length; i += 1) {
+    expect(resolved[i - 1] < resolved[i]).toBe(true);
+  }
+});
+
+it('tracks orderRevision on fresh docs, preserves staleness across scalar writes, and refreshes projection layer sources', () => {
+  const doc = new Y.Doc();
+  try {
+    const initial = makeRoleDocument({
+      decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
+      layerOrder: ['a', 'b', 'c', HEAD_LAYER_ID]
+    });
+    replaceYDocFromRole(doc, initial, 'seed');
+    const project = createRoleProjection(doc);
+    const fresh = project();
+
+    // Concurrent peer reorders c before a while local client still holds `fresh`
+    const roots = getRoleYRoots(doc);
+    roots.decorations.get('c')!.set('orderKey', '00');
+
+    // Local scalar edit from stale `fresh` must NOT promote `afterScalar` to current orderRevision
+    const afterScalar = {
+      ...fresh,
+      decorations: fresh.decorations.map(d => d.id === 'a' ? { ...d, x: 25 } : d)
+    };
+    expect(applyRoleDiffToYDoc(doc, fresh, afterScalar, LOCAL_YJS_ORIGIN)).toBe(true);
+
+    // Subsequent move from `afterScalar` must fall back cleanly and match canonical projection
+    const moved = {
+      ...afterScalar,
+      layerOrder: ['b', 'a', 'c', HEAD_LAYER_ID]
+    };
+    applyRoleDiffToYDoc(doc, afterScalar, moved, LOCAL_YJS_ORIGIN);
+    expect(project()).toEqual(yDocToRoleDocument(doc));
+
+    // Coalesce a layer replacement (changedEntries) + an orderKey change before reading projection:
+    // SnapshotSource.layers must be refreshed so retainYjsDecorationIds stays accurate.
+    const beforeCoalesced = project();
+    const replacement = roots.decorations.get('a')!.clone();
+    replacement.set('x', 99);
+    doc.transact(() => {
+      roots.decorations.set('a', replacement);
+    }, 'remote');
+    doc.transact(() => {
+      roots.decorations.get('b')!.set('orderKey', 'zz');
+    }, 'remote');
+    const afterCoalesced = project();
+    expect(afterCoalesced).toEqual(yDocToRoleDocument(doc));
+    expect(retainYjsDecorationIds(doc, beforeCoalesced, ['a', 'b'])).toEqual(['b']);
+    expect(retainYjsDecorationIds(doc, afterCoalesced, ['a', 'b'])).toEqual(['a', 'b']);
+  } finally {
+    doc.destroy();
+  }
+});

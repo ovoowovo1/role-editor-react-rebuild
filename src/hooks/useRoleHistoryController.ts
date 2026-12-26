@@ -64,6 +64,14 @@ function nextHistoryTxId(): string {
   return `role-tx-${globalTxCounter}`;
 }
 
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function useRoleHistoryController({
   globalHistory,
   collabBridge,
@@ -78,17 +86,19 @@ export function useRoleHistoryController({
   cancelPendingRestore
 }: UseRoleHistoryControllerOptions) {
   const historyIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
+  const flushTransientRef = useRef<(shouldRestoreSelection?: boolean) => void>(() => {});
 
-  // Release interned layer/group IDs whenever the history stack is cleared
-  // (e.g., new design, import, or entering/leaving a collab room).
+  // Release interned layer/group IDs and discard stale transient transactions
+  // whenever the history stack is cleared (e.g., new design, import, or room switch).
   useEffect(
     () =>
       globalHistory.subscribeSync((action) => {
         if (action === 'clear') {
+          activeRoleTxRef.current = null;
           historyIdPoolRef.current = createHistoryIdPool();
         }
       }),
-    [globalHistory]
+    [activeRoleTxRef, globalHistory]
   );
 
   const restoreHistorySelection = useCallback(
@@ -170,6 +180,7 @@ export function useRoleHistoryController({
 
   const commitNextRole = useCallback(
     (nextRole: RoleDocument, selectionAfter?: string[]) => {
+      flushTransientRef.current(false);
       const before = roleRef.current;
       const patch = createRoleHistoryPatch(before, nextRole, historyIdPoolRef.current);
       if (!patch) return;
@@ -188,6 +199,7 @@ export function useRoleHistoryController({
 
   const commitSelectedDeletion = useCallback(
     (ids: string[]) => {
+      flushTransientRef.current(false);
       const before = roleRef.current;
       const after = removeSelectedDecos(before, ids);
       if (!after) return;
@@ -218,6 +230,7 @@ export function useRoleHistoryController({
 
   const commitDirectTranslate = useCallback(
     (ids: readonly string[], dx: number, dy: number, selectionIds: string[]) => {
+      flushTransientRef.current(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
       if (!draft.translateDecorations(ids, dx, dy)) return;
       const committed = draft.finalize();
@@ -248,6 +261,7 @@ export function useRoleHistoryController({
         return;
       }
 
+      flushTransientRef.current(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
       if (!draft.patchDecorationForSelectionDrag(id, patch, selectedIds)) return;
       const committed = draft.finalize();
@@ -260,6 +274,7 @@ export function useRoleHistoryController({
 
   const commitDirectVisibility = useCallback(
     (ids: readonly string[], visible: boolean) => {
+      flushTransientRef.current(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
       if (!draft.setDecorationsVisibility(ids, visible)) return;
       const committed = draft.finalize();
@@ -272,6 +287,7 @@ export function useRoleHistoryController({
 
   const commitDirectToggleVisibility = useCallback(
     (id: string) => {
+      flushTransientRef.current(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
       if (!draft.toggleDecorationVisibility(id)) return;
       const committed = draft.finalize();
@@ -284,8 +300,22 @@ export function useRoleHistoryController({
 
   const applySilentTransformUpdate = useCallback(
     (updater: RoleUpdater) => {
-      const tx = activeRoleTxRef.current;
+      let tx = activeRoleTxRef.current;
       if (tx) {
+        const liveSelection = selectedIdsRef.current;
+        if (liveSelection.length > 0 && !sameStringArray(liveSelection, tx.selectionBefore)) {
+          const preview = tx.preview;
+          flushTransientRef.current(false);
+          const session = beginTransientSession(roleRef.current, liveSelection, liveSelection);
+          tx = {
+            draft: createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current),
+            selectionBefore: session.selectionIds,
+            preview,
+            startedInCollab: Boolean(collabBridge?.isActive()),
+            transformTargetsBefore: session.transformBefore
+          };
+          activeRoleTxRef.current = tx;
+        }
         if (!tx.draft.applyTransformUpdater(updater, tx.selectionBefore)) return;
         const nextRole = tx.draft.current;
         setRoleDirect(nextRole);
@@ -302,11 +332,12 @@ export function useRoleHistoryController({
       if (nextRole === current) return;
       setRoleDirect(nextRole);
     },
-    [activeRoleTxRef, collabBridge, roleRef, setRoleDirect]
+    [activeRoleTxRef, collabBridge, roleRef, selectedIdsRef, setRoleDirect]
   );
 
   const updateBaseRoleAppearance = useCallback(
     (update: BaseRoleAppearanceUpdate) => {
+      flushTransientRef.current(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
       if (!draft.patchBaseAppearance(update)) return;
       const committed = draft.finalize();
@@ -319,6 +350,7 @@ export function useRoleHistoryController({
 
   const updateGroupRole = useCallback(
     (update: GroupRoleUpdate): boolean => {
+      flushTransientRef.current(false);
       if (update.type === 'rename') {
         const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
         if (!draft.patchGroupFields(update.groupId, { name: update.name })) return false;
@@ -356,29 +388,37 @@ export function useRoleHistoryController({
     [restoreHistorySelection, roleRef, setRoleDirect]
   );
 
-  const commitTransient = useCallback(() => {
+  const flushActiveTransient = useCallback((shouldRestoreSelection = true) => {
     const tx = activeRoleTxRef.current;
     activeRoleTxRef.current = null;
     if (!tx) return;
 
+    const collabActive = Boolean(collabBridge?.isActive());
+    if (tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
+      collabBridge?.finishTransformPreview?.(false);
+      return;
+    }
+
     if (tx.preview && collabBridge?.finishTransformPreview) {
-      if (!collabBridge.isActive()) {
-        collabBridge.finishTransformPreview(false);
-        return;
-      }
-      const txId = nextHistoryTxId();
-      const committedPreview = collabBridge.finishTransformPreview(true, txId);
-      if (committedPreview !== undefined) {
-        if (committedPreview) {
-          globalHistory.push({
-            domain: 'role-crdt',
-            txId,
-            selectionIds: tx.selectionBefore,
-            inverseSelectionIds: tx.selectionBefore
-          });
+      if (!collabActive) {
+        if (collabBridge.finishTransformPreview(false) !== undefined) {
+          return;
         }
-        restoreSelection(tx.selectionBefore);
-        return;
+      } else {
+        const txId = nextHistoryTxId();
+        const committedPreview = collabBridge.finishTransformPreview(true, txId);
+        if (committedPreview !== undefined) {
+          if (committedPreview) {
+            globalHistory.push({
+              domain: 'role-crdt',
+              txId,
+              selectionIds: tx.selectionBefore,
+              inverseSelectionIds: tx.selectionBefore
+            });
+          }
+          if (shouldRestoreSelection) restoreSelection(tx.selectionBefore);
+          return;
+        }
       }
     }
 
@@ -389,8 +429,16 @@ export function useRoleHistoryController({
         : selectionIdsForCommand(selectedIdsRef.current, tx.selectionBefore);
       commitDraftResult(committed, tx.selectionBefore, selectionAfter);
     }
-    restoreSelection(selectionIdsForCommand(tx.selectionBefore, selectedIdsRef.current));
+    if (shouldRestoreSelection) {
+      restoreSelection(selectionIdsForCommand(tx.selectionBefore, selectedIdsRef.current));
+    }
   }, [activeRoleTxRef, collabBridge, commitDraftResult, globalHistory, restoreSelection, selectedIdsRef]);
+
+  flushTransientRef.current = flushActiveTransient;
+
+  const commitTransient = useCallback(() => {
+    flushActiveTransient(true);
+  }, [flushActiveTransient]);
 
   const undo = useCallback(() => {
     commitTransient();
@@ -427,6 +475,11 @@ export function useRoleHistoryController({
   const cancelTransient = useCallback(() => {
     const tx = activeRoleTxRef.current;
     activeRoleTxRef.current = null;
+    const collabActive = Boolean(collabBridge?.isActive());
+    if (tx && tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
+      collabBridge?.finishTransformPreview?.(false);
+      return;
+    }
     if (collabBridge?.finishTransformPreview?.(false) === undefined && tx) {
       if (tx.transformTargetsBefore) {
         setRoleDirect(applyDecorationTransformTarget(roleRef.current, tx.transformTargetsBefore));
@@ -465,10 +518,11 @@ export function useRoleHistoryController({
         draft: createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current),
         selectionBefore: session.selectionIds,
         preview,
+        startedInCollab: Boolean(collabBridge?.isActive()),
         transformTargetsBefore: session.transformBefore
       };
     },
-    [activeRoleTxRef, roleRef, selectedIdsRef, stableSelectedIds]
+    [activeRoleTxRef, collabBridge, roleRef, selectedIdsRef, stableSelectedIds]
   );
 
   const withTransformHistory = useCallback(

@@ -8,12 +8,18 @@ type WorkerResponse = WorkerSuccess | WorkerFailure;
 function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
   return new Promise<ImportResult>((resolve, reject) => {
     let worker: Worker | null = null;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      clearTimeout(deadline);
+      worker?.terminate();
+      worker = null;
+    };
     try {
       worker = new Worker(new URL('../../workers/roleImportWorker.ts', import.meta.url), { type: 'module' });
-      const cleanup = () => {
-        worker?.terminate();
-        worker = null;
-      };
+      deadline = setTimeout(() => {
+        cleanup();
+        reject(new Error('Role import worker did not respond.'));
+      }, 30_000);
       worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
         const message = event.data;
         cleanup();
@@ -27,11 +33,15 @@ function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
         cleanup();
         reject(new Error(event.message || 'Role import worker crashed.'));
       };
+      worker.onmessageerror = () => {
+        cleanup();
+        reject(new Error('Role import worker returned an unreadable message.'));
+      };
       const transferableBytes = bytes.slice().buffer as ArrayBuffer;
       const request: WorkerRequest = { type: 'parse-role', bytes: transferableBytes };
       worker.postMessage(request, [transferableBytes]);
     } catch (error) {
-      worker?.terminate();
+      cleanup();
       reject(error);
     }
   });

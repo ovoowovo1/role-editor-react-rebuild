@@ -6,6 +6,7 @@ import { actorPreviewSlots, type ActorPreviewSlot } from './actorClipAdapter';
 import { actorPartRuntime } from './twlibPartRuntime';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
 import {
+  applyMatrixToDisplayObject,
   createActorGafClip,
   createGafClip,
   GafMovieClip,
@@ -27,9 +28,11 @@ import {
  *   actorClip.headClip.setDisguise / removeDisguise
  */
 
+const scratchSlotMatrix = new Matrix();
+
 function applySlotMatrix(target: Container, slot: ActorPreviewSlot): void {
   if (slot.matrix) {
-    const m = new Matrix(
+    scratchSlotMatrix.set(
       slot.matrix.a,
       slot.matrix.b,
       slot.matrix.c,
@@ -37,16 +40,7 @@ function applySlotMatrix(target: Container, slot: ActorPreviewSlot): void {
       slot.matrix.tx,
       slot.matrix.ty
     );
-    const transformWithMatrix = target.transform as typeof target.transform & {
-      setFromMatrix?: (matrix: Matrix) => void;
-    };
-    if (transformWithMatrix.setFromMatrix) {
-      transformWithMatrix.setFromMatrix(m);
-    } else {
-      target.position.set(m.tx, m.ty);
-      target.rotation = Math.atan2(m.b, m.a);
-      target.scale.set(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
-    }
+    applyMatrixToDisplayObject(target, scratchSlotMatrix);
   } else {
     const scale = slot.scale ?? 1;
     target.position.set(slot.x ?? 0, slot.y ?? 0);
@@ -486,6 +480,10 @@ export class ActorClip extends Container {
   }
 
   override destroy(options?: Parameters<Container['destroy']>[0]): void {
+    // Detach owned parts before destroying `this.body` so `GafMovieClip.destroy`
+    // does not cascade `{ texture: true, baseTexture: false }` into `disguiseRoot`
+    // (which holds PIXI.Text baseTextures and cached fallback sprites).
+    this.detachBodyParts();
     super.destroy(options);
     const owned: Container[] = [
       this.rightHand.clip,

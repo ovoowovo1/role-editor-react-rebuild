@@ -66,12 +66,15 @@ export function computeMinimalOrderKeyUpdates(
     while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
     let left = start ? resolvedKey(targetOrder[start - 1]) : null;
     let right = currentKeyById.get(targetOrder[index]) ?? null;
+    const advanceToNextAnchor = () => {
+      index += 1;
+      while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index += 1;
+      right = currentKeyById.get(targetOrder[index]) ?? null;
+    };
     // Concurrent inserts can share a key. Split only the tied run on the
     // right, leaving unrelated anchors (and their undo history) untouched.
     while (left !== null && right === left) {
-      index++;
-      while (index < targetOrder.length && !currentKeyById.has(targetOrder[index])) index++;
-      right = currentKeyById.get(targetOrder[index]) ?? null;
+      advanceToNextAnchor();
     }
 
     while (true) {
@@ -86,14 +89,12 @@ export function computeMinimalOrderKeyUpdates(
           start -= 1;
           left = start ? resolvedKey(targetOrder[start - 1]) : null;
         } else if (index < targetOrder.length) {
-          index += 1;
-          right = currentKeyById.get(targetOrder[index]) ?? null;
+          advanceToNextAnchor();
         } else {
           throw error;
         }
         while (left !== null && right === left) {
-          index += 1;
-          right = currentKeyById.get(targetOrder[index]) ?? null;
+          advanceToNextAnchor();
         }
       }
     }

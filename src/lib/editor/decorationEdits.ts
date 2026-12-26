@@ -94,6 +94,19 @@ export function editDecorationArrayByPredicate(
   return finalizeDecorationUpdates(items, updates, changed);
 }
 
+/** Edit layers matching `ids` via the WeakMap ID index when IDs are unique, falling back cleanly for duplicate legacy IDs. */
+export function editDecorationArrayByIds(
+  items: DecorationLayer[],
+  ids: ReadonlySet<string>,
+  change: (item: DecorationLayer) => DecorationLayer
+): DecorationLayer[] {
+  if (ids.size === 0 || items.length === 0) return items;
+  if (layerIndex(items).size === items.length) {
+    return editDecorationArray(items, ids, change);
+  }
+  return editDecorationArrayByPredicate(items, (item) => (ids.has(item.id) ? change(item) : item));
+}
+
 export function editDecorations(
   role: RoleDocument,
   ids: Iterable<string>,

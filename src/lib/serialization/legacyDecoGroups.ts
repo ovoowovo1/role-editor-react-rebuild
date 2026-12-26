@@ -1,7 +1,7 @@
 import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../../types/role';
 import { createGroupTreeIndex, membersForGroup, normalizeGroupsForRole } from '../editor/groupTree';
 import { layerIdsForRole } from '../editor/layerOrdering';
-import { asStrictInteger } from './rawInput';
+import { asCoercedString, asStrictInteger } from './rawInput';
 
 export interface LegacyDecoGroup {
   id: string;
@@ -47,11 +47,11 @@ function normalizeItemIdsFromLegacyGroup(group: LegacyDecoGroupInput, lookup: Le
     }
   } else if (Array.isArray(group.itemIds)) {
     group.itemIds.forEach((value) => {
-      const id = String(value);
-      if (lookup.validIds.has(id)) seen.add(id);
+      const id = asCoercedString(value);
+      if (id && lookup.validIds.has(id)) seen.add(id);
     });
   } else if (Array.isArray(group.items)) {
-    const itemsAreIndexes = group.items.every((item) => typeof item === 'number' || /^\d+$/.test(String(item)));
+    const itemsAreIndexes = group.items.every((item) => typeof item === 'number' || /^\d+$/.test(asCoercedString(item)));
     return normalizeItemIdsFromLegacyGroup(
       itemsAreIndexes ? { itemIndexes: group.items } : { itemIds: group.items }, lookup
     );

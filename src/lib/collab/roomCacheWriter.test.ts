@@ -98,3 +98,30 @@ it('does not merge an already durable batch again during same-tab reopen while c
     doc.destroy();
   }
 });
+
+it('backs off compaction retries when the cache worker reports failure with false', async () => {
+  vi.useFakeTimers();
+  let spawns = 0;
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: { data: boolean }) => void;
+    postMessage() {
+      spawns += 1;
+      this.onmessage?.({ data: false });
+    }
+    terminate() {}
+  });
+  vi.mocked(appendCollabRoomUpdate).mockResolvedValue(65);
+  try {
+    expect(await writeCollabRoomUpdate('backoff-room', new Uint8Array(64))).toBe(true);
+    expect(spawns).toBe(1);
+    // Immediate retry within backoff window must not spawn another worker
+    expect(await writeCollabRoomUpdate('backoff-room', new Uint8Array(64))).toBe(true);
+    expect(spawns).toBe(1);
+    // After backoff window elapses, compaction may retry
+    vi.advanceTimersByTime(10_001);
+    expect(await writeCollabRoomUpdate('backoff-room', new Uint8Array(64))).toBe(true);
+    expect(spawns).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

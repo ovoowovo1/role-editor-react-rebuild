@@ -1,5 +1,5 @@
-import { useMemo, type CSSProperties } from 'react';
-import { t } from '../i18n';
+import { memo, useMemo, type CSSProperties } from 'react';
+import { t, useLocale } from '../i18n';
 import { findOptionByCode } from '../mock/options';
 import type { ColorBlockPreset } from '../mock/colorBlocks';
 import { AssetPreview } from './AssetPreview';
@@ -11,7 +11,8 @@ interface ColorBlockGridProps {
   onPick(preset: ColorBlockPreset): void;
 }
 
-export function ColorBlockGrid({ presets, loading = false, error, onPick }: ColorBlockGridProps) {
+export const ColorBlockGrid = memo(function ColorBlockGrid({ presets, loading = false, error, onPick }: ColorBlockGridProps) {
+  useLocale();
   const previewOptionsByPreset = useMemo(
     () =>
       new Map(
@@ -66,4 +67,4 @@ export function ColorBlockGrid({ presets, loading = false, error, onPick }: Colo
       </div>
     </section>
   );
-}
+});

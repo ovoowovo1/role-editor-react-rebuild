@@ -130,7 +130,7 @@ export function beginYDocWriteContext(
   // IDs can be reused after deletion. Only edit the map the author saw.
   const staleLayer = (id: string) => source?.layers.has(id) && source.layers.get(id) !== decoMap.get(id);
   const staleGroup = (id: string) => source?.groups.has(id) && source.groups.get(id) !== groupMap.get(id);
-  rememberSource(doc, meta, after, source);
+  rememberSource(doc, meta, after, source, false);
 
   let mutated = false;
   // Even an identical Y.Map write clears the user's redo stack.

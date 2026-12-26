@@ -183,7 +183,7 @@ async function main() {
 
   try {
     await vite.listen();
-    browser = await chromium.launch({ headless: !headed });
+    browser = await chromium.launch({ headless: !headed, executablePath: process.env.EDITOR_BENCH_CHROMIUM });
     const context = await browser.newContext();
     const page = await context.newPage();
     let workerEvents = 0;

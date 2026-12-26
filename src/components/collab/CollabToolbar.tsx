@@ -8,6 +8,7 @@ interface CollabToolbarProps {
   remotePeers: readonly RemotePeerPresence[];
   onOpenDialog(): void;
   onCopyLink(): void;
+  onRecovery(): void;
   onLeaveRoom(): void;
   onUpdateProfile(profile: Partial<CollabPeerProfile>): void;
 }
@@ -23,6 +24,7 @@ export const CollabToolbar = memo(function CollabToolbar({
   remotePeers,
   onOpenDialog,
   onCopyLink,
+  onRecovery,
   onLeaveRoom,
   onUpdateProfile
 }: CollabToolbarProps) {
@@ -197,6 +199,9 @@ export const CollabToolbar = memo(function CollabToolbar({
         </div>
       ) : null}
 
+      <button type="button" className="primary-button subtle" data-testid="collab-recovery"
+        disabled={state.status !== 'connected'} onClick={onRecovery} title={t('collab.recovery')}
+        aria-label={t('collab.recovery')}>↺</button>
       <button
         type="button"
         className="primary-button subtle"

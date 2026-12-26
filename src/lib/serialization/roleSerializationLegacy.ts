@@ -1,7 +1,7 @@
 import type { DecorationLayer, HeadLayerTransform } from '../../types/role';
 import { SAFE_SCALE_FALLBACK } from '../../constants/legacy';
 import { normalizeDegrees, safeNumber } from '../math';
-import { asFiniteNumberOrNull, asRecord, readProperty } from './rawInput';
+import { asCoercedString, asFiniteNumberOrNull, asRecord, readProperty } from './rawInput';
 
 export interface LegacyCompactDecoEntry {
   c: string;
@@ -41,7 +41,7 @@ export function isMissingDecoAssetId(assetId: string | undefined | null): boolea
 }
 
 export function isHeadDecoCode(code: unknown): boolean {
-  const normalized = String(code ?? '');
+  const normalized = asCoercedString(code);
   return HEAD_DECO_CODES.has(normalized) || normalized.toLowerCase() === 'head';
 }
 

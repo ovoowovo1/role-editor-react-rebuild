@@ -146,7 +146,7 @@ function prepareMembershipWrite(
   });
   const trackPlacements = hasPlacementMode(doc);
   const useOverlay = hasCompactPlacementMode(doc);
-  const priorPlacement = useOverlay && (editingMembership || addedKeys.size) ? placementOverlay(groupMap, decoMap, headMap) : undefined;
+  const priorPlacement = useOverlay && editingMembership ? placementOverlay(groupMap, decoMap, headMap) : undefined;
   const changingGroups = priorPlacement ? new Set([...beforeGroups, ...afterGroups].filter(group => !staleGroup(group.id)).map(group => group.id)) : undefined;
   const rejectedPlacements = new Set<string>();
   if (priorPlacement && editingMembership) {
@@ -599,14 +599,18 @@ export function applyRoleDiffToYDoc(
     // Resolve conflicts against the document before deleting any layers.
     const beforeGroups = before.groups ?? [];
     const afterGroups = after.groups ?? [];
+    const sameGroupsRef = beforeGroups === afterGroups;
     const beforeGroupById = new Map(beforeGroups.map((g) => [g.id, g] as const));
-    const afterGroupById = new Map(afterGroups.map((g) => [g.id, g] as const));
+    const afterGroupById = sameGroupsRef ? beforeGroupById : new Map(afterGroups.map((g) => [g.id, g] as const));
     // Resolve identity before this transaction deletes any local members.
     const staleMembers = new Set<string>();
-    for (const group of [...beforeGroups, ...afterGroups]) {
-      for (const member of group.members) {
-        if (member.type === 'layer' ? staleLayer(member.id) : staleGroup(member.id)) {
-          staleMembers.add(memberKey(member));
+    if (!sameGroupsRef || draggedLayer) {
+      const groupList = sameGroupsRef ? beforeGroups : [...beforeGroups, ...afterGroups];
+      for (const group of groupList) {
+        for (const member of group.members) {
+          if (member.type === 'layer' ? staleLayer(member.id) : staleGroup(member.id)) {
+            staleMembers.add(memberKey(member));
+          }
         }
       }
     }
@@ -742,7 +746,7 @@ export function applyRoleDiffToYDoc(
     );
 
     const overlayEdited = membership.commitPlacements();
-    rememberSource(doc, meta, after, nextSource);
+    rememberSource(doc, meta, after, nextSource, false);
     ctx.commitUpdatedAt();
     if (overlayEdited) ctx.markMutated();
     if (target?.deleted && generation !== undefined) recordUngroupIntent(doc, generation, start, ungroupedMembers);
