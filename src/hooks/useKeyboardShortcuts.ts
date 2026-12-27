@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useCommittedRef } from './useCommittedRef';
+import { useEffect } from 'react';
 import { resolveKeyboardShortcutCommand } from '../lib/keyboardShortcuts';
 
 interface ShortcutActions {
@@ -22,8 +23,7 @@ interface ShortcutActions {
 }
 
 export function useKeyboardShortcuts(actions: ShortcutActions) {
-  const actionsRef = useRef(actions);
-  actionsRef.current = actions;
+  const actionsRef = useCommittedRef(actions);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

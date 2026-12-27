@@ -104,6 +104,15 @@ function createMockDurableObjectState() {
         for (const [k, exp] of tokens.entries()) {
           if (exp < now) tokens.delete(k);
         }
+      } else if (q.startsWith('DELETE FROM room_tokens WHERE token NOT IN')) {
+        const limit = bindings[0] as number;
+        if (tokens.size > limit) {
+          const kept = [...tokens.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, limit);
+          tokens.clear();
+          for (const [k, exp] of kept) tokens.set(k, exp);
+        }
       } else if (q.startsWith('DELETE FROM room_tokens WHERE token')) {
         tokens.delete(bindings[0] as string);
       } else if (q.startsWith('INSERT INTO room_tokens')) {
@@ -1120,4 +1129,42 @@ it('rejects non-string auth fields cleanly and caps awareness clientClocks per s
   await room.webSocketMessage(ws as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_AWARENESS, encoding.toUint8Array(enc))));
   const attachment = ws.deserializeAttachment() as { clientClocks: Record<string, number> };
   expect(Object.keys(attachment.clientClocks).length).toBeLessThanOrEqual(32);
+});
+
+it('enforces password max length, caps room_tokens, disconnects after repeated failed WS auth, and accepts binary initialState', async () => {
+  const mock = createMockDurableObjectState();
+  const room = new CollabRoomDurableObject(mock.state, {});
+
+  await expect(room.initRoom({ password: 'x'.repeat(257) })).rejects.toThrow(/256/);
+
+  const doc = new Y.Doc();
+  doc.getMap('meta').set('name', 'Binary Init');
+  const initialState = Y.encodeStateAsUpdate(doc);
+  doc.destroy();
+  const init = await room.initRoom({ password: 'secret', initialState });
+  expect(init.hasPassword).toBe(true);
+  expect(mock.getSnapshot()).not.toBeNull();
+
+  // Overlong password is rejected without throwing
+  await expect(room.authenticate('a'.repeat(257))).resolves.toEqual({ ok: false });
+
+  // Repeated WS auth failures close the socket on the 10th attempt
+  const close = vi.fn();
+  const ws = Object.assign(createMockSocket(), { close });
+  mock.sockets.push(ws);
+  ws.serializeAttachment({ authed: false, clientClocks: {} });
+  const badPw = encodeControlFrame({ type: 'auth', password: 'wrong' });
+  for (let i = 0; i < 10; i += 1) {
+    await room.webSocketMessage(ws as unknown as WebSocket, asBuf(badPw));
+  }
+  expect(close).toHaveBeenCalledWith(1008, 'Too many failed authentication attempts');
+
+  // Token table is bounded to 256 unexpired entries
+  const publicMock = createMockDurableObjectState();
+  const publicRoom = new CollabRoomDurableObject(publicMock.state, {});
+  await publicRoom.initRoom();
+  for (let i = 0; i < 270; i += 1) {
+    await publicRoom.authenticate('');
+  }
+  expect(publicMock.getTokenCount()).toBeLessThanOrEqual(256);
 });

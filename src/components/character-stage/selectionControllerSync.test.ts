@@ -41,13 +41,11 @@ import {
 function makeScene(): StageSceneState {
   return {
     selectionDragController: new Container(),
-    selectionDragControllerGraphic: { clear: vi.fn(), beginFill: vi.fn(), drawRect: vi.fn(), endFill: vi.fn() },
     selectionDragControllerVisuals: new Container(),
     hoverHighlightOverlay: new Container(),
     hoverHighlightDecoId: null,
     hoverHighlightDisplayKey: '',
     hoverHighlightVisual: null,
-    selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),
     selectionDragVisualDisplayKeysById: new Map(),
     selectionDragTargetId: null,
@@ -75,40 +73,38 @@ describe('selection controller visuals', () => {
   it('keeps selectionDragController visual-only and skips unchanged large overlays', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
+    const setPos = vi.spyOn(scene.selectionDragController.position, 'set');
     syncSelectionDragController(scene, selected, false);
-    const clear = scene.selectionDragControllerGraphic.clear;
-    const draw = scene.selectionDragControllerGraphic.drawRect;
 
     expect(scene.selectionDragController.visible).toBe(true);
     expect(scene.selectionDragController.eventMode).toBe('none');
     expect(scene.selectionDragController.hitArea).toBeNull();
-    expect(draw).not.toHaveBeenCalled();
-    expect(clear).toHaveBeenCalledOnce();
+    expect(setPos).toHaveBeenCalledOnce();
 
     syncSelectionDragController(scene, selected.slice(), false);
-    expect(clear).toHaveBeenCalledOnce();
+    expect(setPos).toHaveBeenCalledOnce();
 
     const transformed = [{ ...selected[0], x: 250 }, ...selected.slice(1)];
     syncSelectionDragController(scene, transformed, false);
-    expect(clear).toHaveBeenCalledTimes(2);
+    expect(setPos).toHaveBeenCalledTimes(2);
     expect(scene.selectionDragController.position.x).toBeCloseTo(60 + 250 / selected.length);
 
     const reordered = [...transformed].reverse();
     syncSelectionDragController(scene, reordered, false);
-    expect(clear).toHaveBeenCalledTimes(3);
+    expect(setPos).toHaveBeenCalledTimes(3);
     expect(scene.selectionDragTargetId).toBe(reordered[0].id);
   });
 
   it('keeps cached identities separate from a caller-owned array', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
+    const setPos = vi.spyOn(scene.selectionDragController.position, 'set');
     syncSelectionDragController(scene, selected, false);
-    const clear = scene.selectionDragControllerGraphic.clear;
 
     selected[0] = { ...selected[0], x: 500 };
     syncSelectionDragController(scene, selected, false);
 
-    expect(clear).toHaveBeenCalledTimes(2);
+    expect(setPos).toHaveBeenCalledTimes(2);
     expect(scene.selectionDragController.position.x).toBeCloseTo(60 + 500 / selected.length);
   });
 
@@ -116,31 +112,31 @@ describe('selection controller visuals', () => {
     const scene = makeScene();
     const selected = makeLargeSelection();
     const controller = scene.selectionDragController;
-    const clear = scene.selectionDragControllerGraphic.clear;
+    const setPos = vi.spyOn(controller.position, 'set');
     syncSelectionDragController(scene, selected, false);
     const { x, y } = controller.position;
 
     controller.position.set(x + 50, y);
     syncSelectionDragController(scene, [...selected], false);
     expect(controller.position.x).toBe(x);
-    expect(clear).toHaveBeenCalledTimes(2);
+    expect(setPos).toHaveBeenCalledTimes(3);
 
     controller.eventMode = 'static';
     syncSelectionDragController(scene, selected, false);
     expect(controller.eventMode).toBe('none');
-    expect(clear).toHaveBeenCalledTimes(3);
+    expect(setPos).toHaveBeenCalledTimes(4);
 
     controller.hitArea = new Rectangle(0, 0, 50, 50);
     syncSelectionDragController(scene, selected, false);
     expect(controller.hitArea).toBeNull();
-    expect(clear).toHaveBeenCalledTimes(4);
+    expect(setPos).toHaveBeenCalledTimes(5);
 
     syncSelectionDragController(scene, selected, true);
     expect(controller.visible).toBe(false);
     expect(controller.hitArea).toBeNull();
     syncSelectionDragController(scene, selected, false);
     expect(controller.visible).toBe(true);
-    expect(clear).toHaveBeenCalledTimes(6);
+    expect(setPos).toHaveBeenCalledTimes(6);
   });
 
   it('updates transforms in place without creating or destroying visuals', () => {

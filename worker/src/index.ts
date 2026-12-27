@@ -22,22 +22,23 @@ export interface Env {
 }
 
 const MAX_INITIAL_STATE_BASE64_LENGTH = 16 * 1024 * 1024;
+const MAX_ROOM_PASSWORD_LENGTH = 256;
 const PRESETS_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidInitialStateBase64(value: string): boolean {
-  if (value.length > MAX_INITIAL_STATE_BASE64_LENGTH) return false;
-  if (value.length % 4 === 1 || !/^[A-Za-z0-9+/_-]*={0,2}$/.test(value)) return false;
-  if (!value) return true;
+function decodeInitialStateBase64(value: string): Uint8Array | null {
+  if (value.length > MAX_INITIAL_STATE_BASE64_LENGTH) return null;
+  if (value.length % 4 === 1 || !/^[A-Za-z0-9+/_-]*={0,2}$/.test(value)) return null;
+  if (!value) return new Uint8Array(0);
   try {
     const bytes = base64ToBytes(value);
     if (bytes.byteLength > 0) Y.decodeUpdate(bytes);
-    return true;
+    return bytes;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -103,13 +104,20 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
       return jsonResponse(request, env, { error: 'Invalid JSON body' }, { status: 400 });
     }
     const password = typeof body.password === 'string' ? body.password : undefined;
+    if (password !== undefined && password.length > MAX_ROOM_PASSWORD_LENGTH) {
+      return jsonResponse(request, env, { error: `Password cannot exceed ${MAX_ROOM_PASSWORD_LENGTH} characters` }, { status: 400 });
+    }
     const initialStateBase64 = typeof body.initialStateBase64 === 'string' ? body.initialStateBase64 : undefined;
-    if (initialStateBase64 !== undefined && !isValidInitialStateBase64(initialStateBase64)) {
+    const initialState = initialStateBase64 !== undefined ? decodeInitialStateBase64(initialStateBase64) : undefined;
+    if (initialStateBase64 !== undefined && initialState === null) {
       return jsonResponse(request, env, { error: 'Invalid initial state payload' }, { status: 400 });
     }
     const roomId = placementRoomId(generateRoomId());
     const stub = env.COLLAB_ROOMS.getByName(roomId);
-    const created = await stub.initRoom({ password, initialStateBase64 });
+    const created = await stub.initRoom({
+      password,
+      ...(initialState && initialState.byteLength > 0 ? { initialState } : {})
+    });
     return jsonResponse(
       request,
       env,
@@ -151,6 +159,9 @@ async function handleCollabRoute(request: Request, env: Env, url: URL): Promise<
       return jsonResponse(request, env, { error: 'Invalid JSON body' }, { status: 400 });
     }
     const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length > MAX_ROOM_PASSWORD_LENGTH) {
+      return jsonResponse(request, env, { error: 'Invalid room password' }, { status: 401 });
+    }
     const auth = await stub.authenticate(password);
     if (!auth.ok) {
       return jsonResponse(request, env, { error: 'Invalid room password' }, { status: 401 });

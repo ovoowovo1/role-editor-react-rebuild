@@ -77,9 +77,7 @@ export function applyHeadLayerDisplayTransform(headLayerClip: GafMovieClip, role
   applyDisplayTransform(headLayerClip, displayTransformPatchForHeadLayer(headLayer, isRuntimeEmptyFrame('head', headFrame)));
 }
 
-export function buildActorClipForRole(role: RoleDocument, failedTextures: Set<string>, bodyAnimationLabel: string): ActorClip {
-  const actorClip = new ActorClip(failedTextures, bodyAnimationLabel);
-
+export function syncActorClipParts(actorClip: ActorClip, role: RoleDocument): { headFrame: number } {
   const handOption = getBodyPartOption('hand', role.parts.hand);
   const footOption = getBodyPartOption('foot', role.parts.foot);
   const capeOption = getBodyPartOption('cape', role.parts.cape);
@@ -93,26 +91,50 @@ export function buildActorClipForRole(role: RoleDocument, failedTextures: Set<st
   actorClip.footContainer.scale.set(getRolePartScale(role, 'foot'));
   actorClip.rightFoot.setFrame(footFrame);
   actorClip.leftFoot.setFrame(footFrame);
-  if (isRuntimeEmptyFrame('foot', footFrame)) {
-    actorClip.rightFoot.clip.visible = false;
-    actorClip.leftFoot.clip.visible = false;
-  }
+  const footVisible = !isRuntimeEmptyFrame('foot', footFrame);
+  actorClip.rightFoot.clip.visible = footVisible;
+  actorClip.leftFoot.clip.visible = footVisible;
 
   const handScale = getRolePartScale(role, 'hand');
   actorClip.rightHand.setFrame(handFrame, handScale);
   actorClip.leftHand.setFrame(handFrame, handScale);
-  if (isRuntimeEmptyFrame('hand', handFrame)) {
-    actorClip.rightHand.clip.visible = false;
-    actorClip.leftHand.clip.visible = false;
-  }
+  const handVisible = !isRuntimeEmptyFrame('hand', handFrame);
+  actorClip.rightHand.clip.visible = handVisible;
+  actorClip.leftHand.clip.visible = handVisible;
 
   actorClip.capeClip.setFrame(capeFrame, getRolePartScale(role, 'cape'));
-  if (isRuntimeEmptyFrame('cape', capeFrame)) {
-    actorClip.capeClip.clip.visible = false;
-  }
+  actorClip.capeClip.clip.visible = !isRuntimeEmptyFrame('cape', capeFrame);
 
   actorClip.headClip.setFrame(headFrame, getRolePartScale(role, 'head'));
+  if (actorClip.headClip.disguise) {
+    actorClip.headClip.clip.visible = false;
+  }
 
+  return { headFrame };
+}
+
+export function syncActorParts(
+  scene: {
+    actorClip: ActorClip;
+    headLayerClip: GafMovieClip;
+    headLayerSelectionVisual: GafMovieClip;
+  },
+  role: RoleDocument
+): { headFrameChanged: boolean } {
+  const previousHeadFrame = scene.headLayerClip.currentFrame;
+  const { headFrame } = syncActorClipParts(scene.actorClip, role);
+  const headFrameChanged = previousHeadFrame !== headFrame;
+  if (headFrameChanged) {
+    scene.headLayerClip.gotoAndStop(headFrame);
+    scene.headLayerSelectionVisual.gotoAndStop(headFrame);
+  }
+  applyHeadLayerDisplayTransform(scene.headLayerClip, role);
+  return { headFrameChanged };
+}
+
+export function buildActorClipForRole(role: RoleDocument, failedTextures: Set<string>, bodyAnimationLabel: string): ActorClip {
+  const actorClip = new ActorClip(failedTextures, bodyAnimationLabel);
+  syncActorClipParts(actorClip, role);
   return actorClip;
 }
 

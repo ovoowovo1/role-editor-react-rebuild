@@ -1,5 +1,4 @@
-import { beginStaticDragCache, releaseDragBatch } from './dragBatch';
-import { Container, Rectangle } from 'pixi.js';
+import { Container } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import type { RemotePeerPresence } from '../../types/collab';
@@ -73,11 +72,10 @@ describe('remote drag rendering', () => {
     expect(root.children[0].x).toBe(3);
   });
 
-  it('keeps stationary decorations ungrouped by default and supports the benchmark variant', () => {
+  it('keeps stationary decorations ungrouped during small remote drags', () => {
     vi.stubGlobal('window', { devicePixelRatio: 1 });
-    vi.spyOn(Container.prototype, 'getLocalBounds').mockReturnValue(new Rectangle(0, 0, 20, 20));
     const { root, scene, role, peer } = setup(1000);
-    const head = root.addChildAt(new Container(), 500);
+    root.addChildAt(new Container(), 500);
     const original = [...root.children];
     const a = peer(1, 3, 1);
     a.dragPreview = { ...a.dragPreview!, items: a.dragPreview!.items.slice(0, 1) };
@@ -86,12 +84,7 @@ describe('remote drag rendering', () => {
     syncRemoteDrags(scene, role, [next], null, true);
     expect(scene.dragBatch).toBeUndefined();
     expect(root.children).toEqual(original);
-    scene.dragBatch = beginStaticDragCache(scene, next.dragPreview);
-    expect(scene.dragBatch?.moving).toBe(false);
-    expect(root.children).toHaveLength(4);
-    expect(root.children[2]).toBe(head);
     expect(root.children[0].x).toBe(5);
-    releaseDragBatch(scene);
     syncRemoteDrags(scene, role, [], null);
     expect(root.children).toEqual(original);
     expect(root.children[0].x).toBe(0);

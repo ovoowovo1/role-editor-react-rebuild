@@ -285,4 +285,48 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
     api.undo();
     expect(roleRef.current.decorations.map((d) => d.x)).toEqual([0, 10]);
   });
+
+  it('preserves undo history in withTransformHistory even if selectedIdsRef is temporarily stale', () => {
+    const initial = makeRoleDocument({
+      decorations: [makeDecorationLayer('deco-1', { x: 0 }), makeDecorationLayer('deco-2', { x: 10 })]
+    });
+    const roleRef = { current: initial };
+    // Simulate stale ref holding a deleted/different ID during a synchronous transform command
+    const selectedIdsRef = { current: ['deleted-id', 'deco-2'] };
+    const activeRoleTxRef: { current: ActiveRoleTransaction | null } = { current: null };
+    const { controller: globalHistory, getState } = createTestGlobalHistory();
+
+    let api!: ReturnType<typeof useRoleHistoryController>;
+    function Harness() {
+      api = useRoleHistoryController({
+        globalHistory,
+        collabBridge: createDisconnectedCollabBridge(),
+        role: roleRef.current,
+        roleRef,
+        setRoleDirect(nextRole: RoleDocument) {
+          roleRef.current = nextRole;
+        },
+        replaceCollapsedGroupIds: vi.fn(),
+        stableSelectedIds: ['deco-1'],
+        selectedIdsRef,
+        setSelectedLayerIds: vi.fn(),
+        activeRoleTxRef,
+        restoreSelection: vi.fn()
+      });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(Harness));
+    api.withTransformHistory(() => {
+      api.applySilentTransformUpdate((current) => ({
+        ...current,
+        decorations: current.decorations.map((d) => (d.id === 'deco-1' ? { ...d, x: 42 } : d))
+      }));
+    }, ['deco-1']);
+
+    expect(roleRef.current.decorations[0].x).toBe(42);
+    expect(getState().past).toHaveLength(1);
+    api.undo();
+    expect(roleRef.current.decorations[0].x).toBe(0);
+  });
 });

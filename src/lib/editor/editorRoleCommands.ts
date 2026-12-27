@@ -173,7 +173,7 @@ export function applyBaseRoleAppearanceUpdate(
         ...current,
         // Preserve cloneRole's legacy group pre-normalization and small-field
         // copies. The command variants below cannot edit decoration objects.
-        groups: (current.groups ?? []).map(cloneGroup),
+        groups: current.groups?.length ? current.groups.map(cloneGroup) : (current.groups ?? []),
         partFrames: { ...current.partFrames },
         partScales: { ...current.partScales },
         headLayer: { ...current.headLayer }

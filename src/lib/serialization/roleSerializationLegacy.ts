@@ -1,4 +1,4 @@
-import type { DecorationLayer, HeadLayerTransform } from '../../types/role';
+import type { HeadLayerTransform } from '../../types/role';
 import { SAFE_SCALE_FALLBACK } from '../../constants/legacy';
 import { normalizeDegrees, safeNumber } from '../math';
 import { asCoercedString, asFiniteNumberOrNull, asRecord, readProperty } from './rawInput';
@@ -20,15 +20,8 @@ export interface LegacyCompactRoleConfig {
   deco: LegacyCompactDecoEntry[];
 }
 
-interface LegacyRotationHint {
-  radians: number;
-  degrees: number;
-}
-
 const HEAD_DECO_CODES = new Set(['head', 'HEAD', 'lib_actor_head', 'actor_head', 'role_head', '__head__']);
 const MISSING_ASSET_ID_PREFIX = 'deco:missing:';
-const MAX_LEGACY_ROTATION_HINTS = 10_000;
-const legacyDecorationRotationHints = new Map<string, LegacyRotationHint>();
 
 export const TWROLE_HEADER = [0, 1] as const;
 
@@ -58,26 +51,6 @@ export function readRotationDegrees(input: unknown): number {
   const record = asRecord(input);
   if (record && Object.prototype.hasOwnProperty.call(record, 'r')) return radiansToDegrees(readProperty(record, 'r'));
   return degreesToNormalized(readProperty(record, 'rotation'));
-}
-
-export function rememberLegacyDecorationRotation(id: string, rawRadians: unknown, rotationDegrees: number): void {
-  const radians = asFiniteNumberOrNull(rawRadians);
-  if (radians === null) return;
-  if (legacyDecorationRotationHints.has(id)) {
-    legacyDecorationRotationHints.delete(id);
-  } else if (legacyDecorationRotationHints.size >= MAX_LEGACY_ROTATION_HINTS) {
-    const oldest = legacyDecorationRotationHints.keys().next().value;
-    if (oldest !== undefined) legacyDecorationRotationHints.delete(oldest);
-  }
-  legacyDecorationRotationHints.set(id, { radians, degrees: rotationDegrees });
-}
-
-export function rotationRadiansForExport(layer: DecorationLayer): number {
-  const hint = legacyDecorationRotationHints.get(layer.id);
-  if (hint && normalizeDegrees(layer.rotation) === hint.degrees) {
-    return hint.radians;
-  }
-  return (layer.rotation * Math.PI) / 180;
 }
 
 function readScaleNumber(scale: unknown): number | null {

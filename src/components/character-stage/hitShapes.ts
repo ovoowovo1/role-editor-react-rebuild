@@ -179,6 +179,12 @@ function resolveHeadLayerShapes(headLayerClip: Container): {
   return { shapes, localBounds };
 }
 
+export function invalidateHeadShapesCache(headLayerClip: Container | null | undefined): void {
+  if (headLayerClip) {
+    headShapesCache.delete(headLayerClip);
+  }
+}
+
 export function createHeadOccluder(
   headLayerClip: Container | null | undefined,
   disguiseRoot: Container

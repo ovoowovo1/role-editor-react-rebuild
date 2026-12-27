@@ -31,7 +31,8 @@ function getCommit(): string {
 }
 
 function defaultAppUrl(): string {
-  return process.env.RENDERER_APP_URL ?? `http://127.0.0.1:${PORT}/batch-render`;
+  const appHost = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
+  return process.env.RENDERER_APP_URL ?? `http://${appHost}:${PORT}/batch-render`;
 }
 
 function errorMessage(error: unknown): string {
@@ -175,7 +176,21 @@ class BrowserRenderer {
       });
 
       await page.goto(defaultAppUrl(), { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.waitForFunction(() => (window as any).__TWROLE_RENDER_TO_DATA_URL__?.ready === true, null, { timeout: 60_000 });
+      await page.waitForFunction(
+        () =>
+          (window as any).__TWROLE_RENDER_TO_DATA_URL__?.ready === true ||
+          document.body.dataset.twroleBatchRenderer === 'error',
+        null,
+        { timeout: 60_000 }
+      );
+      const bootError = await page.evaluate(() =>
+        document.body.dataset.twroleBatchRenderer === 'error'
+          ? (document.body.textContent || 'Batch renderer initialization failed.')
+          : null
+      );
+      if (bootError) {
+        throw new Error(bootError);
+      }
       if (this.closed) {
         await browser.close().catch(() => undefined);
         throw new Error('Browser renderer was closed during startup.');

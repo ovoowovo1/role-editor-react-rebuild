@@ -1,3 +1,4 @@
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import {
   useCallback,
   useEffect,
@@ -113,7 +114,7 @@ export function useLayerListDrag({
     onReorder
   });
 
-  const dragActionsRef = useRef({
+  const dragActionsRef = useCommittedRef({
     isRowLocked,
     startPointerDrag,
     startKeyboardDrag,
@@ -122,15 +123,6 @@ export function useLayerListDrag({
     commitKeyboardDrag,
     moveKeyboardTarget
   });
-  dragActionsRef.current = {
-    isRowLocked,
-    startPointerDrag,
-    startKeyboardDrag,
-    cancelPointerDrag,
-    cancelKeyboardDrag,
-    commitKeyboardDrag,
-    moveKeyboardTarget
-  };
 
   const handleDragPointerDown = useCallback(
     (rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -193,10 +185,11 @@ export function useLayerListDrag({
   const joinTargetGroupId = joinTargetGroupIdForDrag(dragState);
 
   useEffect(() => {
-    if (!dragState || !isRowLocked?.(dragState.activeRowId)) return;
+    if (!dragState) return;
+    if (!isRowLocked?.(dragState.activeRowId) && rowIndexById.has(dragState.activeRowId)) return;
     if (dragState.mode === 'pointer') cancelPointerDrag();
     else cancelKeyboardDrag();
-  }, [cancelKeyboardDrag, cancelPointerDrag, dragState, isRowLocked]);
+  }, [cancelKeyboardDrag, cancelPointerDrag, dragState, isRowLocked, rowIndexById]);
 
   useEffect(() => {
     if (dragState?.mode !== 'keyboard') return;
@@ -220,8 +213,17 @@ export function useLayerListDrag({
         cancelKeyboardDrag();
       }
     };
+    const handleCancelExternal = () => {
+      cancelKeyboardDrag();
+    };
     window.addEventListener('keydown', handleWindowKeyDown, true);
-    return () => window.removeEventListener('keydown', handleWindowKeyDown, true);
+    window.addEventListener('blur', handleCancelExternal);
+    window.addEventListener('pointerdown', handleCancelExternal, true);
+    return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown, true);
+      window.removeEventListener('blur', handleCancelExternal);
+      window.removeEventListener('pointerdown', handleCancelExternal, true);
+    };
   }, [cancelKeyboardDrag, commitKeyboardDrag, dragState?.mode, moveKeyboardTarget]);
 
   useEffect(() => {

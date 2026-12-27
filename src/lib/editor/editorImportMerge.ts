@@ -154,9 +154,20 @@ export function mergeImportedDecorationsIntoRole(
     ? [wrapperGroup.id, ...remapped.collapsedGroupIds]
     : remapped.collapsedGroupIds;
 
+  const incomingRange =
+    typeof incoming.positionRange === 'number' && Number.isFinite(incoming.positionRange) && incoming.positionRange > 0
+      ? Math.min(MAX_POSITION_RANGE, incoming.positionRange)
+      : undefined;
+  const rangeBaseline =
+    incomingRange !== undefined && (baseRole.positionRange === undefined || incomingRange > baseRole.positionRange)
+      ? incomingRange
+      : baseRole.positionRange;
+  const nextPositionRange = expandedPositionRangeForDecorations(rangeBaseline, copied);
+
   return {
     role: syncGroups({
       ...baseRole,
+      ...(nextPositionRange !== baseRole.positionRange ? { positionRange: nextPositionRange } : {}),
       groups,
       updatedAt: new Date().toISOString()
     }),

@@ -1,3 +1,4 @@
+import { useCommittedRef } from '../hooks/useCommittedRef';
 import { memo, useEffect, useRef, useState, type ChangeEvent, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { t, useLocale } from '../i18n';
 import { camps, genders } from '../mock/options';
@@ -51,8 +52,7 @@ export const TopMenu = memo(function TopMenu({
 }: TopMenuProps) {
   useLocale();
   const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
-  const openMenuRef = useRef<OpenMenuId>(openMenu);
-  openMenuRef.current = openMenu;
+  const openMenuRef = useCommittedRef<OpenMenuId>(openMenu);
   const menubarRef = useRef<HTMLDivElement | null>(null);
   const triggerRefs = useRef<Record<MenuId, HTMLButtonElement | null>>({
     file: null,

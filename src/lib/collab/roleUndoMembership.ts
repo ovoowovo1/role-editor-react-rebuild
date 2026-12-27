@@ -81,7 +81,7 @@ export type DissolvedSources = ReadonlyMap<string, string>;
 export function removedGroupRoots(doc: Y.Doc, item: HistoryItem): Map<string, Y.Item> {
   const { groups } = getRoleYRoots(doc);
   const roots = new Map<string, Y.Item>();
-  if (groups.size || doc.share.has(UNGROUP_INTENTS)) visitItems(doc, item.deletions, entry => {
+  if (!groups.keys().next().done || doc.share.has(UNGROUP_INTENTS)) visitItems(doc, item.deletions, entry => {
     if (entry.parent === groups && entry.deleted && entry.parentSub) roots.set(entry.parentSub, entry);
   });
   return roots;
@@ -89,7 +89,7 @@ export function removedGroupRoots(doc: Y.Doc, item: HistoryItem): Map<string, Y.
 
 export function captureDissolvedSources(doc: Y.Doc, item: HistoryItem, roots: ReadonlyMap<string, Y.Item>): DissolvedSources | undefined {
   const { groups } = getRoleYRoots(doc);
-  if (!groups.size && !roots.size) return;
+  if (groups.keys().next().done && !roots.size) return;
   const sources = new Map<string, string>();
   visitItems(doc, item.deletions, entry => {
     const key = memberKeyInGroups(entry, groups);
@@ -201,7 +201,7 @@ export function advanceShadowedMemberships(doc: Y.Doc, shadowed: ShadowedMembers
 export function captureShadowedMemberships(doc: Y.Doc, item: HistoryItem, blocked?: ReadonlySet<Y.Item>): ShadowedMemberships | undefined {
   if (!item.deletions.clients.size || !item.insertions.clients.size || hasPlacementMode(doc)) return;
   const { groups } = getRoleYRoots(doc);
-  if (!groups.size) return;
+  if (groups.keys().next().done) return;
   const orphaned = new Set<string>();
   visitItems(doc, item.deletions, entry => {
     const key = memberKeyInGroups(entry, groups);

@@ -65,9 +65,9 @@ export function tryApplySimpleLayerDiff(
     before.partScales !== after.partScales ||
     before.headLayer !== after.headLayer ||
     before.groups !== after.groups ||
-    groupMap.size > 0 ||
-    decoMap.size !== before.decorations.length ||
-    source?.orderRevision !== getDocOrderRevision(doc)
+    source?.orderRevision !== getDocOrderRevision(doc) ||
+    !groupMap.keys().next().done ||
+    source.layers.size !== before.decorations.length
   ) {
     return null;
   }

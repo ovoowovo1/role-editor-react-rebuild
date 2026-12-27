@@ -1,5 +1,7 @@
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import {
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   type MutableRefObject,
@@ -85,8 +87,7 @@ export function useLayerListPointerDrag({
     [collapsedGroupIds, dragStateRef, draggableTargets, groupQueries, groups, lockedGroupIds, scrollRef, setDragState]
   );
 
-  const updatePointerOverRef = useRef(updatePointerOver);
-  updatePointerOverRef.current = updatePointerOver;
+  const updatePointerOverRef = useCommittedRef(updatePointerOver);
 
   const stopPointerMoveFrame = useCallback(() => {
     if (pointerMoveFrameRef.current != null) {
@@ -242,7 +243,7 @@ export function useLayerListPointerDrag({
     },
     [dragStateRef, flushPointerMove, onReorder, setDragState, stopPointerDragEffects]
   );
-  finishPointerDragRef.current = finishPointerDrag;
+  useLayoutEffect(() => { finishPointerDragRef.current = finishPointerDrag; }, [finishPointerDrag]);
 
   const startPointerDrag = useCallback(
     (rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {

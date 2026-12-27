@@ -56,6 +56,7 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
   return {
     moving: true,
     move(next: DragPreview) {
+      if (!Number.isFinite(next.dx) || !Number.isFinite(next.dy)) return;
       batch.position.set(next.dx - dx, next.dy - dy);
       group.root.position.copyFrom(batch.position);
     },
@@ -80,63 +81,6 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
 
 function addChildren(parent: Container, children: DisplayObject[]) {
   for (let i = 0; i < children.length; i += 512) parent.addChild(...children.slice(i, i + 512));
-}
-
-// During a small drag, cache only large consecutive runs of stationary
-// decorations. Heads, reference images, overlays and moving decorations
-// stay in their existing place between runs.
-export function beginStaticDragCache(scene: StageSceneState, drag: DragPreview) {
-  const root = scene.disguiseRoot;
-  if (!root || scene.decoDisplays.size < 1000 || scene.failedTextures.size || drag.items.length > 4) return;
-  const scale = Math.hypot(root.worldTransform.a, root.worldTransform.b);
-  if (!(scale > 0 && scale <= 1.01)) return;
-  const resolution = Math.min(2, window.devicePixelRatio || 1);
-  const moving = new Set(drag.items.map(item => item.id));
-  const stationary = new Set<DisplayObject>();
-  for (const [id, { container }] of scene.decoDisplays) {
-    if (!moving.has(id)) stationary.add(container);
-  }
-  const original = root.children.slice();
-  const updated: DisplayObject[] = [];
-  const caches: Container[] = [];
-  let start = 0;
-  while (start < original.length) {
-    let end = start;
-    while (end < original.length && stationary.has(original[end])) end++;
-    if (end - start >= MIN_BATCH) {
-      const run = original.slice(start, end);
-      const cache = new Container();
-      cache.eventMode = 'none';
-      addChildren(cache, run);
-      if (cacheBounded(cache, resolution)) {
-        updated.push(cache);
-        caches.push(cache);
-      } else {
-        cache.removeChildren();
-        cache.destroy();
-        updated.push(...run);
-      }
-      start = end;
-    } else {
-      updated.push(original[start++]);
-    }
-  }
-  root.removeChildren();
-  addChildren(root, updated);
-  if (!caches.length) return;
-  return {
-    moving: false,
-    move(_next: DragPreview) { /* The stationary runs keep their position. */ },
-    release() {
-      root.removeChildren();
-      for (const cache of caches) {
-        cache.cacheAsBitmap = false;
-        cache.removeChildren();
-        cache.destroy();
-      }
-      addChildren(root, original.filter((child) => !child.destroyed));
-    }
-  };
 }
 
 export function releaseDragBatch(scene: StageSceneState) {

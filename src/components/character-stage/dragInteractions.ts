@@ -412,13 +412,18 @@ export function commitDecorationDrag(
       const refRecord = scene.referenceImageDisplays?.get(visual.id);
       if (refRecord) refRecord.appliedImage = undefined;
     } else if (visual.kind === 'direct' || visual.kind === 'multi') {
+      const keepHitIndex = Boolean(scene.decorationHitIndex && drag.selectionIds.length <= 16);
       for (const id of drag.selectionIds) {
         const record = scene.decoDisplays?.get(id);
         if (!record) continue;
         record.transformKey = '';
-        record.appliedDecoration = undefined;
+        if (!keepHitIndex) {
+          record.appliedDecoration = undefined;
+        }
       }
-      scene.decorationHitIndex = null;
+      if (!keepHitIndex) {
+        scene.decorationHitIndex = null;
+      }
     }
   }
 
@@ -497,6 +502,7 @@ export function commitDecorationDrag(
           for (const layer of selectedDecorationsForDrag(roleBeforeCommit.decorations, drag.selectionIds)) {
             positionPreview(scene, layer.id, layer.x, layer.y);
           }
+          scene.decorationHitIndex = null;
         }
         syncSelectionControllerForIds(
           scene,

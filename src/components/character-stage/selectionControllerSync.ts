@@ -34,7 +34,6 @@ function sameOrderedSelection(
 export function hideSelectionDragController(scene: StageSceneState): void {
   stableSelectionOverlays.delete(scene);
   scene.selectionDragTargetId = null;
-  scene.selectionDragVisualKey = '';
   scene.selectionDragVisualsById.clear();
   scene.selectionDragVisualDisplayKeysById.clear();
   scene.selectionDragController.visible = false;
@@ -42,7 +41,6 @@ export function hideSelectionDragController(scene: StageSceneState): void {
   scene.selectionDragController.cursor = 'default';
   scene.selectionDragController.hitArea = null;
   scene.selectionDragController.filters = null;
-  scene.selectionDragControllerGraphic.clear();
   scene.selectionDragControllerVisuals.removeChildren().forEach((child) => {
     if (!child.destroyed) child.destroy({ children: true });
   });
@@ -183,7 +181,6 @@ export function syncSelectionDragController(
     controller.filters = [glowFilter];
   }
   syncSelectionDragControllerVisuals(scene, visibleSelections, center.x, center.y);
-  scene.selectionDragControllerGraphic.clear();
 
   stableSelectionOverlays.set(scene, {
     selected: visibleSelections.length === selectedDecorations.length ? visibleSelections : selectedDecorations.slice(),

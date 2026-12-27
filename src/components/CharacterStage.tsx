@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
 import type { Vec2 } from '../lib/conversion/pinOutlineGeometry';
 import {
@@ -108,7 +108,16 @@ export function CharacterStage({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const stageBgRef = useRef<HTMLDivElement | null>(null);
   const [sceneVersion, setSceneVersion] = useState(0);
-  const sceneKey = actorSceneKey(role);
+  const [sceneRebuildNonce, setSceneRebuildNonce] = useState(0);
+  const requestSceneRebuild = useCallback(() => {
+    setSceneRebuildNonce((version) => version + 1);
+  }, []);
+  const actorPartsKey = actorSceneKey(role);
+  const sceneActorKeyRef = useRef(actorPartsKey);
+  if (role.decorations.length === 0 && sceneActorKeyRef.current !== actorPartsKey) {
+    sceneActorKeyRef.current = actorPartsKey;
+  }
+  const sceneKey = `${sceneRebuildNonce}:${sceneActorKeyRef.current}`;
   const { scheduleDeferredStageSync, cancelDeferredStageSync } = useDeferredStageSync();
   const stageRuntime = useStageRuntimeController({
     role,
@@ -179,6 +188,8 @@ export function CharacterStage({
 
   useStageDisplaySync({
     role,
+    actorPartsKey,
+    onRequestSceneRebuild: requestSceneRebuild,
     selectedIds,
     brushFillActive,
     brushFillMask,

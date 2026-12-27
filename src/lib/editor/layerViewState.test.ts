@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { decorationTransformsBetween } from './decorationEdits';
+import { decorationTransformsBetween, editDecorations } from './decorationEdits';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
   addSoloLayers,
@@ -199,6 +199,15 @@ describe('layerViewState', () => {
     const resolved = resolveLayerViewState(role, toggleSoloLayer(createEmptyLayerViewState(), 'b'));
     const stageRole = applySoloVisibilityToRole(role, resolved);
     expect(decorationTransformsBetween(role.decorations, stageRole.decorations)).toEqual([0, 2]);
+
+    const moved = editDecorations(role, ['b'], (deco) => ({ ...deco, x: deco.x + 15 }));
+    const stageMoved = applySoloVisibilityToRole(moved, resolved);
+    expect(stageMoved.decorations.map((d) => ({ id: d.id, x: d.x, visible: d.visible }))).toEqual([
+      { id: 'a', x: 0, visible: false },
+      { id: 'b', x: 15, visible: true },
+      { id: 'c', x: 0, visible: false }
+    ]);
+    expect(decorationTransformsBetween(stageRole.decorations, stageMoved.decorations)).toEqual([1]);
   });
 
   it('detects unlocked ancestor groups containing locked child layers or subgroups', () => {

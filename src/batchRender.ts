@@ -193,11 +193,26 @@ async function renderRoleBatch(request: RenderBatchRequest): Promise<RenderBatch
   return { ok: items.every((item) => item.ok), items };
 }
 
+const MAX_DECODED_TARGET_DIMENSION = 4096;
+
 async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
   const image = new Image();
   image.decoding = 'async';
   image.src = `data:image/png;base64,${stripPngDataUrlPrefix(base64)}`;
   await image.decode();
+
+  if (
+    !Number.isFinite(image.naturalWidth) ||
+    !Number.isFinite(image.naturalHeight) ||
+    image.naturalWidth <= 0 ||
+    image.naturalHeight <= 0 ||
+    image.naturalWidth > MAX_DECODED_TARGET_DIMENSION ||
+    image.naturalHeight > MAX_DECODED_TARGET_DIMENSION
+  ) {
+    throw new Error(
+      `Target PNG dimensions (${image.naturalWidth}x${image.naturalHeight}) must be between 1 and ${MAX_DECODED_TARGET_DIMENSION}.`
+    );
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth;
@@ -253,6 +268,9 @@ async function scoreRole(request: ScoreRoleRequest): Promise<ScoreRoleResponse> 
   const target = await decodePngBase64ToImageData(request.targetPngBase64);
   const width = request.width ?? target.width;
   const height = request.height ?? target.height;
+  if (width !== target.width || height !== target.height) {
+    throw new Error(`Image size mismatch: target ${target.width}x${target.height} vs requested ${width}x${height}`);
+  }
   const capture = createBatchRoleCapture(request.candidate);
   const candidate = await renderImageData(capture, {
     ...rendererOptions({ ...request, width, height }),

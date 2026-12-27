@@ -189,10 +189,8 @@ export function useResolvedLayerViewState(
   // layerIndex(role.decorations) preserves referential identity across point/transform edits,
   // avoiding redundant O(N) scans during 60fps drag or slider interactions on 3000+ layers.
   const decoIndex = layerIndex(role.decorations);
-  const roleRef = useRef(role);
-  roleRef.current = role;
   const resolved = useMemo(
-    () => resolveLayerViewState(roleRef.current, store.state, referenceImages),
+    () => resolveLayerViewState(role, store.state, referenceImages),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
     [decoIndex, referenceImages, role.groups, store.state]
   );

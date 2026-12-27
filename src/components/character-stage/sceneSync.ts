@@ -77,6 +77,18 @@ function tryMoveSingleChild(root: Container, wanted: readonly Container[]): bool
   return false;
 }
 
+function tryInsertSingleChild(root: Container, wanted: readonly Container[]): boolean {
+  const current = root.children;
+  if (wanted.length !== current.length + 1) return false;
+  let insertAt = 0;
+  while (insertAt < current.length && current[insertAt] === wanted[insertAt]) insertAt += 1;
+  for (let index = insertAt; index < current.length; index += 1) {
+    if (current[index] !== wanted[index + 1]) return false;
+  }
+  root.addChildAt(wanted[insertAt], insertAt);
+  return true;
+}
+
 function replaceDisguiseChildren(root: Container, children: Container[]): void {
   root.removeChildren();
   const chunkSize = 1000;
@@ -189,7 +201,7 @@ export function syncDisguiseChildOrder(
     decorations: role.decorations, roleLayerOrder, requestedOrder: requestedLayerOrder, referenceImageCount
   });
   if (sameChildOrder(scene.lastDisguiseChildOrder, fullOrder)) return;
-  if (!tryMoveSingleChild(scene.disguiseRoot, fullOrder)) {
+  if (!tryMoveSingleChild(scene.disguiseRoot, fullOrder) && !tryInsertSingleChild(scene.disguiseRoot, fullOrder)) {
     replaceDisguiseChildren(scene.disguiseRoot, fullOrder);
   }
   scene.lastDisguiseChildOrder = fullOrder;

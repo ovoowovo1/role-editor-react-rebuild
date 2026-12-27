@@ -41,7 +41,8 @@ export function ExportPngDialog({ open, exporting = false, isSoloActive = false,
   return (
     <Modal
       open={open}
-      onClose={() => { if (!exporting) onClose(); }}
+      dismissDisabled={exporting}
+      onClose={onClose}
       title={t('exportPng.title')}
       subtitle={t('exportPng.subtitle')}
       closeLabel={t('exportPng.close')}

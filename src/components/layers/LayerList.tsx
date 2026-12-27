@@ -51,7 +51,7 @@ export interface LayerListViewActions {
 }
 
 interface LayerListProps {
-  decorations: DecorationLayer[];
+  decorations: readonly DecorationLayer[];
   headLayer: HeadLayerTransform;
   roleLayerOrder: readonly string[];
   headOptionId: string;
@@ -150,6 +150,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   const onToggleLockReferenceImage = layerViewActions?.toggleLockReferenceImage;
   const onUnlockAllLayers = layerViewActions?.unlockAllLayers;
   const [selectItemsOpen, setSelectItemsOpen] = useState(false);
+  const closeSelectItems = useCallback(() => setSelectItemsOpen(false), []);
   const [viewportWindow, setViewportWindow] = useState<VirtualWindow>(() => ({
     startIndex: 0,
     endIndex: VIRTUAL_DRAG_OVERSCAN_ROWS + 1
@@ -478,7 +479,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
               ) : row.type === 'head' ? (
                 <HeadRow
                   row={row}
-                  headLayer={headLayer}
+                  headVisible={headLayer.visible !== false}
                   headOptionId={headOptionId}
                   isDragging={dragState?.activeRowId === row.rowId}
                   isSoloed={activeSoloLayerIds.has(HEAD_LAYER_ID)}
@@ -518,12 +519,14 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
         </div>
       </div>
 
-      <SelectLayerDialog
-        open={selectItemsOpen}
-        selectableLayerNumbers={selectableLayerNumbers}
-        onConfirm={selectLayerIds}
-        onClose={() => setSelectItemsOpen(false)}
-      />
+      {selectItemsOpen ? (
+        <SelectLayerDialog
+          open={selectItemsOpen}
+          selectableLayerNumbers={selectableLayerNumbers}
+          onConfirm={selectLayerIds}
+          onClose={closeSelectItems}
+        />
+      ) : null}
     </aside>
   );
 }));

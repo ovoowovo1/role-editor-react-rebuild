@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../constants/editor';
 import { t } from '../i18n';
 import { createReferenceImageUrlOwner } from '../lib/editor/referenceImageUrlResources';
@@ -257,9 +257,12 @@ export function useReferenceImageLayers({
     return commitSnapshot({ ...currentRef.current, layerOrder: order });
   }, [commitSnapshot, commitTransform]);
 
-  const selectedImage = images.find((image) => image.id === selectedId) ?? null;
+  const selectedImage = useMemo(
+    () => images.find((image) => image.id === selectedId) ?? null,
+    [images, selectedId]
+  );
 
-  return {
+  return useMemo(() => ({
     images,
     layerOrder,
     selectedId,
@@ -276,5 +279,22 @@ export function useReferenceImageLayers({
     clear,
     syncRoleLayerOrder,
     reorderImage
-  };
+  }), [
+    addImageFile,
+    applySnapshot,
+    beginTransform,
+    cancelTransform,
+    clear,
+    commitTransform,
+    images,
+    layerOrder,
+    removeImage,
+    reorderImage,
+    selectImage,
+    selectedId,
+    selectedImage,
+    syncRoleLayerOrder,
+    toggleImageVisibility,
+    updateImage
+  ]);
 }

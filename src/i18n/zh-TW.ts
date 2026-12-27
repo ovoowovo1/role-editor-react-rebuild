@@ -2,6 +2,7 @@
 export const zhTW: Record<string, string> = {
   // EditorShell status bar
   'status.ready': '就緒',
+  'status.mergeSkipped': '上一個角色匯入失敗，已取消合併 {name}。',
   'status.fileScopeChanged': '已取消處理 {name}：協作房間已切換，請在目標房間重新選擇檔案。',
   'status.importing': '正在匯入 {name}...',
   'status.imported': '已匯入 {name}',

@@ -798,6 +798,22 @@ test('6. full Presence lifecycle: nickname/color edit, live canvas cursor broadc
   expectNoPageErrors(monitorC);
 });
 
+test('a returning tab displays edits received while another tab was active', async ({ page, context }) => {
+  await page.goto('/');
+  const url = await createWsRoom(page);
+  const peer = await context.newPage();
+  await peer.goto(url);
+  await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+  await peer.bringToFront();
+  await peer.locator('.choice-block').first().click();
+  await expect.poll(() => visibleLayerIds(peer)).toHaveLength(2);
+  const order = await visibleLayerIds(peer);
+  await expect.poll(() => visibleLayerIds(page)).toEqual(order);
+  await page.bringToFront();
+  expect(await visibleLayerIds(page)).toEqual(order);
+  await peer.close();
+});
+
 test('local recovery is room-scoped and a storage failure does not lose the edit', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/');
@@ -815,6 +831,11 @@ test('local recovery is room-scoped and a storage failure does not lose the edit
   await page.locator('.choice-block').first().click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
   await expect(page.getByText(/本機修改紀錄未能保存|Local history could not be saved/)).toBeVisible();
+  // No later edit should be required to persist the failed copy.
+  await expect.poll(() => page.evaluate(async () => {
+    const { readRecovery } = await import('/src/lib/collab/recoveryStore.ts');
+    return (await readRecovery('local:' + new URL(location.href).searchParams.get('room'))).length;
+  })).toBe(1);
   await page.keyboard.press('ArrowRight');
   await page.getByTestId('collab-recovery').click();
   await expect(page.getByTestId('recover-x-before')).toBeEnabled();
@@ -1632,6 +1653,9 @@ test('13. canvas pointer drag (consecutive drags + undo) and transform number ed
 test('14. peers see live Pixi positions before release, including multi-drag and disconnect cleanup', async ({
   page, context
 }, testInfo) => {
+  // Two cold pages and six file downloads share the test budget. Keep the
+  // individual live-preview and synchronization deadlines unchanged.
+  test.setTimeout(90_000);
   const role = makeEditorSmokeRole(2);
   role.decorations[1].x = -40;
   role.decorations[1].y = 0;
@@ -1680,7 +1704,9 @@ test('14. peers see live Pixi positions before release, including multi-drag and
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(positions).toEqual(initial);
   await expect.poll(() => exported(peer, 'remote-undo')).toEqual(initial);
-  await expect.poll(() => exported(page, 'local-undo')).toEqual(initial);
+  // The peer already exported the undo. Verify the first local download directly,
+  // without retrying a menu action or racing disk I/O against the sync poll.
+  expect(await exported(page, 'local-undo')).toEqual(initial);
 
   await badge(1).click();
   await badge(2).click({ modifiers: ['ControlOrMeta'] });

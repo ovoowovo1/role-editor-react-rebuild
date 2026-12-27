@@ -109,4 +109,27 @@ describe('layer stack reorder resolver', () => {
     expect(resolveLayerStackReorderAction('reference-image:one', HEAD_ROW_ID, undefined, context))
       .toEqual({ kind: 'reference-image', imageId: 'one', targetToken: HEAD_LAYER_ID, placement: 'after' });
   });
+
+  it('clamps reference-image drops onto a grouped head layer to the outer group boundary', () => {
+    const groupedHeadContext = {
+      groups: [
+        {
+          id: 'g-head',
+          name: 'Head Group',
+          visible: true,
+          members: [
+            { type: 'layer' as const, id: 'a' },
+            { type: 'layer' as const, id: HEAD_LAYER_ID }
+          ]
+        }
+      ],
+      roleLayerOrder: ['c', HEAD_LAYER_ID, 'a']
+    };
+    expect(
+      resolveReferenceImageReorderTarget('reference-image:one', HEAD_ROW_ID, { placement: 'before' }, groupedHeadContext)
+    ).toEqual({ imageId: 'one', targetToken: 'a', placement: 'after' });
+    expect(
+      resolveReferenceImageReorderTarget('reference-image:one', HEAD_ROW_ID, { placement: 'after' }, groupedHeadContext)
+    ).toEqual({ imageId: 'one', targetToken: HEAD_LAYER_ID, placement: 'before' });
+  });
 });

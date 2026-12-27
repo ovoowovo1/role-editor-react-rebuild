@@ -319,6 +319,7 @@ export class ActorClip extends Container {
   headClip: ActorHead;
   private readonly _failedTextures: Set<string>;
   private _bodyAnimationLabel: string;
+  private readonly _weaponClips = new Map<string, GafMovieClip>();
 
   constructor(failedTextures: Set<string>, bodyAnimationLabel = DEFAULT_ACTOR_BODY_ANIMATION_LABEL) {
     super();
@@ -387,6 +388,7 @@ export class ActorClip extends Container {
       this._bodyAnimationLabel = frame;
     }
     this.detachBodyParts();
+    this.detachWeaponParts();
     this.body.gotoAndStop(frame);
     this.attachBodyParts();
     this.attachWeaponParts();
@@ -417,45 +419,75 @@ export class ActorClip extends Container {
     }
   }
 
-  private attachWeaponParts(animation: NamedBodyAnimation | null = this.bodyAnimation): void {
-    if (!animation) return;
-    const weaponConfig = findWeaponPreviewConfig(this._bodyAnimationLabel);
-    if (!weaponConfig) return;
-
-    const weaponClip = resolveWeaponClipConfig(weaponConfig);
-    const reloadClip = resolveReloadClipConfig(weaponConfig);
-    const sequenceFrame = this.getBodySequenceFrame();
-
-    for (const child of animation.children) {
-      if (!(child instanceof Container) || !child.name) continue;
-      if (child.name.startsWith('weaponReload')) {
-        this.attachWeaponClip(child, reloadClip, sequenceFrame);
-      } else if (child.name.startsWith('weapon')) {
-        this.attachWeaponClip(child, weaponClip, sequenceFrame);
+  private detachWeaponParts(): void {
+    for (const clip of this._weaponClips.values()) {
+      if (!clip.destroyed && clip.parent) {
+        clip.parent.removeChild(clip);
       }
     }
   }
 
-  private attachWeaponClip(slot: Container, config: WeaponPreviewClipConfig | null, frame: number): void {
+  private pruneUnusedWeaponClips(activeKeys: ReadonlySet<string>): void {
+    for (const [key, clip] of this._weaponClips) {
+      if (activeKeys.has(key)) continue;
+      this._weaponClips.delete(key);
+      if (!clip.destroyed) {
+        if (clip.parent) clip.parent.removeChild(clip);
+        clip.destroy({ children: true });
+      }
+    }
+  }
+
+  private attachWeaponParts(animation: NamedBodyAnimation | null = this.bodyAnimation): void {
+    const activeKeys = new Set<string>();
+    const weaponConfig = animation ? findWeaponPreviewConfig(this._bodyAnimationLabel) : null;
+    if (animation && weaponConfig) {
+      const weaponClip = resolveWeaponClipConfig(weaponConfig);
+      const reloadClip = resolveReloadClipConfig(weaponConfig);
+      const sequenceFrame = this.getBodySequenceFrame();
+
+      for (const child of animation.children) {
+        if (!(child instanceof Container) || !child.name) continue;
+        if (child.name.startsWith('weaponReload')) {
+          this.attachWeaponClip(child, reloadClip, sequenceFrame, activeKeys);
+        } else if (child.name.startsWith('weapon')) {
+          this.attachWeaponClip(child, weaponClip, sequenceFrame, activeKeys);
+        }
+      }
+    }
+    this.pruneUnusedWeaponClips(activeKeys);
+  }
+
+  private attachWeaponClip(
+    slot: Container,
+    config: WeaponPreviewClipConfig | null,
+    frame: number,
+    activeKeys: Set<string>
+  ): void {
     if (!config) {
       clearSlotChildren(slot);
       return;
     }
     const weaponKey = `${config.source}:${config.linkage}`;
-    const existing = slot.children.length === 1 ? slot.children[0] : null;
-    if (
-      existing instanceof GafMovieClip &&
-      existing.name === 'weaponPreview' &&
-      (existing as GafMovieClip & { __weaponKey?: string }).__weaponKey === weaponKey
-    ) {
-      existing.gotoAndStop(frame);
-      return;
+    const cacheKey = `${slot.name}\u0000${weaponKey}`;
+    activeKeys.add(cacheKey);
+    let clip = this._weaponClips.get(cacheKey);
+    if (clip && !clip.destroyed) {
+      clip.gotoAndStop(frame);
+    } else {
+      clip = this.createWeaponClip(config, frame);
+      clip.name = 'weaponPreview';
+      (clip as GafMovieClip & { __weaponKey?: string }).__weaponKey = weaponKey;
+      this._weaponClips.set(cacheKey, clip);
     }
-    clearSlotChildren(slot);
-    const clip = this.createWeaponClip(config, frame);
-    clip.name = 'weaponPreview';
-    (clip as GafMovieClip & { __weaponKey?: string }).__weaponKey = weaponKey;
-    slot.addChild(clip);
+    if (slot.children.length !== 1 || slot.children[0] !== clip) {
+      for (const child of slot.removeChildren()) {
+        if (child !== clip && !child.destroyed) {
+          child.destroy({ children: true });
+        }
+      }
+      slot.addChild(clip);
+    }
   }
 
   private createWeaponClip(config: WeaponPreviewClipConfig, initialFrame: number): GafMovieClip {
@@ -484,7 +516,14 @@ export class ActorClip extends Container {
     // does not cascade `{ texture: true, baseTexture: false }` into `disguiseRoot`
     // (which holds PIXI.Text baseTextures and cached fallback sprites).
     this.detachBodyParts();
+    this.detachWeaponParts();
     super.destroy(options);
+    for (const clip of this._weaponClips.values()) {
+      if (!clip.destroyed) {
+        clip.destroy(options ?? { children: true });
+      }
+    }
+    this._weaponClips.clear();
     const owned: Container[] = [
       this.rightHand.clip,
       this.leftHand.clip,

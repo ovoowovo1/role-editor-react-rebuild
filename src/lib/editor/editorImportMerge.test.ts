@@ -382,3 +382,16 @@ it("keeps a hidden top-level replacement hidden, including a single output", () 
 	expect(result.groupId).toBeNull();
 	expect(result.role.decorations[0].visible).toBe(false);
 });
+
+it("expands positionRange when merging decorations outside the current disc range", () => {
+	const base = role({
+		positionRange: 60,
+		decorations: [layer("base-a")],
+	});
+	const incoming = role({
+		positionRange: 250,
+		decorations: [{ ...layer("far-a"), x: 300, y: 0 }],
+	});
+	const result = mergeImportedDecorationsIntoRole(base, incoming, DEFAULT_INSERT_SETTINGS)!;
+	expect(result.role.positionRange).toBeGreaterThanOrEqual(310);
+});

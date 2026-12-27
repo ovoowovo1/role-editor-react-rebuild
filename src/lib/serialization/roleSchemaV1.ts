@@ -6,7 +6,7 @@ import { clamp, createId, safeNumber } from '../math';
 import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../editor/layerOrdering';
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
-import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees, rememberLegacyDecorationRotation } from './roleSerializationLegacy';
+import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees } from './roleSerializationLegacy';
 import { asArray, asCoercedString, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
 interface PartSelection {
   id: string;
@@ -70,9 +70,6 @@ export function normalizeDecoration(input: unknown, index: number, seenIds?: Set
   const id = seenIds && seenIds.has(candidateId) ? createId('deco') : candidateId;
   seenIds?.add(id);
   const rotation = readRotationDegrees(inputRecord);
-  if (inputRecord && Object.prototype.hasOwnProperty.call(inputRecord, 'r')) {
-    rememberLegacyDecorationRotation(id, readProperty(inputRecord, 'r'), rotation);
-  }
   const position = asRecord(readProperty(inputRecord, 'position'));
   const scale = asRecord(readProperty(inputRecord, 'scale'));
   const { scaleX, scaleY } = readImportedScales(

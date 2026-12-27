@@ -238,6 +238,20 @@ describe('renderer server core', () => {
         modes: ['__proto__']
       });
       expect(protoMode.status).toBe(400);
+
+      const unknownMetric = await postJson(baseUrl, '/score-role', {
+        targetPngBase64: 'abc',
+        candidate: { id: 'role' },
+        metrics: ['unknown_metric']
+      });
+      expect(unknownMetric.status).toBe(400);
+
+      const dedupedMetrics = await postJson(baseUrl, '/score-role', {
+        targetPngBase64: 'abc',
+        candidate: { id: 'role' },
+        metrics: ['full_role_alpha_iou', 'full_role_alpha_iou']
+      });
+      expect(dedupedMetrics.status).toBe(200);
     });
 
     expect(calls).toEqual([
@@ -249,6 +263,15 @@ describe('renderer server core', () => {
           metrics: [],
           width: MAX_RENDER_DIMENSION,
           height: MAX_RENDER_DIMENSION,
+          background: 'transparent'
+        }
+      },
+      {
+        method: 'scoreRole',
+        payload: {
+          targetPngBase64: 'abc',
+          candidate: { id: 'role' },
+          metrics: ['full_role_alpha_iou'],
           background: 'transparent'
         }
       }

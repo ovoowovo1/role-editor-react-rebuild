@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCommittedRef } from '../../hooks/useCommittedRef';
+import { useCallback, useEffect } from 'react';
 import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
@@ -57,12 +58,13 @@ export function useEditorSessionController({
     history
   });
 
+  const { subscribeSync } = history;
   useEffect(
     () =>
-      history.subscribeSync((action, liveRoleCrdtTxIds) => {
+      subscribeSync((action, liveRoleCrdtTxIds) => {
         collabBridge?.syncHistoryState?.(action, liveRoleCrdtTxIds);
       }),
-    [collabBridge, history]
+    [collabBridge, subscribeSync]
   );
 
   const clearSelection = useCallback(() => {
@@ -97,8 +99,7 @@ export function useEditorSessionController({
     reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
   }, [lockedReferenceImageIds, reference.images, reference.updateImage]);
 
-  const latestRoleRef = useRef(editor.role);
-  latestRoleRef.current = editor.role;
+  const latestRoleRef = useCommittedRef(editor.role);
 
   const buildHandlers = useCallback((): HistoryDispatchHandlers => ({
     role: {
@@ -132,45 +133,33 @@ export function useEditorSessionController({
     shell.applyPinOutlineDraft
   ]);
 
-  const undo = useCallback(() => {
-    editor.commitTransient?.();
-    reference.commitTransform();
-    const handlers = buildHandlers();
-    history.undo((entry) => {
-      const roleEntry = hasRoleHistoryDomain(entry);
-      const beforeDecoIndex = roleEntry && editor.roleRef
-        ? layerIndex(editor.roleRef.current.decorations)
-        : null;
-      const inverse = dispatchGlobalHistoryUndo(entry, handlers);
-      if (roleEntry) {
-        const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
-        if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
-          onSuppressNextAutoSolo?.();
+  const runHistoryStep = useCallback(
+    (direction: 'undo' | 'redo') => {
+      editor.commitTransient?.();
+      reference.commitTransform();
+      const handlers = buildHandlers();
+      const execute = direction === 'undo' ? history.undo : history.redo;
+      const dispatch = direction === 'undo' ? dispatchGlobalHistoryUndo : dispatchGlobalHistoryRedo;
+      execute((entry) => {
+        const roleEntry = hasRoleHistoryDomain(entry);
+        const beforeDecoIndex = roleEntry && editor.roleRef
+          ? layerIndex(editor.roleRef.current.decorations)
+          : null;
+        const inverse = dispatch(entry, handlers);
+        if (roleEntry) {
+          const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
+          if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
+            onSuppressNextAutoSolo?.();
+          }
         }
-      }
-      return inverse;
-    });
-  }, [buildHandlers, editor.commitTransient, editor.roleRef, history, onSuppressNextAutoSolo, reference.commitTransform]);
+        return inverse;
+      });
+    },
+    [buildHandlers, editor.commitTransient, editor.roleRef, history.redo, history.undo, onSuppressNextAutoSolo, reference.commitTransform]
+  );
 
-  const redo = useCallback(() => {
-    editor.commitTransient?.();
-    reference.commitTransform();
-    const handlers = buildHandlers();
-    history.redo((entry) => {
-      const roleEntry = hasRoleHistoryDomain(entry);
-      const beforeDecoIndex = roleEntry && editor.roleRef
-        ? layerIndex(editor.roleRef.current.decorations)
-        : null;
-      const inverse = dispatchGlobalHistoryRedo(entry, handlers);
-      if (roleEntry) {
-        const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
-        if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
-          onSuppressNextAutoSolo?.();
-        }
-      }
-      return inverse;
-    });
-  }, [buildHandlers, editor.commitTransient, editor.roleRef, history, onSuppressNextAutoSolo, reference.commitTransform]);
+  const undo = useCallback(() => runHistoryStep('undo'), [runHistoryStep]);
+  const redo = useCallback(() => runHistoryStep('redo'), [runHistoryStep]);
 
   const importRole = useCallback(
     (

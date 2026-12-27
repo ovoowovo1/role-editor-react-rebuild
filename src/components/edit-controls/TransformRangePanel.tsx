@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { t } from '../../i18n';
 import type { TransformValues } from '../../types/role';
 import { RangeControl } from './RangeControl';
@@ -17,7 +17,7 @@ interface TransformRangePanelProps {
   onTransformChange(patch: Partial<TransformValues>, commit?: boolean): void;
 }
 
-export function TransformRangePanel({
+export const TransformRangePanel = memo(function TransformRangePanel({
   disabled,
   editValues,
   positionRange,
@@ -132,4 +132,4 @@ export function TransformRangePanel({
       </div>
     </div>
   );
-}
+});

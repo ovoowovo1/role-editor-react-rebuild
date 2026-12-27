@@ -1,5 +1,6 @@
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
-import { useCallback, type MutableRefObject } from 'react';
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { RoleDocument, TransformValues } from '../types/role';
 import type {
   DecoGroupParentTransform,
@@ -24,6 +25,15 @@ import { useEditorGroupTransformAdjustCommands } from './useEditorGroupTransform
 
 type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: boolean) => void;
 
+interface PositionBaselineCache {
+  rawBaseline: readonly DecorationTransformTarget[];
+  selectedDecorationIds: readonly string[];
+  firstId: string;
+  completeBaseline: DecorationTransformTarget[] | null;
+  origin: DecorationTransformTarget | undefined;
+  origins: Map<string, DecorationTransformTarget> | undefined;
+}
+
 export function useEditorGroupTransformCommands({
   role,
   roleRef,
@@ -32,6 +42,7 @@ export function useEditorGroupTransformCommands({
   updateRole,
   groupTransformRef,
   scaleBounds,
+  scaleBoundsRef,
   ensureGroupSnapshot,
   setCurrentGroupTransform
 }: {
@@ -42,9 +53,12 @@ export function useEditorGroupTransformCommands({
   updateRole: UpdateRole;
   groupTransformRef: MutableRefObject<DecoGroupParentTransform>;
   scaleBounds: ValueBounds;
+  scaleBoundsRef?: { readonly current: ValueBounds };
   ensureGroupSnapshot(): DecoGroupSnapshot | null;
   setCurrentGroupTransform(next: DecoGroupParentTransform): void;
 }) {
+  const positionBaselineCacheRef = useRef<PositionBaselineCache | null>(null);
+
   const updateSelectedTransform = useCallback(
     (patch: Partial<TransformValues>, commit = true) => {
       const snapshot = ensureGroupSnapshot();
@@ -61,17 +75,42 @@ export function useEditorGroupTransformCommands({
         if (positionOnly) {
           // A shared offset preserves each item's dimensions and avoids rounding through the group matrix.
           const rawBaseline = activeRoleTxRef.current?.transformTargetsBefore ?? null;
-          const selectedIdSet = rawBaseline ? new Set(selectedDecorationIds) : null;
-          const filteredBaseline = rawBaseline && selectedIdSet
-            ? rawBaseline.filter(item => selectedIdSet.has(item.id))
-            : null;
-          const completeBaseline = filteredBaseline && filteredBaseline.length === selectedDecorationIds.length
-            ? filteredBaseline
-            : null;
-          const origin = completeBaseline?.find(item => item.id === first.id);
-          const origins = origin && completeBaseline
-            ? new Map(completeBaseline.map(item => [item.id, item]))
-            : undefined;
+          let completeBaseline: DecorationTransformTarget[] | null = null;
+          let origin: DecorationTransformTarget | undefined;
+          let origins: Map<string, DecorationTransformTarget> | undefined;
+          if (rawBaseline) {
+            const cached = positionBaselineCacheRef.current;
+            if (
+              cached &&
+              cached.rawBaseline === rawBaseline &&
+              cached.selectedDecorationIds === selectedDecorationIds &&
+              cached.firstId === first.id
+            ) {
+              completeBaseline = cached.completeBaseline;
+              origin = cached.origin;
+              origins = cached.origins;
+            } else {
+              const selectedIdSet = new Set(selectedDecorationIds);
+              const filteredBaseline = rawBaseline.filter(item => selectedIdSet.has(item.id));
+              completeBaseline = filteredBaseline.length === selectedDecorationIds.length
+                ? filteredBaseline
+                : null;
+              origin = completeBaseline?.find(item => item.id === first.id);
+              origins = origin && completeBaseline
+                ? new Map(completeBaseline.map(item => [item.id, item]))
+                : undefined;
+              positionBaselineCacheRef.current = {
+                rawBaseline,
+                selectedDecorationIds,
+                firstId: first.id,
+                completeBaseline,
+                origin,
+                origins
+              };
+            }
+          } else {
+            positionBaselineCacheRef.current = null;
+          }
           const { dx, dy } = groupTranslationForPatch(
             currentGroupTransform, snapshot, origin ?? first, patch, positionRangeFromRole(currentRole),
             origins ? completeBaseline : null
@@ -89,7 +128,7 @@ export function useEditorGroupTransformCommands({
           snapshot,
           first,
           patch,
-          scaleBounds,
+          scaleBounds: scaleBoundsRef?.current ?? scaleBounds,
           positionRange: positionRangeFromRole(currentRole)
         });
 
@@ -104,7 +143,7 @@ export function useEditorGroupTransformCommands({
 
       updateRole((current) => applySingleTransformPatchToSelectedRole(current, selectedDecorationIds, patch), commit);
     },
-    [activeRoleTxRef, ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, selectedDecorationIds, setCurrentGroupTransform, updateRole]
+    [activeRoleTxRef, ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, scaleBoundsRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]
   );
 
   const nudgeSelected = useCallback(
@@ -122,8 +161,10 @@ export function useEditorGroupTransformCommands({
           dy,
           positionRangeFromRole(roleRef.current)
         );
+        const actualDx = boundedParent.dx - currentGroupTransform.dx;
+        const actualDy = boundedParent.dy - currentGroupTransform.dy;
         updateRole(
-          (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, boundedParent),
+          (current) => applyGroupTranslation(current, selectedDecorationIds, actualDx, actualDy),
           commit
         );
         setCurrentGroupTransform(boundedParent);

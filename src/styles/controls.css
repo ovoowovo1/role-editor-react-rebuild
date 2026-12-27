@@ -10,7 +10,6 @@
 
 .choice-virtual-space {
   position: relative;
-  min-height: 100%;
 }
 
 .choice-empty-state {

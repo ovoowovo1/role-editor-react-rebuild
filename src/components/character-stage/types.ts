@@ -164,7 +164,6 @@ export interface StageSceneState {
   headLayerSelectionOverlay: Container;
   headLayerSelectionVisual: GafMovieClip;
   selectionDragController: Container;
-  selectionDragControllerGraphic: Graphics;
   selectionDragControllerVisuals: Container;
   dragPreviewContainer?: Container | null;
   hoverHighlightOverlay?: Container;
@@ -181,7 +180,6 @@ export interface StageSceneState {
   peerGlowLayer?: ReturnType<typeof createPeerGlowLayer>;
   peerCursors?: ReturnType<typeof import('./collabPresenceOverlay').createPeerCursors>;
   marqueeSelectionGraphic?: Graphics;
-  selectionDragVisualKey: string;
   selectionDragVisualsById: Map<string, Container>;
   selectionDragVisualDisplayKeysById: Map<string, string>;
   selectionDragTargetId: string | null;
@@ -189,7 +187,7 @@ export interface StageSceneState {
   headLayerGlowActive: boolean;
   failedTextures: Set<string>;
   displaySync?: { decorations: RoleDocument['decorations']; pending: Set<string> };
-  dragBatch?: ReturnType<typeof import('./dragBatch').beginDragBatch> | ReturnType<typeof import('./dragBatch').beginStaticDragCache>;
+  dragBatch?: ReturnType<typeof import('./dragBatch').beginDragBatch>;
   remoteDragPositions?: Map<string, StagePointerPosition>;
   remoteTransformPositions?: Map<string, Pick<DecorationTransformTarget, 'rotation' | 'scaleX' | 'scaleY'>>;
   decoDisplays: Map<string, DecoDisplayRecord>;

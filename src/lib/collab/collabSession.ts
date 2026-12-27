@@ -71,6 +71,7 @@ const LARGE_SYNC_UPDATE_BYTES = 256 * 1024;
 const INITIAL_SYNC_TIMEOUT_MS = 30_000;
 
 interface CollabTransport {
+  retryPendingConnection?(): void;
   bufferedAmount?(): number;
   send(frame: Uint8Array): void;
   submitAuth(auth: { token?: string; password?: string }): void;
@@ -293,7 +294,8 @@ export class CollabSessionEngine {
     };
 
     const connect = () => {
-      if (this.destroyed || closedByUser) return;
+      reconnectTimer = null;
+      if (this.destroyed || closedByUser || ws) return;
       this.callbacks.onStatusChange(
         reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
         null,
@@ -395,6 +397,11 @@ export class CollabSessionEngine {
                 return;
               }
             }
+            if (bytes[0] === MSG_CONTROL) {
+              if (control) this.handleControlFrame(control);
+              if (this.synced) reconnectAttempt = 0;
+              return;
+            }
             this.handleIncomingFrame(bytes);
             if (this.synced) reconnectAttempt = 0;
           })
@@ -424,6 +431,11 @@ export class CollabSessionEngine {
     this.transport = {
       send: (frame) => {
         if (ws && ws.readyState === WebSocket.OPEN) ws.send(frame);
+      },
+      retryPendingConnection: () => {
+        if (reconnectTimer === null) return;
+        clearTimeout(reconnectTimer);
+        connect();
       },
       bufferedAmount: () => ws?.bufferedAmount ?? 0,
       submitAuth: (auth) => {
@@ -478,6 +490,38 @@ export class CollabSessionEngine {
     return true;
   }
 
+  private handleControlFrame(control: NonNullable<ReturnType<typeof decodeControlFrame>>): void {
+    if (this.transportMode !== 'websocket') return;
+    if (control.type === 'auth-required') {
+      if (this.authToken || this.password) return;
+      this.accessGranted = false;
+      this.authed = false;
+      this.hasPassword = true;
+      this.callbacks.onStatusChange('auth-required', null, true);
+    } else if (control.type === 'auth-error') {
+      this.accessGranted = false;
+      this.authed = false;
+      this.hasPassword = true;
+      this.authToken = undefined;
+      this.password = undefined;
+      this.callbacks.onStatusChange('auth-required', control.message, true);
+    } else if (control.type === 'auth-ok') {
+      this.hasPassword = control.hasPassword;
+      if (control.liveBatch === true) {
+        this.transport?.send(encodeControlFrame({ type: 'live-batch-ready' }));
+      }
+      if (control.compactTransform === true && control.live === 1) {
+        this.transport?.send(encodeControlFrame({ type: 'compact-transform-ready' }));
+      }
+      this.sendSyncStep1();
+      this.presence.applyAuthCapabilities(
+        control.live === 1,
+        control.liveBatch === true,
+        control.compactTransform === true
+      );
+    }
+  }
+
   private handleIncomingFrame(bytes: Uint8Array): void {
     if (bytes.length < 1) return;
     const frameType = bytes[0];
@@ -485,38 +529,7 @@ export class CollabSessionEngine {
 
     if (frameType === MSG_CONTROL) {
       const control = decodeControlFrame(payload);
-      if (!control || this.transportMode !== 'websocket') return;
-      if (control.type === 'auth-required') {
-        if (this.authToken || this.password) return;
-        this.accessGranted = false;
-        this.authed = false;
-        this.hasPassword = true;
-        this.callbacks.onStatusChange('auth-required', null, true);
-      } else if (control.type === 'auth-error') {
-        this.accessGranted = false;
-        this.authed = false;
-        this.hasPassword = true;
-        this.authToken = undefined;
-        this.password = undefined;
-        this.callbacks.onStatusChange('auth-required', control.message, true);
-      } else if (control.type === 'auth-ok') {
-        this.authed = true;
-        this.hasPassword = control.hasPassword;
-        if (control.liveBatch === true) {
-          this.transport?.send(encodeControlFrame({ type: 'live-batch-ready' }));
-        }
-        if (control.compactTransform === true && control.live === 1) {
-          this.transport?.send(encodeControlFrame({ type: 'compact-transform-ready' }));
-        }
-        this.sendSyncStep1();
-        this.presence.applyAuthCapabilities(
-          control.live === 1,
-          control.liveBatch === true,
-          control.compactTransform === true
-        );
-      } else if (control.type === 'error') {
-        this.callbacks.onStatusChange('error', control.message, this.hasPassword);
-      }
+      if (control) this.handleControlFrame(control);
       return;
     }
 
@@ -601,6 +614,8 @@ export class CollabSessionEngine {
     await saveRecovery({
       room: this.transportMode + ':' + this.roomId,
       source, operation: source + ':' + ++this.recoverySequence, created: Date.now(), changes
+    }, () => {
+      if (!this.destroyed) this.callbacks.onRecoveryFailure?.();
     });
   }
 
@@ -692,6 +707,10 @@ export class CollabSessionEngine {
 
   checkpointForReload(shareWithNextTab = false): void {
     this.persistence.checkpointForReload(shareWithNextTab);
+  }
+
+  retryPendingConnection(): void {
+    this.transport?.retryPendingConnection?.();
   }
 
   suspendForPageCache(): void {

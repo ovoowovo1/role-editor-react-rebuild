@@ -6,7 +6,6 @@ import {
   roleWithUngrouped,
   type GroupRoleUpdate
 } from '../lib/editor/editorGroupMutations';
-import { membersForGroup } from '../lib/editor/groupTree';
 import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
 import {
   createGroupFromLayerSelection,
@@ -16,7 +15,6 @@ import {
 } from '../lib/editor/headLayerMutations';
 
 interface UseRoleGroupCommandsOptions {
-  role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   selectedLayerIds: string[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
@@ -28,7 +26,6 @@ interface UseRoleGroupCommandsOptions {
 }
 
 export function useRoleGroupCommands({
-  role: _role,
   roleRef,
   selectedLayerIds,
   commitRole,
@@ -40,24 +37,14 @@ export function useRoleGroupCommands({
 }: UseRoleGroupCommandsOptions) {
   const groupSelected = useCallback((): boolean => {
     const lockedLayers = lockedLayerIdsRef?.current;
-    const lockedGroups = lockedGroupIdsRef?.current;
     if (lockedLayers?.size && selectedLayerIds.some((id) => lockedLayers.has(id))) {
       return false;
-    }
-    if (lockedGroups?.size && selectedLayerIds.length) {
-      const selectedSet = new Set(selectedLayerIds);
-      for (const group of roleRef.current.groups ?? []) {
-        if (!lockedGroups.has(group.id)) continue;
-        for (const member of membersForGroup(group)) {
-          if (member.type === 'layer' && selectedSet.has(member.id)) return false;
-        }
-      }
     }
     const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
     if (!nextRole) return false;
     commitRole(nextRole);
     return true;
-  }, [commitRole, lockedGroupIdsRef, lockedLayerIdsRef, roleRef, selectedLayerIds]);
+  }, [commitRole, lockedLayerIdsRef, roleRef, selectedLayerIds]);
 
   const renameGroup = useCallback(
     (groupId: string, name: string): boolean => {

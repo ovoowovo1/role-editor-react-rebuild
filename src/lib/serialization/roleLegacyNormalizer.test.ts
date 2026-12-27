@@ -5,7 +5,7 @@ import type { DecorationLayer } from '../../types/role';
 import { buildLayerOrder } from '../editor/layerOrdering';
 import { asArray, asRecord, readProperty } from './rawInput';
 import { convertLegacyRole, normalizeLegacyDecorations } from './roleLegacyNormalizer';
-import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex, rotationRadiansForExport } from './roleSerializationLegacy';
+import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 import { normalizeDecoration, readHeadLayer } from './roleSchemaV1';
 
 // Frozen pre-optimization two-pass logic. Plain legacy role rows carry
@@ -71,7 +71,6 @@ describe('single-pass legacy role decoration normalization', () => {
     expect(result.headLayer).toMatchObject({ x: 12, opacity: 0.72, visible: false });
     expect(result.decorations.map((deco) => deco.id)).toEqual(['top', 'missing', 'middle', 'bottom']);
     expect(result.decorations[1].assetId).toBe('deco:missing:foreign-deco');
-    expect(rotationRadiansForExport(result.decorations[0])).toBe(-0.3);
     expect(Object.keys(result.originalIndexToId)).toEqual(['1', '2', '4', '6', '7', '8', '9', '11']);
     expect(result.originalIndexToId[4]).toBeNull();
     expect(result.originalIndexToId[3]).toBeUndefined();

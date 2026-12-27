@@ -124,3 +124,29 @@ it('preserves batch PNG output, dimensions, failure isolation, and input order w
   expect(capture.mock.calls.map(([, , mode]) => mode)).toEqual(['png', 'png', 'png']);
   expect(api.render).toBe(render);
 });
+
+it('rejects oversized target PNG dimensions and mismatched score dimensions before rendering', async () => {
+  vi.stubGlobal('window', {});
+  vi.stubGlobal('document', {
+    body: { style: {}, dataset: {} },
+    createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256) }) }) })
+  });
+  let naturalWidth = 5000;
+  let naturalHeight = 5000;
+  vi.stubGlobal('Image', class {
+    get naturalWidth() { return naturalWidth; }
+    get naturalHeight() { return naturalHeight; }
+    async decode() { return undefined; }
+  });
+  await import('./batchRender');
+
+  const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
+  await expect(api.scoreRole({ targetPngBase64: 'big', candidate: {}, metrics: [] })).rejects.toThrow(/between 1 and 4096/);
+  expect(createCapture).not.toHaveBeenCalled();
+
+  naturalWidth = 8;
+  naturalHeight = 8;
+  await expect(api.scoreRole({ targetPngBase64: 'small', candidate: {}, metrics: [], width: 16, height: 16 }))
+    .rejects.toThrow(/size mismatch/i);
+  expect(createCapture).not.toHaveBeenCalled();
+});

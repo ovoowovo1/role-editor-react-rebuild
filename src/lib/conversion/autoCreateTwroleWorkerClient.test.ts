@@ -78,6 +78,38 @@ const checkpoint: AutoCreateTwroleCheckpoint = {
 describe('autoCreateTwrole worker client', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each(['start', 'decode', 'abort'])('cleans up exactly once after %s failure', async mode => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const terminate = vi.fn();
+    class FakeWorker {
+      terminate = terminate;
+      onmessageerror?: () => void;
+      postMessage() {
+        if (mode === 'start') throw new Error('clone failed');
+        if (mode === 'decode') this.onmessageerror?.();
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    const controller = new AbortController();
+    const run = runAutoCreateTwroleInWorker({
+      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 }, signal: controller.signal
+    });
+    const failure = expect(run).rejects.toThrow(
+      mode === 'start' ? /clone failed/ : mode === 'decode' ? /decode/ : /aborted/
+    );
+    controller.abort();
+    if (mode === 'abort') expect(terminate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failure;
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('rejects locally when the signal is already aborted', async () => {

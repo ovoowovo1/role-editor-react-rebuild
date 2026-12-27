@@ -1,11 +1,12 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { createRoleFileQueue } from './roleFileQueue';
 import { t } from '../i18n';
 import { downloadBlob } from '../lib/math';
 import type { LayerViewState } from '../lib/editor/layerViewState';
 import type { RoleDocument, SerializedLayerViewState } from '../types/role';
 
 interface UseRoleFileActionsOptions {
-  role: RoleDocument;
+  roleRef: MutableRefObject<RoleDocument>;
   committedRole?(): RoleDocument | undefined;
   collapsedGroupIds?: ReadonlySet<string>;
   layerViewState?: LayerViewState;
@@ -20,7 +21,7 @@ interface UseRoleFileActionsOptions {
 }
 
 export function useRoleFileActions({
-  role,
+  roleRef,
   committedRole,
   collapsedGroupIds,
   layerViewState,
@@ -29,41 +30,49 @@ export function useRoleFileActions({
   mergeImportedRole,
   setStatus
 }: UseRoleFileActionsOptions) {
-  const importGenerationRef = useRef(0);
-  const importRoleRef = useRef(importRole);
-  const mergeImportedRoleRef = useRef(mergeImportedRole);
-  importRoleRef.current = importRole;
-  mergeImportedRoleRef.current = mergeImportedRole;
+  const queueRef = useRef<ReturnType<typeof createRoleFileQueue> | null>(null);
+  const commands = useRef({ importRole, mergeImportedRole });
+  useLayoutEffect(() => {
+    commands.current = { importRole, mergeImportedRole };
+  }, [importRole, mergeImportedRole]);
+  useLayoutEffect(() => () => { queueRef.current = null; }, []);
 
   const readRoleFile = useCallback(
-    async (file: File, merge: boolean) => {
-      const generation = merge ? importGenerationRef.current : (importGenerationRef.current += 1);
-      const isCurrentScope = captureFileScope();
+    (file: File, merge: boolean) => {
+      if (!queueRef.current?.isCurrent()) {
+        const valid = captureFileScope();
+        const next: ReturnType<typeof createRoleFileQueue> = createRoleFileQueue(() => queueRef.current === next && valid());
+        queueRef.current = next;
+      }
+      const queue = queueRef.current;
       const cancelled = () => {
-        if (generation !== importGenerationRef.current) return true;
-        if (isCurrentScope()) return false;
-        setStatus(t('status.fileScopeChanged', { name: file.name }));
+        if (queue.isCurrent()) return false;
+        if (queueRef.current === queue) setStatus(t('status.fileScopeChanged', { name: file.name }));
         return true;
       };
-      setStatus(t(merge ? 'status.merging' : 'status.importing', { name: file.name }));
-      try {
-        const { parseRoleFileWithWorkerFallback } = await import('../lib/serialization/roleImportClient');
-        if (cancelled()) return;
-        const result = await parseRoleFileWithWorkerFallback(file);
-        if (cancelled()) return;
-        if (merge) {
-          mergeImportedRoleRef.current(result.role, result.collapsedGroupIds);
-        } else {
-          importRoleRef.current(result.role, result.collapsedGroupIds, result.layerViewState);
+      return queue.enqueue(merge, async () => {
+        setStatus(t(merge ? 'status.merging' : 'status.importing', { name: file.name }));
+        try {
+          const { parseRoleFileWithWorkerFallback } = await import('../lib/serialization/roleImportClient');
+          if (cancelled()) return false;
+          const result = await parseRoleFileWithWorkerFallback(file);
+          if (cancelled()) return false;
+          if (merge) {
+            commands.current.mergeImportedRole(result.role, result.collapsedGroupIds);
+          } else {
+            commands.current.importRole(result.role, result.collapsedGroupIds, result.layerViewState);
+          }
+          const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
+          const warnings = result.warnings.join(' ');
+          setStatus(warnings ? (merge ? `${success}. ${warnings}` : warnings) : success);
+          return true;
+        } catch (error) {
+          if (cancelled()) return false;
+          const message = error instanceof Error ? error.message : String(error);
+          setStatus(t(merge ? 'status.mergeFailed' : 'status.importFailed', { message }));
+          return false;
         }
-        const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
-        const warnings = result.warnings.join(' ');
-        setStatus(warnings ? (merge ? `${success}. ${warnings}` : warnings) : success);
-      } catch (error) {
-        if (cancelled()) return;
-        const message = error instanceof Error ? error.message : String(error);
-        setStatus(t(merge ? 'status.mergeFailed' : 'status.importFailed', { message }));
-      }
+      }, () => setStatus(t('status.mergeSkipped', { name: file.name })));
     },
     [captureFileScope, setStatus]
   );
@@ -73,7 +82,7 @@ export function useRoleFileActions({
 
   const handleDownloadTwrole = useCallback(async () => {
     try {
-      const exportRole = committedRole?.() ?? role;
+      const exportRole = committedRole?.() ?? roleRef.current;
       const { createTwroleBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
       downloadBlob(await createTwroleBlobWithThumb(exportRole, collapsedGroupIds, layerViewState), 'role.twrole');
       setStatus(t('status.downloadedTwrole'));
@@ -81,11 +90,11 @@ export function useRoleFileActions({
       const message = error instanceof Error ? error.message : String(error);
       setStatus(t('status.exportFailed', { message }));
     }
-  }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, layerViewState, roleRef, setStatus]);
 
   const handleExportJson = useCallback(async () => {
     try {
-      const exportRole = committedRole?.() ?? role;
+      const exportRole = committedRole?.() ?? roleRef.current;
       const { createRoleJsonBlobWithThumb } = await import('../lib/serialization/legacyTwroleExport');
       downloadBlob(await createRoleJsonBlobWithThumb(exportRole, collapsedGroupIds, layerViewState), 'role.json');
       setStatus(t('status.exportedJson'));
@@ -93,7 +102,7 @@ export function useRoleFileActions({
       const message = error instanceof Error ? error.message : String(error);
       setStatus(t('status.exportFailed', { message }));
     }
-  }, [collapsedGroupIds, committedRole, layerViewState, role, setStatus]);
+  }, [collapsedGroupIds, committedRole, layerViewState, roleRef, setStatus]);
 
   return {
     handleImport,

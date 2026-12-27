@@ -195,11 +195,15 @@ it('backs off until sync and stops reconnecting on a damaged local journal', asy
       await vi.advanceTimersByTimeAsync(1);
       expect(sockets).toHaveLength(count + 1);
     }
-    sockets[2].onopen();
+    sockets[2].close();
+    engine.retryPendingConnection();
+    engine.retryPendingConnection();
+    expect(sockets).toHaveLength(4);
+    sockets[3].onopen();
     const auth = encodeControlFrame({ type: 'auth-ok', hasPassword: false, placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
-    sockets[2].onmessage({ data: auth.slice().buffer });
+    sockets[3].onmessage({ data: auth.slice().buffer });
     await vi.advanceTimersByTimeAsync(30000);
-    expect(sockets).toHaveLength(3);
+    expect(sockets).toHaveLength(4);
     expect(status).toHaveBeenLastCalledWith('error', 'Cannot restore local room data', false);
     expect(engine.canEdit()).toBe(false);
   } finally {

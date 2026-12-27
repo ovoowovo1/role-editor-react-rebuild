@@ -488,16 +488,29 @@ export function createStagePointerHandlers(
     return true;
   };
 
+  const cancelMarqueeSelection = (): boolean => {
+    if (!marquee) return false;
+    marquee = null;
+    pointerDown = null;
+    cancelScheduledMove();
+    drawMarqueeSelectionBox(refs, null);
+    onRenderRequest?.();
+    return true;
+  };
+
   const handleCancel = (event: FederatedPointerEvent) => {
     if (isOtherDragPointer(event)) return;
-    if (!cancelDecorationDrag()) handleUpOutside(event);
+    if (cancelDecorationDrag()) return;
+    if (cancelMarqueeSelection()) return;
+    handleUpOutside(event);
   };
 
   // Pixi's EventSystem does not map the native pointercancel event.
   // Only abort our own decoration gesture; unrelated pointers and other
   // editing tools must not be affected by this additional DOM listener.
   const handleNativeCancel = (event: PointerEvent) => {
-    if (pointerDown?.pointerId === event.pointerId) cancelDecorationDrag();
+    if (pointerDown?.pointerId !== event.pointerId) return;
+    if (!cancelDecorationDrag()) cancelMarqueeSelection();
   };
 
   const handlePointerLeave = () => {

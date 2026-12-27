@@ -19,30 +19,17 @@ type ShellState = ReturnType<typeof useEditorShellUiState>;
 interface EditorSourcePanelProps {
   editor: EditorApi;
   shell: ShellState;
-  selectedOptionId?: string;
   setStatus(message: string): void;
   onAddReferenceImage(file: File): Promise<void>;
 }
 
-export const EditorSourcePanel = memo(function EditorSourcePanel({
+export const EditorToolsPanel = memo(function EditorToolsPanel({
   editor,
   shell,
-  selectedOptionId,
   setStatus,
   onAddReferenceImage
 }: EditorSourcePanelProps) {
   useLocale();
-  const handlePickOption = useCallback(
-    (option: PartOption) => {
-      editor.choosePart(editor.selectedTab, option);
-      setStatus(
-        editor.selectedTab === 'deco'
-          ? t('status.addedDeco', { label: option.label })
-          : t('status.changedPart', { tab: t(PART_TAB_I18N_KEYS[editor.selectedTab]), label: option.label })
-      );
-    },
-    [editor.choosePart, editor.selectedTab, setStatus]
-  );
   if (shell.topBarMode === 'extra') {
     return (
       <Suspense fallback={(
@@ -102,10 +89,32 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
     );
   }
 
+  return null;
+});
+
+export const EditorSourcePanel = memo(function EditorSourcePanel({
+  selectedTab, options, choosePart, selectedOptionId, setStatus
+}: Pick<EditorApi, 'selectedTab' | 'choosePart'> & {
+  options: EditorApi['visibleOptionsByTab'][EditorApi['selectedTab']];
+  selectedOptionId?: string;
+  setStatus(message: string): void;
+}) {
+  useLocale();
+  const handlePickOption = useCallback(
+    (option: PartOption) => {
+      choosePart(selectedTab, option);
+      setStatus(
+        selectedTab === 'deco'
+          ? t('status.addedDeco', { label: option.label })
+          : t('status.changedPart', { tab: t(PART_TAB_I18N_KEYS[selectedTab]), label: option.label })
+      );
+    },
+    [choosePart, selectedTab, setStatus]
+  );
   return (
     <ChoiceGrid
-      tab={editor.selectedTab}
-      options={editor.visibleOptionsByTab[editor.selectedTab]}
+      tab={selectedTab}
+      options={options}
       selectedOptionId={selectedOptionId}
       onPick={handlePickOption}
     />

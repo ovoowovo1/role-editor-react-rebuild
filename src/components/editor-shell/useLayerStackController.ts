@@ -12,7 +12,7 @@ import type { DecorationGroup } from '../../types/role';
 import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import type { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
 import { createAdaptiveGroupParentLookup } from '../layers/layerDragGroupQueries';
-import { sameDecorationId, sameDecorationListInput, useStableLayerListInput } from '../layers/useStableLayerListInput';
+import { sameDecorationListInput, sameDecorationRow, useStableLayerListInput } from '../layers/useStableLayerListInput';
 
 type EditorApi = ReturnType<typeof useRoleEditor>;
 type ReferenceImageApi = ReturnType<typeof useReferenceImageLayers>;
@@ -112,18 +112,16 @@ export function resolveReferenceImageReorderTarget(
       const boundary = resolveGroupBoundaryTarget(overGroupId, visualPlacement, context);
       targetToken = boundary?.token ?? null;
       placement = boundary?.placement ?? placement;
-    } else if (overRowId === HEAD_ROW_ID) {
-      targetToken = HEAD_LAYER_ID;
     } else {
-      const overItemId = itemIdFromLayerRow(overRowId);
-      if (!overItemId) return null;
-      const group = groupForLayer(context.groups, overItemId);
+      const overLayerId = overRowId === HEAD_ROW_ID ? HEAD_LAYER_ID : itemIdFromLayerRow(overRowId);
+      if (!overLayerId) return null;
+      const group = groupForLayer(context.groups, overLayerId);
       if (group) {
         const boundary = resolveGroupBoundaryTarget(group.id, visualPlacement, context);
         targetToken = boundary?.token ?? null;
         placement = boundary?.placement ?? placement;
       } else {
-        targetToken = overItemId;
+        targetToken = overLayerId;
       }
     }
   }
@@ -170,10 +168,10 @@ export function useLayerStackController({
   reference,
   lockedReferenceImageIds
 }: UseLayerStackControllerOptions) {
-  const stableDecorationIds = useStableLayerListInput(editor.role.decorations, sameDecorationId, sameDecorationListInput);
+  const stableDecorations = useStableLayerListInput(editor.role.decorations, sameDecorationRow, sameDecorationListInput);
   const normalizedTopFirst = useMemo(
-    () => normalizeLayerOrder(editor.role.layerOrder, stableDecorationIds),
-    [stableDecorationIds, editor.role.layerOrder]
+    () => normalizeLayerOrder(editor.role.layerOrder, stableDecorations),
+    [stableDecorations, editor.role.layerOrder]
   );
   const stableTopFirst = useStableLayerListInput(normalizedTopFirst, sameLayerToken);
   const roleLayerOrder = useMemo(() => [...stableTopFirst].reverse(), [stableTopFirst]);
@@ -206,5 +204,5 @@ export function useLayerStackController({
     reference.reorderImage(action.imageId, action.targetToken, action.placement);
   }, [editor.reorderDecorations, groupTree, groups, lockedReferenceImageIds, reference.reorderImage, roleLayerOrder]);
 
-  return { roleLayerOrder, reorderLayer };
+  return { stableDecorations, roleLayerOrder, reorderLayer };
 }

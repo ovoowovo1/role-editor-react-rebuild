@@ -10,6 +10,7 @@ import {
   buildActorClipForRole as buildBaseActorClipForRole,
   prepareDisguiseRoot as prepareBaseDisguiseRoot
 } from './actorVisuals';
+import { quarterTurnRotationRadians } from './characterStageHelpers';
 import { createDecorationVisual } from './decorationVisual';
 import { scanAlphaCoverage } from './renderMetrics';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
@@ -155,7 +156,7 @@ export function addRoleDisplay(
   const actorStage = new Container();
   actorStage.position.set(options.width / 2, options.height / 2);
   actorStage.scale.set(options.stageScale);
-  actorStage.rotation = (((options.facingQuarterTurns % 4) + 4) % 4) * (Math.PI / 2);
+  actorStage.rotation = quarterTurnRotationRadians(options.facingQuarterTurns);
   app.stage.addChild(actorStage);
 
   const actorClipRoot = new Container();
@@ -254,17 +255,9 @@ interface RenderedRoleCanvas {
   missingTextureCount: number;
 }
 
-async function withRenderedRoleCanvas<T>(
-  describeRole: () => RoleCaptureInput,
-  options: NormalizedRenderOptions,
-  capture: (rendered: RenderedRoleCanvas) => T
-): Promise<T> {
+function createOffscreenRoleApp(options: NormalizedRenderOptions): Application {
   const background = parseBackground(options.background);
-  const input = describeRole();
-  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
-  const { role, warnings } = input;
-
-  const app = new Application({
+  return new Application({
     antialias: true,
     autoStart: false,
     background: background.color,
@@ -275,6 +268,17 @@ async function withRenderedRoleCanvas<T>(
     autoDensity: false,
     preserveDrawingBuffer: true
   });
+}
+
+async function withRenderedRoleCanvas<T>(
+  describeRole: () => RoleCaptureInput,
+  options: NormalizedRenderOptions,
+  capture: (rendered: RenderedRoleCanvas) => T
+): Promise<T> {
+  const input = describeRole();
+  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
+  const { role, warnings } = input;
+  const app = createOffscreenRoleApp(options);
 
   try {
     addRoleDisplay(app, role, failedTextures, options);
@@ -312,21 +316,9 @@ export async function renderRoleDirectionsWithSingleApp(
   const { directions, computeAlphaBounds = false, ...baseOptions } = renderOptions;
   if (!directions.length) return;
   const options = normalizeRenderOptions({ ...baseOptions, facingQuarterTurns: directions[0] });
-  const background = parseBackground(options.background);
   const input = describeRoleForCapture(rawRole);
   const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
-
-  const app = new Application({
-    antialias: true,
-    autoStart: false,
-    background: background.color,
-    backgroundAlpha: background.alpha,
-    width: options.width,
-    height: options.height,
-    resolution: 1,
-    autoDensity: false,
-    preserveDrawingBuffer: true
-  });
+  const app = createOffscreenRoleApp(options);
 
   try {
     const actorStage = addRoleDisplay(app, input.role, failedTextures, options);
@@ -335,7 +327,7 @@ export async function renderRoleDirectionsWithSingleApp(
     await waitForNextFrame();
 
     for (const dir of directions) {
-      actorStage.rotation = (((Math.round(dir) % 4) + 4) % 4) * (Math.PI / 2);
+      actorStage.rotation = quarterTurnRotationRadians(Math.round(dir));
       app.renderer.render(app.stage);
       const imageData = computeAlphaBounds ? readCanvasImageData(canvas) : null;
       const nonTransparentBounds = computeAlphaBounds

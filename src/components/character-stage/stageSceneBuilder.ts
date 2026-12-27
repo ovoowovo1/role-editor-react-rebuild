@@ -69,11 +69,10 @@ export function buildStageScene({
   hoverHighlightOverlay.eventMode = 'none';
 
   const selectionDragController = new Container();
-  const selectionDragControllerGraphic = new Graphics();
   const selectionDragControllerVisuals = new Container();
   selectionDragController.visible = false;
   selectionDragController.eventMode = 'none';
-  selectionDragController.addChild(selectionDragControllerVisuals, selectionDragControllerGraphic);
+  selectionDragController.addChild(selectionDragControllerVisuals);
 
   const brushFillOverlay = new Container();
   const brushFillCommittedGraphic = new Graphics();
@@ -129,7 +128,6 @@ export function buildStageScene({
     headLayerSelectionOverlay,
     headLayerSelectionVisual,
     selectionDragController,
-    selectionDragControllerGraphic,
     selectionDragControllerVisuals,
     hoverHighlightOverlay,
     hoverHighlightDecoId: null,
@@ -145,7 +143,6 @@ export function buildStageScene({
     peerGlowLayer,
     peerCursors,
     marqueeSelectionGraphic,
-    selectionDragVisualKey: '',
     selectionDragVisualsById: new Map(),
     selectionDragVisualDisplayKeysById: new Map(),
     selectionDragTargetId: null,

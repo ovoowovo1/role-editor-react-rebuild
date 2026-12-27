@@ -7,6 +7,13 @@ import { nextIndex } from './recoveryStore';
 const role = (x: number, y = 0) => makeRoleDocument({ decorations: [makeDecorationLayer('a', { x, y })] });
 const [change] = recoveryChanges(createRoleHistoryPatch(role(0), role(10))!);
 
+it('does not let a delayed retry evict a newer record', () => {
+  const newer = { operation: 'latest', bytes: 100, created: 2 };
+  const retry = { operation: 'retry', bytes: 1, created: 1 };
+  expect(nextIndex([newer], retry)).toEqual([newer, retry]);
+  expect(nextIndex([newer], { ...retry, bytes: 4194304 })).toEqual([newer]);
+});
+
 it('restores just the requested edit without reverting another axis', () => {
   const current = role(20, 7);
   expect(restoreField(current, change, 20, 10)?.decorations[0]).toMatchObject({ x: 10, y: 7 });

@@ -25,6 +25,7 @@ export function useEditorGroupTransform({
     editValues,
     groupTransformRef,
     scaleBounds,
+    scaleBoundsRef,
     ensureGroupSnapshot,
     setCurrentGroupTransform,
     selectionScaleMin,
@@ -46,6 +47,7 @@ export function useEditorGroupTransform({
     updateRole,
     groupTransformRef,
     scaleBounds,
+    scaleBoundsRef,
     ensureGroupSnapshot,
     setCurrentGroupTransform
   });

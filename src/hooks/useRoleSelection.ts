@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCommittedRef } from './useCommittedRef';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import { HEAD_LAYER_ID } from '../constants/layers';
 import {
   toggleLayerSelection
 } from '../lib/editor/headLayerMutations';
@@ -25,8 +25,9 @@ interface UseRoleSelectionOptions {
 
 function useStableArray<T>(values: T[]): T[] {
   const previous = useRef(values);
-  previous.current = retainEqualArray(previous.current, values);
-  return previous.current;
+  const stable = retainEqualArray(previous.current, values);
+  useLayoutEffect(() => { previous.current = stable; }, [stable]);
+  return stable;
 }
 
 export interface RoleSelectionState {
@@ -46,8 +47,18 @@ export interface RoleSelectionState {
   selectGroup(groupId: string, additive?: boolean): void;
 }
 
+function sameStringIds(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerIdsRef }: UseRoleSelectionOptions): RoleSelectionState {
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
+  const selectedLayerIdsRef = useCommittedRef(selectedLayerIds);
   const selectedIdsRef = useRef<string[]>([]);
   const previousIndex = useRef<DecorationSelectionIndex>();
   const index = useMemo(() => {
@@ -68,7 +79,7 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
     });
   }, [index]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selectedLayerIds.length) {
       selectedIdsRef.current = selectedLayerIds;
     } else if (!activeRoleTxRef.current) {
@@ -86,8 +97,7 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
       selectedIdsRef.current
     );
   }, [activeRoleTxRef, index, selectedLayerIds]));
-  const stableSelectedIdsRef = useRef<string[]>(stableSelectedIds);
-  stableSelectedIdsRef.current = stableSelectedIds;
+  const stableSelectedIdsRef = useCommittedRef(stableSelectedIds);
 
   const stableSelectedDecorations = useStableArray(useMemo(
     () => orderedIndexedDecorations(role.decorations, index, stableSelectedIds),
@@ -95,8 +105,10 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
   ));
 
   const baseSelectedDecorations = useStableArray(useMemo(
-    () => orderedIndexedDecorations(role.decorations, index, selectedDecorationIds),
-    [role.decorations, index, selectedDecorationIds]
+    () => (sameStringIds(stableSelectedIds, selectedDecorationIds)
+      ? stableSelectedDecorations
+      : orderedIndexedDecorations(role.decorations, index, selectedDecorationIds)),
+    [role.decorations, index, selectedDecorationIds, stableSelectedDecorations, stableSelectedIds]
   ));
 
   const restoreTimerRef = useRef<number | null>(null);
@@ -118,6 +130,7 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
         restoreTimerRef.current = null;
         const stillValid = selectionIdsToRestoreForRole(roleRef.current, nextIds);
         if (!stillValid.length) return;
+        selectedLayerIdsRef.current = stillValid;
         selectedIdsRef.current = stillValid;
         setSelectedLayerIds(stillValid);
       }, 0);
@@ -132,22 +145,24 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
       const isAlreadyInMultiSelection = !additive && currentStable.length > 1 && currentStable.includes(id);
       if (isAlreadyInMultiSelection) return;
 
-      setSelectedLayerIds((current) => {
-        if (id === HEAD_LAYER_ID) return toggleLayerSelection(current, [HEAD_LAYER_ID], additive);
-        return toggleLayerSelection(current, [id], additive);
-      });
+      const next = toggleLayerSelection(selectedLayerIdsRef.current, [id], additive);
+      selectedLayerIdsRef.current = next;
+      selectedIdsRef.current = next;
+      setSelectedLayerIds(next);
     },
     [cancelPendingRestore]
   );
 
   const clearSelection = useCallback(() => {
     cancelPendingRestore();
+    selectedLayerIdsRef.current = [];
     selectedIdsRef.current = [];
     setSelectedLayerIds([]);
   }, [cancelPendingRestore]);
 
   const selectMultipleDecorations = useCallback((ids: string[]) => {
     cancelPendingRestore();
+    selectedLayerIdsRef.current = ids;
     selectedIdsRef.current = ids;
     setSelectedLayerIds(ids);
   }, [cancelPendingRestore]);
@@ -163,7 +178,10 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
       cancelPendingRestore();
       const ids = selectedLayerIdsForGroup(roleRef.current, groupId);
       if (!ids.length) return;
-      setSelectedLayerIds((current) => toggleLayerSelection(current, ids, additive));
+      const next = toggleLayerSelection(selectedLayerIdsRef.current, ids, additive);
+      selectedLayerIdsRef.current = next;
+      selectedIdsRef.current = next;
+      setSelectedLayerIds(next);
     },
     [cancelPendingRestore, roleRef]
   );

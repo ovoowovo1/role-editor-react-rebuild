@@ -150,12 +150,12 @@ export function useStageSceneLifecycle({
       syncDisguiseChildOrder(scene, currentRole, stageRuntimeRefs.layerOrderRef?.current);
       scene.updatePosition();
       const textureWatchUrls = [
-        ...urls,
-        gafSources.actorTexture,
+        ...ok,
+        ...(scene.failedTextures.has(gafSources.actorTexture) ? [] : [gafSources.actorTexture]),
         ...(currentRole.decorations.length > 0 && !scene.failedTextures.has(gafSources.decorationsTexture)
           ? [gafSources.decorationsTexture]
           : [])
-      ];
+      ].filter((url) => !scene.failedTextures.has(url));
       const cleanupTextureListeners = ensureRenderWhenTexturesLoad(
         app,
         textureWatchUrls,

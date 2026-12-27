@@ -2,15 +2,12 @@ import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../ty
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import {
   LIVE_MULTI_DRAG_ITEM_LIMIT,
-  PRECISE_SELECTION_BOUNDS_LIMIT,
   SCROLL_SURFACE_PADDING,
   STAGE_MAX_RESOLUTION
 } from '../../constants/stage';
 import type { BrushFillPoint } from '../conversion/brushFillToDeco';
 import { clamp, clampToDisc } from '../math';
 
-const SELECTION_DRAG_HIT_SIZE = 50;
-const SELECTION_DRAG_HIT_PADDING = 4;
 const BRUSH_FILL_POINT_SPACING_FACTOR = 0.35;
 
 export interface LocalBounds {
@@ -93,10 +90,6 @@ export function stageSurfaceMetrics(
   };
 }
 
-export function shouldUsePointBoundsForSelection(selectedCount: number): boolean {
-  return selectedCount > PRECISE_SELECTION_BOUNDS_LIMIT;
-}
-
 export function summarizeMultiDragPositions(positions: readonly MultiDragPosition[]): MultiDragPositionSummary | null {
   if (!positions.length) return null;
   let centerX = 0;
@@ -154,12 +147,6 @@ export function decorationTransformKey(deco: DecorationLayer): string {
     deco.opacity,
     deco.visible !== false
   ].join('\u0000');
-}
-
-export function selectionDragVisualKey(selectedDecorations: DecorationLayer[]): string {
-  return JSON.stringify(
-    selectedDecorations.map((deco) => [deco.id, deco.assetId, deco.code])
-  );
 }
 
 export function quarterTurnRotationRadians(facingQuarterTurns: number): number {
@@ -247,21 +234,6 @@ export function appendBrushPoint(points: BrushFillPoint[], next: BrushFillPoint)
   return additions.length ? [...points, ...additions] : points;
 }
 
-export function mergeBounds(a: LocalBounds | null, b: LocalBounds): LocalBounds {
-  if (!a) return b;
-  return {
-    minX: Math.min(a.minX, b.minX),
-    minY: Math.min(a.minY, b.minY),
-    maxX: Math.max(a.maxX, b.maxX),
-    maxY: Math.max(a.maxY, b.maxY)
-  };
-}
-
-export function pointBounds(x: number, y: number): LocalBounds {
-  const half = SELECTION_DRAG_HIT_SIZE / 2;
-  return { minX: x - half, minY: y - half, maxX: x + half, maxY: y + half };
-}
-
 export function selectionControllerPosition(selectedDecorations: DecorationLayer[]): { x: number; y: number } {
   const count = selectedDecorations.length;
   if (count === 0) return { x: 0, y: 0 };
@@ -279,13 +251,4 @@ export function selectionControllerPosition(selectedDecorations: DecorationLayer
     x: sumX / count,
     y: sumY / count
   };
-}
-
-export function selectionDragHitRect(bounds: LocalBounds, centerX: number, centerY: number): RectLike {
-  const half = SELECTION_DRAG_HIT_SIZE / 2;
-  const minX = Math.min(-half, bounds.minX - centerX - SELECTION_DRAG_HIT_PADDING);
-  const minY = Math.min(-half, bounds.minY - centerY - SELECTION_DRAG_HIT_PADDING);
-  const maxX = Math.max(half, bounds.maxX - centerX + SELECTION_DRAG_HIT_PADDING);
-  const maxY = Math.max(half, bounds.maxY - centerY + SELECTION_DRAG_HIT_PADDING);
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }

@@ -189,6 +189,7 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
       </Suspense>
       <EditControls
         disabled={!editor.selectedDecorationIds.length}
+        transformDisabled={selectedDecoOnlyIds.length === 0}
         selectionLocked={allSelectedRoleLocked}
         referenceImageLocked={selectedReferenceImageLocked}
         faceAlwaysEnabled

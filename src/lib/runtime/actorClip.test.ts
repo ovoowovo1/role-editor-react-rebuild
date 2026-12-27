@@ -2,7 +2,7 @@ import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
 import { partOptions } from '../../mock/options';
-import { ActorCape } from './actorClip';
+import { ActorCape, ActorClip } from './actorClip';
 import { loadActorPartPreview } from './actorPartPreview';
 import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';
 import { createActorGafClip, type GafMovieClip } from './gafMovieClip';
@@ -68,5 +68,34 @@ describe('ActorClip runtime cape rendering', () => {
 
     const animation = body.children.find((child) => child.name === 'animation') as unknown as Partial<GafMovieClip> | undefined;
     expect(animation?.currentFrame).toBe(3);
+  });
+
+  it('reuses weapon preview GafMovieClip across body animation frames instead of destroying it', () => {
+    const failedTextures = new Set([gafSources.actorTexture, gafSources.assetsTexture]);
+    const actor = new ActorClip(failedTextures, 'FIRE_HANDGUN_TYPE');
+    try {
+      const range = actor.getBodyFrameRange('FIRE_HANDGUN_TYPE');
+      const findWeaponPreview = () => {
+        const anim = actor.bodyAnimation;
+        if (!anim) return null;
+        for (const child of anim.children) {
+          if (child instanceof Container && child.name?.startsWith('weapon')) {
+            const preview = child.children.find((node) => node.name === 'weaponPreview');
+            if (preview) return preview;
+          }
+        }
+        return null;
+      };
+
+      const firstPreview = findWeaponPreview();
+      expect(firstPreview).not.toBeNull();
+      const nextFrame = range.startFrame < range.endFrame ? range.startFrame + 1 : range.startFrame;
+      actor.setBodyFrame(nextFrame);
+      const secondPreview = findWeaponPreview();
+      expect(secondPreview).toBe(firstPreview);
+      expect(firstPreview?.destroyed).toBe(false);
+    } finally {
+      actor.destroy({ children: true });
+    }
   });
 });

@@ -12,7 +12,7 @@ import { useRoleEditor } from '../hooks/useRoleEditor';
 import { useRoleFileActions } from '../hooks/useRoleFileActions';
 import type { RoleCollabBridge } from '../types/collab';
 import { CollabToolbar } from './collab/CollabToolbar';
-import { EditorSourcePanel } from './editor-shell/EditorSourcePanel';
+import { EditorSourcePanel, EditorToolsPanel } from './editor-shell/EditorSourcePanel';
 import { EditorStagePanel } from './editor-shell/EditorStagePanel';
 import { useEditorShellShortcuts } from './editor-shell/useEditorShellShortcuts';
 import { useEditorShellUiState } from './editor-shell/useEditorShellUiState';
@@ -64,6 +64,7 @@ export function EditorShell() {
   const [status, setStatus] = useState(t('status.ready'));
   const [collabDialogOpen, setCollabDialogOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const openRecovery = useCallback(() => setRecoveryOpen(true), []);
   const closeRecovery = useCallback(() => setRecoveryOpen(false), []);
   const [exportPngOpen, setExportPngOpen] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
@@ -124,7 +125,7 @@ export function EditorShell() {
     handleDownloadTwrole,
     handleExportJson
   } = useRoleFileActions({
-    role: editor.role,
+    roleRef: editor.roleRef,
     committedRole: collabBridge.committedTransformRole,
     collapsedGroupIds: editor.collapsedGroupIds,
     layerViewState: layerViewStore.state,
@@ -260,7 +261,7 @@ export function EditorShell() {
     }) => {
       setExportingPng(true);
       try {
-        const exportRole = collabBridge.committedTransformRole?.() ?? editor.role;
+        const exportRole = collabBridge.committedTransformRole?.() ?? editor.roleRef.current;
         const { buildPngExportFilename, renderRolePngBlob } = await import('../lib/stage/rolePngExport');
         const filename = buildPngExportFilename(options.mode, options.scale);
         const blob = await renderRolePngBlob(exportRole, {
@@ -278,7 +279,7 @@ export function EditorShell() {
         setExportingPng(false);
       }
     },
-    [collabBridge, editor.role, shell.bodyAnimationLabel, shell.facingQuarterTurns]
+    [collabBridge, editor.roleRef, shell.bodyAnimationLabel, shell.facingQuarterTurns]
   );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
   const collabSlot = useMemo(
@@ -287,13 +288,13 @@ export function EditorShell() {
         state={collab.state}
         remotePeers={collab.remotePeers}
         onOpenDialog={openCollabDialog}
-        onRecovery={() => setRecoveryOpen(true)}
+        onRecovery={openRecovery}
         onCopyLink={collab.copyShareLink}
         onLeaveRoom={collab.leaveRoom}
         onUpdateProfile={collab.updateProfile}
       />
     ),
-    [collab.copyShareLink, collab.leaveRoom, collab.remotePeers, collab.state, collab.updateProfile, openCollabDialog]
+    [collab.copyShareLink, collab.leaveRoom, collab.remotePeers, collab.state, collab.updateProfile, openCollabDialog, openRecovery]
   );
 
   return (
@@ -322,13 +323,17 @@ export function EditorShell() {
         <TabBar value={shell.topBarMode} onChange={shell.handleTopBarChange} />
 
         <main className="bottom-body">
-          <EditorSourcePanel
-            editor={editor}
-            shell={shell}
-            selectedOptionId={selectedOptionId}
-            setStatus={setStatus}
-            onAddReferenceImage={addReferenceImage}
-          />
+          {shell.topBarMode === 'colorBlock' || shell.topBarMode === 'extra' ? (
+            <EditorToolsPanel editor={editor} shell={shell} setStatus={setStatus} onAddReferenceImage={addReferenceImage} />
+          ) : (
+            <EditorSourcePanel
+              selectedTab={editor.selectedTab}
+              options={editor.visibleOptionsByTab[editor.selectedTab]}
+              choosePart={editor.choosePart}
+              selectedOptionId={selectedOptionId}
+              setStatus={setStatus}
+            />
+          )}
 
           <EditorStagePanel
             editor={editor}
@@ -345,7 +350,7 @@ export function EditorShell() {
 
           <LayerList
             ref={layerListRef}
-            decorations={editor.role.decorations}
+            decorations={layerStack.stableDecorations}
             headLayer={editor.role.headLayer}
             roleLayerOrder={editor.role.layerOrder}
             headOptionId={editor.role.parts.head}

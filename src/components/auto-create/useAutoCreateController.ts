@@ -1,3 +1,4 @@
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
@@ -75,11 +76,9 @@ export function useAutoCreateController({
   const [sourceTitleSearch, setSourceTitleSearch] = useState('');
   const [excludedSourceTitles, setExcludedSourceTitles] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
-  const roleRef = useRef(role);
-  const onStatusRef = useRef(onStatus);
+  const roleRef = useCommittedRef(role);
+  const onStatusRef = useCommittedRef(onStatus);
   const workspacePreviewGateRef = useRef<WorkspacePreviewRequestGate | null>(null);
-  roleRef.current = role;
-  onStatusRef.current = onStatus;
   workspacePreviewGateRef.current ??= new WorkspacePreviewRequestGate();
 
   useEffect(() => {

@@ -6,6 +6,7 @@ import { rememberDecorationTransforms } from '../../editor/decorationEdits';
 import { hasCompactPlacementMode, hasPlacementMode, hasPlacementSlot, isPlacementSlot } from '../rolePlacementSlots';
 import {
   TRANSFORM_KEYS,
+  UNKNOWN_UPDATED_AT,
   asBoolean,
   asString,
   getRoleYRoots,
@@ -132,6 +133,27 @@ function canKeepGroupsForChangedEntries(
   return canKeepGroupsForDeletion(transaction, ids, meta, decorations, groups);
 }
 
+function changedEntriesHaveNoPlacementSlots(
+  changedEntries: ReadonlySet<string | null>,
+  decorations: Y.Map<Y.Map<unknown>>,
+  source: ReadonlyMap<string, Y.Map<unknown>> | undefined
+): boolean {
+  for (const id of changedEntries) {
+    if (typeof id !== 'string' || id === HEAD_LAYER_ID) return false;
+    const live = decorations.get(id);
+    if (live !== undefined) {
+      if (!(live instanceof Y.Map) || hasPlacementSlot(live.keys())) return false;
+    }
+    const previous = source?.get(id);
+    if (previous !== undefined) {
+      if (!(previous instanceof Y.Map) || hasPlacementSlot(previous.keys())) return false;
+    } else if (live === undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Keep the last canonical projection separate from transient UI state.
 // Only structural changes invalidate the layer index.
 export function createRoleProjection(doc: Y.Doc) {
@@ -170,13 +192,19 @@ export function createRoleProjection(doc: Y.Doc) {
     const hasGroups = current !== undefined && !groups.keys().next().done;
     const placementMode = hasPlacementMode(doc);
     const compactMode = placementMode && hasCompactPlacementMode(doc);
-    const sparse = current && !hasGroups && !placementMode;
+    const currentSourceLayers = current ? getSnapshotSource(doc, current)?.layers : undefined;
     const changedEntries = current ? (transaction.changed as Map<object, Set<string | null>>).get(decorations) : undefined;
+    const compactEntriesSafe = !placementMode || (
+      compactMode &&
+      (!overlayTime || overlayTime <= asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)) &&
+      (!changedEntries || changedEntriesHaveNoPlacementSlots(changedEntries, decorations, currentSourceLayers))
+    );
+    const sparse = current && !hasGroups && compactEntriesSafe;
     const boundedDeletion = current && changedEntries && (!sparse || changedEntries.size > 16) &&
       changedEntries.size > 0 && changedEntries.size <= (sparse ? 256 : 1024) &&
       !layerOrderDirty && !pendingStructIds.size && !pending.size &&
       !pendingGroupFields.size && !metadataDirty && !nameDirty && !placementMode &&
-      canKeepGroupsForChangedEntries(transaction, changedEntries, getSnapshotSource(doc, current)?.layers, meta, decorations, groups);
+      canKeepGroupsForChangedEntries(transaction, changedEntries, currentSourceLayers, meta, decorations, groups);
     const newEntries = new Set<object>();
     if (changedEntries && (boundedDeletion || (sparse && pendingStructIds.size + changedEntries.size <= 16)) &&
         [...changedEntries].every(key => typeof key === 'string' && key !== HEAD_LAYER_ID)) {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   LIVE_MULTI_DRAG_ITEM_LIMIT,
-  PRECISE_SELECTION_BOUNDS_LIMIT,
   STAGE_MAX_RESOLUTION
 } from '../../constants/stage';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
@@ -16,15 +15,10 @@ import {
   displayTransformPatchForDecoration,
   displayTransformPatchForHeadLayer,
   interpolatedBrushPoints,
-  mergeBounds,
-  pointBounds,
   positionRange,
   quarterTurnRotationRadians,
   sameChildOrder,
   selectionControllerPosition,
-  selectionDragVisualKey,
-  selectionDragHitRect,
-  shouldUsePointBoundsForSelection,
   stageRendererResolution,
   stageSurfaceMetrics,
   summarizeMultiDragPositions,
@@ -54,28 +48,6 @@ describe('character stage helpers', () => {
     expect(actorSceneKey({ ...role, parts: { ...role.parts, head: 'h2' } }, 'idle')).not.toBe(key);
     expect(actorSceneKey({ ...role, partFrames: { ...role.partFrames, head: 3 } }, 'idle')).not.toBe(key);
     expect(actorSceneKey({ ...role, partScales: { ...role.partScales, head: 1.3 } }, 'idle')).not.toBe(key);
-  });
-
-  it('keeps selection visual identity stable across transform-only changes', () => {
-    const first = makeDecorationLayer('a', { assetId: 'asset', code: 'code', x: 1, rotation: 5 });
-    const transformed = { ...first, x: 20, y: -3, rotation: 90, scaleX: 2, opacity: 0.4 };
-
-    expect(selectionDragVisualKey([first])).toBe(selectionDragVisualKey([transformed]));
-    expect(selectionDragVisualKey([first, makeDecorationLayer('b')]))
-      .not.toBe(selectionDragVisualKey([makeDecorationLayer('b'), first]));
-    expect(selectionDragVisualKey([{ ...first, assetId: 'other' }]))
-      .not.toBe(selectionDragVisualKey([first]));
-  });
-
-  it('serializes selection visual identity without delimiter collisions', () => {
-    const delimiterInId = makeDecorationLayer('a:b', { assetId: 'c', code: 'd' });
-    const delimiterInAsset = makeDecorationLayer('a', { assetId: 'b:c', code: 'd' });
-    const delimiterInCode = makeDecorationLayer('a', { assetId: 'b', code: 'c\u0000d|e' });
-
-    expect(selectionDragVisualKey([delimiterInId]))
-      .not.toBe(selectionDragVisualKey([delimiterInAsset]));
-    expect(selectionDragVisualKey([delimiterInAsset]))
-      .not.toBe(selectionDragVisualKey([delimiterInCode]));
   });
 
   it('normalizes stage position range values', () => {
@@ -180,20 +152,8 @@ describe('character stage helpers', () => {
     expect(quarterTurnRotationRadians(-1)).toBe((3 * Math.PI) / 2);
   });
 
-  it('computes selection bounds, centers, and hit rectangles', () => {
-    expect(mergeBounds(pointBounds(0, 0), pointBounds(20, 10))).toEqual({
-      minX: -25,
-      minY: -25,
-      maxX: 45,
-      maxY: 35
-    });
+  it('computes selection controller center', () => {
     expect(selectionControllerPosition([makeDecorationLayer('a', { x: 0, y: 0 }), makeDecorationLayer('b', { x: 10, y: 20 })])).toEqual({ x: 5, y: 10 });
-    expect(selectionDragHitRect({ minX: -10, minY: -20, maxX: 30, maxY: 40 }, 5, 10)).toEqual({
-      x: -25,
-      y: -34,
-      width: 54,
-      height: 68
-    });
   });
 
   it('summarizes and classifies multi-drag selections', () => {
@@ -217,7 +177,5 @@ describe('character stage helpers', () => {
     expect(multiDragStartMode(2, 2)).toBe('multi');
     expect(multiDragStartMode(LIVE_MULTI_DRAG_ITEM_LIMIT, LIVE_MULTI_DRAG_ITEM_LIMIT)).toBe('multi');
     expect(multiDragStartMode(LIVE_MULTI_DRAG_ITEM_LIMIT + 1, LIVE_MULTI_DRAG_ITEM_LIMIT + 1)).toBe('preview');
-    expect(shouldUsePointBoundsForSelection(PRECISE_SELECTION_BOUNDS_LIMIT)).toBe(false);
-    expect(shouldUsePointBoundsForSelection(PRECISE_SELECTION_BOUNDS_LIMIT + 1)).toBe(true);
   });
 });

@@ -127,6 +127,16 @@ export function validateBatchRequest(body: unknown): Record<string, unknown> {
 }
 
 const FORBIDDEN_MODE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_SCORE_METRICS = 32;
+const VALID_SCORE_METRICS = new Set([
+  'full_role_rgba_mse_alpha_weighted',
+  'full_role_alpha_iou',
+  'full_role_alpha_mae',
+  'foreground_crop_rgb_l1',
+  'bbox_center_error',
+  'bbox_size_error',
+  'fake_part_score'
+]);
 
 export function validateScoreRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
@@ -135,10 +145,26 @@ export function validateScoreRequest(body: unknown): Record<string, unknown> {
   }
   if (!Object.prototype.hasOwnProperty.call(request, 'candidate')) throw new Error('candidate is required.');
   if (!Array.isArray(request.metrics)) throw new Error('metrics must be an array.');
+  if (request.metrics.length > MAX_SCORE_METRICS) {
+    throw new Error(`metrics cannot exceed ${MAX_SCORE_METRICS} items.`);
+  }
+  const seenMetrics = new Set<string>();
+  const metrics: string[] = [];
+  for (let index = 0; index < request.metrics.length; index += 1) {
+    const metric = request.metrics[index];
+    if (typeof metric !== 'string' || !VALID_SCORE_METRICS.has(metric)) {
+      throw new Error(`metrics[${index}] must be a supported metric name.`);
+    }
+    if (!seenMetrics.has(metric)) {
+      seenMetrics.add(metric);
+      metrics.push(metric);
+    }
+  }
   const width = request.width !== undefined ? numberOrDefault(request.width, 128) : undefined;
   const height = request.height !== undefined ? numberOrDefault(request.height, width ?? 128) : undefined;
   return {
     ...request,
+    metrics,
     ...(width !== undefined ? { width } : {}),
     ...(height !== undefined ? { height } : {}),
     background: request.background ?? 'transparent'

@@ -1,3 +1,4 @@
+import { useCommittedRef } from './useCommittedRef';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
 import {
@@ -57,11 +58,14 @@ export function useEditorGroupTransformState({
 }) {
   const [groupSnapshot, setGroupSnapshot] = useState<DecoGroupSnapshot | null>(null);
   const groupSnapshotRef = useRef<DecoGroupSnapshot | null>(null);
+  const groupSnapshotIdsRef = useRef<string[] | null>(null);
+  const selectedDecorationsRef = useCommittedRef(selectedDecorations);
   const [groupTransform, setGroupTransform] = useState<DecoGroupParentTransform>(() => makeDefaultGroupTransform());
   const groupTransformRef = useRef<DecoGroupParentTransform>(groupTransform);
 
-  const setCurrentGroupSnapshot = useCallback((next: DecoGroupSnapshot | null) => {
+  const setCurrentGroupSnapshot = useCallback((next: DecoGroupSnapshot | null, idsRef: string[] | null = null) => {
     groupSnapshotRef.current = next;
+    groupSnapshotIdsRef.current = next ? idsRef : null;
     setGroupSnapshot(next);
   }, []);
 
@@ -109,6 +113,7 @@ export function useEditorGroupTransformState({
     () => selectionScaleBounds(selectedDecorations, groupScaleBounds),
     [groupScaleBounds, selectedDecorations]
   );
+  const scaleBoundsRef = useCommittedRef(scaleBounds);
 
   const groupRatioBounds = useMemo(() => groupRatioBoundsForSnapshot(groupSnapshot), [groupSnapshot]);
   const ratioBounds = useMemo(
@@ -119,13 +124,23 @@ export function useEditorGroupTransformState({
   const ensureGroupSnapshot = useCallback((): DecoGroupSnapshot | null => {
     if (selectedDecorationIds.length < 2) return null;
     const current = groupSnapshotRef.current;
-    if (current && current.key === snapshotKeyFromIds(selectedDecorationIds)) {
-      return current;
+    if (current) {
+      if (groupSnapshotIdsRef.current === selectedDecorationIds) {
+        return current;
+      }
+      if (current.key === snapshotKeyFromIds(selectedDecorationIds)) {
+        groupSnapshotIdsRef.current = selectedDecorationIds;
+        return current;
+      }
     }
     const currentRole = roleRef.current;
     const ordered = orderedSelectedDecorations(currentRole, selectedDecorationIds);
     const snapshot = snapshotGroupSelection(ordered);
-    setCurrentGroupSnapshot(snapshot);
+    scaleBoundsRef.current = selectionScaleBounds(
+      selectedDecorationsRef.current,
+      groupScaleBoundsForSnapshot(snapshot)
+    );
+    setCurrentGroupSnapshot(snapshot, selectedDecorationIds);
     resetGroupTransform();
     return snapshot;
   }, [resetGroupTransform, roleRef, selectedDecorationIds, setCurrentGroupSnapshot]);
@@ -159,6 +174,7 @@ export function useEditorGroupTransformState({
     editValues,
     groupTransformRef,
     scaleBounds,
+    scaleBoundsRef,
     ensureGroupSnapshot,
     setCurrentGroupTransform,
     selectionScaleMin: scaleBounds.min,

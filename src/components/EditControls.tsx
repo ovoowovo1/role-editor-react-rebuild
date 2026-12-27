@@ -9,6 +9,7 @@ const NOOP = () => undefined;
 
 export const EditControls = memo(function EditControls({
   disabled,
+  transformDisabled: transformDisabledProp = false,
   selectionLocked = false,
   referenceImageLocked = false,
   faceAlwaysEnabled = false,
@@ -54,8 +55,8 @@ export const EditControls = memo(function EditControls({
 }: EditControlsProps) {
   useLocale();
   const imageSelected = Boolean(referenceImage);
-  const roleDisabled = disabled || imageSelected || selectionLocked;
-  const transformDisabled = disabled || selectionLocked;
+  const transformDisabled = disabled || transformDisabledProp || selectionLocked;
+  const roleDisabled = transformDisabled || imageSelected;
   const faceDisabled = faceAlwaysEnabled ? false : roleDisabled;
 
   return (

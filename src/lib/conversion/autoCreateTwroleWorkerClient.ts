@@ -14,6 +14,7 @@ import type {
 } from './auto-create-twrole/workerProtocol';
 
 const MIN_PROGRESS_INTERVAL_MS = 100;
+const ABORT_GRACE_MS = 10_000;
 const WORKER_UNAVAILABLE_MESSAGE =
   'AutoCreate needs Web Worker + OffscreenCanvas + createImageBitmap. This build disables the old main-thread fallback to avoid freezing the page. Please use a desktop Chromium/Edge/Firefox browser.';
 
@@ -52,6 +53,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
   const id = makeRunId();
   const worker = new Worker(new URL('../../workers/autoCreateTwrole.worker.ts', import.meta.url), { type: 'module' });
   let settled = false;
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
   let lastProgressAt = 0;
   let pendingProgress: AutoCreateTwroleProgress | null = null;
   let progressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -72,6 +74,8 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
 
     const cleanup = () => {
       options.signal?.removeEventListener('abort', abort);
+      clearTimeout(abortTimer);
+      worker.onmessage = worker.onmessageerror = worker.onerror = null;
       if (progressTimer != null) {
         clearTimeout(progressTimer);
         progressTimer = null;
@@ -88,6 +92,8 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
 
     const abort = () => {
       if (settled) return;
+      // Allow a cooperative stop to publish its final resumable checkpoint.
+      abortTimer = setTimeout(() => finish(() => reject(makeAbortError())), ABORT_GRACE_MS);
       try {
         worker.postMessage({ type: 'abort', id } satisfies WorkerAbortMessage);
       } catch {
@@ -192,7 +198,12 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
       settings: options.settings,
       resumeSnapshot: options.resumeSnapshot ?? null
     };
-    worker.postMessage(startMessage satisfies WorkerRequestMessage);
+    worker.onmessageerror = () => finish(() => reject(new Error('Cannot decode AutoCreate worker response.')));
+    try {
+      worker.postMessage(startMessage satisfies WorkerRequestMessage);
+    } catch (error) {
+      finish(() => reject(error));
+    }
   });
 }
 

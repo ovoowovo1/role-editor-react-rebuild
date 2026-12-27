@@ -66,6 +66,7 @@ export interface ActiveRoleTransaction {
   draft: RoleTransactionDraft;
   selectionBefore: string[];
   preview: boolean;
+  synchronous?: boolean;
   startedInCollab?: boolean;
   transformTargetsBefore: DecorationTransformTarget[] | null;
 }
@@ -262,7 +263,8 @@ export function createRoleTransactionDraft(
       if (next === current) return false;
       current = next;
       touchedMeta = true;
-      if (next.groups !== base.groups || next.layerOrder !== base.layerOrder) {
+      const bothEmptyGroups = (base.groups?.length ?? 0) === 0 && (next.groups?.length ?? 0) === 0;
+      if ((next.groups !== base.groups && !bothEmptyGroups) || next.layerOrder !== base.layerOrder) {
         usedDiffFallback = true;
       }
       return true;

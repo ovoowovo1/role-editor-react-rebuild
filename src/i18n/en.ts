@@ -2,6 +2,7 @@
 export const en: Record<string, string> = {
   // EditorShell status bar
   'status.ready': 'Ready',
+  'status.mergeSkipped': 'Skipped {name} because the preceding import failed.',
   'status.fileScopeChanged': 'Skipped {name}: the room changed. Choose the file again in the intended room.',
   'status.importing': 'Importing {name}...',
   'status.imported': 'Imported {name}',

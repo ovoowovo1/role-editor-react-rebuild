@@ -446,11 +446,9 @@ describe('stage pointer interactions', () => {
       headLayerSelectionOverlay: { visible: false },
       headLayerSelectionVisual: { position: { copyFrom: vi.fn() }, scale: { copyFrom: vi.fn() } },
       selectionDragController: { visible: false, position: { set: vi.fn() }, filters: null },
-      selectionDragVisualKey: '',
       selectionDragVisualsById: new Map(),
       selectionDragVisualDisplayKeysById: new Map(),
-      selectionDragControllerVisuals: new Container(),
-      selectionDragControllerGraphic: { clear: vi.fn(), beginFill: vi.fn(), drawRect: vi.fn(), endFill: vi.fn() }
+      selectionDragControllerVisuals: new Container()
     } as never;
 
     const handlers = createStagePointerHandlers(refs);

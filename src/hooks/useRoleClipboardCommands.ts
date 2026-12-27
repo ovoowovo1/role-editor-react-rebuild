@@ -1,9 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../types/role';
-import { copiedClipboardItems, roleWithPastedBaseClipboard } from '../lib/editor/editorDecorationMutations';
+import type { DecorationLayer, RoleDocument } from '../types/role';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
-import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import {
   centeredMirroredCopiedDecorations,
   clipboardDecorationsFromSelection,
@@ -14,57 +12,30 @@ import {
 interface UseRoleClipboardCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
   insertDraftSettings: InsertDraftSettings;
-  selectedDecorationIds: string[];
   stableSelectedDecorations: DecorationLayer[];
-  baseSelectedDecorations: DecorationLayer[];
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
 }
 
 export function useRoleClipboardCommands({
   roleRef,
   insertDraftSettings,
-  selectedDecorationIds,
   stableSelectedDecorations,
-  baseSelectedDecorations,
   commitRole
 }: UseRoleClipboardCommandsOptions) {
-  const pasteCountRef = useRef(0);
-  const [baseClipboard, setBaseClipboard] = useState<EditorClipboardItem[]>([]);
   const [localClipboard, setLocalClipboard] = useState<DecorationLayer[]>([]);
 
   const copySelected = useCallback(() => {
-    if (!stableSelectedDecorations.length && !baseSelectedDecorations.length) return;
-    if (stableSelectedDecorations.length) {
-      setLocalClipboard(clipboardDecorationsFromSelection(stableSelectedDecorations));
-    }
-    setBaseClipboard(copiedClipboardItems(baseSelectedDecorations));
-    pasteCountRef.current = 0;
-  }, [baseSelectedDecorations, stableSelectedDecorations]);
+    if (!stableSelectedDecorations.length) return;
+    setLocalClipboard(clipboardDecorationsFromSelection(stableSelectedDecorations));
+  }, [stableSelectedDecorations]);
 
   const pasteClipboard = useCallback(() => {
-    if (!localClipboard.length) {
-      if (!baseClipboard.length) return;
-      const pasteCountBefore = pasteCountRef.current;
-      pasteCountRef.current = pasteCountBefore + 1;
-      const offset = (pasteCountBefore + 1) * 8;
-      const result = roleWithPastedBaseClipboard(roleRef.current, baseClipboard, selectedDecorationIds, offset);
-      if (!result) return;
-      commitRole(syncGroups(touch(result.role)), result.pastedIds);
-      return;
-    }
-
+    if (!localClipboard.length) return;
     const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.copy);
     const result = pasteLocalClipboardIntoRole(roleRef.current, localClipboard, settings);
     if (!result) return;
     commitRole(result.role, result.pastedIds);
-  }, [
-    baseClipboard,
-    commitRole,
-    insertDraftSettings,
-    localClipboard,
-    roleRef,
-    selectedDecorationIds
-  ]);
+  }, [commitRole, insertDraftSettings, localClipboard, roleRef]);
 
   const mirrorCopyHorizontalSelected = useCallback(() => {
     if (!stableSelectedDecorations.length) return;
@@ -99,7 +70,7 @@ export function useRoleClipboardCommands({
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   return {
-    clipboardCount: localClipboard.length || baseClipboard.length,
+    clipboardCount: localClipboard.length,
     copySelected,
     pasteClipboard,
     mirrorCopyHorizontalSelected,

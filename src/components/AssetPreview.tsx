@@ -24,10 +24,16 @@ function runtimePreviewKey(option: PartOption | undefined): string | null {
   return `${actorLibrary}:${frame}`;
 }
 
+type AtlasStatusState = {
+  url: string;
+  ok: boolean;
+};
+
 export const AssetPreview = memo(function AssetPreview({ option, size = 50, className = '' }: AssetPreviewProps) {
   useLocale();
   const atlasTextureUrl = option?.atlas?.texture;
-  const [atlasOk, setAtlasOk] = useState<boolean | null>(() => getCachedAtlasTextureStatus(atlasTextureUrl));
+  const cachedAtlasOk = atlasTextureUrl ? getCachedAtlasTextureStatus(atlasTextureUrl) : null;
+  const [probedAtlas, setProbedAtlas] = useState<AtlasStatusState | null>(null);
   const [runtimePreview, setRuntimePreview] = useState<RuntimePreviewState | null>(null);
   const actorPreviewKey = runtimePreviewKey(option);
 
@@ -51,24 +57,19 @@ export const AssetPreview = memo(function AssetPreview({ option, size = 50, clas
   }, [actorPreviewKey, option]);
 
   useEffect(() => {
-    if (!atlasTextureUrl) {
-      setAtlasOk(null);
-      return;
-    }
-    const cached = getCachedAtlasTextureStatus(atlasTextureUrl);
-    if (cached !== null) {
-      setAtlasOk(cached);
-      return;
-    }
+    if (!atlasTextureUrl || cachedAtlasOk !== null) return;
     let cancelled = false;
-    setAtlasOk(null);
     probeAtlasTextureUrl(atlasTextureUrl).then((ok) => {
-      if (!cancelled) setAtlasOk(ok);
+      if (!cancelled) setProbedAtlas({ url: atlasTextureUrl, ok });
     });
     return () => {
       cancelled = true;
     };
-  }, [atlasTextureUrl]);
+  }, [atlasTextureUrl, cachedAtlasOk]);
+
+  const atlasOk = cachedAtlasOk !== null
+    ? cachedAtlasOk
+    : (atlasTextureUrl && probedAtlas?.url === atlasTextureUrl ? probedAtlas.ok : null);
 
   if (!option) return <span className={className}>?</span>;
   const activeRuntimePreview = runtimePreview?.key === actorPreviewKey ? runtimePreview : null;

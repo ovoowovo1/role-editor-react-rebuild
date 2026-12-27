@@ -1,8 +1,10 @@
-import { applyTransformDraft, createTransformDraft, nextTransformPreview, type TransformDraft } from '../lib/editor/transformPreviewDraft';
+import { applyTransformDraft, createTransformDraft } from '../lib/editor/transformPreviewDraft';
 import { captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import { useCommittedRef } from './useCommittedRef';
+import { useCollabHistoryBridge } from './useCollabHistoryBridge';
+import { useCollabPageLifecycle } from './useCollabPageLifecycle';
 import type { PeerMotionSource } from '../types/collab';
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { t } from '../i18n';
 import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
@@ -78,98 +80,18 @@ export function useCollabSession({
     return () => window.clearTimeout(timer);
   }, [departure]);
 
-  const transformSequence = useRef(0);
-  const activeTransform = useRef<{
-    cancelled?: boolean;
-    preview: DragPreview | null;
-    before: DecorationTransformTarget[];
-    sourceRole: RoleDocument;
-    discardedIds?: Set<string>;
-    draft: TransformDraft;
-  } | null>(null);
   const engineRef = useRef<CollabSessionEngine | null>(null);
   const profileRef = useRef<CollabPeerProfile>(state.profile);
   const selectedIdsRef = useRef<readonly string[]>(selectedIds);
   const previousRole = useRef<RoleDocument | null>(null);
-  const autoJoinAttemptedRef = useRef(false);
 
-  profileRef.current = state.profile;
-  selectedIdsRef.current = selectedIds;
+  useLayoutEffect(() => {
+    profileRef.current = state.profile;
+    selectedIdsRef.current = selectedIds;
+  }, [state.profile, selectedIds]);
 
-  const sendTransformDraft = useCallback((transforms: readonly DecorationTransformTarget[]) => {
-    const session = activeTransform.current;
-    if (!session) return;
-    const items = transforms.filter(item => session.draft.has(item.id));
-    motion.localTransformIds = items.length ? new Set(items.map(item => item.id)) : undefined;
-    session.preview = nextTransformPreview(session.preview, items, session.before,
-      () => 'transform:' + ++transformSequence.current);
-    engineRef.current?.setLocalTransformPreview(session.preview);
-  }, [motion]);
-
-  const finishTransformPreview = useCallback((commit: boolean, txId?: string) => {
-    const session = activeTransform.current;
-    if (!session) return;
-    activeTransform.current = null;
-    motion.localTransformIds = undefined;
-    const engine = engineRef.current;
-    if (!engine) return undefined;
-    if (!engine.canEdit()) {
-      engine.setLocalTransformPreview(null);
-      setRoleDirect(engine.committedRole());
-      motion.draw?.(true);
-      return false;
-    }
-    const before = engine.committedRole();
-    const shouldCommit = commit && !session.cancelled;
-    let draft = session.draft;
-    if (shouldCommit) {
-      const retained = engine.retainDecorationIds(session.sourceRole, [...draft.keys()]);
-      if (retained.length !== draft.size) draft = new Map(retained.map(id => [id, session.draft.get(id)!]));
-    }
-    const after = shouldCommit ? applyTransformDraft(before, draft) : before;
-    const changed = shouldCommit && engine.applyLocalDiff(before, after, txId);
-    engine.setLocalTransformPreview(null);
-    setRoleDirect(after);
-    motion.draw?.(true);
-    return changed;
-  }, [motion, setRoleDirect]);
-
-  // Bind the imperative bridge for useRoleHistoryController & useEditorSessionController
-  useEffect(() => {
-    bridgeRef.current = {
-      isActive: () => engineRef.current?.canEdit() ?? false,
-      commitPatch: (before, after, patch, txId) => engineRef.current?.applyLocalPatch(before, after, patch, txId) ?? false,
-      commitDiff: (before, after, txId) => engineRef.current?.applyLocalDiff(before, after, txId) ?? false,
-      previewTransform: (before, after) => {
-        const engine = engineRef.current;
-        if (!engine?.canEdit() || activeTransform.current?.cancelled) return;
-        let draft = createTransformDraft(before, after);
-        if (!activeTransform.current && !draft.size) return;
-        activeTransform.current ??= { preview: null, before, draft, sourceRole: engine.committedRole() };
-        const session = activeTransform.current;
-        // Another input event from the same gesture must not re-add a target
-        // that was removed or replaced by a peer after the gesture began.
-        const discarded = session.discardedIds;
-        if (discarded) draft = new Map([...draft].filter(([id]) => !discarded.has(id)));
-        session.draft = draft;
-        sendTransformDraft(after);
-      },
-      finishTransformPreview,
-      committedTransformRole: () => activeTransform.current ? engineRef.current?.committedRole() : undefined,
-      committedRole: () => engineRef.current?.committedRole(),
-      replaceDocument: (role, txId) => {
-        engineRef.current?.replaceFromRole(role, txId);
-      },
-      undo: (txId) => engineRef.current?.undo(txId) ?? 'empty',
-      redo: (txId) => engineRef.current?.redo(txId) ?? 'empty',
-      syncHistoryState: (action, liveRoleCrdtTxIds) => {
-        engineRef.current?.syncHistoryState(action, liveRoleCrdtTxIds);
-      }
-    };
-    return () => {
-      bridgeRef.current = null;
-    };
-  }, [bridgeRef, finishTransformPreview, sendTransformDraft]);
+  const { activeTransform, sendTransformDraft, finishTransformPreview } =
+    useCollabHistoryBridge(bridgeRef, engineRef, motion, setRoleDirect);
 
   // Sync local selection to Awareness
   useEffect(() => {
@@ -327,7 +249,14 @@ export function useCollabSession({
     async (options: CreateRoomOptions = {}) => {
       const attempt = ++roomAttempt.current;
       const transportMode: CollabTransportMode = options.transportMode ?? 'websocket';
-      setState((prev) => ({ ...prev, status: 'connecting', errorMessage: null }));
+      teardownEngine();
+      setState((prev) => ({
+        ...prev,
+        status: 'connecting',
+        roomId: null,
+        hasPassword: false,
+        errorMessage: null
+      }));
       try {
         const { createCollabRoomOnServer } = await loadCollabRuntime();
         if (!isCurrentAttempt(attempt)) return null;
@@ -353,7 +282,7 @@ export function useCollabSession({
         return null;
       }
     },
-    [connectEngine, isCurrentAttempt, roleRef, setStatus]
+    [connectEngine, isCurrentAttempt, roleRef, setStatus, teardownEngine]
   );
 
   const joinRoom = useCallback(
@@ -430,44 +359,21 @@ export function useCollabSession({
     }
   }, [setStatus, state.roomId, state.transportMode]);
 
-  // Auto-join if URL contains ?room=<id> on initial load
+  useCollabPageLifecycle(engineRef, roomAttempt, mounted, teardownEngine);
+
+  // Only the initial URL should trigger a join, never a callback identity change.
+  const connectRef = useCommittedRef(connectEngine);
   useEffect(() => {
-    if (autoJoinAttemptedRef.current) return;
-    autoJoinAttemptedRef.current = true;
     const initial = readInitialRoomParams();
     if (!initial) return;
-    void connectEngine({
-      roomId: initial.roomId,
-      transportMode: initial.transportMode
+    // Wait until Strict Mode has finished its mount/cleanup probe.
+    const attempt = roomAttempt.current;
+    queueMicrotask(() => {
+      if (!isCurrentAttempt(attempt)) return;
+      void connectRef.current({ roomId: initial.roomId, transportMode: initial.transportMode });
     });
-  }, [connectEngine]);
 
-  // Navigation can still be cancelled at beforeunload. Only pagehide means
-  // the page actually left, and a cached page can later resume in place.
-  useEffect(() => {
-    mounted.current = true;
-    const handleUnload = (event: PageTransitionEvent) => {
-      engineRef.current?.checkpointForReload(!event.persisted);
-      if (event.persisted) {
-        engineRef.current?.suspendForPageCache();
-        return;
-      }
-      roomAttempt.current += 1;
-      engineRef.current?.destroy();
-      engineRef.current = null;
-    };
-    const handleShow = (event: PageTransitionEvent) => {
-      if (event.persisted) engineRef.current?.resumeFromPageCache();
-    };
-    window.addEventListener('pagehide', handleUnload);
-    window.addEventListener('pageshow', handleShow);
-    return () => {
-      mounted.current = false;
-      window.removeEventListener('pagehide', handleUnload);
-      window.removeEventListener('pageshow', handleShow);
-      teardownEngine();
-    };
-  }, [teardownEngine]);
+  }, [connectRef, isCurrentAttempt]);
 
   const remotePeersByLayerId = useMemo(() => {
     const map = new Map<string, RemotePeerPresence[]>();

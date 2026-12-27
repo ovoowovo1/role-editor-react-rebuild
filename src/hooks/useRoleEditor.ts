@@ -90,8 +90,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     selectedLayerIds: commands.selectedLayerIds,
     selectedDecorationIds: commands.rawSelectedDecorationIds,
     stableSelectedDecorations: commands.stableSelectedDecorations,
-    lockedLayerIds: lockResolution.effectiveLockedLayerIds,
-    lockedGroupIds: lockResolution.effectiveLockedGroupIds
+    lockedLayerIds: lockResolution.effectiveLockedLayerIds
   });
 
   return useMemo(() => ({

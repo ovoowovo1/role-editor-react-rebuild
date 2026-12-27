@@ -9,7 +9,8 @@ import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
-import { applyHeadLayerDisplayTransform } from '../../lib/stage/actorVisuals';
+import { applyHeadLayerDisplayTransform, syncActorParts } from '../../lib/stage/actorVisuals';
+import { invalidateHeadShapesCache } from './hitShapes';
 import { syncRemoteDrags } from './remoteDrag';
 import {
   setDecorationInteractionEnabled,
@@ -38,6 +39,8 @@ import type { ReferenceImageLayer } from '../../types/referenceImage';
 
 interface StageDisplaySyncOptions {
   role: RoleDocument;
+  actorPartsKey: string;
+  onRequestSceneRebuild(): void;
   selectedIds: string[];
   brushFillActive: boolean;
   brushFillMask: BrushFillMask;
@@ -78,6 +81,8 @@ function activeDecorationDragIds(drag: DragState | null): ReadonlySet<string> | 
 
 export function useStageDisplaySync({
   role,
+  actorPartsKey,
+  onRequestSceneRebuild,
   selectedIds,
   brushFillActive,
   brushFillMask,
@@ -128,6 +133,37 @@ export function useStageDisplaySync({
           : '';
     }
   }, [appRef, brushFillActive, pinOutlineMode, dragRef, lockedReferenceImageIds, sceneRef, sceneVersion]);
+
+  const lastSyncedActorPartsRef = useRef<{ scene: StageSceneState | null; key: string }>({
+    scene: null,
+    key: ''
+  });
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (lastSyncedActorPartsRef.current.scene === scene && lastSyncedActorPartsRef.current.key === actorPartsKey) {
+      return;
+    }
+    const isInitialForScene = lastSyncedActorPartsRef.current.scene !== scene;
+    lastSyncedActorPartsRef.current = { scene, key: actorPartsKey };
+    if (isInitialForScene) return;
+    if (scene.failedTextures.size > 0) {
+      onRequestSceneRebuild();
+      return;
+    }
+    const { headFrameChanged } = syncActorParts(scene, roleRef.current);
+    if (headFrameChanged) {
+      invalidateHeadShapesCache(scene.headLayerClip);
+      scene.decorationHitIndex = null;
+      syncSelectionControllerForIds(
+        scene,
+        selectedIdsRef.current,
+        Boolean(dragRef.current),
+        headGlowAlwaysOnRef.current
+      );
+    }
+    requestStageRender(appRef.current);
+  }, [actorPartsKey, appRef, dragRef, headGlowAlwaysOnRef, onRequestSceneRebuild, roleRef, sceneRef, sceneVersion, selectedIdsRef]);
 
   const hasDecorations = role.decorations.length > 0;
   useEffect(() => {

@@ -1,8 +1,9 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import { layerIndex, rememberDecorationTransforms } from './decorationEdits';
+import { decorationTransformsBetween, layerIndex, rememberDecorationTransforms } from './decorationEdits';
 import { createGroupTreeIndex, type GroupTreeIndex } from './groupTree';
+import { updateDecorationArray } from './persistentDecorationArray';
 
 export const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
@@ -410,36 +411,110 @@ export function resolveLayerViewState(
   };
 }
 
+interface SoloMaskCacheEntry {
+  base: DecorationLayer[];
+  forced: ReadonlySet<string>;
+  masked: DecorationLayer[];
+  hasDifference: boolean;
+}
+
+const soloMaskCache = new WeakMap<ReadonlySet<string>, SoloMaskCacheEntry>();
+
+function maskedDecorationForSolo(
+  deco: DecorationLayer,
+  effectiveSoloLayerIds: ReadonlySet<string>,
+  forcedVisibleSoloLayerIds: ReadonlySet<string>
+): DecorationLayer {
+  const nextVisible = effectiveSoloLayerIds.has(deco.id)
+    ? (forcedVisibleSoloLayerIds.has(deco.id) ? true : deco.visible)
+    : false;
+  return nextVisible === deco.visible ? deco : { ...deco, visible: nextVisible };
+}
+
 export function applySoloVisibilityToRole(
   role: RoleDocument,
   resolved: Pick<ResolvedLayerViewState, 'isSoloActive' | 'effectiveSoloLayerIds' | 'forcedVisibleSoloLayerIds'>
 ): RoleDocument {
   if (!resolved.isSoloActive) return role;
 
+  const { effectiveSoloLayerIds, forcedVisibleSoloLayerIds } = resolved;
+  const cached = soloMaskCache.get(effectiveSoloLayerIds);
   let nextDecorations: RoleDocument['decorations'] | undefined;
-  const changedIndices: number[] = [];
-  for (let i = 0; i < role.decorations.length; i += 1) {
-    const deco = role.decorations[i];
-    const nextVisible = resolved.effectiveSoloLayerIds.has(deco.id)
-      ? (resolved.forcedVisibleSoloLayerIds.has(deco.id) ? true : deco.visible)
-      : false;
-    if (nextVisible !== deco.visible) {
-      nextDecorations ??= role.decorations.slice();
-      nextDecorations[i] = { ...deco, visible: nextVisible };
-      changedIndices.push(i);
+  let resolvedFromCache = false;
+
+  if (cached && cached.forced === forcedVisibleSoloLayerIds) {
+    if (cached.base === role.decorations) {
+      nextDecorations = cached.hasDifference ? cached.masked : undefined;
+      resolvedFromCache = true;
+    } else if (cached.base.length === role.decorations.length) {
+      const sparseChanges = decorationTransformsBetween(cached.base, role.decorations);
+      if (
+        sparseChanges &&
+        sparseChanges.every((i) => i >= 0 && i < role.decorations.length && cached.base[i]?.id === role.decorations[i]?.id)
+      ) {
+        const updates = new Map<number, DecorationLayer>();
+        const actualChanged: number[] = [];
+        let changedMaskDelta = false;
+        for (const i of sparseChanges) {
+          const deco = role.decorations[i];
+          const masked = maskedDecorationForSolo(deco, effectiveSoloLayerIds, forcedVisibleSoloLayerIds);
+          if (masked !== deco) changedMaskDelta = true;
+          if (masked !== cached.masked[i]) {
+            updates.set(i, masked);
+            actualChanged.push(i);
+          }
+        }
+        const hasDifference = cached.hasDifference || changedMaskDelta;
+        let updatedMasked: DecorationLayer[];
+        if (!hasDifference) {
+          updatedMasked = role.decorations;
+        } else if (updates.size > 0) {
+          updatedMasked = updateDecorationArray(cached.masked, updates);
+          rememberDecorationTransforms(cached.masked, updatedMasked, actualChanged);
+        } else {
+          updatedMasked = cached.masked;
+        }
+        nextDecorations = hasDifference ? updatedMasked : undefined;
+        soloMaskCache.set(effectiveSoloLayerIds, {
+          base: role.decorations,
+          forced: forcedVisibleSoloLayerIds,
+          masked: updatedMasked,
+          hasDifference
+        });
+        resolvedFromCache = true;
+      }
     }
   }
 
+  if (!resolvedFromCache) {
+    const changedIndices: number[] = [];
+    for (let i = 0; i < role.decorations.length; i += 1) {
+      const deco = role.decorations[i];
+      const masked = maskedDecorationForSolo(deco, effectiveSoloLayerIds, forcedVisibleSoloLayerIds);
+      if (masked !== deco) {
+        nextDecorations ??= role.decorations.slice();
+        nextDecorations[i] = masked;
+        changedIndices.push(i);
+      }
+    }
+    if (nextDecorations) {
+      rememberDecorationTransforms(role.decorations, nextDecorations, changedIndices);
+    }
+    soloMaskCache.set(effectiveSoloLayerIds, {
+      base: role.decorations,
+      forced: forcedVisibleSoloLayerIds,
+      masked: nextDecorations ?? role.decorations,
+      hasDifference: Boolean(nextDecorations)
+    });
+  }
+
   const headVisible = role.headLayer.visible !== false;
-  const nextHeadVisible = resolved.effectiveSoloLayerIds.has(HEAD_LAYER_ID)
-    ? (resolved.forcedVisibleSoloLayerIds.has(HEAD_LAYER_ID) ? true : headVisible)
+  const nextHeadVisible = effectiveSoloLayerIds.has(HEAD_LAYER_ID)
+    ? (forcedVisibleSoloLayerIds.has(HEAD_LAYER_ID) ? true : headVisible)
     : false;
   const headChanged = nextHeadVisible !== headVisible;
 
   if (!nextDecorations && !headChanged) return role;
-  if (nextDecorations) {
-    rememberDecorationTransforms(role.decorations, nextDecorations, changedIndices);
-  }
 
   return {
     ...role,
