@@ -1,18 +1,21 @@
-import { improvesWhite, whitePatchSearch } from '../lib/conversion/black-fill-v2/whitePrecision';
-import { screenFan, whiteFan } from '../lib/conversion/black-fill-v2/whiteFan';
+import { createWhiteBoundaryGrowth } from '../lib/conversion/black-fill-v2/whiteBoundaryGrowth';
+import { createWhiteOpacityPruner } from '../lib/conversion/black-fill-v2/whiteBudget';
+import { canRefineResumedBlackBudget, canReuseIndependentBudgetRefinement, canUseAnchoredBudgetRefinement, createBudgetRefiner } from '../lib/conversion/black-fill-v2/budgetRefinement';
+import { createDirectedWhiteGrowth, createRoyalDirectedWhiteGrowth, createRoyalWhiteReallocation, createWhiteFringeBatch, createWhiteFringeExchange, createWhiteRunRefinement, improvesWhite, whitePatchSearch } from '../lib/conversion/black-fill-v2/whitePrecision';
+import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from '../lib/conversion/black-fill-v2/whiteFan';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from '../lib/conversion/black-fill-v2/fringeRepair';
 import { bandSearch, rimFinisher } from '../lib/conversion/black-fill-v2/edgeBands';
 import { gapMap, propose } from '../lib/conversion/black-fill-v2/adaptiveFill';
 import { buildFineOptShape, runCleanResynthesis, runShrinkOptimizeHeal } from '../lib/conversion/black-fill-v2/cleanRebuild';
-import { createCompactor } from '../lib/conversion/black-fill-v2/compaction';
-import { createVerifier, improves, precisionGrid, shouldPreferCoarseSeed, type Checked } from '../lib/conversion/black-fill-v2/precision';
-import { MAX_LEAK } from '../lib/conversion/black-fill-v2/qualityValidator';
+import { createCompactor, createCoverageBandReplacement, createCoveragePruner, createFineCoveragePruner, createWeakWhitePruner, pruneZeroCoverageRun } from '../lib/conversion/black-fill-v2/compaction';
+import { createVerifier, preservesWhiteCells, improves, precisionGrid, shouldPreferCoarseSeed, type Checked } from '../lib/conversion/black-fill-v2/precision';
+import { MAX_LEAK, noExtraArtifacts, visibleCount } from '../lib/conversion/black-fill-v2/qualityValidator';
 import { resolveEffectiveMinScale } from '../lib/conversion/black-fill-v2/reachability';
 import { analyzeShape } from '../lib/conversion/black-fill-v2/shapeAnalysis';
 import { materials, describe as describeMaterial } from '../lib/conversion/black-fill-v2/materialGeometry';
 import { restoreSeedStack } from '../lib/conversion/black-fill-v2/solver';
 import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
-import { resolveMaxOutsideCyan } from '../lib/conversion/black-fill-v2/whiteFillGeometry';
+import { resolveMaxOutsideCyan, shouldUseTightThirdSeed, isNearCentralWhitePocket, hasNarrowWhitePocket } from '../lib/conversion/black-fill-v2/whiteFillGeometry';
 import type { DecorationLayer } from '../types/role';
 import type { BlackFillV2Result, FillRequest, Material, Pose, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
 
@@ -93,7 +96,6 @@ scope.onmessage = ({ data }) => {
 async function run(request: FillRequest, resumeDecorations?: readonly DecorationLayer[]) {
   const shape = analyzeShape(request.draft, request.options.positionRange);
   if (!shape) throw Error('Invalid fill outline');
-  await ensureBlackFillWasm();
   const {
     targetCoverage,
     blackThreshold,
@@ -103,6 +105,13 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     minLayerGainCells = 0
   } = request.options;
   const isWhite = !!request.whiteCamp;
+  const tightThirdSeed = request.whiteCamp === 'third' && maxLayerCount >= 160 &&
+    shouldUseTightThirdSeed(shape, blackThreshold, request.options.concentrateCyan !== false);
+  const tightCentralGrowth = tightThirdSeed && maxLayerCount >= 320 && isNearCentralWhitePocket(shape);
+  const angularHighGrowth = tightCentralGrowth && maxLayerCount >= 900 && hasNarrowWhitePocket(shape, 1.5);
+  // Preserve the established coarse and all other precision kernels. Only
+  // this high-budget angular precision worker loads the proof variant.
+  await ensureBlackFillWasm(angularHighGrowth);
   const effectiveMinScale = resolveEffectiveMinScale(request.options.minDecoScale, shape.extent);
   const pool: Material[] = [];
   if (request.whiteCamp) {
@@ -112,7 +121,20 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   } else pool.push(...await materials(request, () => undefined));
   const verifier = createVerifier(request, shape, 128, pool, yieldAndCheckPause);
   const { width, height } = verifier.grid;
+  // Large exact black rasters yield hundreds of times. A posted task avoids
+  // the nested timer clamp while still allowing incoming pause/control messages.
+  const yieldChannel = !isWhite && width * height >= 24_000_000 && typeof MessageChannel === 'function'
+    ? new MessageChannel() : undefined;
+  let resolveYield: (() => void) | undefined;
+  if (yieldChannel) yieldChannel.port1.onmessage = () => {
+    const resolve = resolveYield;
+    resolveYield = undefined;
+    resolve?.();
+  };
   const cyanLimit = resolveMaxOutsideCyan(blackThreshold, request.whiteCamp === 'third' && request.options.concentrateCyan !== false);
+  let lastTightSeedPrune: Checked | undefined;
+  let tightWidePruneSource: Checked | undefined;
+  let tightWidePruneStep = 0;
   const fanCyanLimit = cyanLimit ? Math.max(9, Math.min(cyanLimit, Math.round(cyanLimit * 0.55))) : 24;
   const stats: PrecisionStats = {
     seed: 0,
@@ -127,7 +149,29 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     paused: false,
     autoCompacted: false
   };
-  const whitePatch = isWhite ? whitePatchSearch(shape, pool, verifier.grid, blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount) : null;
+  const whitePatch = isWhite ? whitePatchSearch(shape, pool, verifier.grid, blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, request.whiteCamp === 'third', maxLeakRatio) : null;
+  const royalWhite = request.whiteCamp === 'royal';
+  const growWhite = royalWhite ? createRoyalDirectedWhiteGrowth : createDirectedWhiteGrowth;
+  const whiteGrowth = isWhite ? growWhite(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio) : null;
+  const whiteBoundaryGrowth = angularHighGrowth && pool[0]
+    ? createWhiteBoundaryGrowth(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio)
+    : null;
+  let lastBoundaryGrowthSeed = -Infinity;
+  let whiteGrowthTurn = 0;
+  let whiteGrowthRetry: { current: Checked; rejected: Pose[] } | undefined;
+  // The retry is worthwhile only once a dense, clean Third sink exists;
+  // earlier seed construction and Royal/dirty cleanup must not pay its cost.
+  const canRetryWhiteGrowth = (current: Checked) =>
+    isWhite && !royalWhite && current.result.coveredRatio >= 0.60 && current.result.leakSamples === 0;
+  let whiteCleanupTurn = 0;
+  let lastSevereCleanupSeed = -Infinity;
+  let lastFringeBatchSeed = -Infinity;
+  let lastCoverageSeed = 0;
+  let lastCompactSuccessSeed = 0;
+  let lastThirdCompactBatchSeed = -Infinity;
+  let consecutiveGrowth = 0;
+  let continueGrowth = false;
+  const whiteRefinement = isWhite ? createWhiteRunRefinement(shape, request.whiteCamp === 'third', blackThreshold, cyanLimit, effectiveMinScale) : null;
   const bandsFor = isWhite ? null : bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells);
   const finishFor = isWhite ? null : rimFinisher(shape, pool, verifier.grid, false, blackThreshold, cyanLimit, effectiveMinScale, minLayerGainCells);
   let cells = new Uint8Array(0) as Uint8Array;
@@ -145,7 +189,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   const compactor = createCompactor(
     shape,
     effectiveMinScale,
-    verifier.rankRedundancy,
+    checked => isWhite ? rankForCoverage(checked) : verifier.rankRedundancy(checked),
     { pool, white: isWhite, threshold: blackThreshold },
     () => {
       const floor = getCompactFloor();
@@ -156,6 +200,30 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       const maxSingleLayerDrop2x = Math.max(12, Math.floor((verifier.grid.total * 0.00015) / 16));
       return { allowDrop: compactMaxDropRatio > 0, remainingCells4x: Math.floor(rem8 / 16), maxSingleLayerDrop2x };
     }
+  );
+  let rankedCoverage: Checked | undefined;
+  let coverageReport: ReturnType<typeof verifier.rankRedundancy>;
+  const rankForCoverage = (checked: Checked) => {
+    if (rankedCoverage !== checked) {
+      coverageReport = verifier.rankRedundancy(checked);
+      rankedCoverage = checked;
+    }
+    return coverageReport;
+  };
+  const royalReallocate = royalWhite && resumeDecorations?.length && Number.isFinite(maxLayerCount) && maxLayerCount >= 160
+    ? createRoyalWhiteReallocation(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount)
+    : null;
+  const pruneForCoverage = createCoveragePruner(rankForCoverage);
+  const weakWhitePrune = royalWhite ? createWeakWhitePruner(rankForCoverage) : null;
+  const opacityPrune = royalWhite ? createWhiteOpacityPruner(shape.grid, rankForCoverage) : null;
+  let lastOpacityPruneSeed = -Infinity;
+  const thirdCompactBatch = isWhite && !royalWhite ? createCoveragePruner(rankForCoverage, 4) : null;
+  const fineThirdCompactBatch = thirdCompactBatch
+    ? createFineCoveragePruner(rankForCoverage, verifier.rankCandidateRedundancy) : null;
+  const fringeBatch = isWhite && !royalWhite && maxLayerCount >= 300 ? createWhiteFringeBatch(verifier.grid, blackThreshold) : null;
+  const whiteExchange = isWhite ? createWhiteFringeExchange(verifier.grid, blackThreshold, rankForCoverage) : null;
+  const bandReplacement = isWhite ? null : createCoverageBandReplacement(
+    rankForCoverage, bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells)
   );
   let gaps: ReturnType<typeof gapMap>[] = [];
   // The mask snapshot is immutable. Only build the stride actually queried
@@ -175,6 +243,8 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   let fringeRound = 0;
   let opaqueRound = 0;
   let fanRound = 0;
+  let sparseFanRound = 0;
+  let lastSparseFanSeed = 0;
   let fineShapePromise: Promise<typeof shape> | null = null;
   let lnsRound = 0;
   let lnsConsecutiveFails = 0;
@@ -206,13 +276,153 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   // Larger grids use a smaller screening buffer, never a smaller acceptance grid.
   const allowFan = request.whiteCamp === 'third' && !!pool.length;
   const fanGrid = allowFan && width * height > 4_000_000 ? precisionGrid(shape, 4) : verifier.grid;
-  const localTrial = (current: Checked, seed: number, compact: boolean) => {
+  let budgetRefiner: ReturnType<typeof createBudgetRefiner> | undefined;
+  const tightBlackBudget = (current: Checked) =>
+    !isWhite && maxLayerCount <= 64 && current.stack.length === maxLayerCount &&
+    current.result.coveredRatio < 0.9;
+  // A resumed layout has a verified starting point. Keep the fresh
+  // coarse search untouched; use strict local refinement only to continue it.
+  const hasResume = !!resumeDecorations?.length;
+  const highFullBlackBudget = (current: Checked) =>
+    canRefineResumedBlackBudget(request, hasResume, current.stack.length, current.result.coveredRatio);
+  const localTrial = async (current: Checked, seed: number, compact: boolean): Promise<{ stack: Pose[] | null; viaPropose: boolean; coveragePrune?: boolean; strictCoverageTrial?: boolean; whiteRunTrial?: boolean; whiteGrowthTrial?: boolean; weakWhiteTrial?: boolean }> => {
     const stack = current.stack;
+    if (whiteGrowthRetry) {
+      const retry = whiteGrowthRetry;
+      whiteGrowthRetry = undefined;
+      if (!compact && retry.current === current) {
+        const trial = whiteGrowth?.retry(stack, retry.rejected);
+        if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, whiteGrowthTrial: true };
+      }
+    }
     if (compact) {
+      // Reclaim a small consecutive overdrawn run only in compact mode.
+      // Pruning a growing sink too early can block subsequent white bands.
+      // On a mature strict central sink, try a longer already overdrawn
+      // tail, with bounded smaller fallbacks on exact rejection. The exact
+      // pixel/artifact lock is identical and a rejected batch is never kept.
+      if (tightCentralGrowth && compactMaxDropRatio <= 0 && stack.length >= 500 &&
+          current.result.coveredRatio >= 0.65) {
+        if (tightWidePruneSource !== current) {
+          tightWidePruneSource = current;
+          tightWidePruneStep = 0;
+        }
+        if (tightWidePruneStep < 2) {
+          const batch = tightWidePruneStep++ === 0 ? 10 : 8;
+          const trial = pruneZeroCoverageRun(current, rankForCoverage(current), batch);
+          if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
+          tightWidePruneStep = 2;
+        }
+      }
+      if (tightThirdSeed && compactMaxDropRatio <= 0 && stack.length >= 160 && lastTightSeedPrune !== current) {
+        lastTightSeedPrune = current;
+        const trial = pruneZeroCoverageRun(current, rankForCoverage(current));
+        if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
+      }
+      // A bounded group of zero-unique Third layers can be removed together
+      // before the ordinary disjoint compactor queue. Keep the strict exact
+      // pixel gate and run the usual fallback after a failed proposal.
+      if (thirdCompactBatch && stack.length >= 200 && compactMaxDropRatio <= 0 &&
+        seed - lastThirdCompactBatchSeed >= 4 &&
+        (lastThirdCompactBatchSeed === -Infinity || seed - lastCompactSuccessSeed >= 4)) {
+        lastThirdCompactBatchSeed = seed;
+        const trial = (current.result.leakSamples === 0 ? fineThirdCompactBatch?.(current) : null)
+          ?? thirdCompactBatch(current);
+        if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
+      }
+      if (opacityPrune && compactMaxDropRatio <= 0 && stack.length >= 160 &&
+        current.result.coveredRatio >= 0.30 && current.result.leakSamples === 0 &&
+        (lastCompactSuccessSeed > 0 || seed >= 32) && seed - lastOpacityPruneSeed >= 4) {
+        lastOpacityPruneSeed = seed;
+        const trial = opacityPrune(current);
+        if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
+      }
+      if (weakWhitePrune && compactMaxDropRatio <= 0 && seed - lastCompactSuccessSeed >= 16) {
+        const trial = weakWhitePrune(current);
+        if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
+      }
       const batched = compactor.next(current);
       if (batched) return { stack: batched, viaPropose: compactor.getStage() === 'absorb' };
       return { stack: propose(stack, shape, pool, null, seed, maxLayerCount, isWhite, blackThreshold, effectiveMinScale), viaPropose: true };
     }
+    if (royalReallocate && stack.length === maxLayerCount && current.result.coveredRatio >= 0.30 &&
+      current.result.leakSamples === 0 && seed % 6 === 0) {
+      const trial = royalReallocate(current);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, weakWhiteTrial: true };
+    }
+    // At a tight budget, a verified lossless removal frees a slot for a
+    // larger useful patch. Do not abandon coverage mode while doing so.
+    if (Number.isFinite(maxLayerCount) && stack.length >= Math.max(8, maxLayerCount - 3) && seed % 8 === 0) {
+      const trial = pruneForCoverage(current);
+      if (trial) return { stack: trial, viaPropose: false, coveragePrune: true };
+    }
+    if (bandReplacement && stack.length === maxLayerCount && seed % 4 === 2) {
+      const trial = bandReplacement(current, cells);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
+    }
+    // At a scarce full budget, prioritize coarse-ranked single-layer
+    // expansion over unguided random edits. Never change the hard cap or
+    // accept a result with more visible defects.
+    if ((tightBlackBudget(current) && seed % 2 === 1) || (highFullBlackBudget(current) && seed % 4 === 1)) {
+      budgetRefiner ??= createBudgetRefiner(
+        await buildFineOptShape(request, shape, 160), blackThreshold, effectiveMinScale,
+        highFullBlackBudget(current) && canReuseIndependentBudgetRefinement(current.result, maxLeakRatio),
+        canUseAnchoredBudgetRefinement(request, hasResume, current.stack, current.result.coveredRatio)
+      );
+      const trial = budgetRefiner(current);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
+    }
+    if (whiteExchange && seed % 8 === 6 && (stack.length >= maxLayerCount - 3 ||
+      current.result.leakRatio > maxLeakRatio)) {
+      const trial = whiteExchange(current, cells);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
+    }
+    const needsCleanup = current.result.leakRatio > maxLeakRatio;
+    if (fringeBatch && needsCleanup && current.result.leakRatio > maxLeakRatio * 1.5 &&
+      stack.length >= 180 && !continueGrowth && seed - lastCoverageSeed >= 4 &&
+      seed - lastFringeBatchSeed >= 2) {
+      lastFringeBatchSeed = seed;
+      const trial = fringeBatch(current, cells, maxLayerCount - stack.length);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, whiteRunTrial: true };
+    }
+    // Retry a constructive band promptly when a large dirty Third sink
+    // stalls. Alternate with normal local edits after a rejected trial.
+    const severeCleanupReady = !royalWhite && needsCleanup && maxLayerCount >= 300 &&
+      stack.length >= 64 && current.result.leakRatio > maxLeakRatio * 1.5 &&
+      (continueGrowth || seed - lastSevereCleanupSeed >= 2);
+    if (!severeCleanupReady && whiteRefinement && seed % 4 === 2 && (request.whiteCamp === 'third' || stack.length >= maxLayerCount - 3)) {
+      const trial = whiteRefinement(current);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, whiteRunTrial: true };
+    }
+    // Keep the near-tolerance cleanup path and allow a short chain of
+    // strictly cleaner, independently verified growth bands.
+    const cleanupEligible = !royalWhite && needsCleanup && (severeCleanupReady || continueGrowth ||
+      (current.result.leakRatio <= maxLeakRatio * 1.5 &&
+        current.result.leakSamples >= (current.result.verification?.covered ?? Infinity) * 0.02 &&
+        seed - lastCoverageSeed >= 8));
+    // The larger Royal blocks need an established sink and room for a
+    // complete band; keep smaller-budget and initial search paths intact.
+    if (whiteBoundaryGrowth && current.result.coveredRatio >= .70 && !needsCleanup &&
+      seed - lastCoverageSeed >= 2 && seed - lastBoundaryGrowthSeed >= 3) {
+      lastBoundaryGrowthSeed = seed;
+      const trial = whiteBoundaryGrowth(current);
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
+    }
+    const royalGrowthReady = !royalWhite || (stack.length >= 64 &&
+      (continueGrowth || seed - lastCoverageSeed >= 4));
+    const tightGrowthReady = tightCentralGrowth && stack.length >= 320 && current.result.coveredRatio >= 0.23 &&
+      !needsCleanup && seed % 4 === 0;
+    if (whiteGrowth && royalGrowthReady && (severeCleanupReady || continueGrowth || tightGrowthReady || seed % 8 === 4) &&
+      maxLayerCount - stack.length >= (royalWhite ? 32 : 16) && (!needsCleanup || cleanupEligible)) {
+      continueGrowth = false;
+      if (severeCleanupReady) lastSevereCleanupSeed = seed;
+      const trial = needsCleanup
+        ? whiteGrowth(stack, whiteCleanupTurn++, true, severeCleanupReady)
+        : whiteGrowth(stack, whiteGrowthTurn++, false, false, canRetryWhiteGrowth(current));
+      if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, whiteGrowthTrial: true };
+    }
+    continueGrowth = false;
+    consecutiveGrowth = 0;
     if (whitePatch) return { stack: whitePatch(current, cells, gaps, seed), viaPropose: false };
     const room = maxLayerCount - stack.length;
     if (room > 0) {
@@ -263,7 +473,12 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   }
 
   async function yieldAndCheckPause() {
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    await new Promise<void>(resolve => {
+      if (yieldChannel) {
+        resolveYield = resolve;
+        yieldChannel.port2.postMessage(null);
+      } else setTimeout(resolve, 0);
+    });
     if (paused) await pauseAtCheckpoint();
   }
 
@@ -285,7 +500,10 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
 
     if (modeChanged) {
       modeChanged = false;
+      lastCompactSuccessSeed = stats.seed;
       previousIncomingImproved = false;
+      consecutiveGrowth = 0;
+      continueGrowth = false;
       appliedModeRevision = requestedModeRevision;
       stats.mode = userMode;
       stats.autoCompacted = autoCompacted;
@@ -331,8 +549,12 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     const incoming = (!isWhite && best && rawIncoming && rawIncoming.coveredRatio <= best.result.coveredRatio)
       ? undefined
       : rawIncoming;
+    const sparseProfile = allowFan && !incoming && !compact && stats.attempts > 0
+      ? sparseWhiteFanProfile(maxLayerCount, sparseFanRound) : undefined;
+    const useSparseFan = !!sparseProfile && (sparseFanRound === 0 ||
+      stats.seed - Math.max(lastCoverageSeed, lastSparseFanSeed) >= 12);
     const useFan = allowFan && !incoming && !compact && stats.attempts > 0 &&
-      (fanRound === 0 || (best && stats.seed % 384 === 383));
+      (useSparseFan || fanRound === 0 || (best && stats.seed % 384 === 383));
     if (!best && !incoming && !useFan) {
       await new Promise(resolve => setTimeout(resolve, 25));
       lastYield = performance.now();
@@ -404,30 +626,88 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     stats.branch = incoming ? 'verify' : compact ? 'compact' : 'patch';
     let stack: Pose[] | null;
     let viaPropose = false;
-    if (incoming) stack = restoreSeedStack(incoming.decorations, pool, request);
+    let coveragePrune = false;
+    let strictCoverageTrial = false;
+    let whiteRunTrial = false;
+    let whiteGrowthTrial = false;
+    let weakWhiteTrial = false;
+    if (incoming) {
+      stack = restoreSeedStack(incoming.decorations, pool, request);
+      // Restore reference identity for the unchanged upper suffix. Exact
+      // material and transform equality is sufficient; never alias changed
+      // poses or a different stacking order.
+      if (angularHighGrowth && best && best.stack.length >= 550) {
+        for (let i = stack.length - 1, j = best.stack.length - 1; i >= 0 && j >= 0; i--,j--) {
+          const p = stack[i], q = best.stack[j];
+          if (p.m !== q.m || p.x !== q.x || p.y !== q.y || p.sx !== q.sx || p.sy !== q.sy ||
+              p.deg !== q.deg || p.cos !== q.cos || p.sin !== q.sin) break;
+          stack[i] = q;
+        }
+      }
+    }
     else if (useFan) {
-      const turn = 16 + 12 * fanRound++;
-      stats.seed++;
-      stack = screenFan(whiteFan(shape, pool[0], maxLayerCount, turn, effectiveMinScale), fanGrid, fanCyanLimit);
+      if (useSparseFan && sparseProfile) {
+        sparseFanRound++;
+        lastSparseFanSeed = stats.seed++;
+        const draftBudget = Math.min(maxLayerCount, sparseProfile.budget);
+        stack = screenSparseWhiteFan(shape, pool[0], draftBudget, effectiveMinScale, sparseProfile,
+          fanGrid, blackThreshold, cyanLimit, fanCyanLimit, sparseFanRound === 1);
+      } else {
+        const draftBudget = whiteFanBudget(maxLayerCount, best?.stack.length ?? 0, fanRound);
+        const turn = 16 + 12 * fanRound++;
+        stats.seed++;
+        stack = screenFan(whiteFan(shape, pool[0], draftBudget, turn, effectiveMinScale), fanGrid, fanCyanLimit);
+      }
     } else if (best) {
-      const trial = localTrial(best, stats.seed++, compact);
+      const trial = await localTrial(best, stats.seed++, compact);
       stack = trial.stack;
       viaPropose = trial.viaPropose;
+      coveragePrune = trial.coveragePrune === true;
+      // Once a scarce full-budget preview is established, other local
+      // trials must respect the same artifact baseline as the ranked edits.
+      strictCoverageTrial = trial.strictCoverageTrial === true || (!compact && tightBlackBudget(best));
+      whiteRunTrial = trial.whiteRunTrial === true;
+      whiteGrowthTrial = trial.whiteGrowthTrial === true;
+      weakWhiteTrial = trial.weakWhiteTrial === true;
     } else continue;
     stats.attempts++;
     const compactFloor = compact ? getCompactFloor() : { cells: undefined, ratio: undefined };
+    // All of these trials already reject extra visible artifacts after the
+    // exact check. Let the tile verifier abandon an impossible candidate early.
+    const protectTightWhite = !compact && tightCentralGrowth && best &&
+      best.result.coveredRatio >= 0.23 && best.result.leakRatio <= maxLeakRatio;
+    const strictWhiteArtifacts = maxLayerCount >= 900 && !!protectTightWhite;
     let checked: Checked | 'limit' | 'outside' | 'color' | 'noGain' | 'empty';
     if (!stack?.length) {
       checked = 'empty';
     } else if (incoming) {
-      checked = await verifier.checkSeed(stack, best, compact);
+      checked = await verifier.checkSeed(stack, best, compact, strictWhiteArtifacts);
+    } else if (coveragePrune && best) {
+      checked = await verifier.check(stack, best, true, best.result.verification?.covered);
     } else if (compact && best) {
       const pass4x = await verifier.prescreenCompact(stack, best, compactMaxDropRatio, compactFloor.ratio);
       checked = pass4x ? await verifier.check(stack, best, true, compactFloor.cells) : 'noGain';
     } else {
-      checked = await verifier.check(stack, best, compact);
+      checked = await verifier.check(stack, best, compact, undefined, strictWhiteArtifacts);
     }
-    if (typeof checked === 'string') stats[checked]++;
+    // In the high-coverage full-budget stage, do not let a subsequent
+    // ordinary proposal undo the artifact protection of ranked refinement.
+    if ((coveragePrune || strictCoverageTrial || protectTightWhite || (!compact && best && highFullBlackBudget(best))) &&
+      best && typeof checked !== 'string' &&
+      (!noExtraArtifacts(best.result, checked.result) || visibleCount(checked.result) > visibleCount(best.result) ||
+        (whiteRunTrial && best.result.leakSamples > 0 && checked.result.leakSamples >= best.result.leakSamples) ||
+        (whiteGrowthTrial && best.result.leakRatio > maxLeakRatio && checked.result.leakRatio > maxLeakRatio &&
+          (royalWhite || checked.result.leakSamples >= best.result.leakSamples)))) checked = 'noGain';
+    if (weakWhiteTrial && best && typeof checked !== 'string' && !preservesWhiteCells(best, checked)) checked = 'noGain';
+    if (typeof checked === 'string') {
+      if (whiteGrowthTrial) {
+        consecutiveGrowth = 0;
+        if (!compact && best && canRetryWhiteGrowth(best) && stack) {
+          whiteGrowthRetry = { current: best, rejected: stack };
+        }
+      }
+      stats[checked]++;
+    }
     else if (isWhite && !compact
       ? improvesWhite(checked.result, best?.result, maxLeakRatio)
       : improves(checked.result, best?.result, targetCoverage, compact, maxLeakRatio, minLayerGainCells, compactFloor.ratio)) {
@@ -439,7 +719,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         const prepended = accepted.stack.length >= added &&
           best.stack.every((p, i) => accepted.stack[added + i] === p);
         if (prepended) {
-          const rep = verifier.rankRedundancy(accepted);
+          const rep = verifier.rankRedundancy(accepted, added);
           const minSolid2x = Math.max(4, Math.floor(minLayerGainCells / 16));
           const dropLow = new Set<number>();
           const dropZero = new Set<number>();
@@ -469,12 +749,26 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       const prevRatio = best?.result.coveredRatio ?? -1;
       if (compact && best) accepted.result.originalLayerCount = best.result.originalLayerCount;
       best = accepted;
+      if (whiteGrowthTrial) {
+        consecutiveGrowth++;
+        continueGrowth = consecutiveGrowth < 3;
+      } else {
+        consecutiveGrowth = 0;
+        continueGrowth = false;
+      }
       previousIncomingImproved = !!incoming;
       if (!compact || compactPeakCovered <= 0) {
         compactPeakCovered = Math.max(compactPeakCovered, best.result.verification?.covered ?? 0);
       }
-      if (best.result.coveredRatio > prevRatio) activeCoverageMs = 0;
-      if (compact) compactor.onAccepted(best, viaPropose);
+      if (best.result.coveredRatio > prevRatio) {
+        activeCoverageMs = 0;
+        lastCoverageSeed = stats.seed;
+      }
+      if (compact) {
+        lastCompactSuccessSeed = stats.seed;
+        if (weakWhiteTrial) compactor.reset();
+        else compactor.onAccepted(best, viaPropose);
+      }
       cells = verifier.mask(best);
       if (best.result.coveredRatio >= targetCoverage) {
         userMode = 'compact';

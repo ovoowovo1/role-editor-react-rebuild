@@ -19,13 +19,13 @@ import { place } from './compositor';
 import { closingBases, layoutDictionary } from './layoutGenerator';
 import { optimizeLayout, repack, redistribute, sealBackdrop } from './layoutOptimizer';
 import { compactLayout } from './losslessOptimizer';
-import { describe, materials, rimSpecialistMaterials } from './materialGeometry';
+import { describe as describeMaterial, materials, rimSpecialistMaterials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
 import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
 import { ensureBlackFillWasm } from './wasmKernel';
 import type { DecorationLayer } from '../../../types/role';
-import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose } from './types';
+import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose, Shape } from './types';
 
 export interface SearchControl {
   onBudgetTrial?:(event:BudgetEvent)=>void;
@@ -48,6 +48,28 @@ export interface SearchControl {
   stride?: number;
 }
 
+/** Royal's black materials can grow a denser initial unlimited beam when
+ * the coloured core has enough pocket area to close the inner sequence.
+ * Keep small pockets, finite caps, mixed camps, underlays, and offline
+ * ablations on the existing working window. */
+export function initialBlackWorkingBudget(
+  request: Pick<FillRequest, 'parts' | 'underlay' | 'options'>,
+  shape: Pick<Shape, 'grid'>,
+  control: Pick<SearchControl, 'baselineV2' | 'variant' | 'graphOnly' | 'disableModel'> = {}
+): number {
+  const { preferredLayerCount, maxLayerCount } = request.options;
+  if (Number.isFinite(preferredLayerCount)) return Math.max(1, Math.round(preferredLayerCount));
+  if (maxLayerCount !== undefined || request.underlay?.length ||
+    control.baselineV2 || control.variant || control.graphOnly || control.disableModel) return 40;
+  const royalOnly = request.parts.some(part => part.code.startsWith('royal_')) &&
+    request.parts.every(part => part.code.startsWith('royal_') || part.code.startsWith('xmas_deco_'));
+  if (!royalOnly) return 40;
+  let dumpCells = 0;
+  for (const zone of shape.grid.zone) if (zone === 2) dumpCells++;
+  const share = dumpCells / Math.max(1, shape.grid.total + dumpCells);
+  return share >= 0.02 ? 120 : share >= 0.01 ? 80 : 40;
+}
+
 /** A partial diagnostic is never a candidate for application. */
 export async function solveBlackFill(request: FillRequest, control:SearchControl = {}):Promise<BlackFillV2Result|null> {
   if (request.whiteCamp) return solveWhiteFill(request, control);
@@ -66,7 +88,7 @@ export function restoreSeedStack(seed:readonly DecorationLayer[], pool:readonly 
     if(!m){
       const part=request.parts.find(p=>p.code===d.code||p.id===d.assetId);
       if(part){
-        const described=describe(part,request,request.whiteCamp ? 0 : 4);
+        const described=describeMaterial(part,request,request.whiteCamp ? 0 : 4);
         if(described){byCode.set(part.code,described);byId.set(part.id,described);m=described;}
       }
     }
@@ -291,9 +313,10 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     const history=control.experimentalLines?new LineHistory():undefined;
     const validate=await validator(shape,request,tick);
     shape.contrast=await backdrop(request,shape.grid,tick);
-    let preferred=unlimited ? 40 : Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
+    const basePreferred=initialBlackWorkingBudget(request,shape,control);
+    let preferred=unlimited ? basePreferred : Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
     const hasContrast=shape.contrast?.some(c=>c>0.01)??false;
-    const valueOf=(r:BlackFillV2Result)=>{
+    const layoutValue=(r:BlackFillV2Result)=>{
       const count=r.decorations.length;
       const cost=unlimited ? 0 : Math.max(0,count-preferred)*(shape.contrast?0.008:0.002);
       const artifactPenalty=25*r.leakRatio+0.02*visibleCount(r)/Math.max(1,shape.grid.total);
@@ -304,7 +327,6 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     for(pass=1;pass<=passes;pass++) {
       if(!best && pass>6 && Number.isFinite(passes))break;
       const dense=shape.contrast ? pass%2===1 : pass%2===0;
-      const basePreferred=Number.isFinite(preferredLayerCount) ? Math.max(1,Math.round(preferredLayerCount)) : 40;
       const current=champion?.verified.result;
       const searchBudget=unlimited
         ? (current && current.coveredRatio>=targetCoverage ? current.decorations.length : Math.max(basePreferred+16*(pass-1),(current?.decorations.length??0)+16))
@@ -324,7 +346,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
       function consider(stack:Pose[],verified:Verified) {
         const result=verified.result;
         if(stack.length>cap)return;
-        const value=valueOf(result);
+        const value=layoutValue(result);
         const fewer=!!champion && stack.length<champion.stack.length;
         const cleaner=!!champion&&stack.length===champion.stack.length&&noExtraArtifacts(champion.verified.result,result)&&
           visibleCount(result)<=visibleCount(champion.verified.result)&&
@@ -376,8 +398,8 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           if(independent && (result.coveredRatio<independent.coveredRatio ||
             !noExtraArtifacts(independent,result)))return true;
           const prev=finalist?.verified.result;
-          if(!prev || valueOf(result)>valueOf(prev) ||
-            (valueOf(result)===valueOf(prev) && result.leakSamples<prev.leakSamples))
+          if(!prev || layoutValue(result)>layoutValue(prev) ||
+            (layoutValue(result)===layoutValue(prev) && result.leakSamples<prev.leakSamples))
             finalist={stack:stack.slice(),verified};
         } else consider(stack,verified);
         return true;
@@ -657,7 +679,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         champion=layout;
         best=layout.verified.result;
         control.onVerified?.(layout.verified);
-        bestValue=valueOf(best);
+        bestValue=layoutValue(best);
         report('optimize',verifiedDiagnostic(layout.verified));
       });
       lastCompacted=reduced.verified;

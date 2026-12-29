@@ -119,21 +119,26 @@ pub fn sample_rgba_interior(m: &SpriteData, x: f64, y: f64, out: &mut [f64; 4]) 
     let i = iy * w4 + ix * 4;
     let j = i + w4;
     unsafe {
-        let a0 = *rgba.get_unchecked(i + 3);
-        let a1 = *rgba.get_unchecked(i + 7);
-        let a2 = *rgba.get_unchecked(j + 3);
-        let a3 = *rgba.get_unchecked(j + 7);
-        if (a0 | a1 | a2 | a3) == 0 {
+        // Read the four RGBA texels once, as packed little-endian words.
+        // This interior sampler is called only with all four in bounds.
+        let p0 = u32::from_le(core::ptr::read_unaligned(rgba.as_ptr().add(i).cast::<u32>()));
+        let p1 = u32::from_le(core::ptr::read_unaligned(rgba.as_ptr().add(i + 4).cast::<u32>()));
+        let p2 = u32::from_le(core::ptr::read_unaligned(rgba.as_ptr().add(j).cast::<u32>()));
+        let p3 = u32::from_le(core::ptr::read_unaligned(rgba.as_ptr().add(j + 4).cast::<u32>()));
+        let all = p0 | p1 | p2 | p3;
+        if all >> 24 == 0 {
             out[3] = 0.0;
             return;
         }
-        let a = u * (a0 as f64);
-        let b = v * (a1 as f64);
-        let c = s * (a2 as f64);
-        let d = t * (a3 as f64);
+        let a = u * ((p0 >> 24) as f64);
+        let b = v * ((p1 >> 24) as f64);
+        let c = s * ((p2 >> 24) as f64);
+        let d = t * ((p3 >> 24) as f64);
         let alpha = a + b + c + d;
         out[3] = alpha;
-        if alpha == 0.0 {
+        // Pure-black texels have exactly zero premultiplied RGB, regardless
+        // of the interpolation weights or opacity. Preserve alpha arithmetic.
+        if alpha == 0.0 || all & 0x00ff_ffff == 0 {
             out[0] = 0.0;
             out[1] = 0.0;
             out[2] = 0.0;
@@ -142,25 +147,12 @@ pub fn sample_rgba_interior(m: &SpriteData, x: f64, y: f64, out: &mut [f64; 4]) 
         let mut r_sum = 0.0;
         let mut g_sum = 0.0;
         let mut b_sum = 0.0;
-        if a != 0.0 {
-            r_sum += a * (*rgba.get_unchecked(i) as f64);
-            g_sum += a * (*rgba.get_unchecked(i + 1) as f64);
-            b_sum += a * (*rgba.get_unchecked(i + 2) as f64);
-        }
-        if b != 0.0 {
-            r_sum += b * (*rgba.get_unchecked(i + 4) as f64);
-            g_sum += b * (*rgba.get_unchecked(i + 5) as f64);
-            b_sum += b * (*rgba.get_unchecked(i + 6) as f64);
-        }
-        if c != 0.0 {
-            r_sum += c * (*rgba.get_unchecked(j) as f64);
-            g_sum += c * (*rgba.get_unchecked(j + 1) as f64);
-            b_sum += c * (*rgba.get_unchecked(j + 2) as f64);
-        }
-        if d != 0.0 {
-            r_sum += d * (*rgba.get_unchecked(j + 4) as f64);
-            g_sum += d * (*rgba.get_unchecked(j + 5) as f64);
-            b_sum += d * (*rgba.get_unchecked(j + 6) as f64);
+        for (weight, p) in [(a, p0), (b, p1), (c, p2), (d, p3)] {
+            if weight != 0.0 {
+                r_sum += weight * ((p & 255) as f64);
+                g_sum += weight * (((p >> 8) & 255) as f64);
+                b_sum += weight * (((p >> 16) & 255) as f64);
+            }
         }
         let inv_alpha = 1.0 / alpha;
         out[0] = r_sum * inv_alpha;
@@ -329,13 +321,18 @@ pub fn footprint_bounds(p: &PoseData, m: &SpriteData, g: &GridData) -> Option<(u
 }
 
 #[inline(always)]
-pub fn for_each_footprint_xy<const ZONE_ONLY: bool, F: FnMut(usize, usize, usize, &[f64; 4])>(
+pub fn for_each_footprint_xy<const ZONE_ONLY: bool, const ABOVE_STRIDE: usize, F: FnMut(usize, usize, usize, &[f64; 4])>(
     p: &PoseData,
     m: &SpriteData,
     g: &GridData,
     opaque_above: Option<&[f32]>,
     mut visit: F,
 ) {
+    // The optimizer stores premultiplied RGBA (stride 4); White sink
+    // screening passes one opacity scalar per pixel (stride 1).
+    if opaque_above.is_some_and(|above| above.len() < g.zone.len().saturating_mul(ABOVE_STRIDE)) {
+        return;
+    }
     let (u_min, u_max, v_min, v_max) = m.opaque_bounds;
     if u_min > u_max || v_min > v_max {
         return;
@@ -418,7 +415,7 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, F: FnMut(usize, usize, usize
                 continue;
             }
             if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * 4 + 3) } == 1.0 {
+                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
                     continue;
                 }
             }
@@ -437,7 +434,7 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, F: FnMut(usize, usize, usize
                 continue;
             }
             if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * 4 + 3) } == 1.0 {
+                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
                     continue;
                 }
             }
@@ -456,7 +453,7 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, F: FnMut(usize, usize, usize
                 continue;
             }
             if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * 4 + 3) } == 1.0 {
+                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
                     continue;
                 }
             }
@@ -469,6 +466,46 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, F: FnMut(usize, usize, usize
     }
 }
 
+#[inline(always)]
+fn composite_pixel(dst: &mut [u8], off: usize, src: &[f64; 4]) {
+    // An exactly opaque sample overwrites the destination. Keep
+    // the same half-up rounding as the general source-over path.
+    let a = src[3] / 255.0;
+    // Common pure-black over black: RGB remains exactly zero,
+    // while alpha uses the same source-over rounding.
+    if src[0] == 0.0 && src[1] == 0.0 && src[2] == 0.0 {
+        if a == 1.0 {
+            dst[off..off + 4].copy_from_slice(&[0, 0, 0, 255]);
+            return;
+        }
+        if dst[off + 3] == 0 || (dst[off] | dst[off + 1] | dst[off + 2]) == 0 {
+            let behind = (dst[off + 3] as f64) / 255.0 * (1.0 - a);
+            let alpha = a + behind;
+            let va = (255.0 * alpha + 0.5).floor().clamp(0.0, 255.0) as u8;
+            dst[off..off + 4].copy_from_slice(&[0, 0, 0, va]);
+            return;
+        }
+    }
+    if a == 1.0 {
+        dst[off] = (src[0] + 0.5).floor().clamp(0.0, 255.0) as u8;
+        dst[off + 1] = (src[1] + 0.5).floor().clamp(0.0, 255.0) as u8;
+        dst[off + 2] = (src[2] + 0.5).floor().clamp(0.0, 255.0) as u8;
+        dst[off + 3] = 255;
+        return;
+    }
+    let behind = (dst[off + 3] as f64) / 255.0 * (1.0 - a);
+    let alpha = a + behind;
+    let inv_alpha = 1.0 / alpha;
+    let r = ((src[0] * a + (dst[off] as f64) * behind) * inv_alpha + 0.5).floor();
+    let gr = ((src[1] * a + (dst[off + 1] as f64) * behind) * inv_alpha + 0.5).floor();
+    let b = ((src[2] * a + (dst[off + 2] as f64) * behind) * inv_alpha + 0.5).floor();
+    dst[off] = r.clamp(0.0, 255.0) as u8;
+    dst[off + 1] = gr.clamp(0.0, 255.0) as u8;
+    dst[off + 2] = b.clamp(0.0, 255.0) as u8;
+    let va = (255.0 * alpha + 0.5).floor();
+    dst[off + 3] = va.clamp(0.0, 255.0) as u8;
+}
+
 pub fn composite_stack(
     poses: &[PoseData],
     sprites: &[SpriteData],
@@ -477,21 +514,46 @@ pub fn composite_stack(
 ) {
     for p in poses {
         let m = &sprites[p.sprite_id];
-        for_each_footprint_xy::<false, _>(p, m, g, None, |i, _x, _y, src| {
-            let off = i * 4;
-            let a = src[3] / 255.0;
-            let behind = (dst[off + 3] as f64) / 255.0 * (1.0 - a);
-            let alpha = a + behind;
-            let inv_alpha = 1.0 / alpha;
-            let r = ((src[0] * a + (dst[off] as f64) * behind) * inv_alpha + 0.5).floor();
-            let gr = ((src[1] * a + (dst[off + 1] as f64) * behind) * inv_alpha + 0.5).floor();
-            let b = ((src[2] * a + (dst[off + 2] as f64) * behind) * inv_alpha + 0.5).floor();
-            dst[off] = r.clamp(0.0, 255.0) as u8;
-            dst[off + 1] = gr.clamp(0.0, 255.0) as u8;
-            dst[off + 2] = b.clamp(0.0, 255.0) as u8;
-            let va = (255.0 * alpha + 0.5).floor();
-            dst[off + 3] = va.clamp(0.0, 255.0) as u8;
+        for_each_footprint_xy::<false, 4, _>(p, m, g, None, |i, _x, _y, src| {
+            composite_pixel(dst, i * 4, src);
         });
+    }
+}
+
+/// Prove a pixel remains solid white for ANY additional paint below the
+/// unchanged upper stack. Track a conservative lower bound for all RGB
+/// channels. Source-over gives the destination a weight in [0, 1-a],
+/// independent of its initial alpha. Monotone byte rounding preserves
+/// the bound; a small downward margin protects floating-point ties.
+#[cfg(feature = "white-solid-proof")]
+pub fn composite_stack_with_proof(
+    poses: &[PoseData],
+    sprites: &[SpriteData],
+    g: &GridData,
+    dst: &mut [u8],
+    prior: Option<&[u8]>,
+    proof: &mut [u8],
+    white_floor: u8,
+) {
+    let skip = prior.map(|mask| {
+        mask.iter().map(|&v| if v != 0 { 1.0_f32 } else { 0.0 }).collect::<Vec<_>>()
+    });
+    proof.fill(0);
+    for p in poses {
+        let m = &sprites[p.sprite_id];
+        for_each_footprint_xy::<false, 1, _>(p, m, g, skip.as_deref(), |i, _x, _y, src| {
+            let a = (src[3] / 255.0).clamp(0.0, 1.0);
+            let lo = src[0].min(src[1]).min(src[2]);
+            let blended = lo * a + (proof[i] as f64) * (1.0 - a);
+            proof[i] = (lo.min(blended) + 0.5 - 1e-9).floor().clamp(0.0, 255.0) as u8;
+            composite_pixel(dst, i * 4, src);
+        });
+    }
+    for i in 0..proof.len() {
+        // The transparent-start replay is a lower bound on final alpha.
+        // Only solid-white classification (not RGBA equality) is cached.
+        proof[i] = if prior.is_some_and(|mask| mask[i] != 0) ||
+            ((g.zone[i] == 1 || g.zone[i] == 3) && dst[i*4+3] >= 245 && proof[i] >= white_floor) { 1 } else { 0 };
     }
 }
 

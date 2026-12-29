@@ -88,6 +88,37 @@ export function royalSpiral(shape: Shape, m: Material, count: number, seed: numb
   return stack;
 }
 
+export function shouldUseTightThirdSeed(shape: Pick<Shape, 'radius' | 'extent' | 'foci'>, threshold: number, concentrateCyan: boolean) {
+  return concentrateCyan && threshold <= 4 && (shape.foci?.length || 1) === 1 &&
+    shape.radius > 0 && shape.radius <= shape.extent * 0.075;
+}
+
+/** Mean of the authored target pins, used consistently in the sweep and pocket gates. */
+export function whitePolygonMean(polygon: readonly Vec2[]): Vec2 {
+  let x = 0;
+  let y = 0;
+  for (const p of polygon) {
+    x += p.x;
+    y += p.y;
+  }
+  return { x: x / Math.max(1, polygon.length), y: y / Math.max(1, polygon.length) };
+}
+
+/** Rotation-invariant narrow-pocket test: area relative to its largest
+ * inscribed disk. A square or circular pocket needs no special seed. */
+export function hasNarrowWhitePocket(shape: Pick<Shape, 'dump' | 'radius'>, minDiskRatio = 2) {
+  if (!(shape.radius > 0) || shape.dump.length < 3) return false;
+  const twiceArea = shape.dump.reduce((sum, p, index) => {
+    const q = shape.dump[(index + 1) % shape.dump.length];
+    return sum + p.x * q.y - p.y * q.x;
+  }, 0);
+  return Math.abs(twiceArea) / 2 >= minDiskRatio * Math.PI * shape.radius ** 2;
+}
+
+export function isNearCentralWhitePocket(shape: Pick<Shape, 'polygon' | 'focus' | 'extent'>, center = whitePolygonMean(shape.polygon)) {
+  return Math.hypot(shape.focus.x - center.x, shape.focus.y - center.y) <= shape.extent * 0.2;
+}
+
 /**
  * Resolve the premultiplied cyan limit outside the dump zone (matches Rust WASM `bf_validate_white`).
  * 0/false = disabled; 1/true = tolerance-linked default (36 at threshold=16); >=2 = explicit byte cap.
@@ -845,10 +876,15 @@ export interface PinwheelOptions {
   verifyFine?: (stack: readonly Pose[]) => boolean;
   /** Enable gap-cluster targeting and dynamic lateral steering for pointed corners. */
   targetGaps?: boolean;
+  /** Override the marginal coverage ranking exponent for established sinks. */
+  layerExponent?: number;
   /** Threshold & cyan mode for ultra-fast associative `cur OVER blk` coarse pre-screening. */
   threshold?: number;
   concentrateCyan?: boolean | number;
   onEval?: () => void;
+  maxCandidateLeakRatio?: number;
+  /** Retain ranked alternatives for a single independent exact retry. */
+  onRankedCandidates?: (candidates: readonly {st: Pose[]; score: number}[]) => void;
   /** Optional round callback for live incremental progress publishing. */
   onRound?: (stack: Pose[], evalResult: PinwheelVerifyResult, round: number) => void;
   abortCheck?: () => boolean;
@@ -890,7 +926,7 @@ function evalBlockUnderCur(
           blkRgba[off + 3] = Math.round(255 * alpha);
         }
       },
-      opaqueAbove,
+      undefined, opaqueAbove,
     );
   }
 
@@ -1004,7 +1040,7 @@ export function runPinwheelCascade(
   const nGrid = g.zone.length;
   const curRgba = useFastAssoc ? new Uint8Array(nGrid * 4) : null;
   const blkRgba = useFastAssoc ? new Uint8Array(nGrid * 4) : null;
-  const opaqueAbove = useFastAssoc ? new Float32Array(nGrid * 4) : null;
+  const opaqueAbove = useFastAssoc ? new Float32Array(nGrid) : null;
   const fastMask = useFastAssoc ? new Uint8Array(nGrid) : null;
 
   const shouldStop = () => Boolean(opts.abortCheck?.() || (opts.deadlineMs !== undefined && performance.now() >= opts.deadlineMs));
@@ -1020,13 +1056,13 @@ export function runPinwheelCascade(
       ? splitConnectedMask(g, sink) : [];
     const remB = cap - cur.length;
     const pad = round === 0 && !curV ? (spec.contour ? 0.18 : 0.35) : g.step * 0.7;
-    const layerExp = remB <= 45 ? 0.38 : 0.72;
+    const layerExp = opts.layerExponent ?? (remB <= 45 ? 0.38 : 0.72);
 
     if (useFastAssoc && curRgba && opaqueAbove) {
       curRgba.fill(0);
       if (cur.length) composite(cur, g, curRgba);
       for (let i = 0; i < nGrid; i++) {
-        opaqueAbove[i * 4 + 3] = curRgba[i * 4 + 3] === 255 ? 1 : 0;
+        opaqueAbove[i] = curRgba[i * 4 + 3] === 255 ? 1 : 0;
       }
     }
 
@@ -1075,6 +1111,7 @@ export function runPinwheelCascade(
         evalMask = mv.mask;
       }
 
+      if (opts.maxCandidateLeakRatio !== undefined && leak > opts.maxCandidateLeakRatio) return;
       const gain = cov - (curV?.coveredRatio ?? 0);
       if (gain <= 0.0015) return;
       const leakInc = Math.max(0, leak - (curV?.leakRatio ?? 0));
@@ -1134,6 +1171,7 @@ export function runPinwheelCascade(
       }
     }
 
+    opts.onRankedCandidates?.(topCands);
     let bestAdd: { st: Pose[]; v: PinwheelVerifyResult; score: number } | null = null;
     for (let ci = 0; ci < topCands.length; ci++) {
       if (shouldStop()) break;

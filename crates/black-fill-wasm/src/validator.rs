@@ -1,3 +1,5 @@
+#[cfg(feature = "white-solid-proof")]
+use crate::compositor::composite_stack_with_proof;
 use crate::compositor::{composite_stack, for_each_footprint_xy, GridData, PoseData, SpriteData};
 
 const MAX_LEAK: f64 = 0.0002;
@@ -22,6 +24,17 @@ fn visible_flags(
     bg: Option<&[f32]>,
     k: usize,
 ) -> u8 {
+    // Fully opaque foreground has no backdrop contribution. Integer
+    // channels are already rounded, and cannot be marked exposed.
+    if a == 255 {
+        let hi = r.max(g).max(b);
+        let lo = r.min(g).min(b);
+        return if hi as f64 <= limit && (hi - lo) as i32 <= BLACK_CHROMA_LIMIT {
+            0
+        } else {
+            VISIBLE
+        };
+    }
     let opacity = (a as f64) / 255.0;
     let remain = 1.0 - opacity;
     let (bg0, bg1, bg2) = match bg {
@@ -35,6 +48,11 @@ fn visible_flags(
     let lo = rr.min(gg).min(bb);
     if hi <= limit && (hi - lo) <= (BLACK_CHROMA_LIMIT as f64) {
         return 0;
+    }
+    // No backdrop means the composed and intrinsic flags coincide;
+    // the failed threshold above is sufficient.
+    if bg.is_none() {
+        return VISIBLE;
     }
     let fr = ((r as f64) * opacity + 0.5).floor();
     let fg = ((g as f64) * opacity + 0.5).floor();
@@ -392,6 +410,8 @@ pub fn eval_precision_tile(
     out_cells: &mut [u8],
     out_leak_indices: &mut [u32],
     out_metrics: &mut [f64; 6],
+    #[cfg(feature = "white-solid-proof")] prior_proof: Option<&[u8]>,
+    #[cfg(feature = "white-solid-proof")] out_proof: Option<&mut [u8]>,
 ) -> i32 {
     let n = g.zone.len();
     if pixels.len() < n * 4 {
@@ -399,6 +419,17 @@ pub fn eval_precision_tile(
     }
     let px = &mut pixels[..n * 4];
     px.fill(0);
+    #[cfg(feature = "white-solid-proof")]
+    let reuse = if white && prior_cells.is_some() && out_proof.is_some() { prior_proof } else { None };
+    #[cfg(feature = "white-solid-proof")]
+    if let Some(proof) = out_proof {
+        let white_limit = if cyan_limit > 0 { threshold.min(cyan_limit) } else { threshold };
+        let white_floor = (255 - white_limit.clamp(0, 255)) as u8;
+        composite_stack_with_proof(poses, sprites, g, px, reuse, proof, white_floor);
+    } else if !poses.is_empty() {
+        composite_stack(poses, sprites, g, px);
+    }
+    #[cfg(not(feature = "white-solid-proof"))]
     if !poses.is_empty() {
         composite_stack(poses, sprites, g, px);
     }
@@ -424,6 +455,22 @@ pub fn eval_precision_tile(
         let k = i * 4;
         let a = px[k + 3];
         let z = g.zone[i];
+        #[cfg(feature = "white-solid-proof")]
+        if reuse.is_some_and(|proof| proof[i] != 0) {
+            let cell = prior_cells.unwrap()[i];
+            // The unchanged upper stack proves the pixel satisfies every
+            // solid-white condition regardless of any added lower paints.
+            if z == 1 && cell == 2 { covered += 1; }
+            if (z == 1 || z == 3) && cell == 4 {
+                leaks += 1;
+                if leak_written < max_leaks {
+                    out_leak_indices[leak_written] = i as u32;
+                    leak_written += 1;
+                }
+            }
+            out_cells[i] = cell;
+            continue;
+        }
         if z == 0 {
             if a >= 8 {
                 return 1;
@@ -615,7 +662,7 @@ pub fn accumulate_tile_redundancy(
     for (local_idx, p) in poses.iter().enumerate() {
         let m = &sprites[p.sprite_id];
         let g_idx = global_indices[local_idx] as i32;
-        for_each_footprint_xy::<true, _>(p, m, g, None, |i, _x, _y, rgba| {
+        for_each_footprint_xy::<true, 4, _>(p, m, g, None, |i, _x, _y, rgba| {
             let r = rgba[0];
             let gr = rgba[1];
             let b = rgba[2];
@@ -685,7 +732,7 @@ pub fn accumulate_tile_redundancy(
             let m = &sprites[p.sprite_id];
             let g_idx = global_indices[local_idx] as usize;
             let local_i32 = local_idx as i32;
-            for_each_footprint_xy::<true, _>(p, m, g, None, |i, _x, _y, rgba| {
+            for_each_footprint_xy::<true, 4, _>(p, m, g, None, |i, _x, _y, rgba| {
                 let r = rgba[0];
                 let gr = rgba[1];
                 let b = rgba[2];

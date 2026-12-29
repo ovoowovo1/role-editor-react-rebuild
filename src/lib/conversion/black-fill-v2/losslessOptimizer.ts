@@ -2,6 +2,7 @@ import { composite, contained, place, toWorld } from './compositor';
 import { criticalSamples, refits } from './criticalSamples';
 import { materialRoles } from './materialGeometry';
 import { contract } from './occlusionPlanner';
+import { rimPoses } from './rimSearch';
 import { isSolidBlack, lossless, type Verified } from './qualityValidator';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
@@ -116,6 +117,55 @@ function* proposals(group:Pose[], alternatives:Material[], shape:Shape):Generato
   }
 }
 
+// Two low-contribution edge underlays can sit far apart in painter order.
+// Rebuild their union with a single new rim fitted to both sets of critical
+// samples, preserving the depth of every surviving stroke.
+async function rebuildWeakRimPairs(
+  stack: Pose[], shape: Shape, pool: Material[], constraints: {x:number;y:number}[][],
+  counts: Uint32Array, order: number[], tick: Checkpoint,
+  permits: (trial: Pose[], start:number,end:number)=>boolean,
+  accept: (trial: Pose[])=>Promise<boolean>
+) {
+  if (stack.length < 8 || !shape.outline.length) return false;
+  const eligible=order.filter(i=>counts[i]>0 && counts[i]<=96).slice(0,24);
+  const pairs: {i:number;j:number;center:{x:number;y:number};spread:number}[]=[];
+  for(let a=0;a<eligible.length;a++)for(let b=a+1;b<eligible.length;b++){
+    const i=eligible[a],j=eligible[b];
+    const points=constraints[i].concat(constraints[j]);
+    if(!points.length)continue;
+    const center=points.reduce((sum,p)=>({x:sum.x+p.x/points.length,y:sum.y+p.y/points.length}),{x:0,y:0});
+    const spread=Math.max(...points.map(p=>Math.hypot(p.x-center.x,p.y-center.y)));
+    if(spread<shape.extent*.12)pairs.push({i,j,center,spread});
+  }
+  pairs.sort((a,b)=>a.spread-b.spread);
+  let exactTrials=0;
+  for(const {i,j,center,spread} of pairs.slice(0,12)){
+    let near=shape.outline[0],distance=Infinity;
+    for(const sample of shape.outline){
+      const d=Math.hypot(sample.point.x-center.x,sample.point.y-center.y);
+      if(d<distance){near=sample;distance=d;}
+    }
+    const gaps=[{x:near.point.x,y:near.point.y,angle:near.angle,span:Math.max(shape.extent/36,spread*2),priority:1}];
+    const keep=stack.filter((_,k)=>k!==i&&k!==j);
+    for(let pass=0;pass<5;pass++){
+      // The candidates are fitted to real hull geometry, not a fabricated tile.
+      const pause=tick('optimize',1600);if(pause)await pause;
+      const candidates=rimPoses(shape,gaps,pool,1234+pass*137,1600);
+      for(let k=0;k<candidates.length;k++){
+        if(k%32===0){const pause=tick('optimize');if(pause)await pause;}
+        const pose=candidates[k];
+        const trial=[pose,...keep];
+        if(!permits(trial,0,stack.length))continue;
+        // The coarse interval screen can reject a valid fine-pixel repair;
+        // bounded exact checks are authoritative for this narrow fallback.
+        if(await accept(trial))return true;
+        if(++exactTrials>=24)return false;
+      }
+    }
+  }
+  return false;
+}
+
 /** Work only on a verified snapshot. A successful splice invalidates every
  * dependency and marginal cost, so restart from the new painter order. */
 export async function compactLayout(initial:Layout,shape:Shape,pool:Material[],threshold:number,
@@ -128,16 +178,19 @@ export async function compactLayout(initial:Layout,shape:Shape,pool:Material[],t
     const {plausible,visibility}=screen(stack,shape.grid,threshold);
     const {constraints,counts,permits}=await criticalSamples(stack,verified,threshold,tick);
     const order=stack.map((_,i)=>i).sort((i,j)=>counts[i]-counts[j] || visibility[i]-visibility[j]);
-    async function attempt(start:number,end:number,insert:Pose[]) {
-      const trial=[...stack.slice(0,start),...insert,...stack.slice(end)];
-      if(!permits(trial,start,end) || !plausible(start,end,insert))return false;
+    async function accept(trial:Pose[]) {
       const candidate=await validate(trial);
       if(!candidate || !lossless(verified,candidate))return false;
       candidate.result.originalLayerCount=verified.result.originalLayerCount;
-      candidate.result.referenceLayerCount=verified.result.referenceLayerCount;
+      candidate.result.referenceLayerCount=Math.max(verified.result.referenceLayerCount??0,stack.length);
       current={stack:trial,verified:candidate};
       publish(current);
       return true;
+    }
+    async function attempt(start:number,end:number,insert:Pose[]) {
+      const trial=[...stack.slice(0,start),...insert,...stack.slice(end)];
+      if(!permits(trial,start,end) || !plausible(start,end,insert))return false;
+      return accept(trial);
     }
     for(const size of [1,2,3,4]) {
       for(const i of order) {
@@ -168,6 +221,7 @@ export async function compactLayout(initial:Layout,shape:Shape,pool:Material[],t
       }
       if(stack!==current.stack)break;
     }
+    if(stack===current.stack && await rebuildWeakRimPairs(stack,shape,pool,constraints,counts,order,tick,permits,accept))continue;
     if(stack===current.stack)break;
   }
   return current;

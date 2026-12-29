@@ -13,7 +13,7 @@ import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
 import { solveWhiteFill } from './whiteFill';
 import { createVerifier, precisionGrid, improves, shouldPreferCoarseSeed } from './precision';
 import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
-import { createCompactor } from './compaction';
+import { createCompactor, createCoverageBandReplacement, createCoveragePruner, createFineCoveragePruner } from './compaction';
 import { optimizeLayout, repack } from './layoutOptimizer';
 import { buildFineOptShape, runShrinkOptimizeHeal } from './cleanRebuild';
 import { outline as polygon } from '../../../test/blackFillFixtures';
@@ -718,3 +718,711 @@ it('prioritizes a large coarse gain only after successful black verification',()
   expect(shouldPreferCoarseSeed(false,true,undefined,0.92)).toBe(false);
   expect(shouldPreferCoarseSeed(false,true,0.49,undefined)).toBe(false);
 });
+
+
+it('queues only zero-ranked singleton coverage prunes and recomputes for a new verified layout', async () => {
+  const { request, shape, m } = fixture(false);
+  const a = place(m, { x: 0, y: 0 }, 0.1, 0.1, 0);
+  const b = place(m, { x: 0, y: 0 }, 0.1, 0.1, 0);
+  const c = place(m, { x: 0, y: 0 }, 0.1, 0.1, 0);
+  const verifier = createVerifier(request, shape, 128, [m]);
+  const current = await verifier.check([a, b, c]);
+  if (typeof current === 'string') throw Error(current);
+  const rank = vi.fn((checked: typeof current) => checked.stack.length === 3
+    ? { soleSolid: Uint32Array.of(0, 1, 0), soleMask: Uint32Array.of(0, 0, 0) }
+    : { soleSolid: Uint32Array.of(0, 0), soleMask: Uint32Array.of(0, 2) });
+  const prune = createCoveragePruner(rank);
+  expect(prune(current)).toEqual([a, b]);
+  expect(prune(current)).toEqual([b, c]);
+  expect(prune(current)).toBeNull();
+  expect(rank).toHaveBeenCalledTimes(1);
+  // Ranking is a proposal, not proof: this translucent fixture can fail
+  // the exact removal check. Test a new checked identity independently.
+  const next = { ...current, stack: [a, b] };
+  expect(prune(next)).toEqual([b]);
+  expect(prune(next)).toBeNull();
+  expect(rank).toHaveBeenCalledTimes(2);
+});
+
+
+it('grows a royal white sink from a verified user-scale seed without exceeding the cap or leak budget', async () => {
+  const { createRoyalSinkPatch, improvesWhite } = await import('./whitePrecision');
+  const fixture = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalPrecisionSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(fixture, 'royal');
+  const initial = await verifier.check(restoreSeedStack(fixture.decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  const search = createRoyalSinkPatch(shape, material, 16, 0, 0.05, 100, 0.0002, 3000);
+  const cappedSearch = createRoyalSinkPatch(shape, material, 16, 0, 0.05, initial.stack.length + 3, 0.0002);
+  expect(cappedSearch(initial.stack, 0)).toBeNull();
+  let improved = false;
+  for (let turn = 0; turn < 3 && !improved; turn++) {
+    const trial = search(initial.stack, turn);
+    if (!trial) continue;
+    expect(trial.length).toBeLessThanOrEqual(100);
+    expect(trial.slice(-initial.stack.length)).toEqual(initial.stack);
+    expect(trial.slice(0, trial.length - initial.stack.length).every(p => Math.min(Math.abs(p.sx), Math.abs(p.sy)) >= 0.05)).toBe(true);
+    const exact = await verifier.check(trial, initial);
+    if (typeof exact === 'string' || !improvesWhite(exact.result, initial.result, 0.0002)) continue;
+    expect(exact.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio);
+    expect(exact.result.spillSamples).toBe(0);
+    improved = true;
+  }
+  expect(improved).toBe(true);
+}, 15000);
+
+it('tries a two-to-one band trade then single trades without exceeding the cap or dropping mask-critical layers', async () => {
+  const { request, shape, m } = fixture(false);
+  const stack = [0, 1, 2, 3].map(x => place(m, { x, y: 0 }, 0.1, 0.1, 0));
+  const patch = place(m, { x: 0, y: 1 }, 0.1, 0.1, 0);
+  const verifier = createVerifier(request, shape, 128, [m]);
+  const current = await verifier.check(stack);
+  if (typeof current === 'string') throw Error(current);
+  const rank = vi.fn(() => ({ soleSolid: Uint32Array.of(1, 2, 3, 0), soleMask: Uint32Array.of(0, 0, 0, 1) }));
+  const plan = vi.fn((base: typeof stack, _cells: Uint8Array, _seed: number, cap: number) => {
+    expect(cap).toBe(5);
+    return [patch, ...base];
+  });
+  const replace = createCoverageBandReplacement(rank, plan);
+  const cells = new Uint8Array(0);
+  expect(replace(current, cells)).toEqual([patch, stack[2], stack[3]]);
+  expect(replace(current, cells)).toEqual([patch, stack[1], stack[2], stack[3]]);
+  expect(replace(current, cells)).toEqual([patch, stack[0], stack[2], stack[3]]);
+  expect(replace(current, cells)).toEqual([patch, stack[0], stack[1], stack[3]]);
+  expect(replace(current, cells)).toBeNull();
+  expect(rank).toHaveBeenCalledTimes(1);
+  expect(plan).toHaveBeenCalledTimes(2);
+});
+
+async function createWhiteFixtureVerifier(data: Pick<FillRequest, 'draft' | 'options'>, camp: 'third' | 'royal' = 'third') {
+  const parts = filterPartOptionsByCamp('deco', camp);
+  const request: FillRequest = { draft: data.draft, options: data.options, whiteCamp: camp, parts, atlas: decodePngFile('public/assets/gaf/decorations.png') };
+  const shape = analyzeShape(request.draft, 60);
+  const part = parts.find(p => p.code === (camp === 'third' ? 'third_deco_45' : 'royal_deco_47'));
+  if (!shape || !part) throw Error('missing seed geometry');
+  const material = describeMaterial(part, request, 0);
+  if (!material) throw Error('missing seed material');
+  await ensureBlackFillWasm();
+  return { request, shape, material, verifier: createVerifier(request, shape, 128, [material], async () => {}) };
+}
+
+it('refines a real Third white run and exchanges redundant layers for an existing clean lip', async () => {
+  const { createWhiteRunRefinement, createWhiteFringeExchange, improvesWhite } = await import('./whitePrecision');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhitePrecisionSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const original = await verifier.checkSeed(restoreSeedStack(data.runSeed, [material], request));
+  if (typeof original === 'string') throw Error(original);
+  const refine = createWhiteRunRefinement(shape, true, 16, 36, 0.05);
+  let accepted = false;
+  for (let n = 0;n < 12 && !accepted;n++) {
+    const trial = refine(original);
+    if (!trial) continue;
+    expect(trial.length).toBe(original.stack.length);
+    const next = await verifier.check(trial, original);
+    accepted = typeof next !== 'string' && improvesWhite(next.result, original.result, 0.0002) &&
+      noExtraArtifacts(original.result, next.result) && next.result.leakSamples < original.result.leakSamples;
+  }
+  expect(accepted).toBe(true);
+  const second = await verifier.checkSeed(restoreSeedStack(data.exchangeSeed, [material], request));
+  if (typeof second === 'string') throw Error(second);
+  const exchange = createWhiteFringeExchange(verifier.grid, 16, verifier.rankRedundancy);
+  const cells = verifier.mask(second);
+  accepted = false;
+  for (let n = 0;n < 12 && !accepted;n++) {
+    const trial = exchange(second, cells);
+    if (!trial) continue;
+    expect(trial.length).toBeLessThanOrEqual(second.stack.length);
+    const next = await verifier.check(trial, second);
+    accepted = typeof next !== 'string' && improvesWhite(next.result, second.result, 0.0002) &&
+      noExtraArtifacts(second.result, next.result) && next.result.leakSamples < second.result.leakSamples;
+  }
+  expect(accepted).toBe(true);
+}, 30000);
+
+it('grows a coupled Third white band from a real clean sink without leaking or exceeding the budget',async()=>{
+  const { createDirectedWhiteGrowth, improvesWhite }=await import('./whitePrecision');
+  const { noExtraArtifacts }=await import('./qualityValidator');
+  const data=JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteGrowthSeed.json','utf8'));
+  const { request, shape, material: m, verifier } = await createWhiteFixtureVerifier(data);
+  const initial=await verifier.checkSeed(restoreSeedStack(data.decorations,[m],request));
+  if(typeof initial==='string')throw Error(initial);
+  const blocked=createDirectedWhiteGrowth(shape,m,16,36,.05,initial.stack.length+8,.0002,3000);
+  expect(blocked(initial.stack,0)).toBeNull();
+  const grow=createDirectedWhiteGrowth(shape,m,16,36,.05,500,.0002,3000);
+  const trial=grow(initial.stack,0);
+  if(!trial)throw Error('no directed band');
+  const next=await verifier.check(trial,initial);
+  if(typeof next==='string')throw Error(next);
+  expect(improvesWhite(next.result,initial.result,.0002)).toBe(true);
+  expect(noExtraArtifacts(initial.result,next.result)).toBe(true);
+  expect(next.result.leakSamples).toBeLessThan(initial.result.leakSamples);
+  expect(next.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio+0.01);
+  expect(next.stack.length).toBeLessThanOrEqual(initial.stack.length+32);
+},30000);
+
+it('cleans existing Third white leakage while extending a rectangular sink',async()=>{
+  const { createDirectedWhiteGrowth, improvesWhite }=await import('./whitePrecision');
+  const { noExtraArtifacts, visibleCount }=await import('./qualityValidator');
+  const data=JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteCleanupSeed.json','utf8'));
+  const { request, shape, material: m, verifier } = await createWhiteFixtureVerifier(data);
+  const grow=createDirectedWhiteGrowth(shape,m,16,36,.05,500,.0002,3000);
+  for(const seed of data.seeds){
+    const initial=await verifier.checkSeed(restoreSeedStack(seed,[m],request));
+    if(typeof initial==='string')throw Error(initial);
+    expect(initial.result.leakRatio).toBeGreaterThan(.0002);
+    const trial=grow(initial.stack,0,true);
+    if(!trial)throw Error('no cleanup band');
+    const next=await verifier.check(trial,initial);
+    if(typeof next==='string')throw Error(next);
+    expect(improvesWhite(next.result,initial.result,.0002)).toBe(true);
+    expect(noExtraArtifacts(initial.result,next.result)).toBe(true);
+    expect(visibleCount(next.result)).toBeLessThan(visibleCount(initial.result));
+    expect(next.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio+.03);
+    expect(next.result.leakRatio).toBeLessThanOrEqual(.0002);
+    expect(next.stack.length).toBeLessThanOrEqual(initial.stack.length+64);
+  }
+},30000);
+
+
+it('grows broad Royal white bands without extra artifact pixels or exceeding a finite budget',async()=>{
+  const { createRoyalDirectedWhiteGrowth, improvesWhite }=await import('./whitePrecision');
+  const { noExtraArtifacts, visibleCount }=await import('./qualityValidator');
+  const cases=JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalWhiteGrowthSeed.json','utf8'));
+  for(const data of cases){
+    const { request, shape, material, verifier }=await createWhiteFixtureVerifier(data,'royal');
+    const initial=await verifier.checkSeed(restoreSeedStack(data.decorations,[material],request));
+    if(typeof initial==='string')throw Error(initial);
+    const blocked=createRoyalDirectedWhiteGrowth(shape,material,16,0,.05,initial.stack.length+31,.0002,3000);
+    expect(blocked(initial.stack,data.turn)).toBeNull();
+    const cap=initial.stack.length+(data.turn===1?64:32);
+    const grow=createRoyalDirectedWhiteGrowth(shape,material,16,0,.05,cap,.0002,3000);
+    const trial=grow(initial.stack,data.turn);
+    if(!trial)throw Error('no Royal growth band');
+    expect(trial.length).toBeLessThanOrEqual(cap);
+    expect(trial.slice(-initial.stack.length)).toEqual(initial.stack);
+    const next=await verifier.check(trial,initial);
+    if(typeof next==='string')throw Error(next);
+    expect(improvesWhite(next.result,initial.result,.0002)).toBe(true);
+    expect(noExtraArtifacts(initial.result,next.result)).toBe(true);
+    expect(visibleCount(next.result)).toBeLessThanOrEqual(visibleCount(initial.result));
+    expect(next.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio+.02);
+  }
+},60000);
+
+
+it('batch-prunes weak overlapping Royal white strokes with exact solid and leak pixel protection',async()=>{
+  const { createWeakWhitePruner }=await import('./compaction');
+  const { preservesWhiteCells }=await import('./precision');
+  const { noExtraArtifacts }=await import('./qualityValidator');
+  const cases=JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalWhitePruneSeed.json','utf8'));
+  for(const data of cases){
+    const { request, material, verifier }=await createWhiteFixtureVerifier(data,'royal');
+    const initial=await verifier.checkSeed(restoreSeedStack(data.decorations,[material],request));
+    if(typeof initial==='string')throw Error(initial);
+    const rank=vi.fn(verifier.rankRedundancy);
+    const prune=createWeakWhitePruner(rank);
+    const trial=prune(initial);
+    if(!trial)throw Error('no weak white batch');
+    expect(trial.length).toBeLessThanOrEqual(initial.stack.length-4);
+    expect(prune(initial)).toBeNull();
+    expect(rank).toHaveBeenCalledTimes(1);
+    const after=await verifier.check(trial,initial,true,initial.result.verification?.covered);
+    if(typeof after==='string')throw Error(after);
+    expect(noExtraArtifacts(initial.result,after.result)).toBe(true);
+    expect(preservesWhiteCells(initial,after)).toBe(true);
+    const tileIndex=initial.tiles.findIndex(t=>t.cells.includes(2));
+    const tile=initial.tiles[tileIndex];
+    const cells=tile.cells.slice();
+    cells[cells.indexOf(2)]=1;
+    const altered={...initial,tiles:initial.tiles.map((t,i)=>i===tileIndex?{...t,cells}:t)};
+    expect(preservesWhiteCells(initial,altered)).toBe(false);
+    const exposedIndex=tile.cells.indexOf(1);
+    if(exposedIndex>=0){
+      const leaked=tile.cells.slice();
+      leaked[exposedIndex]=4;
+      expect(preservesWhiteCells(initial,{...initial,tiles:initial.tiles.map((t,i)=>i===tileIndex?{...t,cells:leaked}:t)})).toBe(false);
+    }
+  }
+},60000);
+
+it('ranks dirty concave Third growth without accepting additional exact artifacts', async () => {
+  const { createDirectedWhiteGrowth, improvesWhite } = await import('./whitePrecision');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteConcaveCleanupSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(data.growthSeed, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.result.leakRatio).toBeGreaterThan(0.0002);
+  const blocked = createDirectedWhiteGrowth(shape, material, 16, 36, 0.05, initial.stack.length + 15, 0.0002, 3000);
+  expect(blocked(initial.stack, 0, true, true)).toBeNull();
+  const grow = createDirectedWhiteGrowth(shape, material, 16, 36, 0.05, 300, 0.0002, 3000);
+  const trial = grow(initial.stack, 0, true, true);
+  if (!trial) throw Error('missing ranked cleanup proposal');
+  expect(trial.length).toBeLessThanOrEqual(300);
+  expect(trial.every(p => Math.min(Math.abs(p.sx), Math.abs(p.sy)) >= 0.05)).toBe(true);
+  const next = await verifier.check(trial, initial);
+  if (typeof next === 'string') throw Error(next);
+  expect(improvesWhite(next.result, initial.result, 0.0002)).toBe(true);
+  expect(noExtraArtifacts(initial.result, next.result)).toBe(true);
+  expect(visibleCount(next.result)).toBeLessThan(visibleCount(initial.result));
+  expect(next.result.leakSamples).toBeLessThan(initial.result.leakSamples - 2000);
+  expect(next.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio + 0.03);
+}, 30000);
+
+it('retries ranked fringe subsets with strict exact leak reduction and a hard layer cap', async () => {
+  const { createWhiteFringeBatch, improvesWhite } = await import('./whitePrecision');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteConcaveCleanupSeed.json', 'utf8'));
+  const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+  for (const seed of data.fringeSeeds) {
+    const initial = await verifier.checkSeed(restoreSeedStack(seed, [material], request));
+    if (typeof initial === 'string') throw Error(initial);
+    const cells = verifier.mask(initial);
+    const batch = createWhiteFringeBatch(verifier.grid, 16);
+    expect(batch(initial, cells, 3)).toBeNull();
+    let accepted = false;
+    for (let attempt = 0; attempt < 4 && !accepted; attempt++) {
+      const trial = batch(initial, cells, 300 - initial.stack.length);
+      if (!trial) continue;
+      expect(trial.length).toBeLessThanOrEqual(300);
+      expect(trial.every(p => Math.min(Math.abs(p.sx), Math.abs(p.sy)) >= 0.05)).toBe(true);
+      const next = await verifier.check(trial, initial);
+      accepted = typeof next !== 'string' &&
+        improvesWhite(next.result, initial.result, 0.0002) &&
+        noExtraArtifacts(initial.result, next.result) &&
+        visibleCount(next.result) < visibleCount(initial.result) &&
+        next.result.leakSamples < initial.result.leakSamples - 1000 &&
+        next.result.coveredRatio >= initial.result.coveredRatio;
+    }
+    expect(accepted).toBe(true);
+  }
+}, 30000);
+
+it('removes a bounded batch of zero-unique Third White compact layers without changing verified pixels', async () => {
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const { preservesWhiteCells } = await import('./precision');
+  const cases = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteCompactBatchSeed.json', 'utf8'));
+  for (const data of cases) {
+    const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+    const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+    if (typeof initial === 'string') throw Error(initial);
+    const rank = vi.fn(verifier.rankRedundancy);
+    const prune = createCoveragePruner(rank, 4);
+    const trial = prune(initial);
+    if (!trial) throw Error('missing zero-unique compact batch');
+    expect(trial.length).toBe(initial.stack.length - 4);
+    const after = await verifier.check(trial, initial, true, initial.result.verification?.covered);
+    if (typeof after === 'string') throw Error(after);
+    expect(after.result.verification?.covered).toBe(initial.result.verification?.covered);
+    expect(after.result.leakSamples).toBe(initial.result.leakSamples);
+    expect(noExtraArtifacts(initial.result, after.result)).toBe(true);
+    expect(visibleCount(after.result)).toBe(visibleCount(initial.result));
+    expect(preservesWhiteCells(initial, after)).toBe(true);
+    const fallback = prune(initial);
+    if (fallback) expect(fallback.length).toBeGreaterThanOrEqual(initial.stack.length - 4);
+    expect(rank).toHaveBeenCalledTimes(1);
+  }
+}, 60000);
+
+it('refines only affected exact tiles and removes eight Third White layers without changing any verified pixel', async () => {
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const { preservesWhiteCells } = await import('./precision');
+  const cases = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteCompactBatchSeed.json', 'utf8'));
+  const data = cases.find((item: { decorations: unknown[] }) => item.decorations.length === 365);
+  if (!data) throw Error('missing clean angled compact fixture');
+  const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  const rank = vi.fn(verifier.rankRedundancy);
+  const exactRank = vi.fn(verifier.rankCandidateRedundancy);
+  const prune = createFineCoveragePruner(rank, exactRank);
+  const trial = prune(initial);
+  if (!trial) throw Error('missing fine-ranked zero-unique batch');
+  expect(initial.stack).toHaveLength(365);
+  expect(trial).toHaveLength(357);
+  expect(rank).toHaveBeenCalledTimes(1);
+  expect(exactRank).toHaveBeenCalledTimes(1);
+  expect(exactRank.mock.calls[0][1]).toHaveLength(15);
+  const after = await verifier.check(trial, initial, true, initial.result.verification?.covered);
+  if (typeof after === 'string') throw Error(after);
+  expect(after.result.verification?.covered).toBe(initial.result.verification?.covered);
+  expect(after.result.leakSamples).toBe(0);
+  expect(noExtraArtifacts(initial.result, after.result)).toBe(true);
+  expect(visibleCount(after.result)).toBe(0);
+  expect(preservesWhiteCells(initial, after)).toBe(true);
+  expect(prune(initial)).toBeNull();
+  expect(exactRank).toHaveBeenCalledTimes(1);
+  const oversizedRank = () => ({ soleSolid: new Uint32Array(initial.stack.length), soleMask: new Uint32Array(initial.stack.length) });
+  expect(createFineCoveragePruner(oversizedRank, exactRank)(initial)).toBeNull();
+  expect(exactRank).toHaveBeenCalledTimes(1);
+  expect(verifier.rankCandidateRedundancy(initial, [-1])).toBeNull();
+  expect(verifier.rankCandidateRedundancy(initial, Array.from({length:17},(_, i)=>i))).toBeNull();
+}, 60000);
+
+it('retries one ranked Third white band after an exact rejection without increasing artifacts', async () => {
+  const { createDirectedWhiteGrowth, improvesWhite } = await import('./whitePrecision');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteGrowthSeed.json', 'utf8'));
+  const rows: [number, number, number, number, number][] = JSON.parse(readFileSync(
+    'src/lib/conversion/black-fill-v2/fixtures/thirdWhiteDenseRetrySeed.json', 'utf8'));
+  const decorations = rows.map(([x, y, scaleX, scaleY, rotation], i) => ({
+    ...data.decorations[0], id: `third-dense-retry-${i}`, x, y, scaleX, scaleY, rotation
+  }));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.result.leakSamples).toBe(0);
+  expect(initial.result.coveredRatio).toBeGreaterThan(0.60);
+  const grow = createDirectedWhiteGrowth(shape, material, 16, 36, 0.05, 500, 0.0002, 3000);
+  const primary = grow(initial.stack, 0, false, false, true);
+  if (!primary) throw Error('missing primary');
+  const rejected = await verifier.check(primary, initial);
+  expect(typeof rejected === 'string' || !noExtraArtifacts(initial.result, rejected.result)).toBe(true);
+  expect(grow.retry(initial.stack.slice(), primary)).toBeNull();
+  const fallback = grow.retry(initial.stack, primary);
+  if (!fallback) throw Error('missing ranked alternate');
+  expect(fallback.length).toBeLessThan(primary.length);
+  expect(grow.retry(initial.stack, primary)).toBeNull();
+  const verified = await verifier.check(fallback, initial);
+  if (typeof verified === 'string') throw Error(verified);
+  expect(improvesWhite(verified.result, initial.result, 0.0002)).toBe(true);
+  expect(noExtraArtifacts(initial.result, verified.result)).toBe(true);
+  expect(visibleCount(verified.result)).toBe(0);
+  expect(verified.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio + 0.008);
+  expect(verified.stack.length).toBeLessThanOrEqual(500);
+}, 120000);
+
+it('registers the real target polygon before refitting a Black compact neighborhood', async () => {
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const { resolveEffectiveMinScale } = await import('./reachability');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdBlackHighBudgetSeed.json', 'utf8'));
+  const request: FillRequest = {
+    draft: data.draft, options: data.options,
+    atlas: decodePngFile('public/assets/gaf/decorations.png'),
+    parts: filterPartOptionsByCamp('deco', 'third')
+  };
+  const shape = analyzeShape(request.draft, 60);
+  if (!shape) throw Error('missing seed geometry');
+  await ensureBlackFillWasm();
+  const pool = await materials(request, () => undefined);
+  const verifier = createVerifier(request, shape, 128, pool, async () => {});
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, pool, request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(64);
+  const result = await runShrinkOptimizeHeal({
+    best: initial, fineShape: await buildFineOptShape(request, shape, 128), shape, pool, verifier,
+    white: false, threshold: request.options.blackThreshold,
+    minScale: resolveEffectiveMinScale(request.options.minDecoScale, shape.extent),
+    maxLeakRatio: 0, compactMaxDropRatio: 0,
+    compactFloor: { cells: initial.result.verification?.covered, ratio: initial.result.coveredRatio },
+    round: 1, rankRedundancy: verifier.rankRedundancy
+  });
+  if (!result) throw Error('missing verified neighborhood refit');
+  expect(result.stack).toHaveLength(63);
+  expect(result.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio + 0.0005);
+  expect(noExtraArtifacts(initial.result, result.result)).toBe(true);
+  expect(visibleCount(result.result)).toBeLessThanOrEqual(visibleCount(initial.result));
+}, 60000);
+
+it('fits overlapping Royal compact neighbors without sacrificing exact coverage or increasing artifacts', async () => {
+  const { preferRoyalCompactAffinity } = await import('./cleanRebuild');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const { resolveEffectiveMinScale } = await import('./reachability');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalBlackCompactAffinitySeed.json', 'utf8'));
+  const request: FillRequest = {
+    draft: data.draft, options: data.options,
+    atlas: decodePngFile('public/assets/gaf/decorations.png'),
+    parts: filterPartOptionsByCamp('deco', 'royal')
+  };
+  const shape = analyzeShape(request.draft, 60);
+  if (!shape) throw Error('missing Royal seed geometry');
+  await ensureBlackFillWasm();
+  const pool = await materials(request, () => undefined);
+  const verifier = createVerifier(request, shape, 128, pool, async () => {});
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, pool, request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(100);
+  expect(preferRoyalCompactAffinity(initial, 0)).toBe(true);
+  expect(preferRoyalCompactAffinity(initial, .005)).toBe(false);
+  expect(preferRoyalCompactAffinity({ ...initial, stack: initial.stack.slice(0, 79) }, 0)).toBe(false);
+  expect(preferRoyalCompactAffinity({ ...initial, result: { ...initial.result, coveredRatio: .97 } }, 0)).toBe(false);
+  expect(preferRoyalCompactAffinity({ ...initial, result: { ...initial.result, coveredRatio: .89 } }, 0)).toBe(false);
+  const other = { ...initial.stack[0], m: { ...initial.stack[0].m, part: { ...initial.stack[0].m.part, code: 'third_deco_40' } } };
+  expect(preferRoyalCompactAffinity({ ...initial, stack: [other, ...initial.stack.slice(1)] }, 0)).toBe(false);
+  const result = await runShrinkOptimizeHeal({
+    best: initial, fineShape: await buildFineOptShape(request, shape, 128), shape, pool, verifier,
+    white: false, threshold: request.options.blackThreshold,
+    minScale: resolveEffectiveMinScale(request.options.minDecoScale, shape.extent),
+    maxLeakRatio: 0, compactMaxDropRatio: 0,
+    compactFloor: { cells: initial.result.verification?.covered, ratio: initial.result.coveredRatio },
+    round: 1, rankRedundancy: verifier.rankRedundancy
+  });
+  if (!result) throw Error('missing verified Royal neighbor refit');
+  expect(result.stack).toHaveLength(99);
+  expect(result.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio + 0.001);
+  expect(noExtraArtifacts(initial.result, result.result)).toBe(true);
+  expect(visibleCount(result.result)).toBeLessThanOrEqual(visibleCount(initial.result));
+}, 60000);
+
+it('removes fully occluded Royal layers missed by the coarse solid-owner rank without losing any white pixel', async () => {
+  const { createWhiteOpacityPruner } = await import('./whiteBudget');
+  const { preservesWhiteCells } = await import('./precision');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalWhiteOpacityPruneSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data, 'royal');
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(217);
+  const report = verifier.rankRedundancy(initial);
+  const prune = createWhiteOpacityPruner(shape.grid, () => report);
+  const trial = prune(initial);
+  if (!trial) throw Error('missing occluded Royal layer group');
+  expect(trial).toHaveLength(209);
+  const removed = initial.stack.map((p, i) => trial.includes(p) ? -1 : i).filter(i => i >= 0);
+  expect(removed.every(i => report.soleSolid[i] > 0 && report.soleMask[i] === 0)).toBe(true);
+  const after = await verifier.check(trial, initial, true, initial.result.verification?.covered);
+  if (typeof after === 'string') throw Error(after);
+  expect(preservesWhiteCells(initial, after)).toBe(true);
+  expect(noExtraArtifacts(initial.result, after.result)).toBe(true);
+  expect(visibleCount(after.result)).toBeLessThanOrEqual(visibleCount(initial.result));
+  expect(after.result.coveredRatio).toBeGreaterThanOrEqual(initial.result.coveredRatio);
+  const ordinary = createWhiteOpacityPruner(shape.grid, () => ({
+    soleSolid: new Uint32Array(initial.stack.length), soleMask: new Uint32Array(initial.stack.length)
+  }));
+  expect(ordinary(initial)).toBeNull();
+}, 60000);
+
+it('reallocates hidden Royal white layers into a new gap without publishing a larger or lower-quality layout', async () => {
+  const { createRoyalWhiteReallocation } = await import('./whitePrecision');
+  const { createWhiteOpacityPruner } = await import('./whiteBudget');
+  const { preservesWhiteCells } = await import('./precision');
+  const { noExtraArtifacts, visibleCount } = await import('./qualityValidator');
+  const { resolveEffectiveMinScale } = await import('./reachability');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/royalWhiteOpacityPruneSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data, 'royal');
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(217);
+  expect(initial.result.leakSamples).toBe(0);
+  const reallocate = createRoyalWhiteReallocation(shape, material, 16, 0,
+    resolveEffectiveMinScale(request.options.minDecoScale, shape.extent), initial.stack.length);
+  const trial = reallocate(initial);
+  if (!trial) throw Error('missing atomic reallocation trial');
+  expect(trial.length).toBeLessThanOrEqual(initial.stack.length);
+  expect(initial.stack).toHaveLength(217);
+  const result = await verifier.check(trial, initial);
+  if (typeof result === 'string') throw Error(result);
+  expect(result.result.coveredRatio).toBeGreaterThan(initial.result.coveredRatio + .01);
+  expect(preservesWhiteCells(initial, result)).toBe(true);
+  expect(noExtraArtifacts(initial.result, result.result)).toBe(true);
+  expect(visibleCount(result.result)).toBe(0);
+  expect(result.result.spillSamples).toBe(0);
+  expect(createWhiteOpacityPruner(shape.grid, undefined, 999)(initial)).toBeNull();
+}, 90000);
+
+it('constructs a tighter Third seed for a strict small pocket without exceeding a finite cap', async () => {
+  const { shouldUseTightThirdSeed } = await import('./whiteFillGeometry');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/strictThirdWhitePocketSeed.json', 'utf8'));
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  expect(shouldUseTightThirdSeed(shape, 4, true)).toBe(true);
+  expect(shouldUseTightThirdSeed(shape, 16, true)).toBe(false);
+  expect(shouldUseTightThirdSeed(shape, 4, false)).toBe(false);
+  expect(shouldUseTightThirdSeed({ ...shape, radius: shape.extent }, 4, true)).toBe(false);
+  request.mode = 'search';
+  request.options = { ...request.options, preferredLayerCount: 160, maxLayerCount: 160, passes: 1 };
+  let stop = false;
+  const result = await solveWhiteFill(request, { stop: () => stop, onProgress: p => {
+    if (p.best && p.best.coveredRatio >= .06 && p.best.leakRatio <= .0001) stop = true;
+  }});
+  if (!result) throw Error('missing tight pocket seed');
+  expect(result.decorations.length).toBeLessThanOrEqual(160);
+  const checked = await verifier.checkSeed(restoreSeedStack(result.decorations, [material], request));
+  if (typeof checked === 'string') throw Error(checked);
+  expect(checked.result.coveredRatio).toBeGreaterThan(.05);
+  expect(checked.result.leakRatio).toBeLessThanOrEqual(.0001);
+  expect(checked.result.spillSamples).toBe(0);
+}, 60000);
+
+it('extends an angular Third pocket from zero within the finite layer cap and exact white tolerance', async () => {
+  const { hasNarrowWhitePocket } = await import('./whiteFill');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/strictThirdWhitePocketSeed.json', 'utf8'));
+  data.options = { ...data.options, preferredLayerCount: 604, maxLayerCount: 604, passes: 1 };
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  expect(hasNarrowWhitePocket(shape, 1.5)).toBe(true);
+  expect(hasNarrowWhitePocket({ radius: 2, dump: [
+    { x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }
+  ] }, 1.5)).toBe(false);
+  request.mode = 'search';
+  let stop = false;
+  const result = await solveWhiteFill(request, { stop: () => stop, onProgress: p => {
+    if (p.best && p.best.coveredRatio >= .52 && p.best.leakRatio <= .0001) stop = true;
+  }});
+  if (!result) throw Error('missing angular seed extension');
+  expect(result.decorations.length).toBeLessThanOrEqual(604);
+  const checked = await verifier.checkSeed(restoreSeedStack(result.decorations, [material], request));
+  if (typeof checked === 'string') throw Error(checked);
+  expect(checked.result.verification?.scale).toBe(8);
+  expect(checked.result.coveredRatio).toBeGreaterThan(.50);
+  expect(checked.result.leakRatio).toBeLessThanOrEqual(.0001);
+  expect(checked.result.spillSamples).toBe(0);
+}, 90000);
+
+it('removes three consecutive zero-ranked Third layers without changing a prior white pixel', async () => {
+  const { pruneZeroCoverageRun } = await import('./compaction');
+  const { preservesWhiteCells } = await import('./precision');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/strictThirdWhitePocketSeed.json', 'utf8'));
+  const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+  const before = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+  if (typeof before === 'string') throw Error(before);
+  const rank = verifier.rankRedundancy(before);
+  const trial = pruneZeroCoverageRun(before, rank);
+  if (!trial) throw Error('missing zero-ranked run');
+  expect(before.stack).toHaveLength(220);
+  expect(trial).toHaveLength(217);
+  expect(pruneZeroCoverageRun(before, { soleSolid: new Uint32Array(220).fill(1), soleMask: new Uint32Array(220) })).toBeNull();
+  const after = await verifier.check(trial, before, true, before.result.verification?.covered);
+  if (typeof after === 'string') throw Error(after);
+  expect(after.result.coveredRatio).toBeGreaterThanOrEqual(before.result.coveredRatio);
+  expect(after.result.leakSamples).toBeLessThan(before.result.leakSamples);
+  expect(preservesWhiteCells(before, after)).toBe(true);
+  expect(noExtraArtifacts(before.result, after.result)).toBe(true);
+}, 60000);
+
+it('ranks newly prepended layers on intersecting tiles with exactly the same prefix counts', async () => {
+  await ensureBlackFillWasm();
+  const { request, shape, m } = fixture(false);
+  const buried = place(m, { x: -3, y: -3 }, 0.06, 0.06, 0);
+  const host = place(m, { x: -3, y: -3 }, 0.16, 0.16, 0);
+  const other = place(m, { x: 3, y: 3 }, 0.12, 0.12, 0);
+  const verifier = createVerifier(request, shape, 32, [m]);
+  const checked = await verifier.check([buried, host, other]);
+  if (typeof checked === 'string') throw Error(checked);
+  const full = verifier.rankRedundancy(checked);
+  const prefix = verifier.rankRedundancy(checked, 2);
+  expect(prefix.gridScale).toBe(2);
+  expect(prefix.soleSolid.slice(0, 2)).toEqual(full.soleSolid.slice(0, 2));
+  expect(prefix.soleMask.slice(0, 2)).toEqual(full.soleMask.slice(0, 2));
+  expect(full.soleSolid[2]).toBeGreaterThan(0);
+  expect(prefix.soleSolid[2]).toBe(0);
+}, 20000);
+
+function strictThirdWhiteRows(rowsFile: string, cap: number) {
+  const data = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/strictThirdWhitePocketSeed.json', 'utf8'));
+  const rows: [number, number, number, number, number][] = JSON.parse(readFileSync(
+    `src/lib/conversion/black-fill-v2/fixtures/${rowsFile}`, 'utf8'));
+  const decorations = rows.map(([x, y, scaleX, scaleY, rotation], i) => ({
+    ...data.decorations[0], id: `third-tight-growth-${i}`, x, y, scaleX, scaleY, rotation
+  }));
+  data.options = { ...data.options, preferredLayerCount: cap, maxLayerCount: cap };
+  return { data, decorations };
+}
+
+it('steers new white rim layers into exposed boundary gaps without additional artifacts', async () => {
+  const { createWhiteBoundaryGrowth } = await import('./whiteBoundaryGrowth');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const { resolveMaxOutsideCyan } = await import('./whiteFillGeometry');
+  const { data, decorations } = strictThirdWhiteRows('strictThirdWhiteBoundaryRows.json', 900);
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(736);
+  const grow = createWhiteBoundaryGrowth(shape, material, 4, resolveMaxOutsideCyan(4,true), .05, 900, .0001);
+  let accepted = false;
+  for (let i=0; i<3 && !accepted; i++) {
+    const trial = grow(initial);
+    if (!trial) break;
+    expect(trial.length).toBeLessThanOrEqual(900);
+    expect(trial.length).toBeGreaterThan(initial.stack.length);
+    const result = await verifier.check(trial, initial, false, undefined, true);
+    if (typeof result === 'string') continue;
+    accepted = noExtraArtifacts(initial.result,result.result) &&
+      result.result.coveredRatio > initial.result.coveredRatio + .001;
+  }
+  expect(accepted).toBe(true);
+}, 120000);
+
+it('rejects extra white artifacts early without changing valid exact tile results', async () => {
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const { data, decorations } = strictThirdWhiteRows('strictThirdWhiteGrowthRows.json', 604);
+  const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(data.decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  const larger = restoreSeedStack(decorations, [material], request);
+  let start = performance.now();
+  const ordinary = await verifier.check(larger, initial);
+  const ordinaryMs = performance.now() - start;
+  if (typeof ordinary === 'string') throw Error(ordinary);
+  expect(ordinary.result.leakSamples).toBeGreaterThan(initial.result.leakSamples);
+  expect(noExtraArtifacts(initial.result, ordinary.result)).toBe(false);
+  start = performance.now();
+  expect(await verifier.check(larger, initial, false, undefined, true)).toBe('noGain');
+  const earlyMs = performance.now() - start;
+  const valid = restoreSeedStack(strictThirdWhiteRows('strictThirdWhiteCompactGrowthRows.json', 604).decorations, [material], request);
+  const baseline = await verifier.check(valid, ordinary);
+  if (typeof baseline === 'string') throw Error(baseline);
+  expect(noExtraArtifacts(ordinary.result, baseline.result)).toBe(true);
+  const strict = await verifier.check(valid, ordinary, false, undefined, true);
+  if (typeof strict === 'string') throw Error(strict);
+  // Each result creates fresh layer IDs; all rendered fields and exact cells must match.
+  const comparable = (r: typeof baseline.result) => ({
+    ...r, decorations: r.decorations.map(d => ({ ...d, id: '' }))
+  });
+  expect(comparable(strict.result)).toEqual(comparable(baseline.result));
+  expect(strict.tiles.length).toBe(baseline.tiles.length);
+  expect(strict.tiles.every((tile, i) => Buffer.compare(tile.cells, baseline.tiles[i].cells) === 0)).toBe(true);
+  process.stdout.write(`white artifact rejection: ${ordinaryMs.toFixed(2)} ms ordinary, ${earlyMs.toFixed(2)} ms early\n`);
+}, 90000);
+
+it.each([
+  { rowsFile: 'strictThirdWhiteGrowthRows.json', count: 320, cap: 352, minCoverage: 0.30 },
+  { rowsFile: 'strictThirdWhiteCompactGrowthRows.json', count: 373, cap: 400, minCoverage: 0.42 },
+  { rowsFile: 'strictThirdWhiteEstablishedGrowthRows.json', count: 500, cap: 548, minCoverage: 0.665 },
+  { rowsFile: 'strictThirdWhiteMatureGrowthRows.json', count: 538, cap: 554, minCoverage: 0.685 },
+  { rowsFile: 'strictThirdWhiteMatureGrowthRows.json', count: 538, cap: 582, minCoverage: 0.711 }
+])('grows a strict small-pocket Third white seed ($count layers) within cap $cap', async ({ rowsFile, count, cap, minCoverage }) => {
+  const { createDirectedWhiteGrowth, improvesWhite } = await import('./whitePrecision');
+  const { resolveMaxOutsideCyan } = await import('./whiteFillGeometry');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const { data, decorations } = strictThirdWhiteRows(rowsFile, cap);
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(decorations, [material], request));
+  if (typeof initial === 'string') throw Error(initial);
+  expect(initial.stack).toHaveLength(count);
+  const growth = createDirectedWhiteGrowth(shape, material, 4, resolveMaxOutsideCyan(4, true), 0.05, cap, 0.0001);
+  const next = growth(initial.stack, 0);
+  if (!next) throw Error('missing coupled band');
+  expect(next.length).toBeLessThanOrEqual(cap);
+  const checked = await verifier.check(next, initial);
+  if (typeof checked === 'string') throw Error(checked);
+  expect(improvesWhite(checked.result, initial.result, 0.0001)).toBe(true);
+  expect(noExtraArtifacts(initial.result, checked.result)).toBe(true);
+  expect(checked.result.coveredRatio).toBeGreaterThan(minCoverage);
+  expect(checked.result.spillSamples).toBe(0);
+}, 60000);
+
+
+it('reclaims a ten-layer mature Third white run without losing any covered sample', async () => {
+  const { pruneZeroCoverageRun } = await import('./compaction');
+  const { preservesWhiteCells } = await import('./precision');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const { data, decorations } = strictThirdWhiteRows('strictThirdWhiteMatureCompactRows.json', 548);
+  const { request, material, verifier } = await createWhiteFixtureVerifier(data);
+  const before = await verifier.checkSeed(restoreSeedStack(decorations, [material], request));
+  if (typeof before === 'string') throw Error(before);
+  expect(before.stack).toHaveLength(548);
+  const rank = verifier.rankRedundancy(before);
+  const trial = pruneZeroCoverageRun(before, rank, 10);
+  if (!trial) throw Error('missing mature compact run');
+  expect(trial).toHaveLength(538);
+  const shortRank = { soleSolid: new Uint32Array(548).fill(1), soleMask: new Uint32Array(548) };
+  shortRank.soleSolid.fill(0, 10, 21);
+  expect(pruneZeroCoverageRun(before, shortRank, 10)).toBeNull();
+  const checked = await verifier.check(trial, before, true, before.result.verification?.covered);
+  if (typeof checked === 'string') throw Error(checked);
+  expect(preservesWhiteCells(before, checked)).toBe(true);
+  expect(noExtraArtifacts(before.result, checked.result)).toBe(true);
+  expect(checked.result.coveredRatio).toBeGreaterThanOrEqual(before.result.coveredRatio);
+  expect(checked.result.leakSamples).toBeLessThan(before.result.leakSamples);
+  expect(checked.result.spillSamples).toBe(0);
+}, 60000);

@@ -71,7 +71,7 @@ export function findLongRims(pool:Material[],white:boolean,threshold:number){
   }).sort((a,b)=>b.score-a.score);
 }
 
-function sides(shape:Shape){
+export function polygonSides(shape:Shape){
   const poly=shape.polygon;
   const list:{a:Point;angle:number;len:number}[]=[];
   for(let i=0;i<poly.length;i++){
@@ -129,7 +129,7 @@ export function edgePlanner(
 ){
   const compactRims=findRims(pool,white,threshold);
   const longRims=findLongRims(pool,white,threshold);
-  const edges=sides(shape);
+  const edges=polygonSides(shape);
   const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);
   const superBridge=Math.max(floorScale*7.5,Math.min(0.45,shape.extent*0.012));
   const bridgeTier=Math.max(floorScale*4.2,Math.min(0.24,superBridge*0.52));
@@ -233,6 +233,10 @@ export function edgePlanner(
           const frac=round<3?(j+0.5)/count:(j+0.2+phase*0.6)/count;
           const rawAlong=segStart+frac*(segEnd-segStart);
           const along=Math.min(Math.max(span*0.505,rawAlong),edge.len-span*0.505);
+          // At bridge scale, a valid rim just inside the edge is not
+          // necessarily the best use of a scarce layer. Score the deeper
+          // alternatives too, while leaving fine seam proposals unchanged.
+          let bestInset: (typeof candidates)[number] | undefined;
           for(let ki=0;ki<insetList.length;ki++){
             const insetVal=insetList[ki];
             const pos={x:edge.a.x+cos*along-sin*insetVal,y:edge.a.y+sin*along+cos*insetVal};
@@ -256,11 +260,12 @@ export function edgePlanner(
               if(dupExisting)break;
             }
             const gain=score(p,grid,cells,white,threshold);
-            if(gain>=minScore){
-              candidates.push({p,gain,cx:pcx,cy:pcy,span});
-              break;
+            if(gain>=minScore && (!bestInset || gain>bestInset.gain)){
+              bestInset={p,gain,cx:pcx,cy:pcy,span};
+              if(normal<bridgeTier)break;
             }
           }
+          if(bestInset)candidates.push(bestInset);
         }
       }
     }
@@ -351,7 +356,7 @@ export function finishRim(
   const rims=findRims(pool,white,threshold);
   if(!rims.length || room<=0)return [];
   const rim=rims[round%Math.min(3,rims.length)];
-  const edges=sides(shape).map(edge=>({...edge,c:Math.cos(edge.angle),s:Math.sin(edge.angle)}));
+  const edges=polygonSides(shape).map(edge=>({...edge,c:Math.cos(edge.angle),s:Math.sin(edge.angle)}));
   const existingKeys=new Set<string>(existing?existing.map(poseKey):[]);
   const limit=Math.min(room,96);
   const floorScale=Math.max(ORIGINAL_DECO_MIN_SCALE,minScale);

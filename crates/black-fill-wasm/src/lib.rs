@@ -833,6 +833,8 @@ pub unsafe extern "C" fn bf_eval_precision_tile(
     out_leak_indices_ptr: *mut u32,
     max_leaks: usize,
     out_metrics_ptr: *mut f64,
+    #[cfg(feature = "white-solid-proof")] prior_proof_ptr: *const u8,
+    #[cfg(feature = "white-solid-proof")] out_proof_ptr: *mut u8,
 ) -> i32 {
     let eng = &mut *ptr;
     let g = &eng.grids[grid_id];
@@ -878,6 +880,10 @@ pub unsafe extern "C" fn bf_eval_precision_tile(
         out_cells,
         out_leak_indices,
         out_metrics,
+        #[cfg(feature = "white-solid-proof")]
+        if prior_proof_ptr.is_null() { None } else { Some(slice::from_raw_parts(prior_proof_ptr, n)) },
+        #[cfg(feature = "white-solid-proof")]
+        if out_proof_ptr.is_null() { None } else { Some(slice::from_raw_parts_mut(out_proof_ptr, n)) },
     )
 }
 

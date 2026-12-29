@@ -12,7 +12,7 @@ import { stamp } from './occlusionPlanner';
 import { validator } from './qualityValidator';
 import { analyzeShape } from './shapeAnalysis';
 import type { FillRequest, Pose } from './types';
-import { ensureBlackFillWasm, getBlackFillWasmSync, setBlackFillWasmEnabled } from './wasmKernel';
+import { ensureBlackFillWasm, evalBlockUnderCurWasm, getBlackFillWasmSync, setBlackFillWasmEnabled } from './wasmKernel';
 import { createVerifier } from './precision';
 import { sample } from './compositor';
 import { isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
@@ -38,8 +38,9 @@ function buildSampleStack(pool: Awaited<ReturnType<typeof materials>>, shape: No
 describe('BlackFill WASM vs TS exact parity', () => {
   it('loads black_fill_wasm.wasm in Node/Vitest', async () => {
     setBlackFillWasmEnabled(true);
-    const kernel = await ensureBlackFillWasm();
+    const kernel = await ensureBlackFillWasm(true);
     expect(kernel).not.toBeNull();
+    expect(kernel?.supportsSolidProof()).toBe(true);
   });
 
   it.each(['hat', 'ribbon', 'contrast'] as const)('matches TS pixel-for-pixel on %s', async (caseId) => {
@@ -318,4 +319,114 @@ describe('BlackFill WASM vs TS exact parity', () => {
     );
     expect(Array.from(semiRep.soleSolid).every((v) => v === 0)).toBe(true);
   });
+  it('screens White blocks with one opacity scalar per target pixel, including later rows', async () => {
+    const kernel = await ensureBlackFillWasm();
+    if (!kernel) throw Error('missing WASM kernel');
+    const width = 16, height = 12, total = width * height;
+    const grid = { x: 0, y: 0, step: 1, width, height, total, zone: new Uint8Array(total).fill(1) };
+    const white = new Uint8Array(total * 4).fill(255);
+    const sprite = { width, height, originX: 0, originY: 0, rgba: white, core: { x: 0, y: 0 } };
+    const block = [place(sprite as never, { x: 0, y: 0 }, 1, 1, 0)];
+    for (const offset of [0, 1, 2, 3]) {
+      const current = new Uint8Array(total * 4);
+      const opaque = new Float32Array(total);
+      for (let i = offset; i < total; i += 4) {
+        current.fill(255, i * 4, i * 4 + 4);
+        opaque[i] = 1;
+      }
+      const mask = new Uint8Array(total);
+      const result = evalBlockUnderCurWasm(block, grid, current, opaque, mask, 16, 36);
+      expect(result).toEqual({ coveredRatio: 1, leakRatio: 0 });
+      expect(mask.every(value => value === 1)).toBe(true);
+    }
+  });
+
+  it('reuses proven white classifications with arbitrary lower colors and alpha without changing exact results', async () => {
+    const wasm = (await ensureBlackFillWasm())!;
+    const width = 48, height = 48, n = width * height;
+    const zone = new Uint8Array(n).fill(1);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (x === 0 || y === 0 || x === width-1 || y === height-1) zone[y*width+x] = 0;
+      else if (x === 1 || y === 1) zone[y*width+x] = 3;
+      else if (x >= 19 && x <= 20 && y >= 19 && y <= 20) zone[y*width+x] = 2;
+    }
+    const grid = { x: -6, y: -6, step: .25, width, height, zone, total: n };
+    const size = 8;
+    const sprite = (rgba: Uint8Array) => ({ width: size, height: size, originX: -4, originY: -4, rgba, core: { x: 0, y: 0 } });
+    const white = new Uint8Array(size*size*4);
+    for (let i = 0; i < white.length; i+=4) {
+      white[i] = white[i+1] = white[i+2] = i % 20 === 0 ? 253 : 255;
+      white[i+3] = [80,127,160,220,244][(i/4)%5];
+    }
+    const upper = Array.from({length:16},(_,i)=>place(sprite(white) as never,
+      {x:0,y:0}, .65, .65, i%2 ? .03 : -.03));
+    let random = 0x12345678;
+    const byte = () => { random = (Math.imul(random,1664525)+1013904223)>>>0; return random>>>24; };
+    for (const threshold of [4,16]) {
+      const priorCells = new Uint8Array(n), proof = new Uint8Array(n);
+      const prior = wasm.evalPrecisionTile(upper, grid, undefined, true, threshold, 36, false, undefined, priorCells, undefined, proof);
+      expect(prior.status).toBe(0);
+      expect(proof.some(v=>v!==0)).toBe(true);
+      expect(proof.every((v,i)=>!v||priorCells[i]===2)).toBe(true);
+      let valid = 0;
+      for (let trial = 0; trial < 32; trial++) {
+        const rgba = new Uint8Array(size*size*4);
+        for (let i = 0; i < rgba.length; i+=4) {
+          rgba[i] = byte(); rgba[i+1] = byte(); rgba[i+2] = byte();
+          rgba[i+3] = [0,1,24,127,244,254,255,byte()][(i/4+trial)%8];
+        }
+        const lower = place(sprite(rgba) as never, {x:trial===31 ? -5.5 : (trial%5-2)*.08,y:0},
+          trial%3===0 ? .20 : .27, .25, trial*.07);
+        const stack = [lower,...upper];
+        const fullCells = new Uint8Array(n), reusedCells = new Uint8Array(n), nextProof = new Uint8Array(n);
+        const full = wasm.evalPrecisionTile(stack, grid, undefined, true, threshold, 36, false, undefined, fullCells);
+        const reused = wasm.evalPrecisionTile(stack, grid, undefined, true, threshold, 36, false, priorCells, reusedCells, proof, nextProof);
+        expect(reused).toEqual(full);
+        if (full.status === 0) {
+          valid++;
+          expect(reusedCells).toEqual(fullCells);
+          expect(nextProof.every((v,i)=>!v||reusedCells[i]===2)).toBe(true);
+        }
+      }
+      expect(valid).toBeGreaterThan(0);
+    }
+  });
+
+  it('preserves exact source-over pixels with packed black, opaque and translucent texels', async () => {
+    const wasm = (await ensureBlackFillWasm())!;
+    const size = 9;
+    const black = new Uint8Array(size * size * 4);
+    const coloured = new Uint8Array(size * size * 4);
+    const alphaLevels = [0, 1, 24, 127, 160, 244, 254, 255, 255];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const k = (y * size + x) * 4;
+      black[k + 3] = alphaLevels[x];
+      coloured[k] = x < 4 ? 0 : 247;
+      coloured[k + 1] = x < 4 ? 0 : 19;
+      coloured[k + 2] = x < 4 ? 0 : 113;
+      coloured[k + 3] = alphaLevels[y];
+    }
+    const sprite = (rgba: Uint8Array) => ({ width: size, height: size, originX: -4, originY: -4, rgba, core: { x: 0, y: 0 } });
+    const grid = { x: -8, y: -8, step: 0.25, width: 64, height: 64, zone: new Uint8Array(64 * 64).fill(1), total: 4096 };
+    const blackPose = place(sprite(black) as never, { x: -0.2, y: 0.4 }, 0.9, 0.85, 0.2);
+    const mirror = place(sprite(black) as never, { x: 0.4, y: -0.1 }, -0.78, 0.92, -0.31);
+    const colourPose = place(sprite(coloured) as never, { x: 0, y: 0 }, 0.8, 0.85, 0.1);
+    const opaque = new Uint8Array(size * size * 4);
+    for (let i = 3; i < opaque.length; i += 4) opaque[i] = 255;
+    const opaquePose = place(sprite(opaque) as never, { x: 0.3, y: 0.4 }, 0.7, 0.7, -0.1);
+    const stacks = [[blackPose], [colourPose, blackPose], [blackPose, mirror, colourPose], [colourPose, opaquePose, mirror]];
+    for (const stack of stacks) {
+      for (const initialAlpha of [0, 127, 255]) {
+        const base = new Uint8Array(grid.zone.length * 4);
+        for (let i = 0; i < base.length; i += 4) {
+          base[i] = 37; base[i + 1] = 19; base[i + 2] = 113; base[i + 3] = initialAlpha;
+        }
+        const ts = composite(stack, grid, base.slice());
+        const native = base.slice();
+        wasm.composite(stack, grid, native);
+        expect(native).toEqual(ts);
+      }
+    }
+  });
+
 });

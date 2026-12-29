@@ -11,14 +11,16 @@ import { filterPartOptionsByCamp } from '../../../mock/options';
 import { decodePngFile, renderDecorations } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
 import { mixedRoute } from './beamSearch';
-import { place } from './compositor';
+import { layer, place } from './compositor';
 import { criticalSamples } from './criticalSamples';
 import { compactLayout } from './losslessOptimizer';
 import { materials } from './materialGeometry';
 import { innerMask } from './occlusionPlanner';
 import { lossless, validator } from './qualityValidator';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
-import { solveBlackFill } from './solver';
+import { initialBlackWorkingBudget, restoreSeedStack, solveBlackFill } from './solver';
+import eggFullBudgetSeed from './fixtures/eggFullBudgetSeed.json';
+import { ensureBlackFillWasm } from './wasmKernel';
 import { strokeRuns } from './strokeRuns';
 import type { BlackFillV2Result, Material } from './types';
 
@@ -148,6 +150,23 @@ describe('V3 lossless reduction',()=>{
     expect(permits([stack[1]],0,1)).toBe(false);
     expect(permits([tile(-6,0,1.35)],0,2)).toBe(true);
   });
+
+  it('rebuilds separated low-contribution egg rim patches without losing a covered sample',async()=>{
+    await ensureBlackFillWasm();
+    const input={...request,draft:fillCases.egg,options:{...request.options,targetCoverage:0.99}};
+    const egg=analyzeShape(input.draft,60);
+    if(!egg)throw Error('invalid egg fixture');
+    const pool=await materials(input,tick);
+    const stack=restoreSeedStack(eggFullBudgetSeed,pool,input);
+    const check=await validator(egg,input,tick);
+    const initial=await check(stack);
+    if(!initial)throw Error('invalid verified egg stack');
+    const end=await compactLayout({stack,verified:initial},egg,pool,32,tick,check,()=>{});
+    expect(end.stack.length).toBeLessThan(stack.length);
+    expect(lossless(initial,end.verified)).toBe(true);
+    expect(end.verified.result.coveredRatio).toBeGreaterThanOrEqual(initial.result.coveredRatio);
+    expect(end.verified.result.referenceLayerCount).toBe(stack.length);
+  },30000);
 
   it('plans a smaller initial egg and independently replays every published reduction',async()=>{
     const draft=fillCases.egg;
@@ -328,4 +347,27 @@ it('keeps the latest verified result through phase-only messages and isolates re
     expect(workers.every(w=>w.terminate.mock.calls.length===1)).toBe(true);
     expect(failure).not.toHaveBeenCalled();
   }finally{vi.unstubAllGlobals();}
+});
+
+
+it('adapts the live Royal unlimited working window to pocket share, leaving caps and other modes intact', () => {
+  const royal = { ...request, parts: filterPartOptionsByCamp('deco', 'royal'),
+    options: { ...request.options, preferredLayerCount: Infinity } };
+  const largePocket = analyzeShape(fillCases.concave, 60);
+  const mediumPocket = analyzeShape(fillCases.irregular, 60);
+  const smallPocket = analyzeShape(fillCases.hooked, 60);
+  if (!largePocket || !mediumPocket || !smallPocket) throw Error('missing pocket geometry');
+  expect(initialBlackWorkingBudget(royal, largePocket)).toBe(120);
+  expect(initialBlackWorkingBudget(royal, mediumPocket)).toBe(80);
+  expect(initialBlackWorkingBudget(royal, smallPocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, parts: request.parts }, largePocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, parts: filterPartOptionsByCamp('deco', 'civil') }, largePocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, parts: [] }, largePocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, underlay: [layer(tile(0), 0)] }, largePocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, options: { ...royal.options, maxLayerCount: 50 } }, largePocket)).toBe(40);
+  expect(initialBlackWorkingBudget({ ...royal, options: { ...royal.options, preferredLayerCount: 50, maxLayerCount: 50 } }, largePocket)).toBe(50);
+  expect(initialBlackWorkingBudget(royal, largePocket, { baselineV2: true })).toBe(40);
+  expect(initialBlackWorkingBudget(royal, largePocket, { graphOnly: true })).toBe(40);
+  expect(initialBlackWorkingBudget(royal, largePocket, { variant: 'v3' })).toBe(40);
+  expect(initialBlackWorkingBudget(royal, largePocket, { disableModel: true })).toBe(40);
 });

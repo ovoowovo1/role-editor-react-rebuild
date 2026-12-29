@@ -7,7 +7,7 @@ import { edgePlanner, findLongRims, findRims, rimFinisher } from './edgeBands';
 import { closingBases } from './layoutGenerator';
 import { optimizeLayout, repack } from './layoutOptimizer';
 import { improves, type Checked, type RedundancyReport, type Rejection } from './precision';
-import { isColorLeak, isSolidBlack, visibleFlags } from './qualityValidator';
+import { isColorLeak, isSolidBlack, noExtraArtifacts, visibleCount, visibleFlags } from './qualityValidator';
 import { cell, makeGrid } from './shapeAnalysis';
 import { getBlackFillWasmSync } from './wasmKernel';
 import type { Checkpoint, FillRequest, Grid, Material, Pose, Shape } from './types';
@@ -173,6 +173,8 @@ async function optimizeSubsetLayers(
   }
   if (minMut >= stack.length) return stack;
 
+  // The sweep registers pixel buffers, not the polygon geometry required by the native search.
+  wasm.ensureShapeGeom(fineShape);
   let cur = stack.slice();
   for (let pass = 0; pass < sweeps; pass++) {
     const gridId = wasm.optPrepareSweep(fineShape, cur);
@@ -183,16 +185,29 @@ async function optimizeSubsetLayers(
         continue;
       }
       wasm.optSetLayer(gridId, i, threshold, penalty, 0);
-      const found = wasm.optSearchLayoutLayer(gridId, cur[i]);
-      const p = found.pose;
-      const valid = Math.min(Math.abs(p.sx), Math.abs(p.sy)) >= floorScale && contained(p, shape);
-      const chosen = valid ? p : cur[i];
+      const original = cur[i];
+      let chosen = original;
+      let bestScore = wasm.optEvalPose(gridId, original);
+      for (const { pose: p } of [
+        wasm.optSearchLayoutLayer(gridId, original),
+        wasm.optSearchContourLayer(gridId, original)
+      ]) {
+        if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) < floorScale || !contained(p, shape)) continue;
+        const score = wasm.optEvalPose(gridId, p);
+        if (score > bestScore + 0.001) { bestScore = score; chosen = p; }
+      }
       next[i] = chosen;
       wasm.optCommitLayer(gridId, chosen);
     }
     cur = next;
   }
   return cur;
+}
+
+export function preferRoyalCompactAffinity(best: Pick<Checked, 'stack' | 'result'>, maxDropRatio: number): boolean {
+  const { stack, result } = best;
+  return maxDropRatio === 0 && stack.length >= 80 && result.coveredRatio >= 0.9 && result.coveredRatio < 0.97 &&
+    stack.every(pose => pose.m.part.code.startsWith('royal_'));
 }
 
 export interface ShrinkOptimizeHealParams {
@@ -263,6 +278,16 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
   const compactRims = findRims(pool, false, threshold);
   const longRims = findLongRims(pool, false, threshold);
   const maxTrials = 16;
+  const useAffinity = preferRoyalCompactAffinity(best, compactMaxDropRatio);
+  const verifyTrial = async (candidate: Pose[], refitted = false) => {
+    const pass = await verifier.prescreenCompact(candidate, best, compactMaxDropRatio, compactFloor.ratio);
+    if (!pass || shouldAbort?.()) return null;
+    const checked = await verifier.check(candidate, best, true, compactFloor.cells);
+    if (typeof checked === 'string' || !improves(checked.result, best.result, 1, true, maxLeakRatio, 0, compactFloor.ratio)) return null;
+    if ((refitted || useAffinity) && compactMaxDropRatio === 0 &&
+      (!noExtraArtifacts(best.result, checked.result) || visibleCount(checked.result) > visibleCount(best.result))) return null;
+    return checked;
+  };
 
   for (let trial = 0; trial < maxTrials; trial++) {
     if (shouldAbort?.()) return null;
@@ -279,7 +304,27 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
       }
     }
     if (!neighborPairs.length) continue;
-    neighborPairs.sort((a, b) => a.dist - b.dist || boxes[b.idx].area - boxes[a.idx].area);
+    // Dense Royal layouts contain overlapping long materials. Rank their
+    // candidate hosts by local geometric affinity rather than largest area.
+    // Keep the established search for other materials and small budgets.
+    if (useAffinity) {
+      const affinity = (index: number) => {
+        const box = boxes[index];
+        const overlap = Math.max(0, Math.min(vBox.right, box.right) - Math.max(vBox.left, box.left)) *
+          Math.max(0, Math.min(vBox.bottom, box.bottom) - Math.max(vBox.top, box.top));
+        const centerDist = Math.hypot(vBox.cx - box.cx, vBox.cy - box.cy) /
+          Math.max(0.1, Math.sqrt(vBox.area) + Math.sqrt(box.area));
+        const victim = stack[vIdx], host = stack[index];
+        const alignment = Math.abs(Math.cos((victim.deg - host.deg) * Math.PI / 180));
+        return overlap / Math.max(0.01, Math.min(vBox.area, box.area)) -
+          centerDist + 0.2 * alignment + (victim.m === host.m ? 0.2 : 0);
+      };
+      const affinities = new Map(neighborPairs.map(n => [n.idx, affinity(n.idx)]));
+      neighborPairs.sort((a, b) => a.dist - b.dist ||
+        (affinities.get(b.idx) ?? 0) - (affinities.get(a.idx) ?? 0) || boxes[b.idx].area - boxes[a.idx].area);
+    } else {
+      neighborPairs.sort((a, b) => a.dist - b.dist || boxes[b.idx].area - boxes[a.idx].area);
+    }
 
     let cand: Pose[] | null = null;
     let mutableSet: Set<number> | null = null;
@@ -384,14 +429,14 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
 
     if (!cand || !mutableSet || cand.length >= stack.length) continue;
 
+    // Preserve the cheap, already valid removal before spending on refits.
+    const direct = await verifyTrial(cand);
+    if (direct) return direct;
+    if (shouldAbort?.()) return null;
     const opted = await optimizeSubsetLayers(cand, mutableSet, fineShape, shape, threshold, minScale, 110, 1);
-    const pass4x = await verifier.prescreenCompact(opted, best, compactMaxDropRatio, compactFloor.ratio);
-    if (!pass4x) continue;
-
-    const checked = await verifier.check(opted, best, true, compactFloor.cells);
-    if (typeof checked !== 'string' && improves(checked.result, best.result, 1, true, maxLeakRatio, 0, compactFloor.ratio)) {
-      return checked;
-    }
+    if (opted.every((pose, index) => pose === cand[index])) continue;
+    const checked = await verifyTrial(opted, true);
+    if (checked) return checked;
   }
 
   // Fallback for very small stacks (e.g. synthetic unit tests).
@@ -404,13 +449,8 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
         minScale
       );
       if (repacked.length > 0 && repacked.length < stack.length) {
-        const pass4x = await verifier.prescreenCompact(repacked, best, compactMaxDropRatio, compactFloor.ratio);
-        if (pass4x) {
-          const checked = await verifier.check(repacked, best, true, compactFloor.cells);
-          if (typeof checked !== 'string' && improves(checked.result, best.result, 1, true, maxLeakRatio, 0, compactFloor.ratio)) {
-            return checked;
-          }
-        }
+        const checked = await verifyTrial(repacked);
+        if (checked) return checked;
       }
     } catch {
       return null;

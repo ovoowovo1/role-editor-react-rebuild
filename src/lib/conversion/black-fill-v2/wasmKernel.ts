@@ -1,8 +1,9 @@
 import type { Grid, Material, Pose, Shape, Sprite } from './types';
 
-function resolveWasmUrl(): string {
+function resolveWasmUrl(solidProof: boolean): string {
   try {
-    return new URL('./wasm/black_fill_wasm.wasm', import.meta.url).href;
+    return solidProof ? new URL('./wasm/black_fill_solid_proof.wasm', import.meta.url).href
+      : new URL('./wasm/black_fill_wasm.wasm', import.meta.url).href;
   } catch {
     return '';
   }
@@ -103,7 +104,9 @@ export interface BlackFillWasmExports {
     outCellsPtr: number,
     outLeakIndicesPtr: number,
     maxLeaks: number,
-    outMetricsPtr: number
+    outMetricsPtr: number,
+    priorProofPtr: number,
+    outProofPtr: number
   ): number;
   bf_score_pose_rim(
     ptr: number,
@@ -605,6 +608,10 @@ export class BlackFillWasmKernel {
     this.lastPrecisionCells = cells;
   }
 
+  supportsSolidProof(): boolean {
+    return this.wasm.bf_eval_precision_tile.length >= 15;
+  }
+
   evalPrecisionTile(
     poses: readonly Pose<Sprite>[],
     grid: Grid,
@@ -614,15 +621,30 @@ export class BlackFillWasmKernel {
     cyanLimit: number,
     lockCoverage: boolean,
     priorCells: Uint8Array | undefined,
-    outCells: Uint8Array
+    outCells: Uint8Array,
+    priorSolidProof?: Uint8Array,
+    outSolidProof?: Uint8Array
   ): WasmPrecisionTileResult {
     const gridId = this.ensureGrid(grid, grid, undefined, undefined, backdropRgba);
     const posesPtr = this.writePoses(poses);
     const n = outCells.length;
     const outCellsPtr = this.ensureCellsScratch(n);
     const leakPtr = this.ensureLeakIndicesScratch(n);
-    let priorPtr = 0;
-    if (lockCoverage && priorCells) {
+    let priorPtr = 0, priorProofPtr = 0, outProofPtr = 0;
+    const proofEnabled = white && outSolidProof?.length === n && this.supportsSolidProof();
+    const reuseProof = proofEnabled && priorSolidProof?.length === n && priorCells?.length === n;
+    if (proofEnabled) {
+      const scratch = this.ensureByteScratch(n * 3);
+      outProofPtr = scratch + n * 2;
+      if (reuseProof && priorSolidProof) {
+        priorProofPtr = scratch + n;
+        new Uint8Array(this.wasm.memory.buffer, priorProofPtr, n).set(priorSolidProof);
+      }
+      if ((reuseProof || lockCoverage) && priorCells) {
+        priorPtr = scratch;
+        new Uint8Array(this.wasm.memory.buffer, priorPtr, n).set(priorCells);
+      }
+    } else if (lockCoverage && priorCells) {
       priorPtr = this.ensureByteScratch(priorCells.length);
       new Uint8Array(this.wasm.memory.buffer, priorPtr, priorCells.length).set(priorCells);
     }
@@ -639,12 +661,18 @@ export class BlackFillWasmKernel {
       outCellsPtr,
       leakPtr,
       n,
-      this.metricsPtr
+      this.metricsPtr,
+      priorProofPtr,
+      outProofPtr
     ) as 0 | 1 | 2 | 3;
     if (status !== 0) {
       return { status, covered: 0, leaks: 0, exposed: 0, visible: 0, loss: 0, leakIndices: [] };
     }
     outCells.set(new Uint8Array(this.wasm.memory.buffer, outCellsPtr, n));
+    if (outSolidProof) {
+      if (proofEnabled) outSolidProof.set(new Uint8Array(this.wasm.memory.buffer, outProofPtr, n));
+      else outSolidProof.fill(0);
+    }
     const m = new Float64Array(this.wasm.memory.buffer, this.metricsPtr, 6);
     const leakWritten = m[5];
     const leakIndices: number[] = [];
@@ -980,7 +1008,7 @@ export function getBlackFillWasmSync(): BlackFillWasmKernel | null {
   return wasmEnabled ? cachedKernel : null;
 }
 
-async function loadWasmBytes(): Promise<ArrayBuffer | Uint8Array | null> {
+async function loadWasmBytes(solidProof: boolean): Promise<ArrayBuffer | Uint8Array | null> {
   // Node / Vitest / TSX filesystem loader (prefer direct file read when running under Node)
   const g = globalThis as unknown as { process?: { versions?: { node?: string } } };
   if (g.process?.versions?.node) {
@@ -989,7 +1017,7 @@ async function loadWasmBytes(): Promise<ArrayBuffer | Uint8Array | null> {
       const path = await import(/* @vite-ignore */ 'node:path');
       const url = await import(/* @vite-ignore */ 'node:url');
       const dir = path.dirname(url.fileURLToPath(import.meta.url));
-      const candidate = path.resolve(dir, 'wasm/black_fill_wasm.wasm');
+      const candidate = path.resolve(dir, solidProof ? 'wasm/black_fill_solid_proof.wasm' : 'wasm/black_fill_wasm.wasm');
       if (fs.existsSync(candidate)) {
         return fs.readFileSync(candidate);
       }
@@ -998,7 +1026,7 @@ async function loadWasmBytes(): Promise<ArrayBuffer | Uint8Array | null> {
     }
   }
   // Browser / WebWorker via Vite new URL(..., import.meta.url)
-  const wasmUrl = resolveWasmUrl();
+  const wasmUrl = resolveWasmUrl(solidProof);
   if (typeof fetch === 'function' && wasmUrl && !wasmUrl.startsWith('file://')) {
     try {
       const response = await fetch(wasmUrl);
@@ -1015,14 +1043,14 @@ async function loadWasmBytes(): Promise<ArrayBuffer | Uint8Array | null> {
   return null;
 }
 
-export async function ensureBlackFillWasm(): Promise<BlackFillWasmKernel | null> {
+export async function ensureBlackFillWasm(solidProof = false): Promise<BlackFillWasmKernel | null> {
   if (!wasmEnabled) return null;
   if (cachedKernel) return cachedKernel;
   if (typeof WebAssembly !== 'object') return null;
   if (!cachedPromise) {
     cachedPromise = (async () => {
       try {
-        const bytes = await loadWasmBytes();
+        const bytes = await loadWasmBytes(solidProof) ?? (solidProof ? await loadWasmBytes(false) : null);
         if (!bytes) return null;
         const { instance } = await WebAssembly.instantiate(bytes as BufferSource, {});
         const exports = instance.exports as unknown as BlackFillWasmExports;

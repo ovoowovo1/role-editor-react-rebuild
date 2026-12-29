@@ -58,14 +58,17 @@ export function sample(m: Sprite, x: number, y: number, out: Float64Array) {
   const b=ix+1<w&&iy>=0?v*rgba[i+7]:0;
   const c=ix>=0&&iy+1<h?s*rgba[j+3]:0;
   const d=ix+1<w&&iy+1<h?t*rgba[j+7]:0;
-  const alpha=out[3]=a+b+c+d;
+  const alpha=a+b+c+d;
+  out[3]=alpha;
   if(!alpha){out[0]=out[1]=out[2]=0;return;}
   for(let k=0;k<3;k++)out[k]=((a?a*rgba[i+k]:0)+(b?b*rgba[i+4+k]:0)+
     (c?c*rgba[j+k]:0)+(d?d*rgba[j+4+k]:0))/alpha;
 }
 
-export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Float64Array)=>void,
-  opaqueAbove?:Float32Array, alphaAbove?:Float32Array) {
+// Screening visits only target pixels and may abort on false; regular compositing
+// retains its unrestricted traversal even when a callback returns a value.
+export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Float64Array)=>unknown,
+  opaqueAbove?:Float32Array, alphaAbove?:Float32Array, screen = false) {
   const {m,sx,sy,cos,sin} = p;
   const center = toWorld(p,{x:m.originX+m.width/2,y:m.originY+m.height/2});
   const w = (m.width+1)*Math.abs(sx)/2, h = (m.height+1)*Math.abs(sy)/2;
@@ -79,10 +82,13 @@ export function footprint(p: Pose<Sprite>, grid: Grid, visit: (i:number, rgba:Fl
     const dy = grid.y + (y+0.5)*grid.step - p.y;
     for (let x=x0; x<x1; x++) {
       const i=y*grid.width+x;
-      if((opaqueAbove && opaqueAbove[i*4+3]===1) || alphaAbove?.[i]===1)continue;
+      if((screen && grid.zone[i]!==1) || (opaqueAbove && opaqueAbove[i*4+3]===1) || alphaAbove?.[i]===1)continue;
       const dx = grid.x+(x+0.5)*grid.step-p.x;
       sample(m,(dx*cos+dy*sin)/sx-m.originX-0.5, (dy*cos-dx*sin)/sy-m.originY-0.5,rgba);
-      if (rgba[3] > 1.02) visit(i,rgba);
+      if (rgba[3] > 1.02) {
+        const accepted = visit(i,rgba);
+        if (screen && accepted === false) return;
+      }
     }
   }
 }

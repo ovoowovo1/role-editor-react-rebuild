@@ -3,7 +3,7 @@ import { filterPartOptionsByCamp } from '../../../mock/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
-import { longestSeam, verifyWhiteTs } from './whiteFill';
+import { classifyWhiteReplacement, hasNarrowWhitePocket, shouldTryRoyalCentralSeed, longestSeam, verifyWhiteTs } from './whiteFill';
 import { composite, place } from './compositor';
 import { describe as describeMat } from './materialGeometry';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
@@ -368,13 +368,18 @@ it('improves screenshot D-shape white coverage with strict cyan concentration', 
   expect(res!.leakRatio).toBeLessThan(0.025);
 }, 30000);
 
+function royalDOutlines() {
+  return {
+    target: outline([
+      [-12, -2.5], [-10, -8.7], [-5.8, -15.7], [1.7, -18.7],
+      [8.2, -7.3], [12.5, -0.3], [2.5, 18.8], [-1.5, 17.1],
+      [-6.9, 13.8], [-11.5, 7.9], [-11.9, 2],
+    ]),
+    dump: outline([[8.25, -6.7], [7.8, 7.4], [12.2, -0.3]], 'd')
+  };
+}
 it('uses full 300-layer budget cleanly on screenshot D-shape for both third and royal', async () => {
-  const target = outline([
-    [-12, -2.5], [-10, -8.7], [-5.8, -15.7], [1.7, -18.7],
-    [8.2, -7.3], [12.5, -0.3], [2.5, 18.8], [-1.5, 17.1],
-    [-6.9, 13.8], [-11.5, 7.9], [-11.9, 2],
-  ]);
-  const dump = outline([[8.25, -6.7], [7.8, 7.4], [12.2, -0.3]], 'd');
+  const { target, dump } = royalDOutlines();
 
   const thirdRes = await solveBlackFill({
     whiteCamp: 'third',
@@ -513,3 +518,90 @@ it('grows white on both sides before publishing the first two-pocket preview', a
     expect(full.best.coveredRatio - partial.best.coveredRatio).toBeGreaterThan(0.01);
   }
 },15000);
+
+it('accepts a better independent finite Royal layout without unlocking compact or live coverage', () => {
+  // Real D-polygon intermediate and independently verified better base.
+  const previous = { coveredRatio: 0.5960776569616035, leakSamples: 675, largestLeakArea: 1.6597222222222219, spillSamples: 0 };
+  const next = { coveredRatio: 0.6727595867839996, leakSamples: 140, largestLeakArea: 0.26388888888888884, spillSamples: 0 };
+  const context = {
+    forceFewer: false, third: false, live: false, phase: 'verify' as const, singlePocket: true,
+    previousCount: 300, nextCount: 294, previousScore: 0.556694258645894, score: 0.6569170078444622
+  };
+  expect(classifyWhiteReplacement(previous, next, context)).toEqual({ gain: true, fewer: false });
+  for (const override of [{ forceFewer: true }, { third: true }, { live: true }, { phase: 'patch' as const }, { phase: 'compact' as const }, { score: 0.5 }]) {
+    expect(classifyWhiteReplacement(previous, next, { ...context, ...override }).fewer).toBe(true);
+  }
+  for (const bad of [{ leakSamples: 676 }, { largestLeakArea: 1.7 }, { spillSamples: 1 }, { coveredRatio: 0.59 }]) {
+    expect(classifyWhiteReplacement(previous, { ...next, ...bad }, context)).toEqual({ gain: false, fewer: true });
+  }
+});
+
+it('uses a clean smaller live Royal seed only for a narrow off-centre pocket', async () => {
+  const { createVerifier } = await import('./precision');
+  const { restoreSeedStack } = await import('./solver');
+  const { target, dump } = royalDOutlines();
+  const request: FillRequest = {
+    whiteCamp: 'royal', mode: 'search', parts: filterPartOptionsByCamp('deco', 'royal'), atlas,
+    draft: { target, dump, activeZone: 'target' },
+    options: { preferredLayerCount: 300, maxLayerCount: 300, blackThreshold: 16, positionRange: 60, targetCoverage: 1, minDecoScale: 0.05, maxLeakRatio: 0.0002, passes: 1 }
+  };
+  const shape = analyzeShape(request.draft, 60);
+  if (!shape) throw Error('missing D geometry');
+  expect(hasNarrowWhitePocket(shape)).toBe(true);
+  const square = analyzeShape({ target: cases.rectangle, dump: box(2, 2), activeZone: 'target' }, 60);
+  if (!square) throw Error('missing square geometry');
+  expect(hasNarrowWhitePocket(square)).toBe(false);
+  const rotated = { ...shape, dump: shape.dump.map(p => ({
+    x: p.x * Math.SQRT1_2 - p.y * Math.SQRT1_2, y: p.x * Math.SQRT1_2 + p.y * Math.SQRT1_2
+  })) };
+  expect(hasNarrowWhitePocket(rotated)).toBe(true);
+  const result = await solveBlackFill(request);
+  if (!result) throw Error('missing live seed');
+  expect(result.decorations.length).toBeLessThanOrEqual(80);
+  expect(result.coveredRatio).toBeGreaterThan(0.12);
+  expect(result.leakSamples).toBe(0);
+  const part = request.parts.find(p => p.code === 'royal_deco_47');
+  const material = part && describeMat(part, request, 0);
+  if (!material) throw Error('missing Royal material');
+  const verifier = createVerifier(request, shape, 128, [material], async () => {});
+  const exact = await verifier.checkSeed(restoreSeedStack(result.decorations, [material], request));
+  if (typeof exact === 'string') throw Error(exact);
+  expect(exact.result.verification?.scale).toBe(8);
+  expect(exact.result.coveredRatio).toBeGreaterThan(0.12);
+  expect(exact.result.leakSamples).toBe(0);
+  expect(exact.result.spillSamples).toBe(0);
+}, 60000);
+
+it('constructs a clean central Royal seed without replacing the low-budget search', async () => {
+  const { createVerifier } = await import('./precision');
+  const { restoreSeedStack } = await import('./solver');
+  const parts = filterPartOptionsByCamp('deco', 'royal');
+  const request: FillRequest = {
+    whiteCamp: 'royal', mode: 'search', parts, atlas,
+    draft: { target: cases.rectangle, dump: box(2, 2), activeZone: 'target' },
+    options: { preferredLayerCount: 300, maxLayerCount: 300, positionRange: 60, targetCoverage: 1, blackThreshold: 16, minDecoScale: 0.05 }
+  };
+  let published = false;
+  const seeded = await solveBlackFill(request, { stop: () => published, onProgress: p => { if (p.best) published = true; } });
+  if (!seeded) throw Error('missing central seed');
+  expect(seeded.decorations.length).toBeLessThanOrEqual(100);
+  expect(seeded.coveredRatio).toBeGreaterThan(0.06);
+  expect(seeded.leakSamples).toBe(0);
+  const shape = analyzeShape(request.draft, 60);
+  const part = parts.find(p => p.code === 'royal_deco_47');
+  const material = part && describeMat(part, request, 0);
+  if (!shape || !material) throw Error('missing central geometry');
+  const verifier = createVerifier(request, shape, 128, [material], async () => {});
+  const exact = await verifier.checkSeed(restoreSeedStack(seeded.decorations, [material], request));
+  if (typeof exact === 'string') throw Error(exact);
+  expect(exact.result.verification?.scale).toBe(8);
+  expect(exact.result.coveredRatio).toBeGreaterThan(0.06);
+  expect(exact.result.leakSamples).toBe(0);
+  expect(exact.result.spillSamples).toBe(0);
+  // The low-budget solver is time-dependent, so assert the exact gate
+  // rather than assuming which ordinary preview happens to arrive first.
+  expect(shouldTryRoyalCentralSeed(shape, 300, true)).toBe(true);
+  expect(shouldTryRoyalCentralSeed(shape, 250, true)).toBe(false);
+  expect(shouldTryRoyalCentralSeed(shape, 200, true)).toBe(false);
+  expect(shouldTryRoyalCentralSeed(shape, 300, false)).toBe(false);
+}, 60000);

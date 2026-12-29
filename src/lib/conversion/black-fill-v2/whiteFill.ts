@@ -1,9 +1,10 @@
 import { pocketExtensions, stretchWhiteRun, repairWhiteBudget, type WhiteTrial } from './whiteBudget';
 import { composite, contained, layer, place } from './compositor';
-import { describe } from './materialGeometry';
+import { describe as describeMaterial } from './materialGeometry';
 import { lossless, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
 import { ensureBlackFillWasm } from './wasmKernel';
+import { resolveEffectiveMinScale } from './reachability';
 import {
   buildBaseSweep,
   buildContourVortex,
@@ -14,6 +15,10 @@ import {
   buildRimSweep,
   buildRingsBase,
   resolveMaxOutsideCyan,
+  shouldUseTightThirdSeed,
+  whitePolygonMean,
+  isNearCentralWhitePocket,
+  hasNarrowWhitePocket,
   runPinwheelCascade,
   spiralTrial,
   royalSpiral,
@@ -23,7 +28,7 @@ import {
   type PinwheelVerifyResult,
 } from './whiteFillGeometry';
 import type { SearchControl } from './solver';
-import type { BlackFillV2Result, FillRequest, Grid, Pose } from './types';
+import { WHITE_WORKING_BUDGET, WHITE_WORKING_BUDGET_STEP, type BlackFillV2Result, type FillRequest, type Grid, type Pose, type Shape } from './types';
 
 // Weak antialiasing outside the dump zone is still measured and shown as residual colour.
 const LEAK_MIN_ALPHA = 24;
@@ -251,6 +256,34 @@ export function whiteScore(
   );
 }
 
+type WhiteCandidateMetrics = Pick<BlackFillV2Result, 'coveredRatio' | 'leakSamples' | 'largestLeakArea' | 'spillSamples'>;
+interface WhiteReplacementContext {
+  forceFewer: boolean;
+  third: boolean;
+  live: boolean;
+  phase: 'verify' | 'patch' | 'compact';
+  singlePocket: boolean;
+  previousCount: number;
+  nextCount: number;
+  previousScore: number;
+  score: number;
+}
+
+/** Distinguish independent finite Royal layouts from edits to an incumbent. */
+export function classifyWhiteReplacement(
+  old: WhiteCandidateMetrics | undefined, next: WhiteCandidateMetrics, context: WhiteReplacementContext
+) {
+  const gain = !!old && next.coveredRatio > old.coveredRatio &&
+    next.leakSamples <= old.leakSamples && next.largestLeakArea <= old.largestLeakArea && !next.spillSamples;
+  // A timed intermediate preview must not lock out a cleaner, higher
+  // coverage independent layout. Keep the live search schedule unchanged.
+  const independentPareto = !context.live && !context.third && context.phase === 'verify' &&
+    gain && context.score > context.previousScore;
+  const fewer = context.forceFewer || (!!old && context.nextCount < context.previousCount &&
+    (context.singlePocket || context.score <= context.previousScore) && !independentPareto);
+  return { gain, fewer };
+}
+
 function coarseWhiteScore(
   ev: Pick<PinwheelVerifyResult, 'coveredRatio' | 'leakRatio'>,
   penalizeColor: boolean,
@@ -271,6 +304,12 @@ function angleRing(base: number, count: number): number[] {
   return out;
 }
 
+export { hasNarrowWhitePocket } from './whiteFillGeometry';
+
+export function shouldTryRoyalCentralSeed(shape: Pick<Shape, 'dump' | 'radius'>, cap: number, centered: boolean) {
+  return centered && cap >= 300 && !hasNarrowWhitePocket(shape);
+}
+
 export async function solveWhiteFill(request: FillRequest, control: SearchControl & {strategy?: 'A' | 'B' | 'C'; onWhiteRepair?:(kind:WhiteTrial)=>void}) {
   const start = performance.now();
   const third = request.whiteCamp === 'third';
@@ -278,7 +317,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const part = request.parts.find((p) => p.code === (third ? 'third_deco_45' : 'royal_deco_47'));
   const shape = analyzeShape(request.draft, request.options.positionRange);
   if (!part || !shape) return null;
-  const material = describe(part, request, 0);
+  const material = describeMaterial(part, request, 0);
   if (!material?.hull.length) return null;
 
   const threshold = request.options.blackThreshold;
@@ -287,11 +326,15 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const wasm = await ensureBlackFillWasm();
   const unlimited = request.options.maxLayerCount === undefined && request.options.preferredLayerCount === Infinity;
   // Construction routines need a finite working capacity even in an unlimited session.
-  let cap = unlimited ? 128 : Math.floor(request.options.maxLayerCount ?? request.options.preferredLayerCount);
+  let cap = unlimited ? WHITE_WORKING_BUDGET : Math.floor(request.options.maxLayerCount ?? request.options.preferredLayerCount);
   if (!Number.isSafeInteger(cap) || cap < 1) return null;
 
   const passes = request.options.passes ?? (request.mode === 'search' ? Infinity : 1);
   const concentrateCyan = third && request.options.concentrateCyan !== false;
+  // An unlimited angular Third pocket benefits from the same construction
+  // room as high-cap finite search. No finite layer limit is changed.
+  if (unlimited && third && shouldUseTightThirdSeed(shape, threshold, concentrateCyan) &&
+      isNearCentralWhitePocket(shape) && hasNarrowWhitePocket(shape, 1.5)) cap = Math.max(cap, 900);
   const contour = concentrateCyan ? measureWhiteContour(material, threshold) : undefined;
   // Start with strict tolerance-linked cyan limit (36 at threshold=16); relax ONLY if extreme tiny dump finds 0 solutions.
   let activeCyanMode: number = concentrateCyan ? 1 : 0;
@@ -342,6 +385,8 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   let lastUpdate = -Infinity;
   let bestScore = -Infinity;
   let removalCursor = 0;
+  let cleanSeedActive = false;
+  let cleanSeedGrid: Grid | undefined;
 
   const publishIfBetter = (
     stack: Pose[],
@@ -352,14 +397,20 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   ) => {
     const score = whiteScore(checked.best, shape.extent, cap, penalizeColor, third)
       - (strategy === 'C' && !third ? 10 * Math.max(0, checked.best.leakRatio - 0.008) : 0);
-    // A shorter independent layout can win on quality. Only compaction
-    // and lower-scoring replacements must preserve every covered sample.
-    const fewer = forceFewer || (!!champion && stack.length < poses.length &&
-      (pockets.length === 1 || score <= bestScore));
-    const gain = champion && checked.best.coveredRatio > champion.result.coveredRatio &&
-      checked.best.leakSamples <= champion.result.leakSamples &&
-      checked.best.largestLeakArea <= champion.result.largestLeakArea && !checked.best.spillSamples;
+    const { gain, fewer } = classifyWhiteReplacement(champion?.result, checked.best, {
+      forceFewer, third, live, phase, singlePocket: pockets.length === 1,
+      previousCount: poses.length, nextCount: stack.length, previousScore: bestScore, score
+    });
     if (!fewer && !gain && score <= bestScore) return false;
+    if (cleanSeedActive) {
+      // Never expose a coloured warm-up layout as the first preview.
+      // A separate 4× screen catches thin leaks missed by the normal grid;
+      // the precision worker retains its independent 8× acceptance.
+      if (checked.best.leakSamples) return false;
+      cleanSeedGrid ??= makeGrid(shape.polygon, shape.dumps ?? shape.dump, grid.step / 4);
+      const fineSeed = verify(stack, cleanSeedGrid, threshold, wasm, activeCyanMode);
+      if (!fineSeed || fineSeed.best.leakSamples || fineSeed.best.spillSamples) return false;
+    }
     const result: BlackFillV2Result = {
       ...checked.best,
       decorations: stack.slice().reverse().map(layer),
@@ -404,14 +455,8 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const fullCascadeMs = Math.min(4200, Math.max(1400, 1000 + cap * 10));
 
   // Compute polygon centroid -> focus direction so sweeps naturally funnel tails into the dump zone.
-  let polyCx = 0;
-  let polyCy = 0;
-  for (let i = 0; i < shape.polygon.length; i++) {
-    polyCx += shape.polygon[i].x;
-    polyCy += shape.polygon[i].y;
-  }
-  polyCx /= Math.max(1, shape.polygon.length);
-  polyCy /= Math.max(1, shape.polygon.length);
+  const polyMean = whitePolygonMean(shape.polygon);
+  const { x: polyCx, y: polyCy } = polyMean;
   const pockets = shape.foci?.length ? shape.foci : [shape];
   let passShape = shape;
   let focusAngle = 0;
@@ -422,6 +467,13 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const live = request.mode === 'search' && cap >= 16 && (concentrateCyan || !third);
   const preferOutsideIn = centered && (third ? !thin : thin);
   let strategy = control.strategy ?? (!live ? 'A' : preferOutsideIn ? 'B' : 'C');
+  // Large Royal layouts around an off-centre pocket often start with
+  // coarse high-coverage but coloured strips. A smaller independent
+  // first construction can supply a clean verified launchpad instead.
+  const startingCap = cap;
+  const startingStrategy = strategy;
+  let trySmallRoyalSeed = !control.strategy && live && !third && !centered &&
+    pockets.length === 1 && cap >= 200 && hasNarrowWhitePocket(shape);
   // A centered pocket and a straight boundary give the axial sweep a
   // reliable first direction. Keep the fitted passes for later refinements.
   const axialStart = centered &&
@@ -572,11 +624,123 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     if (run && !quick) inspect(run.stack);
   };
 
+  const seedScreen = (leakCap: number, minScale = 0) => {
+    const screen = makeGrid(shape.polygon, shape.dumps ?? shape.dump, grid.step / 2);
+    const mask = new Uint8Array(screen.zone.length);
+    const cells = new Uint8Array(screen.zone.length);
+    return (stack: readonly Pose[]) => {
+      if (minScale > 0 && stack.some(p => Math.min(Math.abs(p.sx), Math.abs(p.sy)) < minScale)) return false;
+      if (wasm) {
+        const r = wasm.validateWhiteStack(stack, screen, threshold, activeCyanMode, mask, cells);
+        return !!r && r.leakRatio <= leakCap && !r.spillSamples;
+      }
+      const r = verifyWhiteTs(stack, screen, threshold, activeCyanMode);
+      return !!r && r.best.leakRatio <= leakCap && !r.best.spillSamples;
+    };
+  };
+
+  // A tiny pocket and a strict white threshold can leave the usual loose
+  // fan/trunk proposals with no valid outward growth. Try a bounded, tighter
+  // seed on just one worker, then resume the existing budgeted search.
+  if (!control.strategy && live && third && cap >= 160 && offset === 0 &&
+      shouldUseTightThirdSeed(shape, threshold, concentrateCyan) && !aborted() && !stopped()) {
+    const leakCap = Math.max(0, request.options.maxLeakRatio ?? 0.0002);
+    const fineEnough = seedScreen(leakCap, resolveEffectiveMinScale(request.options.minDecoScale, shape.extent));
+    const publishSeed = (stack: Pose[]) => {
+      const checked = verify(stack, grid, threshold, wasm, activeCyanMode);
+      if (checked && checked.best.leakRatio <= leakCap) publishIfBetter(stack, checked, false, 1, 'verify');
+    };
+    // A near-centre pocket can keep constructing the longer seed. Leave
+    // offset pockets on their original schedule; extending that search can
+    // choose a larger but leakier D-shaped fan.
+    const extendSeed = cap >= 320 && isNearCentralWhitePocket(shape, polyMean);
+    const seed = runPinwheelCascade([], null, shape, material, spec, Math.min(cap, 320), verifyCoarseFast, {
+      outsideIn: true, angles: angleRing(0, 16), gap: 0.24, blockLims: [8, 16, 32, 48],
+      maxRounds: 10, leakWeight: 10, lookaheadRounds: 0, targetGaps: true,
+      threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough,
+      deadlineMs: performance.now() + (extendSeed ? 6500 : 4500), abortCheck: stopCascade,
+      onRound: (stack, ev) => {
+        if (stack.length < 96) return;
+        const previewDue = !champion || (!extendSeed || (champion.result.decorations.length < 200 && stack.length >= 200));
+        if (!champion || (previewDue && ev.coveredRatio >= champion.result.coveredRatio + .02)) publishSeed(stack);
+      },
+      onEval: () => { layoutsTested++; }
+    });
+    if (seed) publishSeed(seed.stack);
+    // Angular, small central pockets benefit from growing the established
+    // launchpad before repeated precision checks. Leave compact disk-like
+    // pockets on the original search path. The seed is already published.
+    if (seed && extendSeed && cap >= 500 && seed.stack.length >= 320 &&
+        hasNarrowWhitePocket(shape, 1.5) && !aborted() && !stopped()) {
+      let anchor = seed;
+      const high = cap >= 700;
+      const constructionCap = unlimited ? Math.max(cap, high ? 1024 : 768) : cap;
+      let misses = 0;
+      for (let phase = 0; phase < (high ? 6 : 4) && constructionCap - anchor.stack.length >= 32 && !aborted() && !stopped(); phase++) {
+        const grown = runPinwheelCascade(anchor.stack, anchor.eval, shape, material, spec,
+          Math.min(constructionCap, anchor.stack.length + (phase === 1 ? 64 : 128)), verifyCoarseFast, {
+            angles: angleRing(phase % 2 * Math.PI / 16 + (misses ? Math.PI / 32 : 0), 16),
+            gap: misses ? 0.20 : 0.24, blockLims: [8, 16, 32, 48],
+            maxRounds: 4, leakWeight: 10, lookaheadRounds: 0, targetGaps: true,
+            threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough,
+            deadlineMs: performance.now() + 3500, abortCheck: stopCascade,
+            onEval: () => { layoutsTested++; }
+          });
+        if (!grown || grown.stack.length <= anchor.stack.length) {
+          if (!high || ++misses >= 2) break;
+          continue;
+        }
+        misses = 0;
+        if (unlimited) cap = Math.max(cap, grown.stack.length);
+        publishSeed(grown.stack);
+        anchor = grown;
+      }
+    }
+  }
+
+  // Only the first coarse worker tries a clean constructed seed for a
+  // compact-shaped pocket; preserve the other workers' independent search.
+  if (!control.strategy && live && !third && offset === 0 && pockets.length === 1 &&
+      shouldTryRoyalCentralSeed(shape, cap, centered) && !aborted() && !stopped()) {
+    const cleanCoarse = (stack: readonly Pose[]) => {
+      const r = verifyCoarseFast(stack);
+      return r && r.leakRatio === 0 ? r : null;
+    };
+    const cleanFine = seedScreen(0);
+    for (const outsideIn of [false, true]) {
+      if (aborted() || stopped()) break;
+      const run = runPinwheelCascade([], null, shape, material, spec, 100, cleanCoarse, {
+        outsideIn, angles: angleRing(outsideIn ? Math.PI / 6 : Math.PI / 4, 16),
+        gap: spec.baseGap * 1.3, blockLims: [8, 16, 32], maxRounds: 10,
+        leakWeight: 4, lookaheadRounds: 0, threshold, concentrateCyan: activeCyanMode,
+        targetGaps: true, verifyFine: cleanFine, maxCandidateLeakRatio: 0,
+        deadlineMs: performance.now() + 900, abortCheck: stopCascade,
+        onEval: () => { layoutsTested++; }
+      });
+      if (!run || run.eval.coveredRatio < 0.03) continue;
+      const checked = verify(run.stack, grid, threshold, wasm, activeCyanMode);
+      if (!checked) continue;
+      // Reuse the narrow-seed publication gate (independent 4× zero leak).
+      cleanSeedActive = true;
+      const accepted = publishIfBetter(run.stack, checked, false, 1, 'verify');
+      cleanSeedActive = false;
+      cleanSeedGrid = undefined;
+      if (accepted) break;
+    }
+  }
+
   for (let pass = 0; pass < passes; pass++) {
     if (control.signal?.aborted) return null;
     if (stopped()) break;
 
-    if (unlimited && (poses.length >= cap - 16 || (pass > 0 && pass % 6 === 0))) cap += 32;
+    // Only the first private construction is limited; the configured
+    // hard cap and the original live strategy resume on the next pass.
+    if (trySmallRoyalSeed && pass === 0) {
+      cleanSeedActive = true;
+      cap = 80;
+      strategy = 'A';
+    }
+    if (unlimited && (poses.length >= cap - 16 || (pass > 0 && pass % 6 === 0))) cap += WHITE_WORKING_BUDGET_STEP;
     const seed = offset + pass * stride;
     // A worker stride may be divisible by the pocket count.
     const active = pockets[(offset + pass) % pockets.length];
@@ -584,7 +748,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     focusAngle = Math.atan2(passShape.focus.y - polyCy, passShape.focus.x - polyCx);
     const isFiniteRun = Number.isFinite(passes);
     if (!control.strategy && strategy === 'B' && pass >= 2 && !champion) strategy = 'C';
-    if (strategy === 'C' && pass === 0 && pockets.length === 1) searchOutsideIn(pass, true);
+    if (strategy === 'C' && pass === 0 && pockets.length === 1 && !champion) searchOutsideIn(pass, true);
     // Near the limit, spend several passes expanding and recycling the
     // current layout before paying for another independent construction.
     const nearLimit = !isFiniteRun && champion && poses.length >= cap * 0.96 &&
@@ -955,6 +1119,20 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
       }
     }
 
+    if (cleanSeedActive) {
+      cleanSeedActive = false;
+      trySmallRoyalSeed = false;
+      cleanSeedGrid = undefined;
+      cap = startingCap;
+      strategy = startingStrategy;
+      if (!champion) {
+        // A rejected warm-up must not skip the ordinary first pass.
+        pass--;
+        continue;
+      }
+      bestScore = whiteScore(champion.result, shape.extent, cap, penalizeColor, third)
+        - (strategy === 'C' ? 10 * Math.max(0, champion.result.leakRatio - 0.008) : 0);
+    }
     const elapsedMs = performance.now() - start;
     if (elapsedMs - lastUpdate > 300) {
       control.onProgress?.({

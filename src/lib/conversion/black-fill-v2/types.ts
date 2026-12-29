@@ -3,6 +3,11 @@ import type { BlackAreaFillDraft } from '../../../types/blackAreaFill';
 import type { Vec2, EdgeBbox } from '../pinOutlineGeometry';
 import type { DecodedAtlasRgba } from '../decorationRaster';
 
+// White sprites expose only a thin colour rim; unlimited construction grows
+// a finite working window instead of ever materialising an infinite draft.
+export const WHITE_WORKING_BUDGET = 512;
+export const WHITE_WORKING_BUDGET_STEP = 128;
+
 export type Phase = 'analyze' | 'layout' | 'occlude' | 'verify' | 'optimize' | 'contour' | 'patch' | 'compact';
 export interface BlackFillV2Options {
   precisionSearch?: boolean;

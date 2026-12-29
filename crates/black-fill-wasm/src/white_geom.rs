@@ -463,7 +463,7 @@ pub fn eval_block_under_cur(
         let Some(m) = sprites.get(p.sprite_id) else {
             continue;
         };
-        for_each_footprint_xy::<false, _>(p, m, grid, Some(opaque_above), |i, _x, _y, src| {
+        for_each_footprint_xy::<false, 1, _>(p, m, grid, Some(opaque_above), |i, _x, _y, src| {
             let off = i * 4;
             let a = src[3] / 255.0;
             let behind = (blk_rgba[off + 3] as f64) / 255.0 * (1.0 - a);

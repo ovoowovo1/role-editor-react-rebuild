@@ -8,6 +8,7 @@ import { describe } from '../src/lib/conversion/black-fill-v2/materialGeometry';
 import { analyzeShape, makeGrid } from '../src/lib/conversion/black-fill-v2/shapeAnalysis';
 import { solveWhiteFill } from '../src/lib/conversion/black-fill-v2/whiteFill';
 import { ensureBlackFillWasm } from '../src/lib/conversion/black-fill-v2/wasmKernel';
+import { createDeadlineSnapshots } from './whiteFillBenchSnapshots';
 import type { BlackFillV2Result, FillRequest, Pose } from '../src/lib/conversion/black-fill-v2/types';
 
 interface Snapshot {
@@ -177,42 +178,26 @@ async function runCase(def: BenchCaseDef): Promise<CaseRecord> {
   };
   const limitMs = def.durationSec * 1000;
   const start = performance.now();
-  const snapshots: Snapshot[] = [];
-  let nextIdx = 0;
+  const tracker = createDeadlineSnapshots<BlackFillV2Result>(def.snapshotSecs);
   let lastBest: BlackFillV2Result | null = null;
   let lastLayouts = 0;
-  let lastElapsed = 0;
-
-  const flushSnapshots = (elapsedMs: number) => {
-    while (nextIdx < def.snapshotSecs.length && elapsedMs >= def.snapshotSecs[nextIdx] * 1000) {
-      const targetSec = def.snapshotSecs[nextIdx++];
-      if (lastBest) {
-        snapshots.push({
-          targetSec,
-          elapsedMs: Math.round(lastElapsed),
-          layouts: lastLayouts,
-          layers: lastBest.decorations.length,
-          coveredRatio: lastBest.coveredRatio,
-          leakRatio: lastBest.leakRatio,
-          lineLength: lastBest.lineLength ?? 0,
-          spillSamples: lastBest.spillSamples,
-        });
-      }
-    }
-  };
 
   const result = await solveWhiteFill(req, {
     stop: () => performance.now() - start >= limitMs,
     onProgress: (p) => {
       lastLayouts = p.layouts;
-      lastElapsed = p.elapsedMs;
       if (p.best) lastBest = p.best;
-      flushSnapshots(p.elapsedMs);
+      tracker.observe(p.elapsedMs, p.layouts, p.best);
     },
   });
   const totalMs = Math.round(performance.now() - start);
   if (result) lastBest = result;
-  flushSnapshots(limitMs);
+  tracker.finish(limitMs);
+  const snapshots: Snapshot[] = tracker.snapshots.map(({targetSec, elapsedMs, layouts, best}) => ({
+    targetSec, elapsedMs: Math.round(elapsedMs), layouts,
+    layers: best.decorations.length, coveredRatio: best.coveredRatio, leakRatio: best.leakRatio,
+    lineLength: best.lineLength ?? 0, spillSamples: best.spillSamples
+  }));
 
   const key = caseKey(def);
   if (lastBest) {

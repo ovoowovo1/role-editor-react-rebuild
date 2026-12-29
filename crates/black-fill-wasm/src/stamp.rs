@@ -33,7 +33,7 @@ pub fn compute_stamp(
     let step = g.step;
     let thresh_pad = threshold + 3.0;
 
-    for_each_footprint_xy::<true, _>(p, m, g, None, |i, x, y, c| {
+    for_each_footprint_xy::<true, 4, _>(p, m, g, None, |i, x, y, c| {
         let w_idx = i >> 5;
         let bit = 1_i32 << (i & 31);
         if c[3] >= 245.0 {

@@ -5,13 +5,13 @@ import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { analyzeShape } from './shapeAnalysis';
 import { describe as describeMaterial } from './materialGeometry';
-import { contained, place } from './compositor';
+import { contained, footprint, place } from './compositor';
 import { bandSearch, edgePlanner, findLongRims, finishRim, rimFinisher } from './edgeBands';
 import { findPolygonArcs, planArcStrips } from './arcBands';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
-import { screenFan, whiteFan } from './whiteFan';
+import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from './whiteFan';
 import { restoreSeedStack } from './solver';
-import { createVerifier } from './precision';
+import { createVerifier, precisionGrid } from './precision';
 import { ensureBlackFillWasm } from './wasmKernel';
 import type { FillRequest } from './types';
 
@@ -69,6 +69,27 @@ it('keeps a capped white fan contained and removes exposed cyan strokes',()=>{
   expect(fan.every(p=>contained(p,shape))).toBe(true);
   const unsafe=place(white,{x:6,y:6},0.2,0.2,0);
   expect(screenFan([unsafe],shape.grid,9)).toEqual([]);
+});
+
+it('screens target pixels in ordinary footprint order and stops only the screening visit on rejection',()=>{
+  const pose=place(white,{x:0,y:0},0.2,0.2,0);
+  const grid={...shape.grid,zone:new Uint8Array(shape.grid.zone.length)};
+  const ordinary:number[]=[];
+  footprint(pose,grid,i=>{ordinary.push(i);return false;});
+  expect(ordinary.length).toBeGreaterThan(3);
+  const target=ordinary.filter((_,i)=>i%2===0);
+  for(const i of target)grid.zone[i]=1;
+  const opaque=new Float32Array(grid.zone.length);
+  opaque[target[0]]=1;
+  const expected:number[]=[];
+  footprint(pose,grid,i=>{if(grid.zone[i]===1)expected.push(i);},undefined,opaque);
+  expect(expected).toEqual(target.slice(1));
+  const screened:number[]=[];
+  footprint(pose,grid,i=>screened.push(i),undefined,opaque,true);
+  expect(screened).toEqual(expected);
+  const rejected:number[]=[];
+  footprint(pose,grid,i=>{rejected.push(i);return false;},undefined,opaque,true);
+  expect(rejected).toEqual(expected.slice(0,1));
 });
 
 it('supports white and black rimFinisher without duplicating existing poses',()=>{
@@ -265,3 +286,75 @@ it('starts the third-camp fan inside a small triangular pocket at the editor sca
   expect(fan.every(p => Math.min(p.sx,p.sy) >= 0.05)).toBe(true);
   expect(screenFan(fan,small.grid,15).length).toBeGreaterThan(0);
 });
+
+it('keeps an unlimited white fan trial finite without capping explicit user budgets',()=>{
+  expect(whiteFanBudget(1000,29,0)).toBe(1000);
+  expect(whiteFanBudget(300,29,7)).toBe(300);
+  expect(whiteFanBudget(Infinity,29,0)).toBe(512);
+  expect(whiteFanBudget(Infinity,29,4)).toBe(1024);
+  expect(whiteFanBudget(Infinity,1200,0)).toBe(1328);
+});
+
+
+it('covers most of an angled Third white target with a sparse fan inside 400 layers',async()=>{
+  const draft={
+    target:outline([[0,-18],[15.6,-9],[15.6,9],[0,18],[-15.6,9],[-15.6,-9]]),
+    dump:outline([[-3,-3],[3,-3],[3,3],[-3,3]]),activeZone:'target' as const
+  };
+  const req:FillRequest={...request,draft,whiteCamp:'third',options:{
+    ...request.options,blackThreshold:16,maxLayerCount:400,minDecoScale:0.05,
+    concentrateCyan:true,maxLeakRatio:0.0002
+  }};
+  const angled=analyzeShape(draft,60);
+  const profile=sparseWhiteFanProfile(400,0);
+  if(!angled||!profile)throw new Error('Missing sparse fan fixture');
+  expect(sparseWhiteFanProfile(399,0)).toBeUndefined();
+  expect(sparseWhiteFanProfile(499,1)).toBeUndefined();
+  expect(sparseWhiteFanProfile(500,1)).toBeDefined();
+  expect(sparseWhiteFanProfile(Infinity,5)).toBeUndefined();
+  const part=parts.find(p=>p.code==='third_deco_45');
+  const material=part&&describeMaterial(part,req,0);
+  if(!material)throw new Error('Missing Third white material');
+  const raw=whiteFan(angled,material,profile.budget,16,0.05,profile);
+  expect(raw.length).toBeLessThanOrEqual(400);
+  expect(raw.every(p=>contained(p,angled)&&Math.min(p.sx,p.sy)>=0.05)).toBe(true);
+  await ensureBlackFillWasm();
+  const screened=screenSparseWhiteFan(angled,material,profile.budget,0.05,profile,precisionGrid(angled,4),16,36,20,true);
+  expect(screened).toHaveLength(358);
+  const checked=await createVerifier(req,angled,128,[material]).check(screened);
+  expect(typeof checked).not.toBe('string');
+  if(typeof checked==='string')return;
+  expect(checked.stack.length).toBeLessThanOrEqual(400);
+  expect(checked.result.coveredRatio).toBeGreaterThan(0.55);
+  expect(checked.result.leakSamples).toBe(0);
+  expect(checked.result.spillSamples).toBe(0);
+},30000);
+
+it('rescues a coarse-clean sparse Third white rectangle after fine screening collapses',async()=>{
+  const draft={
+    target:outline([[-16,-12],[16,-12],[16,12],[-16,12]]),
+    dump:outline([[-2,-2],[2,-2],[2,2],[-2,2]]),activeZone:'target' as const
+  };
+  const req:FillRequest={...request,draft,whiteCamp:'third',options:{
+    ...request.options,blackThreshold:16,maxLayerCount:400,minDecoScale:0.05,
+    concentrateCyan:true,maxLeakRatio:0.0002
+  }};
+  const rectangle=analyzeShape(draft,60);
+  const profile=sparseWhiteFanProfile(400,0);
+  const part=parts.find(p=>p.code==='third_deco_45');
+  const material=part&&describeMaterial(part,req,0);
+  if(!rectangle||!profile||!material)throw new Error('Missing sparse rectangle fixture');
+  await ensureBlackFillWasm();
+  const fine=precisionGrid(rectangle,4);
+  const primary=screenSparseWhiteFan(rectangle,material,profile.budget,0.05,profile,fine,16,36,20,false);
+  const rescued=screenSparseWhiteFan(rectangle,material,profile.budget,0.05,profile,fine,16,36,20,true);
+  expect(primary.length).toBeLessThan(100);
+  expect(rescued).toHaveLength(376);
+  expect(rescued.every(p=>contained(p,rectangle)&&Math.min(Math.abs(p.sx),Math.abs(p.sy))>=0.05)).toBe(true);
+  const checked=await createVerifier(req,rectangle,128,[material]).check(rescued);
+  expect(typeof checked).not.toBe('string');
+  if(typeof checked==='string')return;
+  expect(checked.result.coveredRatio).toBeGreaterThan(0.39);
+  expect(checked.result.leakSamples).toBe(0);
+  expect(checked.result.spillSamples).toBe(0);
+},60000);

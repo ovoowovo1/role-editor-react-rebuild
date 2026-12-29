@@ -2,7 +2,7 @@ import { getBlackFillWasmSync } from './wasmKernel';
 import { composite, contained, footprint, layer, place, toWorld } from './compositor';
 import { MAX_LEAK, MAX_PATCH, BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
 import { makeGrid, nearestFocus } from './shapeAnalysis';
-import { resolveMaxOutsideCyan } from './whiteFillGeometry';
+import { resolveMaxOutsideCyan, shouldUseTightThirdSeed, isNearCentralWhitePocket, hasNarrowWhitePocket } from './whiteFillGeometry';
 import { createBackdropSampler } from './backdrop';
 import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
 import { screenFan } from './whiteFan';
@@ -23,6 +23,8 @@ interface Box {
 interface Tile {
   stack: Pose[];
   cells: Uint8Array;
+  solidProof?: Uint8Array;
+  fullyProven?: boolean;
   covered: number;
   leaks: number;
   exposed: number;
@@ -53,6 +55,22 @@ export interface Checked {
   tiles: Tile[];
   result: BlackFillV2Result;
 }
+/** The normal compact policy allows silhouette-preserving reshuffles.
+ * New weak-white deletion batches have a stricter contract: never lose
+ * an old solid sample or introduce a new visible/colour sample. Unchanged
+ * tiles share their cells, so they require no scan. */
+export function preservesWhiteCells(before: Checked, after: Checked) {
+  if (before.tiles.length !== after.tiles.length) return false;
+  for (let i = 0; i < before.tiles.length; i++) {
+    const a = before.tiles[i].cells, b = after.tiles[i].cells;
+    if (a === b) continue;
+    if (a.length !== b.length) return false;
+    for (let k = 0; k < a.length; k++) {
+      if ((a[k] === 2 && b[k] !== 2) || (a[k] !== 4 && b[k] === 4)) return false;
+    }
+  }
+  return true;
+}
 export interface RedundancyReport {
   soleSolid: Uint32Array;
   soleMask: Uint32Array;
@@ -74,6 +92,12 @@ function bounds(p: Pose): Box {
   const box: Box = { left: c.x - rx, right: c.x + rx, top: c.y - ry, bottom: c.y + ry };
   boundsCache.set(p, box);
   return box;
+}
+
+/** Conservative support overlap, including the bilinear sampling fringe. */
+export function posesMayOverlap(a: Pose, b: Pose): boolean {
+  const x = bounds(a), y = bounds(b);
+  return x.left <= y.right && y.left <= x.right && x.top <= y.bottom && y.top <= x.bottom;
 }
 
 // Return bounding boxes of added/removed poses when all surviving poses preserve
@@ -234,6 +258,12 @@ export function createVerifier(
     ? markUnreachableBoundary(grid, shape, boundarySpec)
     : 0;
   const { step, width, height, zone, total } = grid;
+  // Bound the extra proof cache to dense Third White searches; each tile
+  // needs one byte per pixel and is retained only with the exact incumbent.
+  const cacheSolid = request.whiteCamp === 'third' && Number.isInteger(threshold) && threshold >= 0 && threshold <= 255 &&
+    (request.options.maxLayerCount ?? request.options.preferredLayerCount) >= 900 && zone.length <= 12_000_000 &&
+    shouldUseTightThirdSeed(shape, threshold, request.options.concentrateCyan !== false) &&
+    isNearCentralWhitePocket(shape) && hasNarrowWhitePocket(shape, 1.5);
   const blocks: { x: number; y: number; grid: Grid }[] = [];
   const blockZone1: number[] = [];
   for (let y = 0; y < height; y += tileSize) for (let x = 0; x < width; x += tileSize) {
@@ -259,7 +289,8 @@ export function createVerifier(
     stack: Pose[],
     prior?: Checked,
     compact = false,
-    compactFloorCells?: number
+    compactFloorCells?: number,
+    strictWhiteArtifacts = false
   ): Promise<Checked | Rejection> {
     if (!stack.length || !total) return 'empty';
     if (stack.length > (request.options.maxLayerCount ?? Infinity)) return 'limit';
@@ -281,7 +312,8 @@ export function createVerifier(
     let last = performance.now();
     const allowLeakHeadroom = !white && lockCoverage && maxLeakRatio > 0;
     const allowedLeaks = maxLeakRatio <= 0 ? 0 : Math.floor(total * maxLeakRatio);
-    const leakBudget = (!lockCoverage || allowLeakHeadroom) && prior
+    const preserveWhiteArtifacts = white && strictWhiteArtifacts && !!prior;
+    const leakBudget = !preserveWhiteArtifacts && (!lockCoverage || allowLeakHeadroom) && prior
       ? Math.max(prior.result.leakSamples, allowedLeaks)
       : prior?.result.leakSamples;
     const visibleBudget = !white && (!lockCoverage || allowLeakHeadroom) && prior
@@ -340,35 +372,50 @@ export function createVerifier(
         if (!evalLocal.length && !bg && transparentThreshold && !strictPixelLock) {
           tile = transparentTile(g, white, cells, evalLocal);
         } else if (wasm) {
-          const res = wasm.evalPrecisionTile(
-            evalLocal,
-            g,
-            bg,
-            white,
-            threshold,
-            cyan,
-            strictPixelLock,
-            before?.cells,
-            cells
-          );
-          if (res.status === 1) return 'outside';
-          if (res.status === 2) return 'color';
-          if (res.status === 3) return 'noGain';
-          const mappedLeaks = new Array<number>(res.leakIndices.length);
-          for (let li = 0; li < res.leakIndices.length; li++) {
-            const idx = res.leakIndices[li];
-            mappedLeaks[li] = (block.y + Math.floor(idx / g.width)) * width + block.x + (idx % g.width);
+          const cacheTrial = cacheSolid && wasm.supportsSolidProof() && stack.length >= 550;
+          const oldProof = cacheTrial && before?.solidProof && evalLocal.length > before.stack.length &&
+            before.stack.every((p,i)=>evalLocal[evalLocal.length-before.stack.length+i]===p)
+            ? before.solidProof : undefined;
+          if (oldProof && before?.fullyProven) {
+            // Every sample in this tile is already invariant to the newly
+            // prepended layers, including spill at the target boundary.
+            tile = { ...before, stack: evalLocal };
+          } else {
+            const proof = cacheTrial ? new Uint8Array(g.zone.length) : undefined;
+            const res = wasm.evalPrecisionTile(
+              evalLocal,
+              g,
+              bg,
+              white,
+              threshold,
+              cyan,
+              strictPixelLock,
+              before?.cells,
+              cells,
+              oldProof,
+              proof
+            );
+            if (res.status === 1) return 'outside';
+            if (res.status === 2) return 'color';
+            if (res.status === 3) return 'noGain';
+            const mappedLeaks = new Array<number>(res.leakIndices.length);
+            for (let li = 0; li < res.leakIndices.length; li++) {
+              const idx = res.leakIndices[li];
+              mappedLeaks[li] = (block.y + Math.floor(idx / g.width)) * width + block.x + (idx % g.width);
+            }
+            tile = {
+              stack: evalLocal,
+              cells,
+              solidProof: proof,
+              fullyProven: proof?.every(v => v !== 0),
+              covered: res.covered,
+              leaks: res.leaks,
+              exposed: res.exposed,
+              visible: res.visible,
+              loss: res.loss,
+              leakIndices: mappedLeaks
+            };
           }
-          tile = {
-            stack: evalLocal,
-            cells,
-            covered: res.covered,
-            leaks: res.leaks,
-            exposed: res.exposed,
-            visible: res.visible,
-            loss: res.loss,
-            leakIndices: mappedLeaks
-          };
         } else {
           const pixels = new Uint8Array(g.zone.length * 4);
           if (evalLocal.length) composite(evalLocal, g, pixels);
@@ -423,7 +470,8 @@ export function createVerifier(
       if (lockCoverage && effectiveFloorCells !== undefined && covered + remainingZone1[index] < effectiveFloorCells) {
         return 'noGain';
       }
-      if (prior && leakBudget !== undefined && leaks > leakBudget) return 'color';
+      if (prior && leakBudget !== undefined && leaks > leakBudget) return preserveWhiteArtifacts ? 'noGain' : 'color';
+      if (preserveWhiteArtifacts && exposed > prior!.result.exposedSamples) return 'noGain';
       if (prior && !white && visible > visibleBudget) return 'color';
       if (performance.now() - last > 40) { await yieldTask(); last = performance.now(); }
     }
@@ -522,9 +570,15 @@ export function createVerifier(
     return blocks2;
   }
 
-  function rankRedundancy(checked: Checked): RedundancyReport {
-    const useBlocks = ensureBlocks2();
+  // A newly prepended layer can only contribute unique samples in tiles
+  // touched by its footprint. Limit the post-batch ranking to those tiles;
+  // all intersecting existing layers still participate in the same calculation.
+  // Only the requested prefix has complete counts when prefixCount is given.
+  function rankRedundancy(checked: Checked, prefixCount = checked.stack.length): RedundancyReport {
+    const allBlocks = ensureBlocks2();
     const boxes = checked.stack.map(bounds);
+    const prefix = prefixCount < boxes.length ? boxes.slice(0, prefixCount) : null;
+    const useBlocks = prefix ? allBlocks.filter(b => tileIntersectsAny(b.grid, g2Step, prefix)) : allBlocks;
     const useTiles: { stack: Pose[] }[] = new Array(useBlocks.length);
     for (let t = 0; t < useBlocks.length; t++) {
       const g = useBlocks[t].grid;
@@ -645,6 +699,28 @@ export function createVerifier(
     return { soleSolid, soleMask, gridScale: 2 };
   }
 
+  // Exact-grid redundancy for a small candidate group. Only tiles that
+  // actually contain one of those poses can contribute to its counts.
+  // The rest of the verified raster remains untouched.
+  function rankCandidateRedundancy(checked: Checked, indices: readonly number[]): RedundancyReport | null {
+    const wasm = getBlackFillWasmSync();
+    if (!wasm || !indices.length || indices.length > 16 ||
+      indices.some(index => !Number.isInteger(index) || index < 0 || index >= checked.stack.length)) return null;
+    const candidates = new Set(indices.map(index => checked.stack[index]));
+    const localBlocks: typeof blocks = [];
+    const localTiles: Tile[] = [];
+    for (let t = 0; t < checked.tiles.length; t++) {
+      const tile = checked.tiles[t];
+      if (!tile.stack.some(pose => candidates.has(pose))) continue;
+      localBlocks.push(blocks[t]);
+      localTiles.push(tile);
+      if (localTiles.length > 128) return null;
+    }
+    if (!localTiles.length) return null;
+    const report = wasm.rankTilesRedundancy(localBlocks, localTiles, checked.stack, white, threshold);
+    return { ...report, gridScale: 8 };
+  }
+
   function mask(checked: Checked) {
     const cells = new Uint8Array(zone.length);
     blocks.forEach(({ x, y, grid: g }, i) => {
@@ -656,8 +732,8 @@ export function createVerifier(
   // A coarse white preview can hide a cyan fringe straddling a pocket.
   // Move each pose toward its nearest pocket, preserving local overlaps.
   // If shrinking still leaks cyan, salvage by stripping cyan-offending layers.
-  async function checkSeed(stack: Pose[], prior?: Checked, compact = false) {
-    const initial = await check(stack, prior, compact);
+  async function checkSeed(stack: Pose[], prior?: Checked, compact = false, strictWhiteArtifacts = false) {
+    const initial = await check(stack, prior, compact, undefined, strictWhiteArtifacts);
     if (prior || !stack.length || !cyan || initial !== 'color') return initial;
     for (const scale of [0.985, 0.94, 0.84, 0.7]) {
       const trial = stack.map(p => {
@@ -831,5 +907,5 @@ export function createVerifier(
     return false;
   }
 
-  return { grid, check, checkSeed, prescreenCompact, rankRedundancy, mask };
+  return { grid, check, checkSeed, prescreenCompact, rankRedundancy, rankCandidateRedundancy, mask };
 }

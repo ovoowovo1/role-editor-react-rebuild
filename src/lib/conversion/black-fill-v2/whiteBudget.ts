@@ -2,13 +2,14 @@ import { composite, contained, footprint, place, toWorld } from './compositor';
 import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
 import { cell } from './shapeAnalysis';
 import type { Grid, Pose, Shape } from './types';
+import type { Checked, RedundancyReport } from './precision';
 import type { WhiteMaterialSpec } from './whiteFillGeometry';
 
 export type WhiteTrial = 'branch' | 'recycle' | 'edge' | 'micro' | 'shift' | 'pair';
 
 // The topmost opaque texel hides everything below it. Rank low-contribution
 // layers first, but leave the actual decision to the full-stack verifier.
-function removalOrder(stack: Pose[], grid: Grid, hidden: Float32Array, stop: () => boolean) {
+function rankWhiteOpacity(stack: Pose[], grid: Grid, hidden: Float32Array, stop: () => boolean) {
   const ranks = [];
   for (let j = stack.length - 1; j >= 0; j--) {
     if (stop()) return [];
@@ -21,7 +22,42 @@ function removalOrder(stack: Pose[], grid: Grid, hidden: Float32Array, stop: () 
     }, hidden);
     ranks.push({j, weight});
   }
-  return ranks.sort((a,b) => a.weight - b.weight).map(r => r.j);
+  return ranks.sort((a,b) => a.weight - b.weight);
+}
+
+/** Fully occluded Royal fan layers can look unique in the solid-owner
+ * heuristic even though upper alpha has already hidden them. Propose a
+ * bounded low-visible-opacity batch, with smaller fallbacks on rejection.
+ * The independent compact verifier must preserve all previous solid cells. */
+export function createWhiteOpacityPruner(grid: Grid, rank: ((current: Checked) => RedundancyReport) | undefined, minNearlyHidden = 0) {
+  const hidden = new Float32Array(grid.zone.length * 4);
+  let source: Checked | undefined;
+  let groups: number[][] = [];
+  return (current: Checked): Pose[] | null => {
+    if (source !== current) {
+      source = current;
+      hidden.fill(0);
+      const lowOpacity = rankWhiteOpacity(current.stack, grid, hidden, () => false)
+        .filter(r => r.weight <= 0.01);
+      // Only supplement the existing zero-owner pruner when a substantial
+      // group is missed by that heuristic. Avoid spending exact verification
+      // on ordinary zero-ranked layers that the compactor already handles.
+      groups = [];
+      if (lowOpacity.length < 8) return null;
+      const report = rank?.(current);
+      const candidates = (report ? lowOpacity.filter(({j}) => report.soleSolid[j] > 0 && report.soleMask[j] === 0)
+        : lowOpacity).slice(0, 12);
+      // Atomic reuse needs a stronger occlusion signal than ordinary
+      // lossless deletion because the released slots must fund a safe band.
+      if (candidates.length < 8 || candidates.filter(r => r.weight <= 1e-7).length < minNearlyHidden) return null;
+      const weak = candidates.map(r => r.j);
+      groups = [weak.slice(0, 8), weak.slice(0, 4), weak.slice(4, 8), weak.slice(8)].filter(a => a.length >= 2);
+    }
+    const group = groups.shift();
+    if (!group) return null;
+    const drop = new Set(group);
+    return current.stack.filter((_, i) => !drop.has(i));
+  };
 }
 
 // Group the white frontier by nearest pocket. Interleave groups so a large
@@ -65,7 +101,7 @@ export function repairWhiteBudget(
   const m = stack[0].m;
   const pivot = spec.contour?.center ?? spec.pivot;
   const opacity = new Float32Array(grid.zone.length*4);
-  const order = removalOrder(stack, grid, opacity, stop);
+  const order = rankWhiteOpacity(stack, grid, opacity, stop).map(r => r.j);
   if (stop()) return;
   // A fitted contour is an average of antialiased pixels. Anchor tiny
   // placements at an actual opaque white texel instead.
@@ -197,7 +233,7 @@ export function pocketExtensions(
 ) {
   const rim = spec.contour, pockets = shape.dumps;
   if (!rim || !spec.third || !pockets || pockets.length < 2 || !stack.length) return;
-  const order = removalOrder(stack,grid,new Float32Array(grid.zone.length*4),stop);
+  const order = rankWhiteOpacity(stack,grid,new Float32Array(grid.zone.length*4),stop).map(r => r.j);
   if (stop()) return;
   const m = stack[0].m;
   const pixels = composite(stack,grid);

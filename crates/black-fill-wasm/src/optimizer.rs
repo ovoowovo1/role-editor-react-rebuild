@@ -110,7 +110,7 @@ fn merit<const HAS_BG: bool>(
 }
 
 pub fn paint_layer(dst: &mut [f32], p: &PoseData, m: &SpriteData, g: &GridData, under: bool) {
-    for_each_footprint_xy::<false, _>(p, m, g, None, |i, _x, _y, c| {
+    for_each_footprint_xy::<false, 4, _>(p, m, g, None, |i, _x, _y, c| {
         let j = 4 * i;
         let a = c[3] / 255.0;
         let src = if under {
@@ -240,7 +240,7 @@ fn eval_pose_impl<const MODE: i32, const HAS_BG: bool>(
     let penalty = opt.penalty;
     let mut gain = 0.0_f64;
 
-    for_each_footprint_xy::<true, _>(p, m, g, Some(above), |i, _x, _y, c| {
+    for_each_footprint_xy::<true, 4, _>(p, m, g, Some(above), |i, _x, _y, c| {
         let j = i * 4;
         let a = c[3] / 255.0;
         let t = 1.0 - (unsafe { *above.get_unchecked(j + 3) } as f64);
@@ -371,6 +371,28 @@ pub fn search_contour_layer(
 
     let scales: [f64; 6] = [0.12, 0.06, 0.03, 0.015, 0.007, 0.003];
     let mut hull = core::mem::take(&mut opt.world_hull_scratch);
+    // Rounded transforms can coincide, notably the mirrored diagonal
+    // rotations and the finest scale steps. A contour trial only reads
+    // the fixed sweep context, so repeating an identical pose cannot
+    // improve a monotonically increasing best score.
+    let key = |p: &FullPose| [p.x.to_bits(), p.y.to_bits(), p.sx.to_bits(), p.sy.to_bits(), p.deg.to_bits()];
+    // A fixed, direct-mapped cache avoids allocating a hash table for each
+    // layer. Collisions merely evict an old key; exact equality is required
+    // to skip a trial, so neither collisions nor evictions affect results.
+    let mut seen = [[0_u64; 5]; 256];
+    let mut occupied = [false; 256];
+    let slot_of = |k: &[u64; 5]| {
+        let mut h = k[0].rotate_left(7) ^ k[1].rotate_left(19) ^ k[2].rotate_left(31)
+            ^ k[3].rotate_left(43) ^ k[4].rotate_left(53);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51afd7ed558ccd);
+        h ^= h >> 33;
+        (h as usize) & 255
+    };
+    let initial_key = key(&initial);
+    let initial_slot = slot_of(&initial_key);
+    seen[initial_slot] = initial_key;
+    occupied[initial_slot] = true;
 
     for &f in &scales {
         for _step in 0..3 {
@@ -380,7 +402,7 @@ pub fn search_contour_layer(
             let p_rad = p.deg * core::f64::consts::PI / 180.0;
             let mut changed = false;
 
-            let test = |x: f64, y: f64, a: f64, w: f64, h: f64, best: &mut FullPose, value: &mut f64, changed: &mut bool, hull: &mut Vec<f64>| {
+            let mut test = |x: f64, y: f64, a: f64, w: f64, h: f64, best: &mut FullPose, value: &mut f64, changed: &mut bool, hull: &mut Vec<f64>| {
                 let q = place(
                     p.sprite_id,
                     geom.core_x,
@@ -391,6 +413,13 @@ pub fn search_contour_layer(
                     p.sy * (1.0 + h * f),
                     p_rad + a * f,
                 );
+                let pose_key = key(&q);
+                let slot = slot_of(&pose_key);
+                if occupied[slot] && seen[slot] == pose_key {
+                    return;
+                }
+                seen[slot] = pose_key;
+                occupied[slot] = true;
                 if !contained(&q, geom, shape_geom, hull) {
                     return;
                 }
@@ -471,7 +500,7 @@ pub fn grow_stroke(
             return;
         }
         let mut gain = 0.0_f64;
-        for_each_footprint_xy::<true, _>(&trial.as_pose_data(), m, g, None, |i, _x, _y, c| {
+        for_each_footprint_xy::<true, 4, _>(&trial.as_pose_data(), m, g, None, |i, _x, _y, c| {
             let w_idx = i >> 5;
             if w_idx < mask.len() && (unsafe { *mask.get_unchecked(w_idx) } & (1_i32 << (i & 31))) != 0 {
                 return;
