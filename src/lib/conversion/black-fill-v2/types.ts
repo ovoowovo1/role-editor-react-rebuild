@@ -60,6 +60,8 @@ export interface BlackFillV2Result {
   largestLeakArea: number;
 }
 export interface PrecisionStats {
+  thirdDevice?: 'retrying'|'cpu'|'webgpu';
+  thirdGpu?: 'preparing'|'running'|'checking'|'accepted'|'fallback';
   seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
   outside:number; color:number; noGain:number; limit:number; empty:number;
   mode?:'coverage'|'compact';

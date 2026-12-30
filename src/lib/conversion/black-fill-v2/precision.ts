@@ -1,5 +1,5 @@
 import { getBlackFillWasmSync } from './wasmKernel';
-import { composite, contained, footprint, layer, place, toWorld } from './compositor';
+import { composite, contained, footprint, layer, place, sample, toWorld } from './compositor';
 import { MAX_LEAK, MAX_PATCH, BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
 import { makeGrid, nearestFocus } from './shapeAnalysis';
 import { resolveMaxOutsideCyan, shouldUseTightThirdSeed, isNearCentralWhitePocket, hasNarrowWhitePocket } from './whiteFillGeometry';
@@ -285,6 +285,42 @@ export function createVerifier(
   const tileBgs: (Float32Array | undefined | null)[] = new Array(blocks.length).fill(null);
   const safe = new WeakSet<Pose>();
 
+  // Source-over cannot erase alpha. Check each new white transform once,
+  // before either raster backend can discard weak antialiasing samples.
+  const outsideRows = new Map<number, number[]>();
+  function spillsWhite(p: Pose) {
+    const box = bounds(p);
+    const left = Math.max(0, Math.floor((box.left-grid.x)/step));
+    const right = Math.min(width, Math.ceil((box.right-grid.x)/step));
+    const top = Math.max(0, Math.floor((box.top-grid.y)/step));
+    const bottom = Math.min(height, Math.ceil((box.bottom-grid.y)/step));
+    const rgba = new Float64Array(4);
+    for (let y=top; y<bottom; y++) {
+      let spans = outsideRows.get(y);
+      if (!spans) {
+        spans = [];
+        for (let x=0; x<width;) {
+          if (zone[y*width+x]) { x++; continue; }
+          spans.push(x);
+          while (x<width && !zone[y*width+x]) x++;
+          spans.push(x);
+        }
+        outsideRows.set(y,spans);
+      }
+      const dy = grid.y+(y+.5)*step-p.y;
+      for (let i=0; i<spans.length; i+=2) {
+        const end = Math.min(right,spans[i+1]);
+        for (let x=Math.max(left,spans[i]); x<end; x++) {
+          const dx = grid.x+(x+.5)*step-p.x;
+          sample(p.m,(dx*p.cos+dy*p.sin)/p.sx-p.m.originX-.5,
+            (dy*p.cos-dx*p.sin)/p.sy-p.m.originY-.5,rgba);
+          if (rgba[3]>0) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   async function check(
     stack: Pose[],
     prior?: Checked,
@@ -296,9 +332,10 @@ export function createVerifier(
     if (stack.length > (request.options.maxLayerCount ?? Infinity)) return 'limit';
     for (const p of stack) if (!safe.has(p)) {
       if (!contained(p, shape)) return 'outside';
+      if (white && spillsWhite(p)) return 'outside';
       safe.add(p);
     }
-    const lockCoverage = !!(prior && (compact || prior.result.coveredRatio >= request.options.targetCoverage));
+    const lockCoverage = !!(prior && (compact || (!white && prior.result.coveredRatio >= request.options.targetCoverage)));
     const effectiveFloorCells = lockCoverage
       ? (compactFloorCells ?? (prior!.result.verification?.covered ?? 0))
       : undefined;

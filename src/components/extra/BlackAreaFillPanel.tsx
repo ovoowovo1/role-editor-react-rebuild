@@ -679,6 +679,7 @@ export function BlackAreaFillPanel({
           <p className="pin-outline-hint">{t('extra.blackAreaFill.maxLeakPercentHint')}</p>
         </div>
 
+        {!whiteCamp && <>
         <div className="pin-outline-row">
           <label htmlFor={`${idPrefix}-stall-minutes`}>{t('extra.blackAreaFill.stallCompactMinutes')}</label>
           <input
@@ -695,6 +696,7 @@ export function BlackAreaFillPanel({
           />
         </div>
         <p className="pin-outline-hint">{t('extra.blackAreaFill.stallCompactMinutesHint')}</p>
+        </>}
 
         <div className="pin-outline-row">
           <label htmlFor={`${idPrefix}-compact-drop`}>{t('extra.blackAreaFill.compactMaxDropPercent')}</label>
@@ -938,7 +940,7 @@ export function BlackAreaFillPanel({
               data-testid="black-fill-toggle-mode"
               disabled={
                 activeBestCount <= 0 ||
-                (sessionMode === 'compact' && (progress?.best?.coveredRatio ?? 0) >= targetCoveragePercent / 100)
+                (!whiteCamp && sessionMode === 'compact' && (progress?.best?.coveredRatio ?? 0) >= targetCoveragePercent / 100)
               }
               onClick={handleToggleMode}
             >
@@ -976,7 +978,7 @@ export function BlackAreaFillPanel({
                 >
                   {t('extra.blackAreaFill.resumeFromAppliedCompact', { count: formatNumber(resumeSnapshot.decorations.length) })}
                 </button>
-                {resumeSnapshot.coveredRatio < targetCoveragePercent / 100 ? (
+                {whiteCamp || resumeSnapshot.coveredRatio < targetCoveragePercent / 100 ? (
                   <button
                     type="button"
                     className="primary-button subtle"
@@ -1030,6 +1032,12 @@ export function BlackAreaFillPanel({
       <ExtraWarnings warnings={warningMessages} />
       {error ? <div className="extra-message error">{error}</div> : null}
 
+      {running && whiteCamp === 'third' && progress?.precision?.thirdGpu && (
+        <p role="status" className="pin-outline-hint">
+          {progress.precision.thirdDevice && <strong>{t(`extra.whiteFill.gpu.${progress.precision.thirdDevice}`)} · </strong>}
+          {t(`extra.whiteFill.gpu.${progress.precision.thirdGpu}`)}
+        </p>
+      )}
       {running && progress && <BlackAreaFillPreview progress={progress} />}
     </div>
   );

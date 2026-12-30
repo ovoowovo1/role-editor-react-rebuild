@@ -873,6 +873,7 @@ export interface PinwheelOptions {
   /** Soft wall-clock deadline (performance.now() ms) to keep passes responsive. */
   deadlineMs?: number;
   /** Optional fine-grid check called only when a candidate beats the current round best. */
+  gpuFine?: {grid:Grid;minScale:number;leakCap:number};
   verifyFine?: (stack: readonly Pose[]) => boolean;
   /** Enable gap-cluster targeting and dynamic lateral steering for pointed corners. */
   targetGaps?: boolean;
@@ -1019,7 +1020,35 @@ export interface PinwheelVerifyResult {
  * Prepends straight zero-tilt blocks underneath `initialStack` so every block's trailing
  * non-white body lands cleanly inside the existing solid white area or the orange dump zone.
  */
-export function runPinwheelCascade(
+type CascadeResult = { stack: Pose[]; eval: PinwheelVerifyResult; history: Pose[][] } | null;
+type SeedBatch = {grid:Grid; material:Material; cyan:number; threshold:number} &
+  ({current:Uint8Array;blocks:Pose[][]}|{stack:Pose[]});
+
+type CascadeArgs = [Pose[],PinwheelVerifyResult|null,Shape,Material,WhiteMaterialSpec,number,
+  (stack:readonly Pose[])=>PinwheelVerifyResult|null,PinwheelOptions];
+export function runPinwheelCascade(...args: CascadeArgs): CascadeResult {
+  const result=pinwheelRounds(...args).next();
+  if(!result.done)throw Error('Unexpected asynchronous seed');
+  return result.value;
+}
+
+export async function runThirdSeed(backend:import('./thirdGpu').ThirdBackend | undefined,
+  ...args:CascadeArgs):Promise<CascadeResult>{
+  if(!backend?.available)return runPinwheelCascade(...args);
+  const rounds=pinwheelRounds(...args,true);
+  let next=rounds.next();
+  while(!next.done){
+    const batch=next.value;
+    const {grid,material,cyan,threshold}=batch;
+    const scores=await backend.dispatch(d=>'stack' in batch
+      ? d.fine(grid,material,batch.stack,cyan,threshold)
+      : d.seed(grid,material,batch.current,batch.blocks,cyan,threshold));
+    next=rounds.next(scores);
+  }
+  return next.value;
+}
+
+function* pinwheelRounds(
   initialStack: Pose[],
   initialEval: PinwheelVerifyResult | null,
   shape: Shape,
@@ -1028,7 +1057,8 @@ export function runPinwheelCascade(
   cap: number,
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
   opts: PinwheelOptions,
-): { stack: Pose[]; eval: PinwheelVerifyResult; history: Pose[][] } | null {
+  parallel=false,
+): Generator<SeedBatch,CascadeResult,Uint32Array|null> {
   let cur = initialStack;
   let curV = initialEval;
   const history: Pose[][] = [];
@@ -1074,13 +1104,20 @@ export function runPinwheelCascade(
     const topCands: Array<{ st: Pose[]; v: PinwheelVerifyResult | null; score: number }> = [];
     const maxTop = opts.verifyFine ? 8 : useFastAssoc ? 5 : 1;
 
+    const blocks:Pose[][]=[];
+    const angles:number[]=[];
     const tryCandidate = (ang: number, rect: SinkRect, lim: number, flip: 1 | -1, steer: boolean, cached?: Pose[]) => {
       const blk = cached ?? (opts.outsideIn
         ? outsideInBlock(shape, m, spec, ang, rect, opts.gap, lim, flip, pad)
         : buildSinkBlock(shape, m, spec, ang, rect, opts.gap, lim, flip, pad, steer));
       if (!blk.length) return;
       if (blk.length + cur.length > cap) return;
+      if(parallel && curRgba){
+        blocks.push(blk);angles.push(ang);
+      }else evaluate(ang,blk);
+    };
 
+    const evaluate = (ang:number,blk:Pose[],gpu?:{coveredRatio:number;leakRatio:number})=>{
       let mv: PinwheelVerifyResult | null = null;
       let cov: number;
       let leak: number;
@@ -1089,7 +1126,7 @@ export function runPinwheelCascade(
       if (useFastAssoc && curRgba && opaqueAbove && blkRgba) {
         opts.onEval?.();
         const wantMask = round < lookahead ? fastMask : null;
-        const fast = evalBlockUnderCur(
+        const fast = gpu ?? evalBlockUnderCur(
           blk,
           g,
           curRgba,
@@ -1171,6 +1208,16 @@ export function runPinwheelCascade(
       }
     }
 
+    if(blocks.length && curRgba){
+      const scores=yield {grid:g,material:m,current:curRgba,blocks,threshold:opts.threshold!,
+        cyan:resolveMaxOutsideCyan(opts.threshold!,opts.concentrateCyan??false)};
+      blocks.forEach((block,i)=>{
+        if(!scores)evaluate(angles[i],block);
+        else if(!scores[3*i]&&scores[3*i+1])evaluate(angles[i],block,{
+          coveredRatio:scores[3*i+1]/g.total,leakRatio:scores[3*i+2]/g.total
+        });
+      });
+    }
     opts.onRankedCandidates?.(topCands);
     let bestAdd: { st: Pose[]; v: PinwheelVerifyResult; score: number } | null = null;
     for (let ci = 0; ci < topCands.length; ci++) {
@@ -1179,7 +1226,15 @@ export function runPinwheelCascade(
       const exactCoarse = cand.v ?? verifyCoarse(cand.st);
       if (!exactCoarse) continue;
       if (exactCoarse.coveredRatio - (curV?.coveredRatio ?? 0) <= 0.001) continue;
-      if (!opts.verifyFine || opts.verifyFine(cand.st)) {
+      const screen=opts.gpuFine;
+      let valid:boolean|undefined;
+      if(parallel&&screen&&cand.st.length<=2048){
+        if(cand.st.some(p=>Math.min(Math.abs(p.sx),Math.abs(p.sy))<screen.minScale))continue;
+        const scores=yield {grid:screen.grid,material:m,stack:cand.st,threshold:opts.threshold!,
+          cyan:resolveMaxOutsideCyan(opts.threshold!,opts.concentrateCyan??false)};
+        if(scores)valid=!scores[0]&&scores[1]>0&&scores[2]<=screen.grid.total*screen.leakCap;
+      }
+      if (valid ?? (!opts.verifyFine || opts.verifyFine(cand.st))) {
         bestAdd = { st: cand.st, v: exactCoarse, score: cand.score };
         break;
       }

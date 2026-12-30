@@ -318,6 +318,7 @@ function startPrecisionSession(
     search=undefined;
   }
   function needsCoverageSearch(){
+    if(request.whiteCamp==='third' && precision?.thirdGpu && precision.thirdGpu!=='fallback')return false;
     return !best || (best.coveredRatio<request.options.targetCoverage &&
       (!!request.whiteCamp || best.coveredRatio<0.94 || best.spillSamples!==0));
   }
@@ -356,7 +357,7 @@ function startPrecisionSession(
   function publish(){
     if(closed)return;
     const isCompact=currentMode==='compact' || precision?.mode==='compact' ||
-      !!(best && best.coveredRatio>=request.options.targetCoverage);
+      !!(!request.whiteCamp && best && best.coveredRatio>=request.options.targetCoverage);
     // The UI represents the requested pause state. An older stats packet
     // (or the immediate publish from the click itself) must not flip it back.
     const controlStats=precision?{...precision,paused:isPaused}:undefined;
@@ -372,6 +373,10 @@ function startPrecisionSession(
     // Keep the result and counters, but do not restore an older mode.
     const isCurrentMode=data.revision===modeRevision;
     precision=data.stats && !isCurrentMode ? {...data.stats,mode:currentMode} : data.stats;
+    if(request.whiteCamp==='third' && precision?.thirdGpu){
+      if(precision.thirdGpu==='fallback')startSearchIfNeeded();
+      else stopSearch();
+    }
     if(isCurrentMode && precision?.mode==='compact'){
       currentMode='compact';
       stopSearch();
@@ -379,7 +384,7 @@ function startPrecisionSession(
     if(data.best){
       best=data.best;
       diagnostic=data.diagnostic;
-      if(best.coveredRatio>=request.options.targetCoverage){
+      if(!request.whiteCamp && best.coveredRatio>=request.options.targetCoverage){
         currentMode='compact';
         stopSearch();
       }else if(!needsCoverageSearch()){

@@ -210,6 +210,29 @@ it('finds a subpixel spill between coarse samples even if the supplied hull omit
   expect(coarse.zone.some((z,i)=>!z && px[i*4+3]>=8)).toBe(false);
   expect(await createVerifier(request,shape).check([p])).toBe('outside');
 });
+it('rejects even alpha 1 outside white before raster thresholding', async () => {
+  const {request,shape,m}=fixture(true);
+  const faint={...m,rgba:m.rgba.slice(),hull:m.hull.map(({x,y})=>({x:x/2,y:y/2}))};
+  for(let i=3;i<faint.rgba.length;i+=4) faint.rgba[i]=1;
+  const pose=place(faint,{x:4.7,y:2},.05,.05,0);
+  expect(await createVerifier(request,shape).check([pose])).toBe('outside');
+});
+
+it('keeps white coverage search open past the target until explicit compaction', async () => {
+  const {request,shape,m}=fixture(true);
+  request.options.targetCoverage=.001;
+  const verifier=createVerifier(request,shape);
+  const a=place(m,{x:2,y:2},.1,.1,0);
+  const b=place(m,{x:-2,y:2},.1,.1,0);
+  const first=await verifier.check([a]);
+  if(typeof first==='string') throw Error(first);
+  expect(first.result.coveredRatio).toBeGreaterThan(request.options.targetCoverage);
+  const next=await verifier.check([a,b],first);
+  if(typeof next==='string') throw Error(next);
+  expect(next.result.coveredRatio).toBeGreaterThan(first.result.coveredRatio);
+  expect(await verifier.check([a,b],first,true)).toBe('noGain');
+});
+
 it('accepts unlimited white search with a finite construction pass',async()=>{
   const {request}=fixture(true);
   request.atlas=decodePngFile('public/assets/gaf/decorations.png');
@@ -243,6 +266,7 @@ it('keeps coarse previews private and ignores late messages after apply',()=>{
     expect(update.mock.lastCall?.[0].best).toBeNull();
     const best={...draft,verification:{scale:8,covered:10,total:10}};
     verify.onmessage({data:{best}});
+    expect(update.mock.lastCall?.[0].phase).not.toBe('compact');
     expect(search.terminate).toHaveBeenCalled();
     expect(verify.terminate).not.toHaveBeenCalled();
     const reduced={...best,decorations:[{}]};
@@ -1317,6 +1341,87 @@ function strictThirdWhiteRows(rowsFile: string, cap: number) {
   data.options = { ...data.options, preferredLayerCount: cap, maxLayerCount: cap };
   return { data, decorations };
 }
+
+it('removes hidden Third 45 layers without deleting their last visible cover', async () => {
+  const { pruneThird } = await import('./thirdPrune');
+  const { m } = fixture(true);
+  const material = { ...m, part: { ...m.part, code: 'third_deco_45' } };
+  const pose = place(material, {x:2,y:2}, .1, .1, 0);
+  const grid = { x:1.5, y:1.5, step:.1, width:10, height:10, zone:new Uint8Array(100).fill(1), total:100 };
+  const layers = [pose, {...pose}, {...pose}];
+  expect(await pruneThird(layers, grid, async()=>false)).toBeNull();
+  expect(await pruneThird([{...pose,m}], grid, async()=>true)).toBeNull();
+  const kept = await pruneThird(layers, grid, async()=>true);
+  expect(kept).toEqual([pose]);
+  expect(layers).toHaveLength(3);
+  expect(composite(kept!,grid)).toEqual(composite(layers,grid));
+  expect(await pruneThird(kept!,grid,async()=>true)).toBeNull();
+});
+
+it('shortens only verified Third tails and rejects new colour or a sub-99% result', async () => {
+  const { shortenThirdWave } = await import('./thirdPrune');
+  const { request, shape, m } = fixture(true);
+  const material = { ...m, part: { ...m.part, code: 'third_deco_45' } };
+  const pose = place(material, {x:2,y:2}, .1, .1, 0);
+  const base = await createVerifier(request,shape).check([pose]);
+  if (typeof base === 'string') throw Error(base);
+  const make = (n:number, covered:number, leaks=0) => ({
+    ...base, stack:Array(n).fill(pose),
+    result:{...base.result, leakSamples:leaks, coveredRatio:covered/1000,
+      verification:{scale:8 as const,total:1000,covered}}
+  });
+  const check = vi.fn(async (s:typeof base.stack) =>
+    make(s.length, s.length < 12 ? 989 : 990, s.length === 12 ? 1 : 0));
+  const start = make(16,999);
+  expect(await shortenThirdWave(start,{check},async()=>false)).toBe(start);
+  expect(check).not.toHaveBeenCalled();
+  const best = await shortenThirdWave(start,{check},async()=>true);
+  expect(best.stack).toHaveLength(13);
+  expect(best.result.coveredRatio).toBe(.99);
+  expect(best.result.leakSamples).toBe(0);
+  expect((await shortenThirdWave(make(8,999), {check}, async()=>true)).stack).toHaveLength(8);
+});
+
+it('builds an interruptible Third 45 wave within the available layer budget', async () => {
+  const { growThirdWave } = await import('./thirdWave');
+  const { data, decorations } = strictThirdWhiteRows('strictThirdWhiteBoundaryRows.json', 900);
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const stack = restoreSeedStack(decorations,[material],request);
+  const initial = stack.slice();
+  const stop = vi.fn(async () => false);
+  expect(await growThirdWave(shape,verifier.grid,material,stack,.05,900,stop)).toBeNull();
+  expect(stop).toHaveBeenCalledOnce();
+  const trial = await growThirdWave(shape,verifier.grid,material,stack,.05,stack.length+4,async()=>true);
+  expect(stack).toEqual(initial);
+  expect(trial).toHaveLength(stack.length+4);
+  expect(trial!.slice(4)).toEqual(initial);
+  expect(trial!.slice(0,4).every(p=>p.m.part.code==='third_deco_45' && p.sx>=.05 && p.sy>=.05)).toBe(true);
+  const checked = await verifier.check(trial!);
+  if (typeof checked === 'string') throw Error(checked);
+  expect(checked.result.spillSamples).toBe(0);
+}, 120000);
+
+it('extends Third 45 along the live white frontier without adding artifacts', async () => {
+  const { createThirdFrontier } = await import('./thirdFrontier');
+  const { noExtraArtifacts } = await import('./qualityValidator');
+  const { resolveMaxOutsideCyan } = await import('./whiteFillGeometry');
+  const { data, decorations } = strictThirdWhiteRows('strictThirdWhiteBoundaryRows.json', 900);
+  const { request, shape, material, verifier } = await createWhiteFixtureVerifier(data);
+  const initial = await verifier.checkSeed(restoreSeedStack(decorations,[material],request));
+  if (typeof initial === 'string') throw Error(initial);
+  const grow = createThirdFrontier(shape,verifier.grid,4,resolveMaxOutsideCyan(4,true),900);
+  const mask = verifier.mask(initial);
+  for (let i=0; i<8; i++) {
+    const trial = grow(initial,mask);
+    if (!trial) continue;
+    expect(trial.every(p=>p.m.part.code==='third_deco_45')).toBe(true);
+    expect(trial.length).toBeLessThanOrEqual(900);
+    const result = await verifier.check(trial,initial,false,undefined,true);
+    if (typeof result !== 'string' && noExtraArtifacts(initial.result,result.result) &&
+        result.result.coveredRatio>initial.result.coveredRatio) return;
+  }
+  throw Error('No clean frontier growth');
+}, 120000);
 
 it('steers new white rim layers into exposed boundary gaps without additional artifacts', async () => {
   const { createWhiteBoundaryGrowth } = await import('./whiteBoundaryGrowth');

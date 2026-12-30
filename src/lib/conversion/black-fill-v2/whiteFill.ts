@@ -20,6 +20,7 @@ import {
   isNearCentralWhitePocket,
   hasNarrowWhitePocket,
   runPinwheelCascade,
+  runThirdSeed,
   spiralTrial,
   royalSpiral,
   measureWhiteContour,
@@ -310,7 +311,7 @@ export function shouldTryRoyalCentralSeed(shape: Pick<Shape, 'dump' | 'radius'>,
   return centered && cap >= 300 && !hasNarrowWhitePocket(shape);
 }
 
-export async function solveWhiteFill(request: FillRequest, control: SearchControl & {strategy?: 'A' | 'B' | 'C'; onWhiteRepair?:(kind:WhiteTrial)=>void}) {
+export async function solveWhiteFill(request: FillRequest, control: SearchControl & {strategy?: 'A' | 'B' | 'C'; onWhiteRepair?:(kind:WhiteTrial)=>void; gpuSeed?: import('./thirdGpu').ThirdBackend}) {
   const start = performance.now();
   const third = request.whiteCamp === 'third';
   if (!third && request.whiteCamp !== 'royal') return null;
@@ -320,17 +321,25 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   const material = describeMaterial(part, request, 0);
   if (!material?.hull.length) return null;
 
-  const threshold = request.options.blackThreshold;
+  const unlimited = request.options.maxLayerCount === undefined && request.options.preferredLayerCount === Infinity;
+  const concentrateCyan = third && request.options.concentrateCyan !== false;
+  const offset = control.offset ?? request.searchOffset ?? 0;
+  // Give the first live lane a clean core for the outward wave. An almost
+  // white seed with translucent cyan seams cannot safely hide the next row.
+  // Other lanes and final precision verification use the requested threshold.
+  const buildCleanCore = third && (unlimited || (request.options.maxLayerCount ?? request.options.preferredLayerCount) >= 900) &&
+    request.mode === 'search' && offset === 0 &&
+    shouldUseTightThirdSeed(shape, 4, concentrateCyan) && isNearCentralWhitePocket(shape) &&
+    hasNarrowWhitePocket(shape, 1.5);
+  const threshold = buildCleanCore ? Math.min(4, request.options.blackThreshold) : request.options.blackThreshold;
   const spec = whiteSpec(third, threshold);
   const grid = makeGrid(shape.polygon, shape.dumps ?? shape.dump, Math.max(shape.extent / 1280, Math.min(1 / 12, shape.extent / 320)));
   const wasm = await ensureBlackFillWasm();
-  const unlimited = request.options.maxLayerCount === undefined && request.options.preferredLayerCount === Infinity;
   // Construction routines need a finite working capacity even in an unlimited session.
   let cap = unlimited ? WHITE_WORKING_BUDGET : Math.floor(request.options.maxLayerCount ?? request.options.preferredLayerCount);
   if (!Number.isSafeInteger(cap) || cap < 1) return null;
 
   const passes = request.options.passes ?? (request.mode === 'search' ? Infinity : 1);
-  const concentrateCyan = third && request.options.concentrateCyan !== false;
   // An unlimited angular Third pocket benefits from the same construction
   // room as high-cap finite search. No finite layer limit is changed.
   if (unlimited && third && shouldUseTightThirdSeed(shape, threshold, concentrateCyan) &&
@@ -340,7 +349,6 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   let activeCyanMode: number = concentrateCyan ? 1 : 0;
   const fallbackCyanCap = Math.max(64, Math.round(threshold * 4));
   const penalizeColor = third ? concentrateCyan : true;
-  const offset = control.offset ?? request.searchOffset ?? 0;
   const stride = Math.max(1, control.stride ?? request.searchStride ?? 1);
 
   const coarseMask = new Uint8Array(shape.grid.zone.length);
@@ -624,8 +632,7 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     if (run && !quick) inspect(run.stack);
   };
 
-  const seedScreen = (leakCap: number, minScale = 0) => {
-    const screen = makeGrid(shape.polygon, shape.dumps ?? shape.dump, grid.step / 2);
+  const seedScreen = (leakCap: number, minScale = 0, screen = makeGrid(shape.polygon, shape.dumps ?? shape.dump, grid.step / 2)) => {
     const mask = new Uint8Array(screen.zone.length);
     const cells = new Uint8Array(screen.zone.length);
     return (stack: readonly Pose[]) => {
@@ -645,7 +652,9 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
   if (!control.strategy && live && third && cap >= 160 && offset === 0 &&
       shouldUseTightThirdSeed(shape, threshold, concentrateCyan) && !aborted() && !stopped()) {
     const leakCap = Math.max(0, request.options.maxLeakRatio ?? 0.0002);
-    const fineEnough = seedScreen(leakCap, resolveEffectiveMinScale(request.options.minDecoScale, shape.extent));
+    const minScale=resolveEffectiveMinScale(request.options.minDecoScale, shape.extent);
+    const gpuFine={grid:makeGrid(shape.polygon,shape.dumps??shape.dump,grid.step/2),minScale,leakCap};
+    const fineEnough = seedScreen(leakCap,minScale,gpuFine.grid);
     const publishSeed = (stack: Pose[]) => {
       const checked = verify(stack, grid, threshold, wasm, activeCyanMode);
       if (checked && checked.best.leakRatio <= leakCap) publishIfBetter(stack, checked, false, 1, 'verify');
@@ -654,11 +663,11 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
     // offset pockets on their original schedule; extending that search can
     // choose a larger but leakier D-shaped fan.
     const extendSeed = cap >= 320 && isNearCentralWhitePocket(shape, polyMean);
-    const seed = runPinwheelCascade([], null, shape, material, spec, Math.min(cap, 320), verifyCoarseFast, {
+    const seed = await runThirdSeed(control.gpuSeed,[], null, shape, material, spec, Math.min(cap, 320), verifyCoarseFast, {
       outsideIn: true, angles: angleRing(0, 16), gap: 0.24, blockLims: [8, 16, 32, 48],
       maxRounds: 10, leakWeight: 10, lookaheadRounds: 0, targetGaps: true,
-      threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough,
-      deadlineMs: performance.now() + (extendSeed ? 6500 : 4500), abortCheck: stopCascade,
+      threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough, gpuFine,
+      deadlineMs: control.gpuSeed ? undefined : performance.now() + (extendSeed ? 6500 : 4500), abortCheck: stopCascade,
       onRound: (stack, ev) => {
         if (stack.length < 96) return;
         const previewDue = !champion || (!extendSeed || (champion.result.decorations.length < 200 && stack.length >= 200));
@@ -677,13 +686,13 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
       const constructionCap = unlimited ? Math.max(cap, high ? 1024 : 768) : cap;
       let misses = 0;
       for (let phase = 0; phase < (high ? 6 : 4) && constructionCap - anchor.stack.length >= 32 && !aborted() && !stopped(); phase++) {
-        const grown = runPinwheelCascade(anchor.stack, anchor.eval, shape, material, spec,
+        const grown = await runThirdSeed(control.gpuSeed,anchor.stack, anchor.eval, shape, material, spec,
           Math.min(constructionCap, anchor.stack.length + (phase === 1 ? 64 : 128)), verifyCoarseFast, {
             angles: angleRing(phase % 2 * Math.PI / 16 + (misses ? Math.PI / 32 : 0), 16),
             gap: misses ? 0.20 : 0.24, blockLims: [8, 16, 32, 48],
             maxRounds: 4, leakWeight: 10, lookaheadRounds: 0, targetGaps: true,
-            threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough,
-            deadlineMs: performance.now() + 3500, abortCheck: stopCascade,
+            threshold, concentrateCyan: activeCyanMode, verifyFine: fineEnough, gpuFine,
+            deadlineMs: control.gpuSeed ? undefined : performance.now() + 3500, abortCheck: stopCascade,
             onEval: () => { layoutsTested++; }
           });
         if (!grown || grown.stack.length <= anchor.stack.length) {
@@ -692,9 +701,11 @@ export async function solveWhiteFill(request: FillRequest, control: SearchContro
         }
         misses = 0;
         if (unlimited) cap = Math.max(cap, grown.stack.length);
-        publishSeed(grown.stack);
+        if(!control.gpuSeed?.available)publishSeed(grown.stack);
         anchor = grown;
       }
+      if(control.gpuSeed?.available)publishSeed(anchor.stack);
+      if(control.gpuSeed && champion)return aborted()?null:champion.result;
     }
   }
 
