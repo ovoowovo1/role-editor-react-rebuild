@@ -1,125 +1,30 @@
-# 編輯器歷史差異與圖層演算法
+# 歷史與圖層：拖曳後立刻刪除，復原應回到哪裡？
 
-涵蓋 `src/lib/editor/` 下九個核心模組：`editorRoleHistoryPatch`、`roleTransactionDraft`、`historyDispatcher`、`groupTree`、`layerOrdering`、`editorGroupTransformCommands`、`editorLayerDrag`、`editorImportMerge`、`headLayerMutations`。
+把裝飾從左側拖到右側，隨即刪除。第一次復原應看到右側的裝飾，第二次才回到左側。若記下拖曳的每一個中間畫面，使用者得按很多次復原。若把拖曳與刪除合在一起，又會直接跳回左側。
 
-## 1. 目的
+## 把連續操作合成一筆歷史
 
-| 模組 | 目的 |
-| --- | --- |
-| editorRoleHistoryPatch | 只記錄 `RoleDocument` 前後差異（而非整份快照），供 undo/redo 雙向套用 |
-| roleTransactionDraft | 受控交易寫入器：以原生 CoW 結構共享直接 O(k) 產出雙向 `RoleHistoryPatch`（複雜結構操作保留 diff fallback） |
-| historyDispatcher | 統一單人／協作／跨 domain `composite` 的 Undo/Redo 分派與選取還原 |
-| groupTree | 群組（可巢狀）的索引、後代圖層展開、環偵測、群組正規化 |
-| layerOrdering | 維護 `layerOrder`（含 head 的總順序）與 `decorations` 陣列的一致性 |
-| editorGroupTransformCommands | 多選圖層視為群組時的縮放/比例/位置/旋轉/翻轉邊界與變換計算 |
-| editorLayerDrag | 圖層面板拖曳排序，及拖入群組（join-group）的處理（不含 head） |
-| editorImportMerge | 匯入他人角色裝飾並重新映射 id 與群組 |
-| headLayerMutations | 涉及 head（頭部圖層）的拖曳、群組建立/解散、可見性 |
+1. 拖曳開始時，記住選取的物件與起始狀態。過程中持續更新預覽，保留同一次操作的起點。
+2. 拖曳結束時，比較開始與結束的狀態，記下改過的欄位和前後值。原地放開且內容未變時，不需要新增一筆差異。
+3. 若在拖曳結束前收到刪除等獨立操作，先結束前一筆交易，再處理刪除。選取範圍中途改變時也要重新追蹤受影響的物件。
+4. 復原套用變更前的值，重做套用變更後的值。新增與刪除還須保留物件身分和排序，才能把裝飾放回正確的位置。
 
-## 2. 輸入／輸出
+協作中開始的暫存操作若在提交前斷線，會捨棄尚未提交的交易。已離線才開始的本機操作仍可進入單人歷史。跨使用者的變更另見[即時協作](collaboration.md)。
 
-- `createRoleHistoryPatch(before, after, idPool?)` → `RoleHistoryPatch | null`；`applyRoleHistoryPatch(role, patch, 'before' | 'after')` → 新的 `RoleDocument`。
-- `createGroupTreeIndex(groups)` → `GroupTreeIndex`（`byId`、`topLevelGroupIds`、`members()`、`descendantLayerIds()`）；`normalizeGroupsForRole(role)` → 清理後的 `DecorationGroup[]`。
-- `normalizeLayerOrder(layerOrder, decorations)` → 恰含一個 `HEAD_LAYER_ID` 的 `string[]`；`syncDecorationsWithLayerOrder` → 依順序重排的 `DecorationLayer[]`；`deriveRoleFromLayerOrder / deriveRoleFromAtoms` → 新 role。
-- `reorderBaseEditorLayers(current, activeRowId, overRowId, selectedIds, options)`：**就地修改** `current`（`void`）；另有 `reorderBaseEditorLayersImmutable` 版本。
-- `reorderIncludingHead(...)` → `RoleDocument`；不涉及 head 時回傳 `null`（交由一般拖曳處理）；無法移動時回傳原 `role`。
-- `mergeImportedDecorationsIntoRole(role, incoming, settings, collapsedIds?)` → `{ role, copiedIds, collapsedGroupIds } | null`（沒有可複製圖層時為 `null`）。
-- 群組變換：`nextGroupTransformForPatch/Nudge/Flip` 回傳新的 `DecoGroupParentTransform`；`applyGroupTransformToSelectedRole` 回傳新 role。
+## 移動群組時，怎麼保持圖層順序？
 
-## 3. 流程
+假設群組內從上到下為帽子、頭髮和臉。拖動整個群組時，應將三件視為一個有內部順序的區塊。若逐件插入同一位置，最後可能變成臉蓋住帽子。
 
-### 3.1 歷史差異（建立與套用）
+先展開群組樹，依目前顯示順序收集要移動的成員。把區塊從原位置取出後，在剩餘清單中找到目標，再一次插回整個區塊。這樣即使向下拖動，原位置被移除造成的序號變化也不會讓插入點偏移。
 
-```mermaid
-flowchart TD
-  A["before / after RoleDocument"] --> B["純量欄位: name, camp, gender, positionRange 等逐一比較"]
-  B --> C["layerOrder 不同則以 idPool 轉 Uint32Array"]
-  C --> D["headLayer 逐 key 比較"]
-  D --> E{"decorations 的 id 順序相同?"}
-  E -- "是" --> F["只逐項比對引用, 記錄 fields / visibility 差異"]
-  E -- "否" --> G["以 Map 比對: 新增/刪除記為 presence, 其餘記 fields, 並存 before/after 順序"]
-  F --> H["groups 同樣流程"]
-  G --> H
-  H --> I{"有實質變更?"}
-  I -- "否" --> J["回傳 null"]
-  I -- "是" --> K["RoleHistoryPatch"]
-  K --> L["apply: 依 direction 取 before/after 值"]
-  L --> M{"無 order 且無 presence?"}
-  M -- "是" --> N["applyDecorationFieldOnlyChanges / applyFieldOnlyChanges: 只複製被改動的項目"]
-  M -- "否" --> O["重建 Map, 套 presence → fields → visibility, orderedByHistoryIds 還原順序"]
-```
+群組不能放入自己或自己的後代。走訪時記住已訪問的項目，避免循環引用讓展開過程無法結束。移動或刪除後若群組只剩一個有效圖層，會清理失效群組，保留仍存在的圖層。
 
-### 3.2 圖層順序正規化
+## 為什麼旋轉群組還要移動每一件？
 
-```mermaid
-flowchart TD
-  A["layerOrder + decorations"] --> B{"長度 = decorations+1, 且與 decorations 順序完全吻合, 恰一個 head?"}
-  B -- "是" --> C["原陣列直接回傳(快速路徑)"]
-  B -- "否" --> D["統計 decorations id 出現次數"]
-  D --> E["依 layerOrder 掃描: 保留首個 head, 消耗存在的 id 計數"]
-  E --> F["補上 layerOrder 缺漏的 decorations"]
-  F --> G["若無 head 則補在最後"]
-```
+只旋轉每個成員自身，所有裝飾會在原地打轉。要讓群組像一個整體轉動，先算出共同中心，將每件的位置換成相對中心的偏移，再旋轉偏移、加回中心，最後更新各件朝向。縮放也要一起改變成員尺寸和彼此距離。
 
-### 3.3 拖曳排序（`moveLayerBlock`）
+## 匯入另一個角色時如何避免衝突？
 
-```mermaid
-flowchart TD
-  A["movingIds, overIds, placement"] --> B["在 order 中抽出 moving, 其餘為 remaining"]
-  B --> C["找 remaining 中 over 的首/末位置"]
-  C --> D{"placement"}
-  D -- "before" --> E["targetIndex = 首個 over"]
-  D -- "after" --> F["targetIndex = 末個 over + 1"]
-  D -- "未指定" --> G["來源在目標前: 末個+1; 否則: 首個"]
-  E --> H["插入 moving 區塊"]
-  F --> H
-  G --> H
-  H --> I{"順序無變化?"}
-  I -- "是" --> J["不更動"]
-  I -- "否" --> K["寫入 layerOrder 並同步 decorations"]
-```
+匯入的圖層和群組可能與現有物件使用相同編號。合併時先配發新編號，建立新舊對照，再重建群組引用與順序。這能讓後續刪除、拖曳與復原準確作用在匯入的物件上。
 
-`reorderIncludingHead` 同一思路，但以 atom（head 用 `HEAD_ATOM`，其餘為圖層 id）計算，結果透過 `deriveRoleFromAtoms` + `syncGroupsForMovedAtoms` + `syncGroups` 產生。
-
-## 4. 關鍵公式／複雜度
-
-令 N = 圖層數、G = 群組數、M = 群組成員總數。
-
-- **歷史差異**：順序相同時為 O(N)（僅比引用）；結構變動時 O(N + G) 建 Map，另加 id 池 intern（`Map` 查詢 O(1)）。`Uint32Array` 存 id 索引以節省記憶體。套用時順序不變的欄位差異只複製有變動的項目（`decorations` 走 `applyDecorationFieldOnlyChanges`、`groups` 走 `applyFieldOnlyChanges`，無變動則回傳原陣列引用）。
-- **群組樹**：`createGroupTreeIndex` 以 DFS 偵測環（`visiting`/`visited`），無環時後代圖層以記憶化遞迴，總計約 O(G + M)；有環時改用 `traverse`（每次查詢以 `seenGroups` 防重複走訪）。`normalizeGroupsForRole` 會丟棄：無效/重複佔用的圖層、自引用或已被認領的子群組、成環群組，以及後代圖層數 < 2 的群組。
-- **layerOrder 正規化**：快速路徑 O(N)；否則 O(N)（計數 Map），重複 id 以計數處理。
-- **拖曳目標索引**（`moveLayerBlock`，N 為 order 長度）：
-  - `before`：`firstRemainingTarget`
-  - `after`：`lastRemainingTarget + 1`
-  - 未指定：`sourceStart < targetStart ? lastRemainingTarget + 1 : firstRemainingTarget`
-  - 結果 `remaining[0..t) + moving + remaining[t..)`，整體 O(N)。
-- **群組縮放邊界**：對每個項目取 `|scaleX|`，`min = max(ORIGINAL_DECO_MIN_SCALE / |scaleX|)`、`max = min(ORIGINAL_DECO_MAX_SCALE / |scaleX|)`；比例（ratio）邊界同理以 `|scaleY / scaleX|` 計算。|scaleX| < 1e-4（或比例 < 1e-4）的項目跳過。
-- **群組變換**：改 `scale` 時保留符號與原 ratio（`scaleX = sign·abs`、`scaleY = abs·ratio`）；只改旋轉/縮放/比例而未給定位置時，會以 `dx += first.x - nextFirstPos.x` 使第一個選取項位置不變；改位置時用 `clampGroupParentPosition` 把質心限制在圓盤範圍內。翻轉為對 `scaleX` 或 `scaleY` 取負。
-
-## 5. 對應檔案與模組分工
-
-- 歷史差異：[editorRoleHistoryPatch.ts](../../src/lib/editor/editorRoleHistoryPatch.ts) — `diffHistoryCollection`、`createRoleHistoryPatch`、`makeRoleHistoryEntry`、`applyDecorationFieldOnlyChanges`、`applyFieldOnlyChanges`、`applyRoleHistoryPatch` 負責比對前後 `RoleDocument` 並雙向套用差異。
-- 受控交易寫入：[roleTransactionDraft.ts](../../src/lib/editor/roleTransactionDraft.ts) — `createRoleTransactionDraft` 以 CoW 結構共享直接產出雙向 `RoleHistoryPatch`（複雜結構操作保留 diff fallback）。
-- 歷史分派：[historyDispatcher.ts](../../src/lib/editor/historyDispatcher.ts) — `dispatchGlobalHistoryUndo` / `dispatchGlobalHistoryRedo` 統一單人、協作與跨 domain `composite` 歷史紀錄的 Undo/Redo 與選取還原。
-- 群組樹：[groupTree.ts](../../src/lib/editor/groupTree.ts) — `createGroupTreeIndex`、`removeMembersFromAllGroups`、`normalizeGroupsForRole` 負責巢狀群組索引、環偵測與無效群組清理。
-- 圖層順序：[layerOrdering.ts](../../src/lib/editor/layerOrdering.ts) — `normalizeLayerOrder`、`syncDecorationsWithLayerOrder`、`rowIdToAtoms`、`deriveRoleFromLayerOrder`、`deriveRoleFromAtoms` 維護 `layerOrder` 與 `decorations` 同步。
-- 群組變換：[editorGroupTransformCommands.ts](../../src/lib/editor/editorGroupTransformCommands.ts) — `groupScaleBoundsForSnapshot`、`nextGroupTransformForPatch`、`applyGroupTransformToSelectedRole` 計算多選群組的縮放/比例邊界與變換。
-- 圖層拖曳：[editorLayerDrag.ts](../../src/lib/editor/editorLayerDrag.ts) — `moveLayerBlock`、`reorderBaseEditorLayers`、`reorderBaseEditorLayersImmutable` 處理一般裝飾圖層排序與拖入群組。
-- 匯入合併：[editorImportMerge.ts](../../src/lib/editor/editorImportMerge.ts) — `remapImportedGroupsWithCollapsed`、`wrapImportedGroups`、`mergeImportedDecorationsIntoRole`、`insertDecorationBatchIntoRole`、`replaceDecorationGroupBatchIntoRole` 處理裝飾匯入、批次插入與 id/群組重映射。
-- 頭部圖層突變：[headLayerMutations.ts](../../src/lib/editor/headLayerMutations.ts) — `syncGroupsForMovedAtoms`、`reorderIncludingHead`、`createGroupFromLayerSelection`、`setGroupVisibilityIncludingHead`、`ungroupIncludingHead` 處理涉及 `head` 的拖曳與群組操作。
-
-## 6. 陣列與常見陷阱
-
-1. **引用相等是差異判斷的前提**：`diffHistoryCollection` 以 `!==` 比對項目；若更新時未產生新物件（就地修改），差異會漏掉。`createRoleHistoryPatch` 回傳 `null` 代表無實質變更，呼叫端應略過入棧。
-2. **id 池與索引**：patch 內的 order/index 是 `idPool` 的索引（`Uint32Array`），不是 id 字串；解讀時必須使用同一個 `idPool`（`applyRoleHistoryPatch` 使用 `patch.idPool`）。
-3. **套用順序**：有 presence 或 order 變動時，依序為 presence → fields → visibility → 依記錄順序還原；`orderedByHistoryIds` 負責排序，不要自行重排。
-4. **`layerOrder` 恰含一個 head**：`normalizeLayerOrder` 會去除重複 head、丟棄不存在或超額的 id，並把缺漏圖層補到尾端；`deriveRoleFrom*` 只接受存在於 decorations（含 `extraDecorations`）的 id。`deriveRoleFromAtoms` 會忽略 `HEAD_LAYER_ID` 字面 id，head 必須以 `HEAD_ATOM` 表示。兩者皆以 `index in array` 跳過稀疏陣列空洞。
-5. **atom 與 layer id 的轉換**：`layerIdToAtom` / `atomToLayerId` 僅對 head 做替換；混用會使 head 被當成一般圖層。
-6. **`decorations` 與 `layerOrder` 需同步**：`moveLayerBlock` 修改 `layerOrder` 後必須呼叫 `syncDecorationsWithLayerOrder`；該函式快速路徑會直接回傳原陣列引用（不複製），重複 id 以佇列處理。
-7. **`reorderBaseEditorLayers` 會就地修改** `current`（含 `groups`）；需要不可變語意時用 `reorderBaseEditorLayersImmutable`。
-8. **拖入群組的保護**：目標群組為折疊（`collapsedGroupIds`）時不會加入；群組拖入自身或自身後代會直接回傳/無動作（`isGroupDescendant`）；同群組內單一項目拖曳（`join-group` 且錨點非群組）會直接 `return`。
-9. **群組有效性**：後代圖層數少於 2 的群組會被視為無效並移除（`normalizeGroupsForRole`、匯入時 `itemIds.length < 2`、head 拖出後的 `>= 2` 過濾）。因此刪/移動圖層後群組可能自動消失。
-10. **環與重複成員**：資料若含群組環，`descendantLayerIds` 走 `traverse`（有 `seen` 集合），不會無限迴圈，但結果以走訪順序為準；`normalizeGroupsForRole` 會把成環群組排除。
-11. **匯入**：所有圖層與群組都會重新配發 id（`copyDecoration`、`nextGroupId()`）；多於一個圖層時會額外包一層以匯入角色名稱命名的外層群組（`wrapImportedGroups`，`copied.length < 2` 則不包）；`collapsedGroupIds` 需一併回傳給 UI 使用。
-12. **群組變換**：`|scaleX|` 或比例過小的項目不參與邊界計算；縮放時 `scaleX` 為 0 會以 `|| 1` 避免除零；翻轉只改變符號，不會觸發位置夾限。
-13. **`updatedAt` 使用 `new Date().toISOString()`**（`deriveRoleFrom*`、匯入合併），測試時需注意時間非決定性。
+[回到演算法索引](README.md)

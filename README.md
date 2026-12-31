@@ -18,7 +18,7 @@ https://role-editor-react-rebuild.ovoowovo.workers.dev/
 - 透過 GAF manifest 載入 runtime preview 需要的 asset metadata。
 - 使用 Vitest 覆蓋 editor utilities、serialization、layer ordering、group logic、conversion helper 與 worker helper。
 - 圖片自動拼貼：以 Rust/WASM 搭配 Web Worker 將圖片自動轉成 decoration layers（`crates/auto-create-wasm`）。
-- 黑色區域填補與 Pin outline 轉換，以 V5.5 搭配 Rust/WASM 熱點加速（`crates/black-fill-wasm`）將色塊或輪廓轉為 deco layers。
+- Pin 輪廓可轉為裝飾圖層。填黑支援精確搜尋及減層，皇家騎士團與第三勢力另支援填白。搜尋會用素材的白邊填補輪廓，並逐層檢查半透明邊緣有沒有溢出。
 - 參考圖層、武器動畫圖集預覽與全域 undo/redo 歷史。
 - 即時多人協作：以 Yjs 同步 role 文件，由 Cloudflare Durable Object（`CollabRoomDurableObject`）作為協作房間。
 - 內建繁體中文與英文介面（`src/i18n`）及鍵盤快捷鍵說明。
@@ -57,7 +57,7 @@ Role 匯入的 Web Worker 流程：
 
 ## 演算法說明
 
-較複雜的演算法（空間索引、自動拼貼、黑色區域填補、Pin outline、GAF runtime、協作、history 與圖層排序）都有繁體中文說明，請見 [docs/algorithms/README.md](./docs/algorithms/README.md)。
+[九篇演算法專文](docs/algorithms/README.md)涵蓋空間索引、自動拼貼、Pin 輪廓、圖片與筆刷轉換、GAF、協作、歷史與圖層，以及[填黑](docs/algorithms/black-area-fill.md)和[填白](docs/algorithms/white-area-fill.md)。[測試紀錄](benchmarks/precision-fill.md)列出覆蓋率的計算方式及各配置的實測值。
 
 ## 技術棧
 
@@ -69,7 +69,8 @@ Role 匯入的 Web Worker 流程：
 - Playwright
 - Cloudflare Workers / Wrangler / Durable Objects
 - Yjs（協作同步）
-- Rust + WebAssembly（自動拼貼、黑色區域填補）
+- Rust + WebAssembly（自動拼貼與填充驗證）
+- WebGPU + WGSL（填白候選評分，裝置不可用時可回退 CPU）
 - Drizzle ORM + Neon Postgres（經 Hyperdrive）
 
 ## 開始使用
@@ -145,7 +146,7 @@ src/
   test/         測試 fixtures
   types/        TypeScript role types
   i18n/         繁體中文與英文介面字串
-  workers/      Web Worker（自動拼貼、黑色區域填補、role 匯入）
+  workers/      Web Worker（自動拼貼、填黑與填白、role 匯入）
 
 worker/
   src/          Cloudflare Worker API、HTTP helper、database schema、協作房間（collabRoom）與 live motion relay
