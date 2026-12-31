@@ -172,6 +172,7 @@ export class ThirdCompute {
       // Sample four times as many points for parallel refinement of narrow edges.
       if(stride%2===0)stride/=2;
       const groups=Math.ceil(tiles*(96/stride)**2/64);
+      if(groups>65535)throw Error('White fill grid exceeds WebGPU dispatch limit');
       const raw=await this.run(gradients,[['tile',tiles],['render',groups]],p,tex,zone,
         [x,y,step,width,height,n,stride,seed,penalty],6*n,64*tiles,true);
       return new Float32Array(raw.buffer);

@@ -318,7 +318,7 @@ function startPrecisionSession(
     search=undefined;
   }
   function needsCoverageSearch(){
-    if(request.whiteCamp==='third' && precision?.thirdGpu && precision.thirdGpu!=='fallback')return false;
+    if(request.whiteCamp && precision?.thirdGpu && precision.thirdGpu!=='fallback')return false;
     return !best || (best.coveredRatio<request.options.targetCoverage &&
       (!!request.whiteCamp || best.coveredRatio<0.94 || best.spillSamples!==0));
   }
@@ -373,7 +373,7 @@ function startPrecisionSession(
     // Keep the result and counters, but do not restore an older mode.
     const isCurrentMode=data.revision===modeRevision;
     precision=data.stats && !isCurrentMode ? {...data.stats,mode:currentMode} : data.stats;
-    if(request.whiteCamp==='third' && precision?.thirdGpu){
+    if(request.whiteCamp && precision?.thirdGpu){
       if(precision.thirdGpu==='fallback')startSearchIfNeeded();
       else stopSearch();
     }

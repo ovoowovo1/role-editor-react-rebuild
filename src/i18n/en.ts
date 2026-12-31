@@ -166,6 +166,8 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.unlimited': 'Unlimited layers (∞)',
   'extra.blackAreaFill.unlimitedHint': '8× verification. Search continues after reaching the target to reduce layers until stopped.',
   'extra.whiteFill.hint': 'Leave blank for unlimited layers. 8× verification and layer reduction continue until stopped.',
+  'extra.whiteFill.royalCoverage': 'Reachable {reachable}% · Full area {full}% · Excluded boundary samples {excluded}',
+  'extra.whiteFill.gpu.round': 'Round {count}',
   'extra.whiteFill.gpu.webgpu': 'WebGPU',
   'extra.whiteFill.gpu.cpu': 'CPU fallback',
   'extra.whiteFill.gpu.retrying': 'Reconnecting to WebGPU',

@@ -276,6 +276,14 @@ export function createVerifier(
     blockZone1.push(cap);
     blocks.push({ x, y, grid: { width: w, height: h, x: grid.x + x * step, y: grid.y + y * step, step, zone: z, total: 0 } });
   }
+  // The reachable denominator omits zone 3. Count its actual white samples
+  // separately for white fills, without weakening any outside or leak check.
+  const whiteBoundary: [number,number][] = [];
+  if (white && excludedBoundary) {
+    blocks.forEach(({grid:g},t)=>{
+      for(let i=0;i<g.zone.length;i++)if(g.zone[i]===3)whiteBoundary.push([t,i]);
+    });
+  }
   const remainingZone1 = new Int32Array(blocks.length);
   for (let i = blocks.length - 2; i >= 0; i--) {
     remainingZone1[i] = remainingZone1[i + 1] + blockZone1[i + 1];
@@ -549,6 +557,11 @@ export function createVerifier(
       backgroundLoss: loss / total,
       largestLeakArea
     };
+    if(white){
+      let fullCovered=covered;
+      for(const [t,i] of whiteBoundary)if(tiles[t].cells[i]===2)fullCovered++;
+      result.verification!.fullCovered=fullCovered;
+    }
     return { result, stack, tiles };
   }
 

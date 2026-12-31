@@ -40,7 +40,7 @@ export interface BlackFillV2Options {
   refineResolution?: number;
 }
 export interface BlackFillV2Result {
-  verification?: { scale: 8; covered: number; total: number; excludedBoundary?: number };
+  verification?: { scale: 8; covered: number; total: number; excludedBoundary?: number; fullCovered?: number };
   white?: boolean;
   decorations: DecorationLayer[];
   /** Verified size before lossless edits to this particular layout. */
@@ -62,6 +62,14 @@ export interface BlackFillV2Result {
 export interface PrecisionStats {
   thirdDevice?: 'retrying'|'cpu'|'webgpu';
   thirdGpu?: 'preparing'|'running'|'checking'|'accepted'|'fallback';
+  whiteSearch?: {
+    route:'wave'|'spiral'|'concave';
+    round:number;
+    initialCoverage?:number;
+    initialFailure?:string;
+    rejection?:string;
+    lastCoverage?:number;
+  };
   seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
   outside:number; color:number; noGain:number; limit:number; empty:number;
   mode?:'coverage'|'compact';

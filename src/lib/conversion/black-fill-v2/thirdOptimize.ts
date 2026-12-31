@@ -1,3 +1,4 @@
+import {cornersOf,localRegion,snapInside} from './whiteRegions';
 import type { Grid, Material, Pose, Shape } from './types';
 import { place } from './compositor';
 
@@ -156,18 +157,23 @@ function adjust(p:Float32Array,k:number,v:Float64Array,hull:Material['hull'],edg
 }
 
 export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],budget:number,
- checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length)){
+ checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length), rebuild=false,preview?:(trial:Pose[])=>Promise<void>,repair=false){
   const edges=planes(shape);
-  if(edges.length<3||stack.length<budget||m.part.code!=='third_deco_45')return null;
+  if(stack.length>2048||stack.length<budget||m.part.code!=='third_deco_45')return null;
+  const outline=edges.length?[]:cornersOf(shape);
+  const regions=edges.length?null:stack.slice().reverse().map(q=>localRegion(q,outline));
   let n=stack.length;
   const p=new Float32Array(n*6),mom=new Float32Array(n*10),cost=new Float64Array(n),v=new Float64Array(5);
   stack.slice().reverse().forEach((q,i)=>p.set([q.x,q.y,q.sx,q.sy,q.cos,q.sin],i*6));
-  const stages=[[1500,560,.007,16,80],[1200,560,.006,16,85],[999,560,.005,12,100],[900,460,.004,12,120],[800,460,.004,12,120],[700,460,.003,12,120],[600,460,.003,12,120],[budget,360,.003,8,400]];
+  const stages=repair?[
+    [n,320,.014,24,5],[1350,520,.012,16,6],[budget,1250,.012,16,10],
+    [budget,700,.008,12,95],[budget,360,.003,8,500]
+  ]:rebuild?[[n,700,.04,24,.4],[1500,950,.024,24,1],[1200,990,.018,16,3],[budget,1180,.014,16,8],[budget,1100,.008,12,150],[budget,450,.003,8,500]]:[[1500,560,.007,16,80],[1200,560,.006,16,85],[999,560,.005,12,100],[900,460,.004,12,120],[800,460,.004,12,120],[700,460,.003,12,120],[600,460,.003,12,120],[budget,360,.003,8,400]];
   let last=0;
   for(let stage=0;stage<stages.length;stage++){
-    const [goal,iters,rate,stride,pen]=stages[stage],fine=stage===stages.length-1;
+    const [goal,iters,rate,stride,pen]=stages[stage],fine=stage>=stages.length-(rebuild?2:1);
     const target=Math.max(budget,goal),initial=n;
-    if(!fine&&target>=n)continue;
+    if(!fine&&target>=n&&(!rebuild||stage>0))continue;
     for(let i=0;i<iters;i++){
       if(performance.now()-last>80){if(!await checkpoint())return null;last=performance.now()}
       const g=await score(p,n,stride,i+333,pen);
@@ -175,13 +181,14 @@ export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],
       let remove=(i+1)%2?0:n-target-Math.round((initial-target)*(1-(i+1)/iters));
       for(let j=0;j<n;j++)cost[j]+=g[j*6+5];
       while(remove-->0){
-        let at=12;
-        for(let j=13;j<n;j++)if(cost[j]<cost[at])at=j;
+        let at=rebuild?0:12;
+        for(let j=at+1;j<n;j++)if(cost[j]<cost[at])at=j;
         for(const [arr,size] of [[p,6],[mom,10],[cost,1],[g,6]] as const)arr.copyWithin(at*size,(at+1)*size,n*size);
+        regions?.splice(at,1);
         n--;
       }
       if((i+1)%2===0)cost.fill(0);
-      for(let j=fine?0:12;j<n;j++){
+      for(let j=fine||rebuild?0:12;j<n;j++){
         let moving=false;
         for(let h=0;h<5;h++){
           const k=j*10+2*h,r=g[j*6+h];
@@ -189,12 +196,24 @@ export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],
           v[h]=-lr*mom[k]/(Math.sqrt(mom[k+1])+.00001);
           if(Math.abs(v[h])>1e-7)moving=true;
         }
-        if(moving)adjust(p,6*j,v,m.hull,edges);
+        if(moving)adjust(p,6*j,v,m.hull,regions?.[j]??edges);
       }
     }
+    // Wave pruning can reach the budget early and skip the penultimate stage.
+    if(preview && n<=budget && (rebuild ? stage===stages.length-2 : !fine)){
+      const interim=snapshot();
+      if(interim)await preview(interim);
+      if(!await checkpoint())return null;
+    }
   }
-  return Array.from({length:n},(_,i)=>{
-    const k=(n-1-i)*6;
-    return place(m,{x:p[k],y:p[k+1]},p[k+2],p[k+3],Math.atan2(p[k+5],p[k+4]),{x:0,y:0});
-  });
+  return snapshot();
+  function snapshot(){
+    const trial=Array.from({length:n},(_,i)=>{
+      const k=(n-1-i)*6;
+      return place(m,{x:p[k],y:p[k+1]},p[k+2],p[k+3],Math.atan2(p[k+5],p[k+4]),{x:0,y:0});
+    });
+
+    if(rebuild && !trial.every((pose,i)=>snapInside(pose,shape,regions?.[n-1-i]??edges)))return null;
+    return trial;
+  }
 }

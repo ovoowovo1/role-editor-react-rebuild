@@ -107,8 +107,8 @@ export function BlackAreaFillPanel({
   const [syncStagePreview, setSyncStagePreview] = useState(true);
   const [concentrateCyan, setConcentrateCyan] = useState(true);
   const [whiteLimit, setWhiteLimit] = useState('');
-  const whiteCap = whiteLimit === '' ? undefined : Number(whiteLimit);
-  const validWhiteCap = whiteCap === undefined || (Number.isSafeInteger(whiteCap) && whiteCap >= 1);
+  const whiteCap = whiteLimit === '' ? 999 : Number(whiteLimit);
+  const validWhiteCap = Number.isSafeInteger(whiteCap) && whiteCap >= 1 && whiteCap <= 999;
   const [strictLimit, setStrictLimit] = useState(true);
   const requestedLayers = whiteCamp ? whiteCap ?? Infinity : unlimitedBudget ? Infinity : preferredLayerCount;
   const [gapPatchRounds, setGapPatchRounds] = useState(6);
@@ -276,7 +276,10 @@ export function BlackAreaFillPanel({
 
   const handleStopAndApply = () => {
     if (discardStalePreview()) return;
-    const result = session.current?.stopAndApply();
+    const stopped = session.current?.stopAndApply();
+    // React may have another worker message queued. Apply the exact white
+    // snapshot shown when the user clicked, including its matching metrics.
+    const result = whiteCamp && stopped ? progress?.best : stopped;
     if (!result) return;
     finish();
     try {
@@ -378,6 +381,7 @@ export function BlackAreaFillPanel({
     session.current?.setPaused?.(next);
   };
 
+  const whiteStats = whiteCamp ? (running ? progress?.best : lastResult)?.verification : undefined;
   const warningMessages = lastResult && lastResult.coveredRatio < targetCoveragePercent / 100
     ? [t('extra.blackAreaFill.warning.partialCoverage', { coverage: Math.floor(lastResult.coveredRatio * 1000) / 10 })]
     : [];
@@ -724,7 +728,7 @@ export function BlackAreaFillPanel({
             <div className="pin-outline-row">
               <label htmlFor={`${idPrefix}-white-cap`}>{t('extra.whiteFill.cap')}</label>
               <input id={`${idPrefix}-white-cap`} type="number" min={1} step={1}
-                data-testid="white-fill-limit" disabled={running} value={whiteLimit} placeholder="∞"
+                data-testid="white-fill-limit" disabled={running} value={whiteLimit} max={999} placeholder="999"
                 aria-invalid={!validWhiteCap} style={{width:'7em'}}
                 onChange={event => setWhiteLimit(event.target.value)} />
             </div>
@@ -1032,9 +1036,18 @@ export function BlackAreaFillPanel({
       <ExtraWarnings warnings={warningMessages} />
       {error ? <div className="extra-message error">{error}</div> : null}
 
-      {running && whiteCamp === 'third' && progress?.precision?.thirdGpu && (
+      {whiteStats?.fullCovered !== undefined && whiteStats.total>0 && (
+        <p className="pin-outline-hint">{t('extra.whiteFill.royalCoverage',{
+          reachable:(100*whiteStats.covered/whiteStats.total).toFixed(3),
+          full:(100*whiteStats.fullCovered/(whiteStats.total+(whiteStats.excludedBoundary??0))).toFixed(3),
+          excluded:whiteStats.excludedBoundary??0
+        })}</p>
+      )}
+      {running && whiteCamp && progress?.precision?.thirdGpu && (
         <p role="status" className="pin-outline-hint">
           {progress.precision.thirdDevice && <strong>{t(`extra.whiteFill.gpu.${progress.precision.thirdDevice}`)} · </strong>}
+          {!!progress.precision.whiteSearch?.round && <span>
+            {t('extra.whiteFill.gpu.round', { count: progress.precision.whiteSearch.round })} · </span>}
           {t(`extra.whiteFill.gpu.${progress.precision.thirdGpu}`)}
         </p>
       )}
