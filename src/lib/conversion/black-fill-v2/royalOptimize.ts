@@ -1,3 +1,4 @@
+import {compressionStages} from './whiteCompression';
 import {cornersOf,localRegion,snapInside} from './whiteRegions';
 import {planes} from './thirdOptimize';
 import {gradients} from './royalShaders';
@@ -88,12 +89,29 @@ export function cpuScore(grid:Grid,m:Material,capacity:number):Score{
           hits[size++]=bot-top;hits[size++]=cb-ct;
           orange+=t*(ct+fy*(cb-ct));t*=1-alpha;
         }
-        const dt=z===1&&t>.017?1/(1+40*(t-.017)):0,dc=2*pen*Math.max(0,orange-(pen>500 ? .012 : .021));
+        let dt=z===1&&t>.017?1/(1+40*(t-.017)):0,dc=2*pen*Math.max(0,orange-(pen>500 ? .012 : .021));
+        if(pen>=2000){
+          dc=2*(pen-2000)*Math.max(0,orange-.026*(1-t));
+          dt=(z===1 && t>.032 ? 1/(1+20*(t-.032)) : 0)+.026*dc;
+        }
         const base=loss(t,orange,z===1,pen);
+        if(pen===-2){
+          const slot=(b%n)*6,opacity=1-t;
+          const tinted=orange>.035*opacity;
+          if(opacity>.08 && tinted)g[slot+2]++;
+          if(z===1 && (t>.036 || tinted))g[slot+3]++;
+          continue;
+        }
+        if(pen<0)g[(b%n)*6+2]+=Math.max(0,orange-.018);
         let nt=t,nc=orange;
         for(let h=size-9;h>=0;h-=9){
           const k=hits[h],before=hits[h+1],color=hits[h+2];
           const bt=nt>.0001?t/nt:0,bc=nt>.0001?(orange-nc)/nt:.2;
+          if(pen<0){
+            const risk=Math.max(0,color+bc*before-.018)-Math.max(0,orange-.018);
+            g[k+5]+=Math.max(0,bt*before-.035)-Math.max(0,t-.035)+Math.max(0,risk)*500;
+            nt=before;nc=color;continue;
+          }
           g[k+5]+=Math.max(0,loss(bt*before,color+bc*before,z===1,pen)-base)+(before-nt)*.000001;
           nt=before;nc=color;
           if(!dt&&!dc)continue;
@@ -143,7 +161,7 @@ function adjust(p:Float32Array,k:number,v:Float64Array,hull:Material['hull'],edg
 }
 
 export async function refineRoyal(shape:Shape,grid:Grid,m:Material,stack:Pose[],budget:number,
- checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length),local=false,preview?:(trial:Pose[])=>Promise<void>,repair=false){
+ checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length),local=false,preview?:(trial:Pose[])=>Promise<void>,repair=false,staged:boolean|'step'|'polish'|'balance'=false){
   const edges=planes(shape);
   if(stack.length>2048||stack.length<budget||m.part.code!=='royal_deco_47')return null;
   const outline=edges.length?[]:cornersOf(shape);
@@ -153,7 +171,20 @@ export async function refineRoyal(shape:Shape,grid:Grid,m:Material,stack:Pose[],
   stack.slice().reverse().forEach((q,i)=>p.set([q.x,q.y,q.sx,q.sy,q.cos,q.sin],i*6));
   // Optimize the mixed layout before pruning. Increase colour protection
   // and sample density as the distance between neighbouring lips shrinks.
-  const stages=repair?[
+  const gradual=staged===true && !local && budget<=500 && n>budget;
+  const stages=staged==='balance'?[
+    [budget,650,.012,12,2030],
+    [budget,440,.006,8,2150],
+    [budget,280,.002,6,2800]
+  ]:staged==='polish'?[
+    [budget,240,.005,12,50],
+    [budget,240,.004,8,240],
+    [budget,160,.002,6,900]
+  ]:staged==='step'?[
+    [budget,Math.max(160,2*(n-budget)),.009,12,8],
+    [budget,160,.006,8,90],
+    [budget,120,.003,6,600]
+  ]:gradual?compressionStages(n,budget,true,repair):repair?[
     [n,400,.016,12,2],[1350,600,.014,12,4],[budget,1400,.013,8,8],
     [budget,850,.008,6,80],[budget,600,.003,4,800]
   ]:local?[[budget,96,.006,12,80],[budget,60,.003,8,500]]:regions?[
@@ -167,14 +198,16 @@ export async function refineRoyal(shape:Shape,grid:Grid,m:Material,stack:Pose[],
   const reserved=new Uint8Array(n);
   let last=0;
   for(let stage=0;stage<stages.length;stage++){
-    const [goal,iters,rate,stride,pen]=stages[stage],fine=local||stage>=stages.length-(regions||repair?2:1);
+    const [goal,iters,rate,stride,pen]=stages[stage],fine=local||stage>=stages.length-(regions||repair||staged?2:1);
     const target=Math.max(budget,goal),initial=n;
-    if(stage>0&&!fine&&target>=n)continue;
+    if(!gradual&&stage>0&&!fine&&target>=n)continue;
     for(let i=0;i<iters;i++){
       if(performance.now()-last>80){if(!await checkpoint())return null;last=performance.now()}
       const g=await score(p,n,stride,i+333,pen);
+      if(gradual && i===0)cost.fill(0);
       const lr=rate*(fine?1-.94*i/iters:1);
-      let remove=(i+1)%2?0:n-target-Math.round((initial-target)*(1-(i+1)/iters));
+      const window=gradual?8:2;
+      let remove=(i+1)%window?0:n-target-Math.round((initial-target)*(1-(i+1)/iters));
       for(let j=0;j<n;j++)cost[j]+=g[j*6+5];
       while(remove-->0){
         // Reserve the closest contributing lip to each corner. Recompute
@@ -198,7 +231,7 @@ export async function refineRoyal(shape:Shape,grid:Grid,m:Material,stack:Pose[],
         regions?.splice(at,1);
         n--;
       }
-      if((i+1)%2===0)cost.fill(0);
+      if((i+1)%window===0)cost.fill(0);
       for(let j=0;j<n;j++){
         let moving=false;
         for(let h=0;h<5;h++){
@@ -286,10 +319,3 @@ export function royalLayout(shape:Shape,m:Material,count:number,turn=2.399963){
  }
  return rim.reverse().slice(0,2048-out.length).concat(out.sort((a,b)=>Math.hypot(b.x-7.5*b.sin*b.sy-focus.x,b.y+7.5*b.cos*b.sy-focus.y)-Math.hypot(a.x-7.5*a.sin*a.sy-focus.x,a.y+7.5*a.cos*a.sy-focus.y)));
 }
-
-
-
-
-
-
-

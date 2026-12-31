@@ -69,6 +69,14 @@ export interface PrecisionStats {
     initialFailure?:string;
     rejection?:string;
     lastCoverage?:number;
+    cyanRejected?:number;
+    tintRejected?:number;
+    repairSource?:'private'|'preview'|'resume'|'fresh';
+    repairCoverage?:number;
+    repairLeaks?:number;
+    exchangeRound?:number;
+    exchangeTrials?:number;
+    exchangeGains?:number;
   };
   seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
   outside:number; color:number; noGain:number; limit:number; empty:number;

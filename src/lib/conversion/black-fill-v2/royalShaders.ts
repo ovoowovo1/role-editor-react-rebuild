@@ -88,6 +88,12 @@ fn render(@builtin(global_invocation_id) id:vec3u){
           let bt=select(0.,ft/max(nt,1e-8),nt>.0001);
           let bc=select(.2,(fc-nc)/max(nt,1e-8),nt>.0001);
           let g=i*6;
+          // Negative penalty selects deletion analysis, without Adam gradients.
+          if(params.penalty<0.){
+            let risk=max(0.,orange+bc*t-.018)-max(0.,fc-.018);
+            add(g+5, max(0.,bt*t-.035)-max(0.,ft-.035)+max(0.,risk)*500.);
+            t=nt;orange=nc;continue;
+          }
           let cost=loss(bt*t,orange+bc*t,z==1)-base;
           add(g+5,max(cost,0.)+t*val.x*.000001);
           if(dt!=0||dc!=0){
@@ -103,9 +109,24 @@ fn render(@builtin(global_invocation_id) id:vec3u){
         t=nt;orange=nc;
       }
     }
+    // Fixed-budget trials need only the first compositing pass.
+    if(params.penalty == -2.){
+      let slot=(b%u32(params.n))*6;
+      let opacity=1.-t;
+      if(opacity>.08 && orange>.035*opacity){add(slot+2,1.);}
+      if(z==1 && (t>.036 || orange>.035*opacity)){add(slot+3,1.);}
+      return;
+    }
+    if(phase==0 && params.penalty<0.){
+      add((b%u32(params.n))*6+2,max(0.,orange-.018));
+    }
     ft=t;fc=orange;base=loss(ft,fc,z==1);
     dt=select(0.,1./(1.+40.*(ft-.017)),z==1&&ft>.017);
     dc=2.*params.penalty*max(0.,fc-select(.021,.012,params.penalty>500.));
+    if(params.penalty>=2000.){
+      dc=2.*(params.penalty-2000.)*max(0.,fc-.026*(1.-ft));
+      dt=select(0.,1./(1.+20.*(ft-.032)),z==1&&ft>.032)+.026*dc;
+    }
   }
 }
 `;

@@ -165,7 +165,7 @@ export const zhTW: Record<string, string> = {
   'extra.whiteFill.invalidCap': '請輸入至少 1 張的整數上限。',
   'extra.blackAreaFill.unlimited': '不限圖層數（∞）',
   'extra.blackAreaFill.unlimitedHint': '以 8× 驗證，達標後持續減層，直到手動停止。',
-  'extra.whiteFill.hint': '留空代表不限圖層數。以 8× 驗證，達標後持續減層，直到手動停止。',
+  'extra.whiteFill.hint': '預設上限為 500 張，可自訂上限或勾選不限圖層數。以 8× 驗證，達標後持續減層，直到手動停止。',
   'extra.whiteFill.royalCoverage': '可達區域 {reachable}% · 完整區域 {full}% · 排除邊界取樣 {excluded}',
   'extra.whiteFill.gpu.round': '第 {count} 輪',
   'extra.whiteFill.gpu.webgpu': 'WebGPU',

@@ -1,3 +1,4 @@
+import {compressionStages} from './whiteCompression';
 import {cornersOf,localRegion,snapInside} from './whiteRegions';
 import type { Grid, Material, Pose, Shape } from './types';
 import { place } from './compositor';
@@ -41,7 +42,7 @@ export function bins(grid:Grid, capacity:number){
 }
 
 function loss(t:number,cyan:number,fill:boolean,pen:number){
-  const err=Math.max(0,cyan-.019);
+  const err=Math.max(0,cyan-.019*(pen>=1000?1-t:1));
   return (fill?.025*Math.log1p(40*Math.max(0,t-.017)):0)+pen*err*err;
 }
 
@@ -85,12 +86,32 @@ export function cpuScore(grid:Grid,m:Material,capacity:number):Score{
           hits[size++]=bot-top;hits[size++]=cb-ct;
           cyan+=t*(ct+fy*(cb-ct));t*=1-alpha;
         }
-        const dt=z===1&&t>.017?1/(1+40*(t-.017)):0,dc=2*pen*Math.max(0,cyan-.019);
+        // The verifier inspects unpremultiplied colour. Near transparent
+        // edges, lower the allowed premultiplied cyan with opacity.
+        let dc=2*pen*Math.max(0,cyan-.019*(pen>=1000?1-t:1));
+        let dt=(z===1&&t>.017?1/(1+40*(t-.017)):0)+(pen>=1000?.019*dc:0);
+        if(pen>=2000){
+          dc=2*(pen-2000)*Math.max(0,cyan-.042*(1-t));
+          dt=(z===1 && t>.032 ? 1/(1+20*(t-.032)) : 0)+.042*dc;
+        }
         const base=loss(t,cyan,z===1,pen);
+        if(pen===-2){
+          const slot=(b%n)*6,opacity=1-t;
+          const tinted=cyan>.052*opacity;
+          if(opacity>.08 && tinted)g[slot+2]++;
+          if(z===1 && (t>.036 || tinted))g[slot+3]++;
+          continue;
+        }
+        if(pen<0)g[(b%n)*6+2]+=Math.max(0,cyan-.055);
         let nt=t,nc=cyan;
         for(let h=size-9;h>=0;h-=9){
           const k=hits[h],before=hits[h+1],color=hits[h+2];
           const bt=nt>.0001?t/nt:0,bc=nt>.0001?(cyan-nc)/nt:.2;
+          if(pen<0){
+            const risk=Math.max(0,color+bc*before-.055)-Math.max(0,cyan-.055);
+            g[k+5]+=Math.max(0,bt*before-.035)-Math.max(0,t-.035)+Math.max(0,risk)*500;
+            nt=before;nc=color;continue;
+          }
           g[k+5]+=Math.max(0,loss(bt*before,color+bc*before,z===1,pen)-base)+(before-nt)*.000001;
           nt=before;nc=color;
           if(!dt&&!dc)continue;
@@ -157,7 +178,7 @@ function adjust(p:Float32Array,k:number,v:Float64Array,hull:Material['hull'],edg
 }
 
 export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],budget:number,
- checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length), rebuild=false,preview?:(trial:Pose[])=>Promise<void>,repair=false){
+ checkpoint:()=>Promise<boolean>,score:Score=cpuScore(grid,m,stack.length), rebuild=false,preview?:(trial:Pose[])=>Promise<void>,repair=false,staged:boolean|'step'|'polish'|'balance'=false){
   const edges=planes(shape);
   if(stack.length>2048||stack.length<budget||m.part.code!=='third_deco_45')return null;
   const outline=edges.length?[]:cornersOf(shape);
@@ -165,7 +186,20 @@ export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],
   let n=stack.length;
   const p=new Float32Array(n*6),mom=new Float32Array(n*10),cost=new Float64Array(n),v=new Float64Array(5);
   stack.slice().reverse().forEach((q,i)=>p.set([q.x,q.y,q.sx,q.sy,q.cos,q.sin],i*6));
-  const stages=repair?[
+  const gradual=staged===true && rebuild && budget<=500 && n>budget;
+  const stages=staged==='balance'?[
+    [budget,650,.012,16,2030],
+    [budget,440,.006,12,2150],
+    [budget,280,.002,8,2800]
+  ]:staged==='polish'?[
+    [budget,240,.005,12,50],
+    [budget,240,.004,8,240],
+    [budget,240,.002,6,1200]
+  ]:staged==='step'?[
+    [budget,Math.max(160,2*(n-budget)),.009,16,8],
+    [budget,160,.006,12,90],
+    [budget,120,.003,8,600]
+  ]:gradual?compressionStages(n,budget,false,repair):repair?[
     [n,320,.014,24,5],[1350,520,.012,16,6],[budget,1250,.012,16,10],
     [budget,700,.008,12,95],[budget,360,.003,8,500]
   ]:rebuild?[[n,700,.04,24,.4],[1500,950,.024,24,1],[1200,990,.018,16,3],[budget,1180,.014,16,8],[budget,1100,.008,12,150],[budget,450,.003,8,500]]:[[1500,560,.007,16,80],[1200,560,.006,16,85],[999,560,.005,12,100],[900,460,.004,12,120],[800,460,.004,12,120],[700,460,.003,12,120],[600,460,.003,12,120],[budget,360,.003,8,400]];
@@ -173,12 +207,14 @@ export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],
   for(let stage=0;stage<stages.length;stage++){
     const [goal,iters,rate,stride,pen]=stages[stage],fine=stage>=stages.length-(rebuild?2:1);
     const target=Math.max(budget,goal),initial=n;
-    if(!fine&&target>=n&&(!rebuild||stage>0))continue;
+    if(!gradual&&!fine&&target>=n&&(!rebuild||stage>0))continue;
     for(let i=0;i<iters;i++){
       if(performance.now()-last>80){if(!await checkpoint())return null;last=performance.now()}
       const g=await score(p,n,stride,i+333,pen);
+      if(gradual && i===0)cost.fill(0);
       const lr=rate*(fine?1-.94*i/iters:1);
-      let remove=(i+1)%2?0:n-target-Math.round((initial-target)*(1-(i+1)/iters));
+      const window=gradual?8:2;
+      let remove=(i+1)%window?0:n-target-Math.round((initial-target)*(1-(i+1)/iters));
       for(let j=0;j<n;j++)cost[j]+=g[j*6+5];
       while(remove-->0){
         let at=rebuild?0:12;
@@ -187,7 +223,7 @@ export async function refineThird(shape:Shape,grid:Grid,m:Material,stack:Pose[],
         regions?.splice(at,1);
         n--;
       }
-      if((i+1)%2===0)cost.fill(0);
+      if((i+1)%window===0)cost.fill(0);
       for(let j=fine||rebuild?0:12;j<n;j++){
         let moving=false;
         for(let h=0;h<5;h++){

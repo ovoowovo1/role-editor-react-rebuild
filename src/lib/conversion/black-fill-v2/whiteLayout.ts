@@ -1,6 +1,74 @@
-import type {Shape,Material,Pose} from './types';
+import type {Shape,Material,Pose,Grid} from './types';
 import {place,contained} from './compositor';
 import {planes} from './thirdOptimize';
+import {cornersOf} from './whiteRegions';
+
+// A stamp behind an opaque colour defect cannot hide it. Place a white
+// tip near each cluster, directly above the neighbouring stroke, leaving
+// the higher layers in place to mask the coloured body of the new stamp.
+export function insertColourRepairs(stack:Pose[],shape:Shape,g:Grid,cells:Uint8Array,limit:number){
+  if(!stack.length || limit<=0)return stack;
+  const third=stack[0].m.part.code==='third_deco_45';
+  const pivot=third?{x:-5.5,y:0}:{x:0,y:7.5};
+  const side=Math.max(1,Math.round(.32/g.step)),cols=Math.ceil(g.width/side);
+  const groups=new Map<number,{x:number;y:number;n:number}>();
+  for(let i=0;i<cells.length;i++)if(cells[i]===4){
+    const x=i%g.width,y=Math.floor(i/g.width);
+    const k=Math.floor(x/side)+cols*Math.floor(y/side);
+    const p=groups.get(k)??{x:0,y:0,n:0};
+    p.x+=x;p.y+=y;p.n++;groups.set(k,p);
+  }
+  const tips=stack.map(p=>({
+    x:p.x+p.cos*p.sx*pivot.x-p.sin*p.sy*pivot.y,
+    y:p.y+p.sin*p.sx*pivot.x+p.cos*p.sy*pivot.y
+  }));
+  const extra=stack.map(()=>[] as Pose[]);
+  let count=0;
+  for(const group of [...groups.values()].sort((a,b)=>b.n-a.n)){
+    const x=g.x+(group.x/group.n+.5)*g.step,y=g.y+(group.y/group.n+.5)*g.step;
+    let index=0,distance=Infinity;
+    for(let i=0;i<tips.length;i++){
+      const d=(tips[i].x-x)**2+(tips[i].y-y)**2;
+      if(d<distance){index=i;distance=d}
+    }
+    const p=stack[index];
+    for(const scale of [.85,.6,.4,.2]){
+      const q=place(p.m,{x,y},Math.max(.05,p.sx*scale),Math.max(.05,p.sy*scale),p.deg*Math.PI/180,pivot);
+      if(!contained(q,shape))continue;
+      extra[index].push(q);count++;break;
+    }
+    if(count>=limit)break;
+  }
+  return stack.flatMap((p,i)=>[p,...extra[i]]);
+}
+
+// Rank by missed samples near the white lip. Spread additions over the
+// outline and interior, then restore painter order before compositing.
+export function gapCandidates(source:Pose[], grid:Grid, cells:Uint8Array, limit:number) {
+  const {width:w,height:h,step,zone}=grid;
+  const side=Math.max(1,Math.round(.5/step)), cols=Math.ceil(w/side);
+  const demand=new Uint32Array(cols*Math.ceil(h/side));
+  const bin=(x:number,y:number)=>Math.floor(y/side)*cols+Math.floor(x/side);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=y*w+x;
+    if(zone[k]===1 && cells[k]!==2)demand[bin(x,y)]+=cells[k]===4?4:1;
+  }
+  const groups=new Map<number,number[]>();
+  source.forEach((p,i)=>{
+    const third=p.m.part.code==='third_deco_45';
+    const x=(p.x-grid.x-(third?5.5*p.sx*p.cos:7.5*p.sy*p.sin))/step;
+    const y=(p.y-grid.y+(third?-5.5*p.sx*p.sin:7.5*p.sy*p.cos))/step;
+    if(x<0||x>=w||y<0||y>=h)return;
+    const id=bin(x,y);
+    if(!groups.has(id))groups.set(id,[]);
+    groups.get(id)!.push(i);
+  });
+  const ranks:{i:number;score:number}[]=[];
+  for(const [id,indices] of groups)indices.forEach((i,k)=>{
+    ranks.push({i,score:(demand[id]+1)/(1+k)**2});
+  });
+  return ranks.sort((a,b)=>b.score-a.score).slice(0,limit).sort((a,b)=>a.i-b.i).map(r=>source[r.i]);
+}
 export function thirdLayout(shape:Shape,m:Material,count:number,turn=2.399963){
  const {focus,radius}=shape, edges=planes(shape);
  const out:Pose[]=[];
@@ -34,8 +102,6 @@ export function thirdLayout(shape:Shape,m:Material,count:number,turn=2.399963){
  const distance=(p:Pose)=>Math.hypot(p.x-5.5*p.sx*p.cos-focus.x,p.y-5.5*p.sx*p.sin-focus.y);
  return rim.reverse().slice(0,2048-out.length).concat(out.sort((a,b)=>distance(b)-distance(a)));
 }
-
-import {cornersOf} from './whiteRegions';
 
 // Propagate distance through the inside of the mask, never through a notch.
 // Bias the route toward the centre of each arm so a growing band has room.
@@ -105,7 +171,7 @@ export function concaveLayout(shape:Shape,m:Material,attempt=0){
       const n=Math.ceil(Math.hypot(q.x-p.x,q.y-p.y)*225/perimeter);
       for(let j=0;j<n;j++){
         const t=(j+.5)/n;
-        push(p.x+(q.x-p.x)*t-depth*Math.cos(a),p.y+(q.y-p.y)*t-depth*Math.sin(a),a,depth,third?.085:.074,.05);
+        push(p.x+(q.x-p.x)*t-depth*Math.cos(a),p.y+(q.y-p.y)*t-depth*Math.sin(a),a,depth,third ? .085 : .074,.05);
       }
     });
   }

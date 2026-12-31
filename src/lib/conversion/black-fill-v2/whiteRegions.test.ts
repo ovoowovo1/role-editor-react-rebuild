@@ -5,7 +5,7 @@ import {decodePngFile} from '../../../test/blackFillAudit';
 import {describe as material} from './materialGeometry';
 import {analyzeShape} from './shapeAnalysis';
 import {contained,toWorld} from './compositor';
-import {concaveLayout} from './whiteLayout';
+import {concaveLayout,gapCandidates,insertColourRepairs} from './whiteLayout';
 import {cornersOf,localRegion} from './whiteRegions';
 import {planes} from './thirdOptimize';
 import type {FillRequest} from './types';
@@ -23,6 +23,26 @@ describe('U-shaped white fill',()=>{
       expect(planes(shape)).toEqual([]);
       expect(polygon).toHaveLength(8);
       const stack=concaveLayout(shape,m);
+      const mask=new Uint8Array(shape.grid.zone.length);
+      const mid=Math.floor(stack.length/2);
+      const tip=toWorld(stack[mid],camp==='third'?{x:-5.5,y:0}:{x:0,y:7.5});
+      const g=shape.grid;
+      mask[Math.floor((tip.y-g.y)/g.step)*g.width+Math.floor((tip.x-g.x)/g.step)]=4;
+      const repaired=insertColourRepairs(stack,shape,g,mask,1);
+      expect(repaired.length).toBe(stack.length+1);
+      expect(repaired[mid]).toBe(stack[mid]);
+      expect(repaired[mid+2]).toBe(stack[mid+1]);
+      expect(contained(repaired[mid+1],shape)).toBe(true);
+      const ordered=[0,1,2,3].map(x=>({...stack[0],x:x+.1,y:.2,sx:.05,sy:.05,cos:0,sin:1}));
+      // Align both materials' white tips with the sample centres.
+      for(const p of ordered) {
+        if(camp==='royal')p.x+=7.5*p.sy;
+        else p.y+=5.5*p.sx;
+      }
+      const grid={...shape.grid,x:0,y:0,width:4,height:1,step:1,zone:new Uint8Array([1,1,2,1])};
+      const cells=new Uint8Array([2,0,0,4]);
+      expect(gapCandidates(ordered,grid,cells,2)).toEqual([ordered[1],ordered[3]]);
+      expect(gapCandidates(ordered,grid,cells,1)).toEqual([ordered[3]]);
       expect(stack.length).toBeGreaterThan(999);
       expect(stack.length).toBeLessThanOrEqual(2048);
       expect(stack.some(p=>p.y<0&&p.x<-5)).toBe(true);

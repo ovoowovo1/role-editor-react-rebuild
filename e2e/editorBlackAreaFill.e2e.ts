@@ -245,6 +245,35 @@ test('Black Area Fill: normal apply can be undone and redone atomically',async({
  expectNoPageErrors(monitor);
 });
 
+for (const camp of ['royal','third']) {
+  test(`white layer controls for ${camp}`, async ({page}) => {
+    await page.goto('/', {waitUntil:'domcontentloaded'});
+    await page.getByLabel('陣營').selectOption(camp);
+    await page.locator('[data-tab-mode="extra"]').click();
+    await page.getByTestId('extra-entry-black-area-fill-button').click();
+    const panel=page.getByTestId('black-area-fill-panel');
+    await panel.getByRole('button',{name:'填白',exact:true}).click();
+    const cap=panel.getByTestId('white-fill-limit');
+    const unlimited=panel.getByTestId('white-fill-unlimited-budget');
+    await expect(cap).toHaveValue('500');
+    await expect(unlimited).not.toBeChecked();
+    for(const invalid of ['', '0','-1','1.5']){
+      await cap.fill(invalid);
+      await expect(cap).toHaveAttribute('aria-invalid','true');
+    }
+    await cap.fill('3000');
+    await expect(cap).toHaveAttribute('aria-invalid','false');
+    await unlimited.check();
+    await expect(cap).toBeDisabled();
+    await expect(cap).toHaveAttribute('placeholder','∞');
+    await unlimited.uncheck();
+    await expect(cap).toHaveValue('3000');
+    await expect(cap).toBeEnabled();
+    await panel.getByRole('button',{name:'填黑',exact:true}).click();
+    await expect(panel.getByTestId('black-fill-unlimited-budget')).toBeChecked();
+  });
+}
+
 test('white fill applies a verified two-pocket preview within the layer limit', async ({page}) => {
   const monitor = watchPageErrors(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -252,7 +281,7 @@ test('white fill applies a verified two-pocket preview within the layer limit', 
   await page.locator('[data-tab-mode="extra"]').click();
   await page.getByTestId('extra-entry-black-area-fill-button').click();
   await page.getByTestId('black-area-fill-panel').getByRole('button',{name:'填白',exact:true}).click();
-  await expect(page.getByTestId('white-fill-limit')).toHaveValue('');
+  await expect(page.getByTestId('white-fill-limit')).toHaveValue('500');
   await page.getByTestId('white-fill-limit').fill('180');
   const canvas = page.locator('.pixi-host canvas');
   await expect(canvas).toBeVisible();

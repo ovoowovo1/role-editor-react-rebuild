@@ -2,8 +2,12 @@ import { createWhiteBoundaryGrowth } from '../lib/conversion/black-fill-v2/white
 import { createThirdFrontier } from '../lib/conversion/black-fill-v2/thirdFrontier';
 import { growThirdWave } from '../lib/conversion/black-fill-v2/thirdWave';
 import { ThirdBackend } from '../lib/conversion/black-fill-v2/thirdGpu';
+import { guardWhite } from '../lib/conversion/black-fill-v2/whiteGuard';
+import { whiteSwapTrials } from '../lib/conversion/black-fill-v2/whiteSwap';
+import { tuneWhite } from '../lib/conversion/black-fill-v2/whiteBatch';
 import { royalLayout, royalScore, refineRoyal } from '../lib/conversion/black-fill-v2/royalOptimize';
-import { thirdLayout, concaveLayout } from '../lib/conversion/black-fill-v2/whiteLayout';
+import { thirdLayout, concaveLayout, gapCandidates, insertColourRepairs } from '../lib/conversion/black-fill-v2/whiteLayout';
+import { contained } from '../lib/conversion/black-fill-v2/compositor';
 import { planes, refineThird } from '../lib/conversion/black-fill-v2/thirdOptimize';
 import { pruneThird, shortenThirdWave } from '../lib/conversion/black-fill-v2/thirdPrune';
 import { solveWhiteFill } from '../lib/conversion/black-fill-v2/whiteFill';
@@ -102,9 +106,6 @@ scope.onmessage = ({ data }) => {
 };
 
 async function run(request: FillRequest, resumeDecorations?: readonly DecorationLayer[]) {
-  if(request.whiteCamp){
-    request={...request,options:{...request.options,maxLayerCount:Math.min(999,request.options.maxLayerCount??Infinity)}};
-  }
   const shape = analyzeShape(request.draft, request.options.positionRange);
   if (!shape) throw Error('Invalid fill outline');
   const {
@@ -287,31 +288,54 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   // An over-coloured layout can still be a useful *private* starting point.
   // It must never overwrite the validated snapshot used by Stop and Apply.
   let repairBase: Checked | undefined;
+  let diagnosticVerifier: typeof verifier | undefined;
+  function rememberRepair(checked:Checked){
+    const r=checked.result;
+    if(!search || r.spillSamples || r.verification?.total!==verifier.grid.total)return;
+    if(repairBase && r.coveredRatio-4*r.leakRatio<=
+        repairBase.result.coveredRatio-4*repairBase.result.leakRatio)return;
+    repairBase=checked;
+    search.repairCoverage=r.coveredRatio;
+    search.repairLeaks=r.leakSamples;
+  }
   // Publish an exact snapshot without waiting for the 99% stopping target.
-  const publishWhite=async(stack:Pose[],initial=false)=>{
+  const publishWhite=async(stack:Pose[],initial=false,prior?:Checked)=>{
     if(!search || modeChanged || !stack.length || stack.length>maxLayerCount ||
       stack.some(p=>p.m.part.code!==materialCode))return;
     phase('checking');
-    const checked=initial ? await verifier.checkSeed(stack) : await verifier.check(stack);
+    const checked=initial ? await verifier.checkSeed(stack) : await verifier.check(stack,prior);
     if(modeChanged)return;
     stats.attempts++;
     if(typeof checked==='string'){
       search.rejection=checked;
       if(initial)search.initialFailure=checked;
+      // A hard cyan rejection aborts tile evaluation before a mask exists.
+      // Finish the raster privately. No result here can reach report/best.
+      if(checked==='color' && cyanLimit && !initial && !prior){
+        search.rejection='cyan';
+        search.cyanRejected=(search.cyanRejected??0)+1;
+        diagnosticVerifier??=createVerifier({...request,options:{
+          ...request.options,concentrateCyan:false
+        }},shape,128,pool,yieldAndCheckPause);
+        const diagnostic=await diagnosticVerifier.check(stack);
+        if(!modeChanged && typeof diagnostic!=='string')rememberRepair(diagnostic);
+      }
       return;
     }
     const r=checked.result;
     search.lastCoverage=r.coveredRatio;
-    if(!r.spillSamples && r.coveredRatio>=.7 && !initial &&
-        (!repairBase || r.coveredRatio-4*r.leakRatio >
-          repairBase.result.coveredRatio-4*repairBase.result.leakRatio))repairBase=checked;
     if(initial)search.initialCoverage=r.coveredRatio;
     if(r.spillSamples || r.leakRatio>maxLeakRatio || r.verification?.total!==verifier.grid.total){
       search.rejection=r.spillSamples?'outside':'color';
+      if(!r.spillSamples && r.leakRatio>maxLeakRatio){
+        search.tintRejected=(search.tintRejected??0)+1;
+        if(!initial)rememberRepair(checked);
+      }
       if(initial)search.initialFailure=search.rejection;
       return;
     }
     if(!improvesWhite(r,best?.result,maxLeakRatio)){search.rejection='noGain';return}
+    if(prior)search.exchangeGains=(search.exchangeGains??0)+1;
     search.rejection=undefined;
     best=checked;
     cells=verifier.mask(checked);
@@ -345,11 +369,20 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     if(wave && search.initialCoverage!==undefined && search.initialCoverage<.7)
       search.initialFailure='belowWaveThreshold';
   }
+  let oversized:Pose[]|undefined;
   if (resumeDecorations?.length) {
     if (isWhite && resumeDecorations.some(d => d.code !== materialCode))
       throw Error('Expected '+materialCode);
     const restored = restoreSeedStack(resumeDecorations, pool, request);
-    if (restored.length) {
+    if (isWhite && restored.length>maxLayerCount) {
+      userMode='coverage';
+      stats.mode=userMode;
+      if(restored.every(p=>p.sx>=effectiveMinScale && p.sy>=effectiveMinScale && contained(p,shape))) {
+        oversized=restored.slice(-2048);
+        // Preserve painter order. The top layers hide colour on lower layers.
+        if(search)await publishWhite(oversized.slice(-maxLayerCount));
+      }
+    } else if (restored.length) {
       const checked = await verifier.checkSeed(restored);
       if (typeof checked !== 'string' && (!isWhite || checked.result.leakRatio<=maxLeakRatio)) {
         best = checked;
@@ -698,9 +731,59 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     }
 
     const compact = !!(best && (reachedTarget || userMode === 'compact'));
+    // Give the full-budget incumbent a bounded local search before the
+    // rebuild branch continues the outer loop. Never use a rejected seed.
+    // The full-stack shaders index 2048 poses. Larger stacks continue via
+    // incremental growth and patching, with the user's actual output limit.
+    const fitsWhiteBatch = !best || best.stack.length < 2048;
+    if(!compact && backend && search && !modeChanged && best && best.stack.length<=2048 &&
+        best.stack.length===maxLayerCount && best.result.coveredRatio<.99 &&
+        search.exchangeRound!==search.round){
+      search.exchangeRound=search.round;
+      phase('running');
+      const scorer=royalWhite?royalScore(verifier.grid,pool[0],backend)
+        :backend.scorer(verifier.grid,pool[0],maxLayerCount);
+      if(maxLayerCount===500 && effectiveMinScale===.05){
+        const tuned=await tuneWhite(best.stack,shape,verifier.grid,backend,thirdCheckpoint,search.round);
+        if(tuned&&!modeChanged)await publishWhite(tuned);
+        if(best.result.coveredRatio>=.99){triedThirdRebuild=true;backend.close();continue}
+        if(modeChanged)continue;
+        phase('running');
+      }
+      // Move the overlapping strokes together before exchanging individual
+      // donors. Keep the incumbent until the original verifier accepts a gain.
+      if(best.result.coveredRatio>=.7 && search.round%2===0){
+        const preview=async(trial:Pose[])=>{
+          await publishWhite(trial);
+          if(!modeChanged && stats.thirdGpu!=='accepted')phase('running');
+        };
+        const trial=royalWhite
+          ? await refineRoyal(shape,verifier.grid,pool[0],best.stack,maxLayerCount,
+            thirdCheckpoint,scorer,false,preview,false,'balance')
+          : await refineThird(shape,verifier.grid,pool[0],best.stack,maxLayerCount,
+            thirdCheckpoint,scorer,true,preview,false,'balance');
+        if(!modeChanged && trial && best.result.coveredRatio<.99)await publishWhite(trial);
+      }
+      let stalls=0;
+      for(let i=0;i<16 && !modeChanged && best.result.coveredRatio<.99;i++){
+        const prior:Checked=best;
+        const trials=await whiteSwapTrials(prior.stack,shape,verifier.grid,cells,scorer,
+          search.round*16+i,thirdCheckpoint,backend);
+        for(const trial of trials){
+          if(modeChanged)break;
+          search.exchangeTrials=(search.exchangeTrials??0)+1;
+          await publishWhite(trial,false,prior);
+          if(best!==prior)break;
+        }
+        stalls=best===prior?stalls+1:0;
+        if(best.result.coveredRatio>=.99 || stalls>=2)break;
+      }
+      if(best.result.coveredRatio>=.99){triedThirdRebuild=true;backend.close()}
+      continue;
+    }
     // Keep the old wave when its seed is usable. Otherwise rebuild from
     // the outline; a weak preview never disables acceleration.
-    if (!compact && backend && search && !modeChanged &&
+    if (!compact && backend && search && !modeChanged && fitsWhiteBatch &&
         (!best || best.result.coveredRatio<.99) && (!hasResume || stats.attempts>0 || !best)) {
       const budget=maxLayerCount;
       const attempt=search.round++;
@@ -710,10 +793,15 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       phase('preparing');
       const turn=2.399963+(attempt%37)*.00001+Math.floor(attempt/37)*.000001;
       const m=pool[0];
-      const incumbent=best && best.result.coveredRatio>=.7 ? best : repairBase;
-      const repair=!!incumbent && !wave && attempt%5!==0;
+      const incumbent=repairBase && (!best || attempt%2===1 ||
+        repairBase.result.coveredRatio>best.result.coveredRatio) ? repairBase : best;
+      // Alternate private compression and fresh layouts on the same GPU.
+      const compress=!!oversized && attempt%4===0;
+      const repair=!compress && !!incumbent && !wave && attempt%5!==0 && !(oversized && attempt%4===1);
+      search.repairSource=compress?'resume':!repair?'fresh':incumbent===repairBase?'private':'preview';
       let source:Pose[];
-      if(wave && best){
+      if(compress && oversized)source=oversized;
+      else if(wave && best){
         source=await growThirdWave(shape,verifier.grid,m,best.stack,effectiveMinScale,
           1999,thirdCheckpoint,0,backend)??best.stack;
       }else if(!convex)source=concaveLayout(shape,m,attempt);
@@ -721,7 +809,10 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       else source=thirdLayout(shape,m,1400,turn);
       if(repair && incumbent){
         const extra=attempt%4===3?440:650;
-        source=source.slice(0,Math.min(extra,2048-incumbent.stack.length)).concat(incumbent.stack);
+        const mask=verifier.mask(incumbent);
+        const base=insertColourRepairs(incumbent.stack,shape,verifier.grid,mask,Math.min(160,2048-incumbent.stack.length));
+        source=gapCandidates(source,verifier.grid,mask,
+          Math.min(extra+incumbent.stack.length-base.length,2048-base.length)).concat(base);
       }
       if(modeChanged)continue;
       if(source.length){
@@ -730,14 +821,73 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
           await publishWhite(trial);
           if(!modeChanged && stats.thirdGpu!=='accepted')phase('running');
         };
+        // Keep high-density intermediate layouts private. The foreground
+        // prefix can already be valid before a later cut exposes colour.
+        const ladder=budget>=300 && (compress || (!convex && !attempt) || attempt%5===4);
+        const protectedCut=async(input:Pose[])=>{
+          const scorer=royalWhite ? royalScore(verifier.grid,m,backend)
+            : backend.scorer(verifier.grid,m,input.length);
+          const guarded=await guardWhite(input,budget,scorer,thirdCheckpoint);
+          if(!guarded || modeChanged)return;
+          await preview(guarded);
+          if(modeChanged || stats.thirdGpu==='accepted')return;
+          const polished=royalWhite
+            ? await refineRoyal(shape,verifier.grid,m,guarded,budget,thirdCheckpoint,
+              scorer,false,undefined,false,'polish')
+            : await refineThird(shape,verifier.grid,m,guarded,budget,thirdCheckpoint,
+              scorer,true,undefined,false,'polish');
+          if(polished && !modeChanged)await preview(polished);
+        };
+        const refine=(input:Pose[],count:number,step:boolean)=>royalWhite
+          ? refineRoyal(shape,verifier.grid,m,input,count,thirdCheckpoint,
+            royalScore(verifier.grid,m,backend),false,undefined,false,step?'step':false)
+          : refineThird(shape,verifier.grid,m,input,count,thirdCheckpoint,
+            backend.scorer(verifier.grid,m,input.length),true,undefined,false,step?'step':false);
+        if(ladder && source.length>budget){
+          // Concave royal layouts may already lose their colour mask at
+          // the first 999 -> 800 cut. Try protecting that mask immediately.
+          const guardAt=royalWhite&&!convex?999:600;
+          for(const goal of [999,800,700,600,500,400]){
+            if(goal<=budget || goal>source.length)continue;
+            if(goal<source.length){
+              const next=await refine(source,goal,goal!==999);
+              if(!next || modeChanged)break;
+              source=next;
+              await preview(source.slice(-budget));
+            }
+            if(modeChanged || stats.thirdGpu==='accepted')break;
+            // Always retain source for the independent original trajectory.
+            if(goal===guardAt)await protectedCut(source);
+            if(modeChanged || (best && best.result.coveredRatio>=.99))break;
+          }
+          if(modeChanged)continue;
+          if(stats.thirdGpu==='accepted'){
+            triedThirdRebuild=true;
+            repairBase=undefined;
+            backend.close();
+            continue;
+          }
+        }
         const count=Math.min(source.length,budget);
-        const candidate=royalWhite
+        const staged=compress || attempt%2===1;
+        const candidate=ladder ? await refine(source,count,true) : royalWhite
           ? await refineRoyal(shape,verifier.grid,m,source,count,thirdCheckpoint,
-            royalScore(verifier.grid,m,backend),false,preview,repair)
+            royalScore(verifier.grid,m,backend),false,preview,repair,staged)
           : await refineThird(shape,verifier.grid,m,source,count,thirdCheckpoint,
-            backend.scorer(verifier.grid,m,source.length),!wave,preview,repair);
+            backend.scorer(verifier.grid,m,source.length),!wave,preview,repair,staged);
         if(modeChanged)continue;
-        if(candidate)await publishWhite(candidate);
+        if(candidate){
+          await publishWhite(candidate);
+          // Removing a buried layer can expose colour on the layers behind
+          // it. Test intact top prefixes instead, never publishing a guess.
+          if((search.rejection==='color'||search.rejection==='cyan') && (!best || best.result.coveredRatio<.7)){
+            for(const fraction of [.85,.65,.45]){
+              if(modeChanged)break;
+              await publishWhite(candidate.slice(-Math.ceil(candidate.length*fraction)));
+              if(!search.rejection)break;
+            }
+          }
+        }
         else search.rejection='geometry';
         if(best && best.result.coveredRatio>=.99){
           if(stats.thirdGpu!=='accepted')phase('accepted');

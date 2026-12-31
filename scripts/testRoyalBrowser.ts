@@ -9,7 +9,15 @@ import { filterPartOptionsByCamp } from '../src/mock/options';
 import type { PrecisionOutput } from '../src/workers/precisionFill.worker';
 
 const [file,mode,root='dist']=process.argv.slice(2);
-if (!['webgpu','cpu','loss','replay'].includes(mode)) throw Error('Choose webgpu, cpu, replay or loss');
+if (!['webgpu','cpu','loss','replay','resume'].includes(mode)) throw Error('Choose webgpu, cpu, replay, resume or loss');
+const limit=Number(process.env.WHITE_LAYER_LIMIT??500);
+if(limit!==Infinity&&(!Number.isSafeInteger(limit)||limit<1))throw Error('Invalid WHITE_LAYER_LIMIT');
+const budgetOptions={
+  preferredLayerCount:limit===Infinity?'infinity':limit,
+  whiteLimit:limit===Infinity?'infinity':limit,unlimitedBudget:limit===Infinity
+};
+const measureMs=Number(process.env.WHITE_MEASURE_MS??0);
+const rounds=Number(process.env.WHITE_TEST_ROUNDS??4);
 const input=JSON.parse(readFileSync(file,'utf8'));
 const camp=process.argv[6]==='third'?'third':'royal';
 const draft=input.draft??{target:outline(input.target.pins), dump:outline(input.dumps[0].pins,'d'),activeZone:'target' as const};
@@ -41,7 +49,14 @@ try {
     throw Error('Unexpected network request: '+path);
   });
   await page.goto('https://royal-fill.test/');
-  const result=await page.evaluate(async({worker,parts,draft,mode,rows,camp})=>{
+  // Preserve the best verified preview for diagnosis even if the 99% gate
+  // fails. Keep it separate from the file reserved for successful runs.
+  if(process.argv[5])await page.exposeFunction('recordWhitePreview',(result:BlackFillV2Result)=>{
+    const report=buildBlackAreaFillDiagnostics({draft,whiteCamp:camp,options:{...input.options,
+      blackThreshold:16,minDecoScale:.05,maxLeakPercent:.02,...budgetOptions,concentrateCyan:camp==='third',precision:undefined},result});
+    writeFileSync(process.argv[5]+'.preview.json',stringifyDiagnostics(report));
+  });
+  const result=await page.evaluate(async({worker,parts,draft,mode,rows,camp,rounds,measureMs,limit})=>{
     const image=new Image();
     image.src='/atlas.png';
     await image.decode();
@@ -54,6 +69,12 @@ try {
     const start=performance.now();
     return new Promise<BlackFillV2Result>((resolve,reject)=>{
       let last='',retry=false,paused=false,covered=0;
+      let snapshot:BlackFillV2Result|undefined;
+      if(measureMs>0)setTimeout(()=>{
+        w.terminate();
+        if(snapshot)resolve(snapshot);
+        else reject(Error('No validated preview within allotted time'));
+      },measureMs);
       const timeout=setTimeout(()=>reject(Error('White fill timed out')),900000);
       w.onerror=e=>reject(Error(e.message));
       w.onmessage=({data}:MessageEvent<PrecisionOutput>)=>{
@@ -66,12 +87,14 @@ try {
           const b=data.best;
           console.log('preview',b.coveredRatio,b.leakSamples,JSON.stringify(data.stats.whiteSearch));
           if(!b.verification||b.verification.covered<covered||b.spillSamples||b.leakRatio>.0002||
-            b.decorations.length>999||b.decorations.some(d=>d.code!==(camp==='royal'?'royal_deco_47':'third_deco_45')))
+            b.decorations.length>limit||b.decorations.some(d=>d.code!==(camp==='royal'?'royal_deco_47':'third_deco_45')))
             return reject(Error('Invalid preview'));
           covered=b.verification.covered;
+          snapshot=b;
+          void (window as any).recordWhitePreview?.(b);
         }
         if(data.best&&!paused){paused=true;w.postMessage({control:'pause'});setTimeout(()=>w.postMessage({control:'resume'}),200)}
-        if((data.stats.whiteSearch?.round??0)>4||thirdGpu==='fallback')return reject(Error('Failed coverage gate'));
+        if((data.stats.whiteSearch?.round??0)>rounds||thirdGpu==='fallback')return reject(Error('Failed coverage gate '+JSON.stringify(data.stats.whiteSearch)));
         if(!data.best||(mode!=='replay'&&thirdGpu!=='accepted'))return;
         const b=data.best;
         if((mode==='loss'&&!retry)||(mode!=='replay'&&thirdDevice!==(mode==='cpu'?'cpu':'webgpu'))||
@@ -83,25 +106,21 @@ try {
       const resumeDecorations=rows?.map(([code,x,y,scaleX,scaleY,rotation]:[string,number,number,number,number,number],i:number)=>({id:String(i),assetId:parts.find(p=>p.code===code)!.id,code,name:code,x,y,scaleX,scaleY,rotation,visible:true,opacity:1}));
       w.postMessage({resumeDecorations,request:{draft,parts,whiteCamp:camp,atlas:{width,height,rgba},mode:'search',
         options:{precisionSearch:true,blackThreshold:16,minDecoScale:.05,positionRange:60,targetCoverage:1,
-          preferredLayerCount:999,maxLayerCount:999,concentrateCyan:camp==='third',maxLeakRatio:.0002}}});
+          preferredLayerCount:limit,maxLayerCount:limit===Infinity?undefined:limit,concentrateCyan:camp==='third',maxLeakRatio:.0002}}});
     });
-  },{worker,parts,draft,mode,camp,rows:mode==='replay'?input.decorations.rows:undefined});
+  },{worker,parts,draft,mode,camp,rounds,measureMs,limit,rows:mode==='replay'||mode==='resume'?input.decorations.rows:undefined});
   const v=result.verification!;
   const full=v.fullCovered!/(v.total+(v.excludedBoundary??0));
   console.log({count:result.decorations.length,verification:v,full,ratio:result.coveredRatio,
     leaks:result.leakSamples,spill:result.spillSamples});
-  if(result.decorations.length>999||result.coveredRatio<.99||result.spillSamples||result.leakRatio>.0002||
+  if(result.decorations.length>limit||(!measureMs&&result.coveredRatio<.99)||result.spillSamples||result.leakRatio>.0002||
     v.scale!==8||v.total<=0||!Number.isFinite(full)||full>1||v.fullCovered!<v.covered)throw Error('Incorrect fill');
   if(mode==='replay' && (v.covered!==input.result.verification.covered||v.fullCovered!==input.result.verification.fullCovered||v.total!==input.result.verification.total))throw Error('Replay mismatch');
   if(process.argv[5]){
     const report=buildBlackAreaFillDiagnostics({draft,whiteCamp:camp,options:{...input.options,blackThreshold:16,minDecoScale:.05,maxLeakPercent:.02,
-      preferredLayerCount:999,whiteLimit:999,unlimitedBudget:false,concentrateCyan:camp==='third',precision:undefined},result});
-    writeFileSync(process.argv[5],stringifyDiagnostics(report));
+      ...budgetOptions,concentrateCyan:camp==='third',precision:undefined},result});
+    writeFileSync(process.argv[5]+(measureMs?'.timed.json':''),stringifyDiagnostics(report));
   }
 } finally {
   await browser.close();
 }
-
-
-
-

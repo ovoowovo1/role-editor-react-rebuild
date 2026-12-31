@@ -165,7 +165,7 @@ export const en: Record<string, string> = {
   'extra.whiteFill.invalidCap': 'Enter a positive whole number.',
   'extra.blackAreaFill.unlimited': 'Unlimited layers (∞)',
   'extra.blackAreaFill.unlimitedHint': '8× verification. Search continues after reaching the target to reduce layers until stopped.',
-  'extra.whiteFill.hint': 'Leave blank for unlimited layers. 8× verification and layer reduction continue until stopped.',
+  'extra.whiteFill.hint': 'The default limit is 500 layers. Enter a custom limit or select unlimited layers. 8× verification and layer reduction continue until stopped.',
   'extra.whiteFill.royalCoverage': 'Reachable {reachable}% · Full area {full}% · Excluded boundary samples {excluded}',
   'extra.whiteFill.gpu.round': 'Round {count}',
   'extra.whiteFill.gpu.webgpu': 'WebGPU',

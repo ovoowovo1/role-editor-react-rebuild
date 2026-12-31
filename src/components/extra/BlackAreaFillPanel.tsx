@@ -106,9 +106,10 @@ export function BlackAreaFillPanel({
   const [unlimitedBudget, setUnlimitedBudget] = useState(true);
   const [syncStagePreview, setSyncStagePreview] = useState(true);
   const [concentrateCyan, setConcentrateCyan] = useState(true);
-  const [whiteLimit, setWhiteLimit] = useState('');
-  const whiteCap = whiteLimit === '' ? 999 : Number(whiteLimit);
-  const validWhiteCap = Number.isSafeInteger(whiteCap) && whiteCap >= 1 && whiteCap <= 999;
+  const [whiteLimit, setWhiteLimit] = useState('500');
+  const [whiteUnlimited, setWhiteUnlimited] = useState(false);
+  const whiteCap = whiteUnlimited ? undefined : Number(whiteLimit);
+  const validWhiteCap = whiteCap === undefined || (Number.isSafeInteger(whiteCap) && whiteCap >= 1);
   const [strictLimit, setStrictLimit] = useState(true);
   const requestedLayers = whiteCamp ? whiteCap ?? Infinity : unlimitedBudget ? Infinity : preferredLayerCount;
   const [gapPatchRounds, setGapPatchRounds] = useState(6);
@@ -728,10 +729,17 @@ export function BlackAreaFillPanel({
             <div className="pin-outline-row">
               <label htmlFor={`${idPrefix}-white-cap`}>{t('extra.whiteFill.cap')}</label>
               <input id={`${idPrefix}-white-cap`} type="number" min={1} step={1}
-                data-testid="white-fill-limit" disabled={running} value={whiteLimit} max={999} placeholder="999"
+                data-testid="white-fill-limit" disabled={running || whiteUnlimited}
+                value={whiteUnlimited ? '' : whiteLimit} placeholder={whiteUnlimited ? '∞' : '500'}
                 aria-invalid={!validWhiteCap} style={{width:'7em'}}
                 onChange={event => setWhiteLimit(event.target.value)} />
             </div>
+            <label className="black-fill-checkbox">
+              <input type="checkbox" data-testid="white-fill-unlimited-budget"
+                checked={whiteUnlimited} disabled={running}
+                onChange={event => setWhiteUnlimited(event.target.checked)} />
+              <span>{t('extra.blackAreaFill.unlimited')}</span>
+            </label>
             {whiteCamp === 'third' && (
               <label className="black-fill-checkbox">
                 <input type="checkbox" checked={concentrateCyan} disabled={running}
