@@ -73,7 +73,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@cloudflare/workers-types": "^5.20260710.1",
+    "@cloudflare/workers-types": "^5.20261225.1",
     "@playwright/test": "^1.60.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
