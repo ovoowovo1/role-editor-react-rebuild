@@ -1,20 +1,20 @@
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import type * as Y from 'yjs';
 import type { CollabConnectionStatus } from '../../types/collab';
 import {
+  type CollabControlMessage,
   decodeControlFrame,
   encodePrefixedFrame,
   LIVE_BATCH,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_LIVE,
-  MSG_SYNC,
-  type CollabControlMessage
+  MSG_SYNC
 } from './collabFrameProtocol';
-import { unpackLiveBatch } from './liveBatch';
 import type { CollabPresenceController } from './collabPresenceController';
+import { unpackLiveBatch } from './liveBatch';
 import { isYDocInitialized } from './roleYjsSchema';
 
 export interface CollabFrameDispatchContext {

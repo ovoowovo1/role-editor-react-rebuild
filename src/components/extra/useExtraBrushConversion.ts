@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t, useLocale } from '../../i18n';
-import type { DecorationLayer, PartOption } from '../../types/role';
+import { type BrushFillConversionResult, type BrushFillMask, type BrushFillSource, convertBrushFillToDecos } from '../../lib/conversion/brushFillToDeco';
 import type { ImageToDecoConversionOptions } from '../../lib/conversion/imageToDeco';
-import { convertBrushFillToDecos, type BrushFillConversionResult, type BrushFillMask, type BrushFillSource } from '../../lib/conversion/brushFillToDeco';
-import { brushResultStats, type BrushFillSourceMode } from './extraPanelModels';
+import type { DecorationLayer, PartOption } from '../../types/role';
+import { type BrushFillSourceMode, brushResultStats } from './extraPanelModels';
 
 export function useExtraBrushConversion({
   decoOptions,

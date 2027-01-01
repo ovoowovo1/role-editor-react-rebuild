@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { DEFAULT_POSITION_RANGE } from '../constants/editor';
 import { createReferenceImageStore } from '../store/referenceImageStore';
-import { useGlobalHistory, type GlobalHistoryController } from './useGlobalHistory';
+import { type GlobalHistoryController, useGlobalHistory } from './useGlobalHistory';
 
 interface UseReferenceImageLayersOptions {
   positionRange?: number;
@@ -17,7 +17,12 @@ export function useReferenceImageLayers({ positionRange = DEFAULT_POSITION_RANGE
   const historyRef = useRef(globalHistory);
   historyRef.current = globalHistory;
 
-  const [store] = useState(() => createReferenceImageStore(() => positionRangeRef.current, () => historyRef.current));
+  const [store] = useState(() =>
+    createReferenceImageStore(
+      () => positionRangeRef.current,
+      () => historyRef.current
+    )
+  );
   const state = useStore(store);
 
   const committedPrunedGenerationRef = useRef(globalHistory.prunedGeneration);

@@ -1,9 +1,9 @@
 import { Application, Assets } from 'pixi.js';
 import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
 import type { PartOption } from '../../types/role';
-import { createGafClip, type CreateGafClipOptions } from './gafMovieClip';
-import { actorRuntimeManifest } from './gafRuntimeManifest';
 import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';
+import { type CreateGafClipOptions, createGafClip } from './gafMovieClip';
+import { actorRuntimeManifest } from './gafRuntimeManifest';
 
 const previewCache = new Map<string, Promise<string | null>>();
 const PREVIEW_PADDING = 3;

@@ -1,15 +1,15 @@
-import type { CollabCursorPoint } from '../../types/collab';
 import type { FederatedPointerEvent } from 'pixi.js';
+import type { CollabCursorPoint } from '../../types/collab';
 import { appendBrushFillPoint, beginBrushFillDraw, commitBrushFillDraw } from './brushFillInteractions';
-import { beginPinOutlinePointerDown, commitPinOutlinePointerUp, updatePinOutlineHover, updatePinOutlinePointerMove } from './pinOutlineInteractions';
 import { beginDecorationDrag, commitDecorationDrag, updateDecorationDrag } from './dragInteractions';
 import {
   beginMarqueeSelection,
   commitMarqueeSelection,
   drawMarqueeSelectionBox,
-  updateMarqueeSelection,
-  type MarqueeSelectionState
+  type MarqueeSelectionState,
+  updateMarqueeSelection
 } from './marqueeInteractions';
+import { beginPinOutlinePointerDown, commitPinOutlinePointerUp, updatePinOutlineHover, updatePinOutlinePointerMove } from './pinOutlineInteractions';
 import { clearStageDecorationHover } from './selectionControllerSync';
 import { applyStageHoverMove, hitTestStageDecoration } from './stageHoverSync';
 import { createStagePointerScheduler } from './stagePointerScheduler';

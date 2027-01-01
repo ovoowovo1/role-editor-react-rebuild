@@ -1,9 +1,9 @@
+import { CategoryScale, type ChartData, Chart as ChartJS, type ChartOptions, Filler, LinearScale, LineElement, PointElement, Tooltip } from 'chart.js';
 import { useMemo } from 'react';
-import { CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartData, type ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { t } from '../../i18n';
-import { formatNumber } from './autoCreatePanelUtils';
 import type { MseHistoryPoint } from './AutoCreateMseChart';
+import { formatNumber } from './autoCreatePanelUtils';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip);
 

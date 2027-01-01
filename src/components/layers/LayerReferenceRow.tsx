@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import { t, useLocale } from '../../i18n';
 import { LayerViewActionButtons } from './LayerActionButtons';
-import type { LayerReferenceImageRowModel } from './layerListModels';
 import { LayerDragHandle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
+import type { LayerReferenceImageRowModel } from './layerListModels';
 
 export const ReferenceImageRow = memo(function ReferenceImageRow({
   row,

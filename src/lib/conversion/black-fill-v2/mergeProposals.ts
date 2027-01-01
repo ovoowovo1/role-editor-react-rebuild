@@ -1,6 +1,6 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { contained, place, toWorld } from './compositor';
-import { boxDistance, poseBounds, type PoseBox as Box } from './poseBounds';
+import { type PoseBox as Box, boxDistance, poseBounds } from './poseBounds';
 import type { Pose, Shape } from './types';
 
 export function proposeCoalesce(

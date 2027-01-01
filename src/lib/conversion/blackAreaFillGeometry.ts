@@ -1,5 +1,5 @@
 import type { PinOutlineDraft } from '../../types/pinOutline';
-import { distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type SampledPinBoundary, type Vec2 } from './pinOutlineGeometry';
+import { distancePointToSegmentSquared, pointInPolygon, type SampledPinBoundary, samplePinOutlineBoundary, type Vec2 } from './pinOutlineGeometry';
 
 export interface DumpContainmentResult {
   targetClosed: boolean;

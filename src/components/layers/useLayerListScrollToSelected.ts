@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer } from '../../types/role';
 import { collapsedAncestorGroupIdsForLayer, orderedSelectionTargetsForScroll } from './layerListModels';

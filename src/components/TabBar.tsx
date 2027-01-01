@@ -1,6 +1,6 @@
-import { memo, useRef, type KeyboardEvent } from 'react';
-import { t, useLocale } from '../i18n';
+import { type KeyboardEvent, memo, useRef } from 'react';
 import { TOP_BAR_I18N_KEYS, TOP_BAR_MODES, type TopBarMode } from '../constants/tabs';
+import { t, useLocale } from '../i18n';
 
 export type { TopBarMode } from '../constants/tabs';
 

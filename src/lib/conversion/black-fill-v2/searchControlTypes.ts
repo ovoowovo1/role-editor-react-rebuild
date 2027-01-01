@@ -1,8 +1,8 @@
 import type { BudgetEvent } from './budgetRepair';
 import type { Screening } from './guardedNeighborhood';
 import type { NeighborhoodEvent } from './neighborhood';
-import type { Verified } from './qualityValidator';
 import type { Ranker } from './occlusionGraph';
+import type { Verified } from './qualityValidator';
 import type { BlackFillV2Progress } from './types';
 
 export interface SearchControl {

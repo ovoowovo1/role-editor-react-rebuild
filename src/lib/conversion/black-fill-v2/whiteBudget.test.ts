@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
+import { place } from './compositor';
+import { describe } from './materialGeometry';
 import { pocketRequest } from './pocketFixture';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
-import { describe } from './materialGeometry';
-import { place } from './compositor';
+import { pocketExtensions, repairWhiteBudget, type WhiteTrial, whiteFrontier } from './whiteBudget';
 import { verifyWhiteTs } from './whiteFill';
-import { whiteSpec, measureWhiteContour } from './whiteFillGeometry';
-import { pocketExtensions, repairWhiteBudget, whiteFrontier, type WhiteTrial } from './whiteBudget';
+import { measureWhiteContour, whiteSpec } from './whiteFillGeometry';
 
 const request = pocketRequest(decodePngFile('public/assets/gaf/decorations.png'), filterPartOptionsByCamp('deco', 'third'));
 const shape = analyzeShape(request.draft, 60)!;

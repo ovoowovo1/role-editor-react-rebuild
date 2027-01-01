@@ -1,26 +1,26 @@
-import { GROUP_LINEAGE, DEFERRED_UNGROUP, groupGeneration, liveUngroupIntents, TRACK_MEMBERSHIP_ORIGIN, type UngroupIntent } from './ungroupIntent';
-import { ORDER_MAINTENANCE_FIELD, ORDER_MAINTENANCE_ITEMS, formatOrderMaintenanceMarker } from './orderMaintenance';
-import { yMapItem, yTypeItem } from './yjsInternals';
 import * as Y from 'yjs';
 import type { CollabHistoryStepStatus } from '../../types/collab';
-import { applyRoleDiffToYDoc, getRoleYRoots, LOCAL_YJS_ORIGIN, yDocToRoleDocument } from './roleYjsSchema';
 import { roleWithUngrouped } from '../editor/editorGroupMutations';
 import { rememberExplicitUngroup } from '../editor/ungroupCommandIntent';
+import { formatOrderMaintenanceMarker, ORDER_MAINTENANCE_FIELD, ORDER_MAINTENANCE_ITEMS } from './orderMaintenance';
 import {
   advanceShadowedMemberships,
   canReplayDeferredVisibility,
-  recordDeferredVisibilityAfterUndo,
   captureDissolvedSources,
-  recordHistoricalMembershipReplays,
-  removedGroupRoots,
-  remotelyDissolvedGroups,
-  stampRestoredGroups,
-  type DissolvedSources,
   captureShadowedMemberships,
+  type DissolvedSources,
   filterSupersededMembershipRestores,
   omitClocksFromDeleteSet,
-  type ShadowedMemberships
+  recordDeferredVisibilityAfterUndo,
+  recordHistoricalMembershipReplays,
+  remotelyDissolvedGroups,
+  removedGroupRoots,
+  type ShadowedMemberships,
+  stampRestoredGroups
 } from './roleUndoMembership';
+import { applyRoleDiffToYDoc, getRoleYRoots, LOCAL_YJS_ORIGIN, yDocToRoleDocument } from './roleYjsSchema';
+import { DEFERRED_UNGROUP, GROUP_LINEAGE, groupGeneration, liveUngroupIntents, TRACK_MEMBERSHIP_ORIGIN, type UngroupIntent } from './ungroupIntent';
+import { yMapItem, yTypeItem } from './yjsInternals';
 
 type Scalar = number | string | boolean;
 type HistoryItem = Y.UndoManager['undoStack'][number];

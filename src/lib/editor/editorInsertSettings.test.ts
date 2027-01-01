@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_ATOM, HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { referenceImageLayerToken } from '../../types/referenceImage';
+import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { clamp } from '../math';
+import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, type InsertDraftSettings, insertDecorations } from './editorInsertSettings';
 import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
-import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
 import { atomsForRole, buildLayerOrder, deriveRoleFromAtoms, layerIdsForRole } from './layerOrdering';
 import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
 
@@ -29,7 +29,9 @@ function assertParity(role: RoleDocument, added: DecorationLayer[], settings: In
   expect(next).toEqual({ ...old, updatedAt: next.updatedAt });
   expect(next.headLayer).toBe(role.headLayer);
   expect(next.groups).toBe(role.groups);
-  next.decorations.forEach((layer, index) => expect(layer).toBe(old.decorations[index]));
+  next.decorations.forEach((layer, index) => {
+    expect(layer).toBe(old.decorations[index]);
+  });
   return next;
 }
 

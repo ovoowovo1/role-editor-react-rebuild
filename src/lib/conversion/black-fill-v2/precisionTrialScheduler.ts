@@ -1,24 +1,5 @@
-import { createWhiteBoundaryGrowth } from './whiteBoundaryGrowth';
-import { createThirdFrontier } from './thirdFrontier';
-import { growThirdWave } from './thirdWave';
-import { ThirdBackend } from './thirdGpu';
-import { royalScore, refineRoyal } from './royalOptimize';
-import { pruneThird } from './thirdPrune';
-import { solveWhiteFill } from './whiteFill';
-import { createWhiteOpacityPruner } from './whiteBudget';
-import { canRefineResumedBlackBudget, canReuseIndependentBudgetRefinement, canUseAnchoredBudgetRefinement, createBudgetRefiner } from './budgetRefinement';
-import {
-  createDirectedWhiteGrowth,
-  createRoyalDirectedWhiteGrowth,
-  createRoyalWhiteReallocation,
-  createWhiteFringeBatch,
-  createWhiteFringeExchange,
-  createWhiteRunRefinement,
-  whitePatchSearch
-} from './whitePrecision';
-import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
-import { bandSearch, rimFinisher } from './edgeBands';
 import { type gapMap, propose } from './adaptiveFill';
+import { canRefineResumedBlackBudget, canReuseIndependentBudgetRefinement, canUseAnchoredBudgetRefinement, createBudgetRefiner } from './budgetRefinement';
 import { buildFineOptShape } from './cleanRebuild';
 import {
   type createCompactor,
@@ -28,9 +9,28 @@ import {
   createWeakWhitePruner,
   pruneZeroCoverageRun
 } from './compaction';
+import { bandSearch, rimFinisher } from './edgeBands';
+import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
 import type { Checked, createVerifier } from './precision';
+import { refineRoyal, royalScore } from './royalOptimize';
 import { restoreSeedStack } from './solver';
+import { createThirdFrontier } from './thirdFrontier';
+import { ThirdBackend } from './thirdGpu';
+import { pruneThird } from './thirdPrune';
+import { growThirdWave } from './thirdWave';
 import type { FillRequest, Material, Pose, PrecisionStats, Shape } from './types';
+import { createWhiteBoundaryGrowth } from './whiteBoundaryGrowth';
+import { createWhiteOpacityPruner } from './whiteBudget';
+import { solveWhiteFill } from './whiteFill';
+import {
+  createDirectedWhiteGrowth,
+  createRoyalDirectedWhiteGrowth,
+  createRoyalWhiteReallocation,
+  createWhiteFringeBatch,
+  createWhiteFringeExchange,
+  createWhiteRunRefinement,
+  whitePatchSearch
+} from './whitePrecision';
 
 type Verifier = ReturnType<typeof createVerifier>;
 type Compactor = ReturnType<typeof createCompactor>;
@@ -383,12 +383,12 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
         const seamFix = opaqueSeamRepairs(stack, shape, pool, verifier.grid, cells, false, blackThreshold, room, blackState.opaqueRound++, effectiveMinScale);
         if (seamFix) return { stack: seamFix, viaPropose: false };
       }
-      if (finishFor!.hasPending() || (current.result.coveredRatio > 0.975 && seed % 4 === 2)) {
-        const rimTrial = finishFor!.next(stack, cells, maxLayerCount);
+      if (finishFor && (finishFor.hasPending() || (current.result.coveredRatio > 0.975 && seed % 4 === 2))) {
+        const rimTrial = finishFor.next(stack, cells, maxLayerCount);
         if (rimTrial) return { stack: rimTrial, viaPropose: false };
       }
-      if (current.result.coveredRatio >= 0.8 || seed % 2 === 0) {
-        const bands = bandsFor!(stack, cells, seed, maxLayerCount);
+      if (bandsFor && (current.result.coveredRatio >= 0.8 || seed % 2 === 0)) {
+        const bands = bandsFor(stack, cells, seed, maxLayerCount);
         if (bands) return { stack: bands, viaPropose: false };
       }
     }

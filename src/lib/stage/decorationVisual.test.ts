@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
 import { Container, Sprite, Texture } from 'pixi.js';
-import { GafMovieClip } from '../runtime/gafMovieClip';
-import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
+import { describe, expect, it, vi } from 'vitest';
+import { createDecorationVisual as createWorkspaceDecorationVisual } from '../../components/character-stage/pixiVisuals';
 import { gafSources } from '../../data/gafManifest';
 import { makeDecorationLayer } from '../../test/roleFixtures';
+import { GafMovieClip } from '../runtime/gafMovieClip';
+import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { applyDecorationVisualTransform, createDecorationVisual as createSharedDecorationVisual } from './decorationVisual';
-import { createDecorationVisual as createWorkspaceDecorationVisual } from '../../components/character-stage/pixiVisuals';
 
 describe('shared decoration visual factory', () => {
   it('is the same factory exported by the interactive workspace', () => {

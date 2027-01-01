@@ -2,20 +2,20 @@ import { ORIGINAL_DECO_MAX_SCALE } from '../../constants/editor';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { DecorationLayer, PartOption } from '../../types/role';
 import { clamp, createId, round } from '../math';
-import { buildEdgeBboxes, samplePinOutlineBoundary } from './pinOutlineGeometry';
-import type { PinOutlineMaterialSpec } from './pinOutlineMaterials';
 import { buildPerimeterSamples, sealRemainingBoundaryGaps } from './pin-outline/gapSealing';
 import { fitSegmentRecursive } from './pin-outline/placement';
 import { buildNormalizedSegments, maxInwardExcursion } from './pin-outline/simplify';
 import {
   EDGE_CONTAINMENT_PAD,
   MIN_ADAPTIVE_SCALE,
-  PRECISION_SIMPLIFY_TOL,
   type PinOutlineConversionResult,
   type PinOutlineGenerationOptions,
   type PinOutlineWarning,
-  type PlacedSegmentDeco
+  type PlacedSegmentDeco,
+  PRECISION_SIMPLIFY_TOL
 } from './pin-outline/types';
+import { buildEdgeBboxes, samplePinOutlineBoundary } from './pinOutlineGeometry';
+import type { PinOutlineMaterialSpec } from './pinOutlineMaterials';
 
 export { EDGE_CONTAINMENT_PAD, type PinOutlineConversionResult, type PinOutlineGenerationOptions, type PinOutlineWarning };
 

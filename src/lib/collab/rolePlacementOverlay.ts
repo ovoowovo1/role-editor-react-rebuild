@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
-import { placements, setPlacement, type Placement } from './rolePlacementSlots';
-import { indexedPlacements } from './rolePlacementIndex';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { indexedPlacements } from './rolePlacementIndex';
+import { type Placement, placements, setPlacement } from './rolePlacementSlots';
 
 type YEntities = Y.Map<Y.Map<unknown>>;
 type MemberMaps = Map<string, Map<string, string>>;

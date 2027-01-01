@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { BBox, TransformedImage } from './internalTypes';
 import { candidateContainmentMode, candidateFitsContainment, erodeContainmentMask } from './containment';
+import type { BBox, TransformedImage } from './internalTypes';
 import { BinaryMaskIndex } from './numericCore';
 
 function transformed(width: number, height: number, alphas: number[]): TransformedImage {

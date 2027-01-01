@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { saveRecovery, type RecoveryEntry } from './recoveryStore';
+import { type RecoveryEntry, saveRecovery } from './recoveryStore';
 
 const entry: RecoveryEntry = { room: 'local:a', source: 'a', operation: 'a:1', created: 1, changes: [] };
 

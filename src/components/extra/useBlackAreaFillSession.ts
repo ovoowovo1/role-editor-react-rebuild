@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
-import { t } from '../../i18n';
 import { normalizeCampCode } from '../../data/options';
-import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
+import { useCommittedRef } from '../../hooks/useCommittedRef';
+import { t } from '../../i18n';
 import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
-import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
+import { buildBlackAreaFillDiagnostics, type DiagnosticGrid, stringifyDiagnostics } from '../../lib/conversion/blackAreaFillDiagnostics';
 import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
-import { buildBlackAreaFillDiagnostics, stringifyDiagnostics, type DiagnosticGrid } from '../../lib/conversion/blackAreaFillDiagnostics';
-import { startBlackFillV2, type FillSession } from '../../lib/conversion/blackAreaFillWorkerClient';
+import { type FillSession, startBlackFillV2 } from '../../lib/conversion/blackAreaFillWorkerClient';
+import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
+import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import {
+  type BlackAreaFillDraft,
+  type BlackAreaFillStagePreview,
   DEFAULT_BLACK_AREA_FILL_OPTIONS,
   getActiveDumpIndex,
-  getDumpDrafts,
-  type BlackAreaFillDraft,
-  type BlackAreaFillStagePreview
+  getDumpDrafts
 } from '../../types/blackAreaFill';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { canReplaceExistingGroup } from './PinDraftControls';

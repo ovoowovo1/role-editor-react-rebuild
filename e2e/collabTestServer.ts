@@ -1,19 +1,8 @@
-import {
-  COMPACT_PLACEMENT_PROTOCOL,
-  isPlacementRoomId,
-  PLACEMENT_UPGRADE_MESSAGE,
-  placementRoomId,
-  supportsPlacementRoom
-} from '../src/lib/collab/placementRoomProtocol';
-import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../src/lib/collab/compactTransformProtocol';
-import { compactRelay } from '../src/lib/collab/compactTransformRelay';
-import { QUEUED_LIVE, isQueueableMotion } from '../src/lib/collab/liveBatch';
-import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer, WebSocket as WsSocket } from 'ws';
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
+import { WebSocketServer, WebSocket as WsSocket } from 'ws';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import {
@@ -26,7 +15,18 @@ import {
   MSG_LIVE,
   MSG_SYNC
 } from '../src/lib/collab/collabFrameProtocol';
+import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../src/lib/collab/compactTransformProtocol';
+import { compactRelay } from '../src/lib/collab/compactTransformRelay';
+import { isQueueableMotion, QUEUED_LIVE } from '../src/lib/collab/liveBatch';
+import {
+  COMPACT_PLACEMENT_PROTOCOL,
+  isPlacementRoomId,
+  PLACEMENT_UPGRADE_MESSAGE,
+  placementRoomId,
+  supportsPlacementRoom
+} from '../src/lib/collab/placementRoomProtocol';
 import { generateRoomId, generateSaltHex, generateSecureToken, hashRoomPassword, verifyRoomPassword } from '../worker/src/collabProtocol';
+import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 
 interface PeerState {
   ws: WsSocket;
@@ -126,7 +126,12 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     let fallback: Uint8Array | undefined;
     for (const peer of room.peers) {
       if (peer === sender || !peer.authed || peer.ws.readyState !== WsSocket.OPEN) continue;
-      peer.ws.send(!peer.compactTransform && legacy ? (fallback ??= legacy()) : frame);
+      if (!peer.compactTransform && legacy) {
+        if (!fallback) fallback = legacy();
+        peer.ws.send(fallback);
+      } else {
+        peer.ws.send(frame);
+      }
     }
   };
 

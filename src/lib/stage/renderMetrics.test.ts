@@ -5,14 +5,14 @@ import {
   alphaMae,
   bboxCenterError,
   bboxSizeError,
-  computeRenderMetrics,
   compositeScore,
+  computeRenderMetrics,
   foregroundCropRgbL1,
+  type ImageDataLike,
   imageDeltaMagnitude,
   rgbaMseAlphaWeighted,
   scanAlphaCoverage,
-  stripPngDataUrlPrefix,
-  type ImageDataLike
+  stripPngDataUrlPrefix
 } from './renderMetrics';
 
 function image(width: number, height: number, pixels: Array<[number, number, number, number]>): ImageDataLike {

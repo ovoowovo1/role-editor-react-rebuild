@@ -1,19 +1,19 @@
-import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
-import { analyzeShape } from './shapeAnalysis';
-import { describe as describeMaterial } from './materialGeometry';
+import { findPolygonArcs, planArcStrips } from './arcBands';
 import { contained, footprint, place } from './compositor';
 import { bandSearch, edgePlanner, findLongRims, finishRim, rimFinisher } from './edgeBands';
-import { findPolygonArcs, planArcStrips } from './arcBands';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
-import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from './whiteFan';
-import { restoreSeedStack } from './solver';
+import { describe as describeMaterial } from './materialGeometry';
 import { createVerifier, precisionGrid } from './precision';
-import { ensureBlackFillWasm } from './wasmKernel';
+import { analyzeShape } from './shapeAnalysis';
+import { restoreSeedStack } from './solver';
 import type { FillRequest } from './types';
+import { ensureBlackFillWasm } from './wasmKernel';
+import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from './whiteFan';
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'third');

@@ -1,24 +1,26 @@
-import { releaseDragBatch } from './dragBatch';
-import { getDevTestHooks } from '../../lib/dev/testHooks';
-import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
-import { syncPeerGlows } from './peerSelectionGlow';
-import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
+import { type MutableRefObject, useEffect, useRef } from 'react';
 import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
+import { gafSources } from '../../data/gafManifest';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
-import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
-import type { PeerMotionSource, RemotePeerPresence } from '../../types/collab';
-import type { RoleDocument } from '../../types/role';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
+import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { applyHeadLayerDisplayTransform, syncActorParts } from '../../lib/stage/actorVisuals';
+import type { PeerMotionSource, RemotePeerPresence } from '../../types/collab';
+import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
+import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { RoleDocument } from '../../types/role';
+import { releaseDragBatch } from './dragBatch';
 import { invalidateHeadShapesCache } from './hitShapes';
+import { syncPeerGlows } from './peerSelectionGlow';
 import { syncRemoteDrags } from './remoteDrag';
 import {
-  setDecorationInteractionEnabled,
   isDecorationDisplaySyncCurrent,
+  setDecorationInteractionEnabled,
   syncDecorationDisplayRecords,
-  syncReferenceImages,
   syncDisguiseChildOrder,
+  syncReferenceImages,
   syncSelectionControllerForIds
 } from './sceneSync';
 import { hideHoverHighlight } from './selectionControllerSync';
@@ -26,7 +28,6 @@ import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplica
 import { failedStageAtlasImage } from './stageAtlasResources';
 import { useStageOverlaySync } from './stageOverlaySync';
 import { useStagePresenceSync } from './stagePresenceSync';
-import { gafSources } from '../../data/gafManifest';
 import type {
   BrushDrawState,
   DragState,
@@ -37,7 +38,6 @@ import type {
   ReferenceImageOptions,
   StageSceneState
 } from './types';
-import type { ReferenceImageLayer } from '../../types/referenceImage';
 
 interface StageDisplaySyncOptions {
   role: RoleDocument;

@@ -1,8 +1,8 @@
 import { growStroke } from './beamSearch';
-import { closingBases, randomSource } from './layoutGenerator';
-import { contract, edgeMask, flatten, innerMask, pop, stamp, type Stamp } from './occlusionPlanner';
 import { contained, place, toWorld } from './compositor';
-import type { Pose, Shape, Checkpoint, Material } from './types';
+import { closingBases, randomSource } from './layoutGenerator';
+import { contract, edgeMask, flatten, innerMask, pop, type Stamp, stamp } from './occlusionPlanner';
+import type { Checkpoint, Material, Pose, Shape } from './types';
 
 export type Ranker = (features: number[]) => number;
 export interface Link {

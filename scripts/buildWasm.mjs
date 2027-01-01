@@ -29,12 +29,7 @@ function collectInputFiles(dir, out) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectInputFiles(full, out);
-    } else if (
-      entry.name.endsWith('.rs') ||
-      entry.name === 'Cargo.toml' ||
-      entry.name === 'Cargo.lock' ||
-      entry.name === 'config.toml'
-    ) {
+    } else if (entry.name.endsWith('.rs') || entry.name === 'Cargo.toml' || entry.name === 'Cargo.lock' || entry.name === 'config.toml') {
       out.push(full);
     }
   }

@@ -1,18 +1,18 @@
-import express, { type NextFunction, type Request, type Response } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  type EvaluateMethod,
   errorMessage,
   MAX_RENDER_DIMENSION,
   RENDERER_NAME,
   RENDERER_VERSION,
-  VALID_SCORE_METRICS as SCORE_METRIC_NAMES,
-  type EvaluateMethod,
-  type RendererInfo
+  type RendererInfo,
+  VALID_SCORE_METRICS as SCORE_METRIC_NAMES
 } from './protocol.js';
 
-export { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, type EvaluateMethod, type RendererInfo };
+export { type EvaluateMethod, errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, type RendererInfo };
 
 export const DEFAULT_BODY_LIMIT = '25mb';
 export const MAX_BATCH_ITEMS = 500;
@@ -28,9 +28,7 @@ export function isLoopbackHost(host: string): boolean {
 
 export function assertRendererAuthConfig(host: string, authToken: string | undefined): void {
   if (!isLoopbackHost(host) && !authToken?.trim()) {
-    throw new Error(
-      `Refusing to bind renderer to non-loopback host "${host}" without RENDERER_AUTH_TOKEN. Set RENDERER_AUTH_TOKEN or bind to 127.0.0.1.`
-    );
+    throw new Error(`Refusing to bind renderer to non-loopback host "${host}" without RENDERER_AUTH_TOKEN. Set RENDERER_AUTH_TOKEN or bind to 127.0.0.1.`);
   }
 }
 

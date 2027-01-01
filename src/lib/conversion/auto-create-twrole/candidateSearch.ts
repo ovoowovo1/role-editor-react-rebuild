@@ -1,11 +1,10 @@
 import type { DecorationLayer } from '../../../types/role';
-import { createId, round } from '../../math';
-import { DEFAULT_GRADIENT_COMPLEXITY_THRESHOLD, DEFAULT_ROLE_EXPORT_MAX_SIDE, type AutoCreateTwroleSettings } from './contracts';
-import type { BBox, Candidate, DecoDraft, SourceTile, Vec3 } from './internalTypes';
+import { clamp, createId, round } from '../../math';
+import { type AutoCreateTwroleSettings, DEFAULT_GRADIENT_COMPLEXITY_THRESHOLD, DEFAULT_ROLE_EXPORT_MAX_SIDE } from './contracts';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
-import type { SeededRandom } from './numericCore';
-import { clamp } from '../../math';
 import type { ExperienceMemory } from './experienceMemory';
+import type { BBox, Candidate, DecoDraft, SourceTile, Vec3 } from './internalTypes';
+import type { SeededRandom } from './numericCore';
 import { type VariantCache, variantGeometry } from './variantCache';
 
 export function targetCenterCoords(px: number, py: number, width: number, height: number): { x: number; y: number } {

@@ -1,8 +1,8 @@
 import { HEAD_LAYER_ID } from '../constants/layers';
-import { makeMockAsset } from './assets';
-import { actorAtlasFrames, actorFallbackFrameCounts, decorationAtlasFrames, decorationGafSymbols, gafSources, type GafAtlasFrame } from './gafManifest';
-import type { BodyPartTab, CampOption, GenderCode, PartOption, PartTab, RoleDocument, RoleParts } from '../types/role';
 import { actorPartRuntime, defaultPartFrames, defaultPartScales, findFrameOption, parsePartFrameCode } from '../lib/runtime/twlibPartRuntime';
+import type { BodyPartTab, CampOption, GenderCode, PartOption, PartTab, RoleDocument, RoleParts } from '../types/role';
+import { makeMockAsset } from './assets';
+import { actorAtlasFrames, actorFallbackFrameCounts, decorationAtlasFrames, decorationGafSymbols, type GafAtlasFrame, gafSources } from './gafManifest';
 
 const palette = [
   ['#2dd4ff', '#0b4768'],

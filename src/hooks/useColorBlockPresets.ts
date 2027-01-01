@@ -1,6 +1,6 @@
 import { useEffect, useReducer } from 'react';
-import { t } from '../i18n';
 import type { ColorBlockPreset } from '../data/colorBlocks';
+import { t } from '../i18n';
 import { fetchColorBlockPresets } from '../lib/api/colorBlockApi';
 
 export interface ColorBlockPresetState {

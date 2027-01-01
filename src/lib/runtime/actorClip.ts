@@ -1,11 +1,10 @@
 import { Container, Matrix } from 'pixi.js';
 import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
-import { actorRuntimeManifest } from './gafRuntimeManifest';
-import { getLoadedWeaponRuntimeManifest } from './weaponRuntimeManifest';
-import { actorPreviewSlots, type ActorPreviewSlot } from './actorClipAdapter';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
-import { applyMatrixToDisplayObject, createGafClip, type GafMovieClip } from './gafMovieClip';
+import { type ActorPreviewSlot, actorPreviewSlots } from './actorClipAdapter';
 import { ActorCape, ActorFoot, ActorHand, ActorHead, ActorPart, makeActorPartClip } from './actorParts';
+import { applyMatrixToDisplayObject, createGafClip, type GafMovieClip } from './gafMovieClip';
+import { actorRuntimeManifest } from './gafRuntimeManifest';
 import {
   actorAnimationUsesWeaponAtlas,
   findWeaponPreviewConfig,
@@ -13,6 +12,7 @@ import {
   resolveWeaponClipConfig,
   type WeaponPreviewClipConfig
 } from './weaponPreviewConfig';
+import { getLoadedWeaponRuntimeManifest } from './weaponRuntimeManifest';
 
 export { ActorCape, ActorFoot, ActorHand, ActorHead, ActorPart, actorAnimationUsesWeaponAtlas };
 

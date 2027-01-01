@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { ONE_PIXEL_PNG, createWsRoom, observeStage, pair, pointerDrag, restoreRoomOnline, takeRoomOffline, xAt, type Probe } from './collab.helpers';
+import { expect, type Page, test } from '@playwright/test';
+import { createWsRoom, ONE_PIXEL_PNG, observeStage, type Probe, pair, pointerDrag, restoreRoomOnline, takeRoomOffline, xAt } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,

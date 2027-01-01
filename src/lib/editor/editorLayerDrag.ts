@@ -1,8 +1,8 @@
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { groupForItem } from './editorGroupMutations';
 import { syncGroups, touch } from './editorRoleUtils';
-import { insertMembersAtAnchor, moveOrderedBlock, normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { descendantLayerIdsForGroup, groupById, isGroupDescendant, membersForGroup, removeMembersFromAllGroups, withGroupMembers } from './groupTree';
+import { insertMembersAtAnchor, moveOrderedBlock, normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
 
 export type LayerDropIntent = 'sort' | 'join-group';
 export type LayerDropPlacement = 'before' | 'after';

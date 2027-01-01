@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
+import { HISTORY_LIMIT, sameRole } from './editorHistoryTypes';
+import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import {
   applyDecorationTransformTarget,
   applyTranslateDelta,
@@ -10,8 +12,6 @@ import {
   sameTransformTarget,
   validSelectionIds
 } from './editorTransformUtils';
-import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
-import { HISTORY_LIMIT, sameRole } from './editorHistoryTypes';
 import { createGlobalHistoryState, popGlobalUndo, pushGlobalHistoryEntry } from './globalHistoryCore';
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {

@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
-import type { PartOption } from '../../types/role';
 import type { ColorMatchAlgorithm, ImageToDecoConversionOptions, ImageToDecoQuality } from '../../lib/conversion/imageToDeco';
+import type { PartOption } from '../../types/role';
 import type { BrushFillSourceMode, ExtraToolMode } from './extraPanelModels';
 import { colorAlgorithms, formatNumber, qualityModes } from './extraPanelModels';
 

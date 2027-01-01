@@ -3,8 +3,8 @@ import { GROUP_ROW_PREFIX, HEAD_ATOM, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFI
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, insertDecorations, settingsForScope } from './editorInsertSettings';
 import {
-  atomToLayerId,
   atomsForRole,
+  atomToLayerId,
   buildLayerOrder,
   deriveRoleFromAtoms,
   deriveRoleFromLayerOrder,

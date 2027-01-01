@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
-import type { DecorationGroup } from '../../types/role';
 import { createGroupTreeIndex } from '../../lib/editor/groupTree';
+import type { DecorationGroup } from '../../types/role';
 import {
+  referenceImageIdFromLayerRow,
   resolveGroupBoundaryTarget,
   resolveLayerStackReorderAction,
-  resolveReferenceImageReorderTarget,
-  referenceImageIdFromLayerRow
+  resolveReferenceImageReorderTarget
 } from './useLayerStackController';
 
 const groups: DecorationGroup[] = [

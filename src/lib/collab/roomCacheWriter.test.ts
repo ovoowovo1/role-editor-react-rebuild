@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { CollabPersistenceManager, restoreSessionState } from './collabPersistence';
 import { appendCollabRoomUpdate, loadCollabRoomState } from './indexedDbStore';
-import { writeCollabRoomUpdate, type CacheWorkerJob } from './roomCacheWriter';
+import { type CacheWorkerJob, writeCollabRoomUpdate } from './roomCacheWriter';
 
 vi.mock('./indexedDbStore', { spy: true });
 afterEach(() => {

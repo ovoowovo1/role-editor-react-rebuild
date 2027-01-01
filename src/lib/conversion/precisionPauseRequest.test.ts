@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { startBlackFillV2 } from './blackAreaFillWorkerClient';
 import type { FillRequest } from './black-fill-v2/types';
+import { startBlackFillV2 } from './blackAreaFillWorkerClient';
 
 afterEach(() => vi.unstubAllGlobals());
 

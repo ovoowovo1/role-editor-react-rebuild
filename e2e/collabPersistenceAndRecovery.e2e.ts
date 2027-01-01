@@ -1,7 +1,7 @@
+import { expect, type Page, test } from '@playwright/test';
 import * as Y from 'yjs';
 import { getRoleYRoots } from '../src/lib/collab/role-yjs/roots';
-import { expect, test, type Page } from '@playwright/test';
-import { createWsRoom, extractRoomId, makeLargeCollabRole, observeStage, pair, restoreRoomOnline, takeRoomOffline, xAt, type Probe } from './collab.helpers';
+import { createWsRoom, extractRoomId, makeLargeCollabRole, observeStage, type Probe, pair, restoreRoomOnline, takeRoomOffline, xAt } from './collab.helpers';
 import { expectNoPageErrors, importRoleFile, makeEditorSmokeRole, visibleLayerIds, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
 test('a returning tab displays edits received while another tab was active', async ({ page, context }) => {

@@ -1,12 +1,12 @@
-import { createDefaultRole, normalizeCampCode } from '../../data/options';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
+import { createDefaultRole, normalizeCampCode } from '../../data/options';
 import type { BodyPartTab, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
-import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
 import { buildLayerOrder } from '../editor/layerOrdering';
 import { BODY_PART_TABS } from '../runtime/twlibPartRuntime';
-import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
+import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
 import { asArray, asRecord, readProperty } from './rawInput';
 import { normalizeDecoration, normalizeGender, readHeadLayer, resolvePart } from './roleSchemaV1';
+import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 
 interface PartSelection {
   id: string;

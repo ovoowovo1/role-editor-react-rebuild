@@ -2,18 +2,11 @@ import { execFileSync, execSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const CRATES = [
-  'crates/wasm-ffi-common/Cargo.toml',
-  'crates/auto-create-wasm/Cargo.toml',
-  'crates/black-fill-wasm/Cargo.toml'
-];
+const CRATES = ['crates/wasm-ffi-common/Cargo.toml', 'crates/auto-create-wasm/Cargo.toml', 'crates/black-fill-wasm/Cargo.toml'];
 
 function findVcvars64() {
   if (process.platform !== 'win32') return null;
-  const roots = [
-    'C:\\Program Files\\Microsoft Visual Studio',
-    'C:\\Program Files (x86)\\Microsoft Visual Studio'
-  ];
+  const roots = ['C:\\Program Files\\Microsoft Visual Studio', 'C:\\Program Files (x86)\\Microsoft Visual Studio'];
   for (const root of roots) {
     if (!fs.existsSync(root)) continue;
     for (const year of ['2022', '2019']) {

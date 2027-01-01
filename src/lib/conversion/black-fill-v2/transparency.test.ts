@@ -1,13 +1,12 @@
-import { backdropPixels, decorationsBelow } from './backdrop';
-import { DEFAULT_INSERT_SETTINGS } from '../../editor/editorInsertSettings';
-import { createDefaultRole } from '../../../data/options';
-import type { FillRequest } from './types';
-import type { DecorationLayer } from '../../../types/role';
 import { describe, expect, it } from 'vitest';
+import { createDefaultRole } from '../../../data/options';
+import type { DecorationLayer } from '../../../types/role';
+import { DEFAULT_INSERT_SETTINGS } from '../../editor/editorInsertSettings';
+import { backdropPixels, decorationsBelow } from './backdrop';
 import { composite, place, sample } from './compositor';
-import { visibleFlags, isExposed, verifiedDiagnostic, measure, lossless } from './qualityValidator';
 import type { Verified } from './qualityValidator';
-import type { Material } from './types';
+import { isExposed, lossless, measure, verifiedDiagnostic, visibleFlags } from './qualityValidator';
+import type { FillRequest, Material } from './types';
 
 describe('V5.1 transparent color', () => {
   it.each([16, 32])('checks visible RGBA on black, red, orange, white and transparent at %d', limit => {

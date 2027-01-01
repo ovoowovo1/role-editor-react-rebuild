@@ -3,7 +3,7 @@ import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../../types/role';
 import { compareOrderKeys } from '../fractionalIndex';
 import { hasPlacementMode, placements } from '../rolePlacementSlots';
-import { type RoleRoots, parseMemberKey } from './roots';
+import { parseMemberKey, type RoleRoots } from './roots';
 
 export type LayerProjection = Pick<RoleDocument, 'layerOrder' | 'decorations'>;
 
@@ -67,8 +67,12 @@ export function conflictingMemberships(
   const conflicts = new Map<string, Set<string>>();
   const valid = new Map<string, boolean>();
   const reject = (parent: string, key: string) => {
-    if (!conflicts.has(parent)) conflicts.set(parent, new Set());
-    conflicts.get(parent)!.add(key);
+    let set = conflicts.get(parent);
+    if (!set) {
+      set = new Set();
+      conflicts.set(parent, set);
+    }
+    set.add(key);
   };
 
   // Resolve children first. A valid nested group already has two descendants.

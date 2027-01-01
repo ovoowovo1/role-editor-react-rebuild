@@ -342,6 +342,8 @@ function evalNode(node: ExprNode, t: number, chordLength: number): number {
           return left / right;
         case '^':
           return left ** right;
+        default:
+          return NaN;
       }
     }
     case 'call': {

@@ -1,10 +1,10 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { GlobalHistoryController } from './useGlobalHistory';
 import { addSoloLayers, createEmptyLayerViewState, resolveLayerViewState, toggleSoloLayer } from '../lib/editor/layerViewState';
 import { makeDecorationLayer, makeRoleDocument } from '../test/roleFixtures';
-import { findAutoSoloAddedLayerIds, useLayerViewStateStore, useResolvedLayerViewState, type LayerViewStateStore } from './useLayerViewState';
+import type { GlobalHistoryController } from './useGlobalHistory';
+import { findAutoSoloAddedLayerIds, type LayerViewStateStore, useLayerViewStateStore, useResolvedLayerViewState } from './useLayerViewState';
 
 describe('useLayerViewState', () => {
   it('identifies newly added layers for auto-solo while solo is active', () => {

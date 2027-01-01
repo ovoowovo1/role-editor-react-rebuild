@@ -1,4 +1,4 @@
-import { getDumpDrafts, type BlackAreaFillDraft } from '../../../types/blackAreaFill';
+import { type BlackAreaFillDraft, getDumpDrafts } from '../../../types/blackAreaFill';
 import { validateDumpsInsideTarget } from '../blackAreaFillGeometry';
 import { buildEdgeBboxes, distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type Vec2 } from '../pinOutlineGeometry';
 import type { Grid, Shape } from './types';

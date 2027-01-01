@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { makeDecorationLayer, makeRoleDocument, makeDecorationGroup } from '../../test/roleFixtures';
-import { applyTransformUpdate } from './editorTransformUpdates';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { DECO_GROUP_IDENTITY, snapshotGroupSelection } from './decoGroupTransform';
 import { decorationTransformsBetween, editDecorationArray } from './decorationEdits';
-import { getFirstSelected } from './editorRoleUtils';
 import {
+  applyGroupTransformToSelectedRole,
   applySingleTransformPatchToSelectedRole,
-  nudgeSelectedRole,
   flipSelectedRole,
-  applyGroupTransformToSelectedRole
+  nudgeSelectedRole
 } from './editorGroupTransformCommands';
-import { snapshotGroupSelection, DECO_GROUP_IDENTITY } from './decoGroupTransform';
 import { createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { getFirstSelected } from './editorRoleUtils';
+import { applyTransformUpdate } from './editorTransformUpdates';
 
 function frozenRole() {
   const role = makeRoleDocument({

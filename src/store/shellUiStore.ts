@@ -1,19 +1,19 @@
 import { createStore } from 'zustand/vanilla';
+import { removeSelectedPinFromDraft, sameBlackAreaFillGeometry, samePinGeometry, updateActiveZoneDraft } from '../components/editor-shell/pinDraftGeometry';
 import type { TopBarMode } from '../constants/tabs';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../lib/runtime/actorBodyAnimation';
 import {
+  type BlackAreaFillDraft,
+  type BlackAreaFillStagePreview,
+  type BlackAreaFillZone,
   EMPTY_BLACK_AREA_FILL_DRAFT,
   getActiveDumpIndex,
   getDumpDrafts,
-  withDumpDrafts,
-  type BlackAreaFillDraft,
-  type BlackAreaFillStagePreview,
-  type BlackAreaFillZone
+  withDumpDrafts
 } from '../types/blackAreaFill';
 import { EMPTY_PIN_OUTLINE_DRAFT, type PinOutlineDraft, type PinOutlineDraftChangeOptions, type PinOutlineInteractionMode } from '../types/pinOutline';
 import type { PartTab } from '../types/role';
-import { removeSelectedPinFromDraft, sameBlackAreaFillGeometry, samePinGeometry, updateActiveZoneDraft } from '../components/editor-shell/pinDraftGeometry';
 import type { GlobalHistoryController } from './historyStore';
 
 const PLAYBACK_TOOL_VISIBLE_STORAGE_KEY = 'role-editor:playback-tool-visible';
@@ -105,11 +105,7 @@ export interface ShellUiStoreState {
   clearBrushFillMask(): void;
 }
 
-export function createShellUiStore(
-  initialTopBarMode: TopBarMode,
-  getOnPartTabChange: () => (tab: PartTab) => void,
-  getHistory: () => GlobalHistoryController
-) {
+export function createShellUiStore(initialTopBarMode: TopBarMode, getOnPartTabChange: () => (tab: PartTab) => void, getHistory: () => GlobalHistoryController) {
   return createStore<ShellUiStoreState>((set, get) => {
     const applyBlackAreaFillDraft = (nextDraft: BlackAreaFillDraft) => {
       set({
@@ -148,8 +144,7 @@ export function createShellUiStore(
       bodyAnimationPlaying: false,
       setBodyAnimationPlaying: playing => set({ bodyAnimationPlaying: playing }),
       bodyAnimationRestartKey: 0,
-      setBodyAnimationRestartKey: key =>
-        set(state => ({ bodyAnimationRestartKey: typeof key === 'function' ? key(state.bodyAnimationRestartKey) : key })),
+      setBodyAnimationRestartKey: key => set(state => ({ bodyAnimationRestartKey: typeof key === 'function' ? key(state.bodyAnimationRestartKey) : key })),
       playbackToolVisible: readPlaybackToolVisiblePreference(),
       togglePlaybackToolVisible: () =>
         set(state => {
@@ -260,15 +255,13 @@ export function createShellUiStore(
 
       topBarMode: initialTopBarMode,
       brushFillActive: false,
-      setBrushFillActive: active =>
-        set(active ? { brushFillActive: true, pinOutlineMode: 'off', blackAreaFillMode: 'off' } : { brushFillActive: false }),
+      setBrushFillActive: active => set(active ? { brushFillActive: true, pinOutlineMode: 'off', blackAreaFillMode: 'off' } : { brushFillActive: false }),
       brushFillBrushSize: 18,
       setBrushFillBrushSize: size => set({ brushFillBrushSize: size }),
       brushFillMask: { points: [] },
       setBrushFillMask: mask => set({ brushFillMask: mask }),
       pinOutlineMode: 'off',
-      setPinOutlineMode: mode =>
-        set(mode !== 'off' ? { pinOutlineMode: mode, brushFillActive: false, blackAreaFillMode: 'off' } : { pinOutlineMode: 'off' }),
+      setPinOutlineMode: mode => set(mode !== 'off' ? { pinOutlineMode: mode, brushFillActive: false, blackAreaFillMode: 'off' } : { pinOutlineMode: 'off' }),
       blackAreaFillMode: 'off',
       setBlackAreaFillMode,
       handleTopBarChange: mode => {

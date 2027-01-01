@@ -1,9 +1,9 @@
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
-import type { DecorationGroup, DecorationLayer } from '../../types/role';
-import { referenceImageLayerToken, type ReferenceImageLayer } from '../../types/referenceImage';
 import { createGroupTreeIndex, directParentGroup } from '../../lib/editor/groupTree';
-import { createAdaptiveGroupParentLookup } from './layerDragGroupQueries';
 import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../../lib/editor/layerOrdering';
+import { type ReferenceImageLayer, referenceImageLayerToken } from '../../types/referenceImage';
+import type { DecorationGroup, DecorationLayer } from '../../types/role';
+import { createAdaptiveGroupParentLookup } from './layerDragGroupQueries';
 
 interface LayerRowBase {
   key: string;

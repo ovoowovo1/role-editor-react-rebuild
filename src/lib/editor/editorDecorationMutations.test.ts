@@ -8,8 +8,8 @@ import {
   roleWithSelectedVisibility,
   roleWithToggledDecorationVisibility
 } from './editorDecorationMutations';
-import { removeSelectedDecos } from './editorTransformUtils';
 import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import { removeSelectedDecos } from './editorTransformUtils';
 import { layerIdsForRole } from './layerOrdering';
 import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
 

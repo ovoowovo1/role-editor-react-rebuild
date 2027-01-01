@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer } from '../../test/roleFixtures';
 import { rememberDecorationTransforms } from './decorationEdits';
-import { updateDecorationArray } from './persistentDecorationArray';
 import { decorationSelectionIndex, orderedIndexedDecorations, retainEqualArray, stableIndexedSelectionIds, validIndexedLayerIds } from './editorSelectionIndex';
+import { updateDecorationArray } from './persistentDecorationArray';
 
 describe('selection index', () => {
   const layers = Array.from({ length: 20 }, (_, i) => makeDecorationLayer(String(i)));

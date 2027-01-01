@@ -1,24 +1,23 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import type { AddressInfo } from 'node:net';
 import type express from 'express';
+import { describe, expect, it } from 'vitest';
+import { RENDERER_BROWSER_MODE, RENDERER_NAME, RENDERER_VERSION, type RendererInfo } from './protocol';
 import {
   assertRendererAuthConfig,
   createRendererApp,
   createTaskQueue,
+  type EvaluateMethod,
   isLoopbackHost,
   MAX_ABLATION_MODES,
   MAX_BATCH_ITEMS,
   MAX_RENDER_DIMENSION,
   QueueFullError,
-  verifyBearerToken,
-  type EvaluateMethod,
-  type RendererClient
+  type RendererClient,
+  verifyBearerToken
 } from './serverCore';
-
-import { RENDERER_BROWSER_MODE, RENDERER_NAME, RENDERER_VERSION, type RendererInfo } from './protocol';
 
 interface RendererCall {
   method: EvaluateMethod;

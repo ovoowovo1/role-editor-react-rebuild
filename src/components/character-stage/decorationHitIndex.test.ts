@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import type { AlphaSampler } from './atlasAlphaMap';
+import { buildDecorationHitIndex, createHeadOccluder, flushTranslations, hitTestDecorationAt, hitTestDecorationsInRect } from './decorationHitIndex';
 import type { DecoDisplayRecord } from './types';
-import { flushTranslations, buildDecorationHitIndex, createHeadOccluder, hitTestDecorationAt, hitTestDecorationsInRect } from './decorationHitIndex';
 
 function makeDeco(overrides: Partial<DecorationLayer> & { id: string }): DecorationLayer {
   return {

@@ -6,8 +6,8 @@ import {
   importRoleFile,
   makeEditorSmokeRole,
   nonHeadDecoCodes,
-  pointerDrag as sharedPointerDrag,
   readLegacyPayload,
+  pointerDrag as sharedPointerDrag,
   visibleLayerIds,
   watchPageErrors,
   writeRoleFixture

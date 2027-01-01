@@ -5,8 +5,8 @@ import {
   isReferenceImageFile,
   patchReferenceImageLayer,
   reconcileReferenceImageLayerOrder,
-  reorderReferenceImageLayerOrder,
   referenceImageInitialScale,
+  reorderReferenceImageLayerOrder,
   sameReferenceImageSnapshot
 } from './referenceImageModel';
 

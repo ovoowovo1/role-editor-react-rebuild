@@ -1,13 +1,13 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { findCurvedMaterials, planArcStrips } from './arcBands';
+import { buildFineOptShape, evalOnGrid, filterValidPoses, healOnFineGrid, makeYieldTick, optimizeSubsetLayers } from './cleanRebuildFineShape';
 import { contained, place } from './compositor';
 import { edgePlanner, findLongRims, findRims, rimFinisher } from './edgeBands';
 import { closingBases } from './layoutGenerator';
 import { optimizeLayout, repack } from './layoutOptimizer';
 import { boxDistance, poseBounds } from './poseBounds';
-import { improves, type Checked, type RedundancyReport, type Rejection } from './precision';
+import { type Checked, improves, type RedundancyReport, type Rejection } from './precision';
 import { noExtraArtifacts, visibleCount } from './qualityValidator';
-import { buildFineOptShape, evalOnGrid, filterValidPoses, healOnFineGrid, makeYieldTick, optimizeSubsetLayers } from './cleanRebuildFineShape';
 import type { Grid, Material, Pose, Shape } from './types';
 
 export { buildFineOptShape };

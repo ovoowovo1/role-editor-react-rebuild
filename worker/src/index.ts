@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { base64ToBytes, generateRoomId, MAX_ROOM_PASSWORD_LENGTH } from '../../src/lib/collab/collabFrameProtocol';
 import {
   COMPACT_PLACEMENT_PROTOCOL,
   isPlacementRoomId,
@@ -6,11 +7,10 @@ import {
   placementRoomId,
   supportsPlacementRoom
 } from '../../src/lib/collab/placementRoomProtocol';
-import { base64ToBytes, generateRoomId, MAX_ROOM_PASSWORD_LENGTH } from '../../src/lib/collab/collabFrameProtocol';
 import { validateCreateRoomPassword } from './collabProtocol';
-import { listColorBlockPresets } from './colorBlockPresets';
 import { CollabRoomDurableObject } from './collabRoom';
-import { getCorsHeaders, jsonResponseWithCors, readJsonObject, type CorsHeaders } from './http';
+import { listColorBlockPresets } from './colorBlockPresets';
+import { type CorsHeaders, getCorsHeaders, jsonResponseWithCors, readJsonObject } from './http';
 
 export { CollabRoomDurableObject };
 

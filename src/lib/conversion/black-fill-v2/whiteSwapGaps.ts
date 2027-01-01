@@ -1,6 +1,6 @@
-import type { Grid } from './types';
 import type { ThirdBackend } from './thirdGpu';
 import { common } from './thirdShaders';
+import type { Grid } from './types';
 
 // Integer reductions use the same traversal and stable ordering on CPU and GPU.
 const gapsShader =

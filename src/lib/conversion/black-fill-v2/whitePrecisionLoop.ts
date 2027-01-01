@@ -1,19 +1,19 @@
 import { PRECISION_WORKER_CONFIG } from '../../../workers/precisionWorkerProtocol';
-import { growThirdWave } from './thirdWave';
-import { ThirdBackend } from './thirdGpu';
-import { guardWhite } from './whiteGuard';
-import { whiteSwapTrials } from './whiteSwap';
-import { tuneWhite } from './whiteBatch';
-import { royalLayout, royalScore, refineRoyal } from './royalOptimize';
-import { thirdLayout, concaveLayout, gapCandidates, insertColourRepairs } from './whiteLayout';
-import { planes, refineThird } from './thirdOptimize';
-import { solveWhiteFill } from './whiteFill';
-import { improvesWhite } from './whitePrecision';
-import { createVerifier, type Checked } from './precision';
-import { restoreSeedStack } from './solver';
-import { isTightAngularThirdPocket } from './whiteFillGeometry';
+import { type Checked, createVerifier } from './precision';
 import type { PrecisionControlState } from './precisionControl';
+import { refineRoyal, royalLayout, royalScore } from './royalOptimize';
+import { restoreSeedStack } from './solver';
+import { ThirdBackend } from './thirdGpu';
+import { planes, refineThird } from './thirdOptimize';
+import { growThirdWave } from './thirdWave';
 import type { FillRequest, Material, Pose, PrecisionStats, Shape } from './types';
+import { tuneWhite } from './whiteBatch';
+import { solveWhiteFill } from './whiteFill';
+import { isTightAngularThirdPocket } from './whiteFillGeometry';
+import { guardWhite } from './whiteGuard';
+import { concaveLayout, gapCandidates, insertColourRepairs, thirdLayout } from './whiteLayout';
+import { improvesWhite } from './whitePrecision';
+import { whiteSwapTrials } from './whiteSwap';
 
 type Verifier = ReturnType<typeof createVerifier>;
 
@@ -57,12 +57,16 @@ export class WhitePrecisionGpuController {
             host.control.report({ stats: { ...host.stats } });
           })
         : undefined;
-    this.search = this.backend
-      ? (host.stats.whiteSearch = {
-          route: this.convex ? 'spiral' : 'concave',
-          round: 0
-        } as NonNullable<PrecisionStats['whiteSearch']>)
-      : undefined;
+    if (this.backend) {
+      const search = {
+        route: this.convex ? 'spiral' : 'concave',
+        round: 0
+      } as NonNullable<PrecisionStats['whiteSearch']>;
+      host.stats.whiteSearch = search;
+      this.search = search;
+    } else {
+      this.search = undefined;
+    }
   }
 
   phase(state: PrecisionStats['thirdGpu']): void {
@@ -340,13 +344,14 @@ export class WhitePrecisionGpuController {
         preview,
         mode: 'balance'
       });
-      if (!host.control.modeChanged && trial && host.getBest()!.result.coveredRatio < 0.99) {
+      if (!host.control.modeChanged && trial && (host.getBest()?.result.coveredRatio ?? 0) < 0.99) {
         await this.publishWhite(trial);
       }
     }
     let stalls = 0;
-    for (let i = 0; i < 16 && !host.control.modeChanged && host.getBest()!.result.coveredRatio < 0.99; i++) {
-      const prior = host.getBest()!;
+    for (let i = 0; i < 16 && !host.control.modeChanged; i++) {
+      const prior = host.getBest();
+      if (!prior || prior.result.coveredRatio >= 0.99) break;
       const trials = await whiteSwapTrials(
         prior.stack,
         host.shape,
@@ -364,9 +369,9 @@ export class WhitePrecisionGpuController {
         if (host.getBest() !== prior) break;
       }
       stalls = host.getBest() === prior ? stalls + 1 : 0;
-      if (host.getBest()!.result.coveredRatio >= 0.99 || stalls >= 2) break;
+      if ((host.getBest()?.result.coveredRatio ?? 0) >= 0.99 || stalls >= 2) break;
     }
-    if (host.getBest()!.result.coveredRatio >= 0.99) {
+    if ((host.getBest()?.result.coveredRatio ?? 0) >= 0.99) {
       host.onMarkThirdRebuilt();
       backend.close();
     }

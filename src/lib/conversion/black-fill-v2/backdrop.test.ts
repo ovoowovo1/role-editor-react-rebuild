@@ -1,13 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import { rasterizeOptionToRgba } from '../decorationRaster';
-import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../../test/roleFixtures';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../../test/roleFixtures';
 import type { RoleDocument } from '../../../types/role';
-import { applyBaseGroupVisibilityUpdate } from '../../editor/editorGroupMutations';
 import { roleWithToggledDecorationVisibility } from '../../editor/editorDecorationMutations';
+import { applyBaseGroupVisibilityUpdate } from '../../editor/editorGroupMutations';
+import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, type InsertDraftSettings, settingsForScope } from '../../editor/editorInsertSettings';
 import { descendantLayerIdsForGroup } from '../../editor/groupTree';
-import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, settingsForScope, type InsertDraftSettings } from '../../editor/editorInsertSettings';
 import { layerIdsForRole } from '../../editor/layerOrdering';
+import { rasterizeOptionToRgba } from '../decorationRaster';
 import { backdropPixels, createBackdropSampler, decorationsBelow } from './backdrop';
 import type { FillRequest, Grid } from './types';
 

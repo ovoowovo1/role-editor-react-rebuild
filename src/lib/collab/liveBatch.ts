@@ -1,7 +1,7 @@
-import { reportCollabError } from './collabTelemetry';
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
 import { LIVE_BATCH, MSG_LIVE, QUEUED_LIVE } from './collabFrameProtocol';
+import { reportCollabError } from './collabTelemetry';
 
 export { LIVE_BATCH, QUEUED_LIVE };
 export const MAX_QUEUED_MOTION_BYTES = 128;
@@ -26,7 +26,6 @@ export function unpackLiveBatch(payload: Uint8Array): Uint8Array[] {
     }
     return frames;
   } catch (error) {
-
     reportCollabError('liveBatch#1', error);
     return [];
   }
@@ -41,7 +40,6 @@ export function isQueueableMotion(frame: Uint8Array): boolean {
     const flags = decoding.readUint8(decoder);
     return flags === 1 || flags === 2 || flags === 3;
   } catch (error) {
-
     reportCollabError('liveBatch#2', error);
     return false;
   }

@@ -1,5 +1,5 @@
-import model from './rankWeights.json';
 import type { Ranker } from './occlusionGraph';
+import model from './rankWeights.json';
 
 // A residual ensemble of shallow trees, exported by packBlackRank.ts.
 // Blend with the geometric score only after all tint has been paid.

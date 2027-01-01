@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import { makeRoleHistoryEntry, applyRoleHistoryPatch } from './editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import {
   createGroupFromLayerSelection,
-  hasGroupableSelectedLayerIds,
   groupContainsHeadLayer,
+  hasGroupableSelectedLayerIds,
   nextGroupId,
   reorderIncludingHead,
   setGroupVisibilityIncludingHead,

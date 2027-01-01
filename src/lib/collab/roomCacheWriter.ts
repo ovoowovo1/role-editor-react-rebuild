@@ -1,5 +1,5 @@
-import { reportCollabError } from './collabTelemetry';
 import { mergeUpdates } from 'yjs';
+import { reportCollabError } from './collabTelemetry';
 import { appendCollabRoomUpdate, collabCacheCompactCount, loadCollabRoomState } from './indexedDbStore';
 
 const running = new Map<string, Promise<void>>();
@@ -15,7 +15,6 @@ function runCacheJob(job: CacheWorkerJob, timeoutMs = 2_000, onTimeoutOrError?: 
   try {
     worker = new Worker(new URL('./collabCache.worker.ts', import.meta.url), { type: 'module' });
   } catch (error) {
-
     reportCollabError('roomCacheWriter#1', error);
     onTimeoutOrError?.();
     return Promise.resolve(null);
@@ -43,7 +42,6 @@ function runCacheJob(job: CacheWorkerJob, timeoutMs = 2_000, onTimeoutOrError?: 
     try {
       worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []);
     } catch (error) {
-
       reportCollabError('roomCacheWriter#2', error);
       finish(null, true);
     }

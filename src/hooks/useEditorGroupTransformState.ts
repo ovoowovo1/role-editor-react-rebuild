@@ -1,15 +1,11 @@
-import { useCommittedRef } from './useCommittedRef';
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { useStableController } from './useStableController';
-import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyGroupParentToItem,
-  snapshotGroupSelection,
-  snapshotKeyFromIds,
   type DecoGroupParentTransform,
-  type DecoGroupSnapshot
+  type DecoGroupSnapshot,
+  snapshotGroupSelection,
+  snapshotKeyFromIds
 } from '../lib/editor/decoGroupTransform';
-import { getFirstSelected, orderedSelectedDecorations } from '../lib/editor/editorRoleUtils';
 import {
   editValuesForGroupTransform,
   groupRatioBoundsForSnapshot,
@@ -19,6 +15,10 @@ import {
   selectionScaleBounds,
   syncGroupTransformToActualFirstPosition
 } from '../lib/editor/editorGroupTransformCommands';
+import { getFirstSelected, orderedSelectedDecorations } from '../lib/editor/editorRoleUtils';
+import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
+import { useCommittedRef } from './useCommittedRef';
+import { useStableController } from './useStableController';
 
 const LARGE_SELECTION_SNAPSHOT_CAP = 80;
 const DEG_TO_RAD = Math.PI / 180;

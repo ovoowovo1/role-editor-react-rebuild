@@ -1,6 +1,6 @@
 import type { MutableRefObject } from 'react';
 import { insertDecorationBatchIntoRole, mergeImportedDecorationsIntoRole, replaceDecorationGroupBatchIntoRole } from '../lib/editor/editorImportMerge';
-import { settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { type InsertDraftSettings, settingsForScope } from '../lib/editor/editorInsertSettings';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { useStableController } from './useStableController';
 

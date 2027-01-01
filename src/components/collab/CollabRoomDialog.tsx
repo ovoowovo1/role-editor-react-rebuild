@@ -1,7 +1,7 @@
-import { Modal } from '../ui/Modal';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import type { CollabPeerProfile, CollabRoomState, CollabTransportMode, CreateRoomOptions, JoinRoomOptions } from '../../types/collab';
+import { Modal } from '../ui/Modal';
 import { CollabActiveRoomView, CollabCreateRoomForm, CollabJoinRoomForm, CollabProfileFields, CollabUnlockView } from './CollabRoomViews';
 
 interface CollabRoomDialogProps {

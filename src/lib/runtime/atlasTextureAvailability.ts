@@ -1,6 +1,6 @@
-import type { PartOption, RoleDocument } from '../../types/role';
 import { gafSources } from '../../data/gafManifest';
 import { getBodyPartOption, optionById } from '../../data/options';
+import type { PartOption, RoleDocument } from '../../types/role';
 
 /**
  * Probes whether an atlas PNG URL can be loaded (same-origin / public asset).
@@ -41,7 +41,10 @@ export async function partitionAtlasTextureUrls(urls: string[]): Promise<{ ok: S
   const results = await Promise.all(unique.map(u => probeAtlasTextureUrl(u)));
   const ok = new Set<string>();
   const failed = new Set<string>();
-  unique.forEach((u, i) => (results[i] ? ok.add(u) : failed.add(u)));
+  unique.forEach((u, i) => {
+    if (results[i]) ok.add(u);
+    else failed.add(u);
+  });
   return { ok, failed };
 }
 

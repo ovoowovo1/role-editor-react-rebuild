@@ -4,11 +4,11 @@ import { ColorLearningCollage, replacePartialSseCannotBeat } from './collageEngi
 import {
   ALPHA_MSE_WEIGHT,
   AUTO_CREATE_SNAPSHOT_VERSION,
-  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-  INV_255,
-  autoCreateSnapshotSettingsSignature,
   type AutoCreateTwroleSettings,
-  type AutoCreateTwroleSnapshot
+  type AutoCreateTwroleSnapshot,
+  autoCreateSnapshotSettingsSignature,
+  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
+  INV_255
 } from './contracts';
 import { AutoCreateDiagnosticsCollector } from './diagnostics';
 import type { Candidate, SourceTile, TileRecord, TransformedImage } from './internalTypes';

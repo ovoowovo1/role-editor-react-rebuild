@@ -1,24 +1,24 @@
-import { bandSearch } from './edgeBands';
-import { gapMap, propose } from './adaptiveFill';
-import { describe as describeMaterial, materials } from './materialGeometry';
-import { ensureBlackFillWasm, isBlackFillWasmEnabled, setBlackFillWasmEnabled } from './wasmKernel';
-import { summarizeGaps } from '../blackAreaFillDiagnostics';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
+import { outline as polygon } from '../../../test/blackFillFixtures';
+import { summarizeGaps } from '../blackAreaFillDiagnostics';
+import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
+import { gapMap, propose } from './adaptiveFill';
+import { buildFineOptShape, runShrinkOptimizeHeal } from './cleanRebuild';
+import { createCompactor, createCoverageBandReplacement, createCoveragePruner, createFineCoveragePruner } from './compaction';
+import { composite, place } from './compositor';
+import { bandSearch } from './edgeBands';
+import { optimizeLayout, repack } from './layoutOptimizer';
+import { describe as describeMaterial, materials } from './materialGeometry';
+import { createVerifier, improves, precisionGrid, shouldPreferCoarseSeed } from './precision';
+import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
 import { analyzeShape } from './shapeAnalysis';
 import { restoreSeedStack } from './solver';
-import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
-import { solveWhiteFill } from './whiteFill';
-import { createVerifier, precisionGrid, improves, shouldPreferCoarseSeed } from './precision';
-import { computeBoundarySpec, markUnreachableBoundary, measureMaterialInset } from './reachability';
-import { createCompactor, createCoverageBandReplacement, createCoveragePruner, createFineCoveragePruner } from './compaction';
-import { optimizeLayout, repack } from './layoutOptimizer';
-import { buildFineOptShape, runShrinkOptimizeHeal } from './cleanRebuild';
-import { outline as polygon } from '../../../test/blackFillFixtures';
-import { place, composite } from './compositor';
 import type { FillRequest, Material } from './types';
+import { ensureBlackFillWasm, isBlackFillWasmEnabled, setBlackFillWasmEnabled } from './wasmKernel';
+import { solveWhiteFill } from './whiteFill';
 
 it.runIf(process.env.FILL_CASE)(
   'rechecks an exported black layout from FILL_CASE',

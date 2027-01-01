@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
 import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
@@ -16,8 +16,8 @@ import type {
 } from '../types/collab';
 import type { RoleDocument } from '../types/role';
 import {
-  COLLAB_PEER_COLORS,
   buildCollabShareUrl,
+  COLLAB_PEER_COLORS,
   loadStoredProfile,
   parseRoomInput,
   readInitialRoomParams,
@@ -28,7 +28,7 @@ import { useCollabHistoryBridge } from './useCollabHistoryBridge';
 import { useCollabPageLifecycle } from './useCollabPageLifecycle';
 import { useStableController } from './useStableController';
 
-export { COLLAB_PEER_COLORS, buildCollabShareUrl, parseRoomInput };
+export { buildCollabShareUrl, COLLAB_PEER_COLORS, parseRoomInput };
 
 export interface UseCollabSessionOptions {
   roleRef: MutableRefObject<RoleDocument>;

@@ -1,8 +1,8 @@
-import { COMPACT_TRANSFORM_FLAGS, MIN_COMPACT_TRANSFORM_ITEMS } from './compactTransformProtocol';
-import { COMPACT_TRANSFORM_FIELDS, COMPACT_TRANSFORM_MASK_MAX, isValidCompactTransformMaskAndCount, varUintByteLength } from './compactTransformHeader';
-import { MSG_LIVE } from './collabFrameProtocol';
-import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
+import * as enc from 'lib0/encoding';
+import { MSG_LIVE } from './collabFrameProtocol';
+import { COMPACT_TRANSFORM_FIELDS, COMPACT_TRANSFORM_MASK_MAX, isValidCompactTransformMaskAndCount, varUintByteLength } from './compactTransformHeader';
+import { COMPACT_TRANSFORM_FLAGS, MIN_COMPACT_TRANSFORM_ITEMS } from './compactTransformProtocol';
 import type { Motion } from './liveMotionTypes';
 
 const field = (item: NonNullable<Motion['dragPreview']>['items'][number], f: number) => item[COMPACT_TRANSFORM_FIELDS[f]] ?? (f >= 3 ? 1 : 0);
@@ -69,7 +69,14 @@ export function decodeCompactTransform(d: dec.Decoder, flags: number) {
     count = dec.readVarUint(d);
   const mask = dec.readUint8(d),
     prefix = dec.readVarString(d);
-  if (/[^\x00-\x7f]/.test(prefix) || !isValidCompactTransformMaskAndCount(mask, count, prefix.length)) return;
+  let hasNonAscii = false;
+  for (let i = 0; i < prefix.length; i += 1) {
+    if (prefix.charCodeAt(i) > 0x7f) {
+      hasNonAscii = true;
+      break;
+    }
+  }
+  if (hasNonAscii || !isValidCompactTransformMaskAndCount(mask, count, prefix.length)) return;
   const common = COMPACT_TRANSFORM_FIELDS.map((_, f) => (mask & (1 << f) ? val() : undefined));
   const items: {
     id: string;

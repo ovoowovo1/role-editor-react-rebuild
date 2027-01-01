@@ -1,24 +1,24 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { t, toggleLocale, useLocale } from '../i18n';
-import { LayerList, type LayerListActions, type LayerListHandle } from './layers/LayerList';
-import { useEditorStore } from '../store/editorStore';
-import { useStableController } from '../hooks/useStableController';
-import { TabBar } from './TabBar';
-import { TopMenu } from './TopMenu';
+import { useCollabSession } from '../hooks/useCollabSession';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
 import { useLayerViewStateStore, useResolvedLayerViewState } from '../hooks/useLayerViewState';
-import { useCollabSession } from '../hooks/useCollabSession';
 import { useRoleEditor } from '../hooks/useRoleEditor';
-import { useRoleFileActions, type PngExportRequestOptions } from '../hooks/useRoleFileActions';
+import { type PngExportRequestOptions, useRoleFileActions } from '../hooks/useRoleFileActions';
+import { useStableController } from '../hooks/useStableController';
+import { t, toggleLocale, useLocale } from '../i18n';
+import { useEditorStore } from '../store/editorStore';
 import type { RoleCollabBridge } from '../types/collab';
 import { CollabToolbar } from './collab/CollabToolbar';
 import { ErrorBoundary } from './ErrorBoundary';
 import { EditorSourcePanel, EditorToolsPanel } from './editor-shell/EditorSourcePanel';
 import { EditorStagePanel } from './editor-shell/EditorStagePanel';
+import { useEditorSessionController } from './editor-shell/useEditorSessionController';
 import { useEditorShellShortcuts } from './editor-shell/useEditorShellShortcuts';
 import { useEditorShellUiState } from './editor-shell/useEditorShellUiState';
-import { useEditorSessionController } from './editor-shell/useEditorSessionController';
 import { useLayerStackController } from './editor-shell/useLayerStackController';
+import { LayerList, type LayerListActions, type LayerListHandle } from './layers/LayerList';
+import { TabBar } from './TabBar';
+import { TopMenu } from './TopMenu';
 
 const ShortcutHelpModal = lazy(() => import('./ShortcutHelpModal').then(({ ShortcutHelpModal }) => ({ default: ShortcutHelpModal })));
 const WeaponAnimationModal = lazy(() => import('./WeaponAnimationModal').then(({ WeaponAnimationModal }) => ({ default: WeaponAnimationModal })));
@@ -142,7 +142,22 @@ export function EditorShell() {
   const layerListRef = useRef<LayerListHandle | null>(null);
 
   const shellHandlers = useStableController(
-    { editor, shell, reference, layerView, layerViewStore, reorderLayer, selectRole, selectManyRole, selectGroup, selectReferenceImage, clearSelection, exportRolePng, setStatus, setExportPngOpen },
+    {
+      editor,
+      shell,
+      reference,
+      layerView,
+      layerViewStore,
+      reorderLayer,
+      selectRole,
+      selectManyRole,
+      selectGroup,
+      selectReferenceImage,
+      clearSelection,
+      exportRolePng,
+      setStatus,
+      setExportPngOpen
+    },
     get => ({
       scrollToSelectedLayer: () => {
         layerListRef.current?.scrollToSelected();
@@ -335,58 +350,58 @@ export function EditorShell() {
 
         <ErrorBoundary scope="modal">
           <Suspense fallback={null}>
-          {recoveryOpen && collab.state.roomId && collab.state.status === 'connected' && (
-            <RecoveryDialog
-              room={collab.state.transportMode + ':' + collab.state.roomId}
-              role={editor.role}
-              roleRef={editor.roleRef}
-              lockedLayerIds={editor.lockedLayerIds}
-              lockedGroupIds={editor.lockedGroupIds}
-              canEdit={collab.canRecover}
-              commit={editor.commitRecovery}
-              onClose={closeRecovery}
-            />
-          )}
-          {shell.shortcutsOpen ? <ShortcutHelpModal open={shell.shortcutsOpen} onClose={closeShortcuts} /> : null}
-          {shell.weaponAnimationOpen ? (
-            <WeaponAnimationModal
-              open={shell.weaponAnimationOpen}
-              value={shell.bodyAnimationLabel}
-              onChange={handleWeaponAnimationChange}
-              onClose={closeWeaponAnimation}
-            />
-          ) : null}
-          {shell.insertSettingsOpen ? (
-            <InsertSettingsDialog
-              open={shell.insertSettingsOpen}
-              settings={editor.insertDraftSettings}
-              onChange={editor.setInsertDraftSettings}
-              onClose={closeInsertSettings}
-            />
-          ) : null}
-          {exportPngOpen ? (
-            <ExportPngDialog
-              open={exportPngOpen}
-              exporting={exportingPng}
-              isSoloActive={layerView.isSoloActive}
-              onExport={handleExportPng}
-              onClose={closeExportPng}
-            />
-          ) : null}
-          {isCollabDialogVisible ? (
-            <CollabRoomDialog
-              open={isCollabDialogVisible}
-              departureNotice={collab.departureNotice}
-              state={collab.state}
-              onClose={closeCollabDialog}
-              onCreateRoom={collab.createRoom}
-              onJoinRoom={collab.joinRoom}
-              onSubmitPassword={collab.submitPassword}
-              onUpdateProfile={collab.updateProfile}
-              onCopyLink={collab.copyShareLink}
-              onLeaveRoom={collab.leaveRoom}
-            />
-          ) : null}
+            {recoveryOpen && collab.state.roomId && collab.state.status === 'connected' && (
+              <RecoveryDialog
+                room={collab.state.transportMode + ':' + collab.state.roomId}
+                role={editor.role}
+                roleRef={editor.roleRef}
+                lockedLayerIds={editor.lockedLayerIds}
+                lockedGroupIds={editor.lockedGroupIds}
+                canEdit={collab.canRecover}
+                commit={editor.commitRecovery}
+                onClose={closeRecovery}
+              />
+            )}
+            {shell.shortcutsOpen ? <ShortcutHelpModal open={shell.shortcutsOpen} onClose={closeShortcuts} /> : null}
+            {shell.weaponAnimationOpen ? (
+              <WeaponAnimationModal
+                open={shell.weaponAnimationOpen}
+                value={shell.bodyAnimationLabel}
+                onChange={handleWeaponAnimationChange}
+                onClose={closeWeaponAnimation}
+              />
+            ) : null}
+            {shell.insertSettingsOpen ? (
+              <InsertSettingsDialog
+                open={shell.insertSettingsOpen}
+                settings={editor.insertDraftSettings}
+                onChange={editor.setInsertDraftSettings}
+                onClose={closeInsertSettings}
+              />
+            ) : null}
+            {exportPngOpen ? (
+              <ExportPngDialog
+                open={exportPngOpen}
+                exporting={exportingPng}
+                isSoloActive={layerView.isSoloActive}
+                onExport={handleExportPng}
+                onClose={closeExportPng}
+              />
+            ) : null}
+            {isCollabDialogVisible ? (
+              <CollabRoomDialog
+                open={isCollabDialogVisible}
+                departureNotice={collab.departureNotice}
+                state={collab.state}
+                onClose={closeCollabDialog}
+                onCreateRoom={collab.createRoom}
+                onJoinRoom={collab.joinRoom}
+                onSubmitPassword={collab.submitPassword}
+                onUpdateProfile={collab.updateProfile}
+                onCopyLink={collab.copyShareLink}
+                onLeaveRoom={collab.leaveRoom}
+              />
+            ) : null}
           </Suspense>
         </ErrorBoundary>
 

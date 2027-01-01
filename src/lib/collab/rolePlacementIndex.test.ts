@@ -1,10 +1,10 @@
-import * as Y from 'yjs';
 import { expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { indexedPlacements } from './rolePlacementIndex';
+import { createLocalPlacementFrontier, enablePlacementSlots, initializeRecreatedPlacement, setPlacement } from './rolePlacementSlots';
 import { createRoleUndoManager } from './roleUndo';
 import { getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
-import { createLocalPlacementFrontier, enablePlacementSlots, initializeRecreatedPlacement, setPlacement } from './rolePlacementSlots';
-import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 
 it('shows a slot mutation to early observers and nested synchronous readers', () => {
   const doc = new Y.Doc();

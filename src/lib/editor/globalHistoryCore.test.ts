@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { EDITOR_HISTORY_LIMIT } from '../../constants/editor';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { EMPTY_BLACK_AREA_FILL_DRAFT, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { type BlackAreaFillDraft, EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
 import { EMPTY_PIN_OUTLINE_DRAFT, type PinOutlineDraft } from '../../types/pinOutline';
-import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
-import { HISTORY_LIMIT, type GlobalHistoryEntry } from './editorHistoryTypes';
+import { type GlobalHistoryEntry, HISTORY_LIMIT } from './editorHistoryTypes';
+import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import {
   clearGlobalHistory,
   clearGlobalRedo,
@@ -15,7 +15,7 @@ import {
   pushGlobalHistoryEntry,
   shiftGlobalRedo
 } from './globalHistoryCore';
-import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
+import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
 
 function refSnapshot(urls: string[]): ReferenceImageHistorySnapshot {
   return {

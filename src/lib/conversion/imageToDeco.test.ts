@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makePartOption } from '../../test/roleFixtures';
 import {
-  IMAGE_TO_DECO_PRESETS,
   bestPaletteMatch,
   buildDecoPalette,
-  convertImageFileToDecos,
-  visualWidthForOption,
   type ColorMatchAlgorithm,
+  convertImageFileToDecos,
   type DecoPaletteEntry,
-  type ImageToDecoConversionOptions
+  IMAGE_TO_DECO_PRESETS,
+  type ImageToDecoConversionOptions,
+  visualWidthForOption
 } from './imageToDeco';
 
 const originalDocument = globalThis.document;

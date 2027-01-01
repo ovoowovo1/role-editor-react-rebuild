@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { t, useLocale } from '../../i18n';
-import { readRecovery, type RecoveryEntry } from '../../lib/collab/recoveryStore';
-import { recoveryPreview, restoreField, type RecoveryChange } from '../../lib/collab/recoveryChanges';
+import { type RecoveryChange, recoveryPreview, restoreField } from '../../lib/collab/recoveryChanges';
+import { type RecoveryEntry, readRecovery } from '../../lib/collab/recoveryStore';
 import type { RoleDocument } from '../../types/role';
 import { Modal } from '../ui/Modal';
 
@@ -96,11 +96,11 @@ export default function RecoveryDialog(props: Props) {
             ))}
           </select>
           {stale && <p role="alert">{en ? 'The role changed. Review again.' : '角色已變更，請重新核對。'}</p>}
-          {changes.slice(start, start + PAGE).map((change, i) => {
+          {changes.slice(start, start + PAGE).map(change => {
             const target = recoveryPreview(role, change);
             const expected = target && Reflect.get(target, change.field);
             return (
-              <section key={start + i} style={{ overflowWrap: 'anywhere', marginBlock: '1rem' }}>
+              <section key={`${change.target}:${change.id}:${change.field}`} style={{ overflowWrap: 'anywhere', marginBlock: '1rem' }}>
                 <strong>
                   {change.target} {change.id} · {change.field}
                 </strong>
@@ -133,10 +133,10 @@ export default function RecoveryDialog(props: Props) {
           })}
           {changes.length > PAGE && (
             <>
-              <button disabled={!start} onClick={() => setStart(start - PAGE)}>
+              <button type="button" disabled={!start} onClick={() => setStart(start - PAGE)}>
                 {en ? 'Previous' : '上一頁'}
               </button>
-              <button disabled={start + PAGE >= changes.length} onClick={() => setStart(start + PAGE)}>
+              <button type="button" disabled={start + PAGE >= changes.length} onClick={() => setStart(start + PAGE)}>
                 {en ? 'Next' : '下一頁'}
               </button>
             </>

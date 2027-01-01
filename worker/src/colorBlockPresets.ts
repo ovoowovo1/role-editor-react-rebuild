@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client } from 'pg';
 import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_SPECIFIC_CAMPS } from '../../src/constants/colorBlocks';
 import { colorBlockPresets } from './db/schema';
-import { jsonResponseWithCors, type CorsHeaders } from './http';
+import { type CorsHeaders, jsonResponseWithCors } from './http';
 
 const PRESETS_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 

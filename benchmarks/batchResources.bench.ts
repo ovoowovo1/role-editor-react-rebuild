@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type {} from '../src/batchRender';
 import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers';
+import type {} from '../src/batchRender';
 
 test('report repeated PNG batch throughput and retained JS heap', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;

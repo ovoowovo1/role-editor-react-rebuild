@@ -1,20 +1,20 @@
-import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
-import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
-import { useCallback, useRef, type MutableRefObject } from 'react';
-import type { RoleDocument, TransformValues } from '../types/role';
+import { type MutableRefObject, useCallback, useRef } from 'react';
 import type { DecoGroupParentTransform, DecoGroupSnapshot } from '../lib/editor/decoGroupTransform';
-import { getFirstSelected, positionRangeFromRole } from '../lib/editor/editorRoleUtils';
 import {
   applyGroupTransformToSelectedRole,
   applyGroupTranslation,
-  groupTranslationForPatch,
   applySingleTransformPatchToSelectedRole,
+  groupTranslationForPatch,
   nextGroupTransformForNudge,
   nextGroupTransformForPatch,
   nudgeSelectedRole,
   syncGroupTransformToActualFirstPosition,
   type ValueBounds
 } from '../lib/editor/editorGroupTransformCommands';
+import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
+import { getFirstSelected, positionRangeFromRole } from '../lib/editor/editorRoleUtils';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
+import type { RoleDocument, TransformValues } from '../types/role';
 import { useEditorGroupTransformAdjustCommands } from './useEditorGroupTransformAdjustCommands';
 
 type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: boolean) => void;

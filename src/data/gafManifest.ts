@@ -3,8 +3,8 @@
  * Regenerate via `bun run generate:gaf` (parses `public/assets/gaf/*.gaf` when present).
  */
 
-import type { GafAtlasFrame as GafAtlasFrameType } from '../types/role';
 import generatedManifest from '../generated/gafManifest.json';
+import type { GafAtlasFrame as GafAtlasFrameType } from '../types/role';
 
 export type GafAtlasFrame = GafAtlasFrameType;
 

@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { EDITOR_STAGE_MAX_SCALE, EDITOR_STAGE_MIN_SCALE } from '../constants/editor';
-import type { RoleCollabBridge } from '../types/collab';
-import { EMPTY_LOCK_RESOLUTION, resolveEffectiveLocksForRole, type LayerViewState } from '../lib/editor/layerViewState';
 import { layerIndex } from '../lib/editor/decorationEdits';
 import type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { EMPTY_LOCK_RESOLUTION, type LayerViewState, resolveEffectiveLocksForRole } from '../lib/editor/layerViewState';
+import type { RoleCollabBridge } from '../types/collab';
 import { useEditorCommands } from './useEditorCommands';
 import { useEditorDerivedState } from './useEditorDerivedState';
 import { useEditorState } from './useEditorState';
-import { useGlobalHistory, type GlobalHistoryController } from './useGlobalHistory';
+import { type GlobalHistoryController, useGlobalHistory } from './useGlobalHistory';
 
 export type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings };
 

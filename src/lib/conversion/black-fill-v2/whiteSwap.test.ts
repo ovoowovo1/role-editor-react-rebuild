@@ -1,10 +1,10 @@
+import { expect, it } from 'vitest';
 import { buildEdgeBboxes } from '../pinOutlineGeometry';
-import { it, expect } from 'vitest';
-import { swapGaps } from './whiteSwapGaps';
-import { whiteSwapTrials } from './whiteSwap';
-import type { Grid, Pose, Shape } from './types';
-import { cpuScore as third } from './thirdOptimize';
 import { cpuScore as royal } from './royalOptimize';
+import { cpuScore as third } from './thirdOptimize';
+import type { Grid, Pose, Shape } from './types';
+import { whiteSwapTrials } from './whiteSwap';
+import { swapGaps } from './whiteSwapGaps';
 
 const grid: Grid = { width: 9, height: 7, x: 0, y: 0, step: 0.1, total: 63, zone: new Uint8Array(63).fill(1) };
 it('separates holes touching the outline from interior holes and ignores covered cells', async () => {

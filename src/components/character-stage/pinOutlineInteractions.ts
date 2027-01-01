@@ -1,6 +1,5 @@
 import type { FederatedPointerEvent } from 'pixi.js';
-import type { PinOutlineDraft, PinPoint } from '../../types/pinOutline';
-import { createId, round } from '../../lib/math';
+import { clampPointInsidePolygon } from '../../lib/conversion/blackAreaFillGeometry';
 import {
   distancePointToSegmentSquared,
   getEdgeConfig,
@@ -8,7 +7,8 @@ import {
   resolveCurveControlPoint,
   samplePinOutlineBoundary
 } from '../../lib/conversion/pinOutlineGeometry';
-import { clampPointInsidePolygon } from '../../lib/conversion/blackAreaFillGeometry';
+import { createId, round } from '../../lib/math';
+import type { PinOutlineDraft, PinPoint } from '../../types/pinOutline';
 import { drawPinOutlineOverlay } from './stageOverlayVisuals';
 import type { PinOutlineHoverTarget, StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 

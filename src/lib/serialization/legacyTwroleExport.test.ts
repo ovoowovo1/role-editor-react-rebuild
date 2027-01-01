@@ -3,10 +3,10 @@ import { gzip, ungzip } from 'pako';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
+import { captureRoleThumbnail, type RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { buildLegacyCompactPayload, createRoleJsonBlobWithThumb, createTwroleBlobWithThumb } from './legacyTwroleExport';
 import { md5Hex } from './md5';
 import { normalizeImportedRole } from './roleSerializationImport';
-import { captureRoleThumbnail, type RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 
 const { encodeSourcePng } = vi.hoisted(() => ({
   encodeSourcePng: vi.fn(() => 'data:image/png;base64,ZmFrZS10aHVtYg==')

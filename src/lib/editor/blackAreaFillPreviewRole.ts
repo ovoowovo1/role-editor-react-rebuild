@@ -1,11 +1,11 @@
+import type { PinOutlineSecondaryOverlay, PinOutlineVisualTheme } from '../../components/character-stage/types';
 import type { BlackAreaFillDraft, BlackAreaFillStagePreview } from '../../types/blackAreaFill';
 import { getActiveDumpIndex, getDumpDrafts } from '../../types/blackAreaFill';
 import type { RoleDocument } from '../../types/role';
-import type { Vec2 } from '../conversion/pinOutlineGeometry';
 import { validateDumpsInsideTarget } from '../conversion/blackAreaFillGeometry';
+import type { Vec2 } from '../conversion/pinOutlineGeometry';
 import { replaceDecorationGroupBatchIntoRole } from './editorImportMerge';
-import { settingsForScope, type InsertDraftSettings } from './editorInsertSettings';
-import type { PinOutlineSecondaryOverlay, PinOutlineVisualTheme } from '../../components/character-stage/types';
+import { type InsertDraftSettings, settingsForScope } from './editorInsertSettings';
 
 export interface BlackAreaFillStageOverlayConfig {
   theme: PinOutlineVisualTheme;

@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
+import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import { preloadAutoCreateMseChartCanvas } from '../auto-create/AutoCreateMseChart';
 import { AutoCreateTwrolePanelContent } from '../auto-create/AutoCreateTwrolePanel';
+import { BlackAreaFillPanel } from './BlackAreaFillPanel';
 import { ExtraActionBar, ExtraProgressView, ExtraStatsView, ExtraWarnings } from './ExtraActionStatus';
 import { ExtraConversionSettings } from './ExtraConversionSettings';
 import { BrushFillPanel, ExtraModeSwitch, ImageImportPanel } from './ExtraModePanels';
-import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
-import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
-import { BlackAreaFillPanel } from './BlackAreaFillPanel';
+import { formatNumber } from './extraPanelModels';
 import { PinOutlinePanel } from './PinOutlinePanel';
 import { ReferenceImagePanel } from './ReferenceImagePanel';
-import { formatNumber } from './extraPanelModels';
-import { useExtraPanelController, type ExtraPanelProps } from './useExtraPanelController';
+import { type ExtraPanelProps, useExtraPanelController } from './useExtraPanelController';
 
 type ExtraPanelToolTab = 'standard' | 'autoCreate';
 type ExtraEntry = 'chooser' | 'referenceImage' | 'imageToTwrole' | 'pinOutline' | 'blackAreaFill';

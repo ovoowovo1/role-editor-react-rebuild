@@ -1,9 +1,9 @@
-import type { Checkpoint, Material, Pose, Shape } from './types';
-import { specializedPoses, transformed } from './layoutGenerator';
-import { strokeRuns } from './strokeRuns';
 import { contained, footprint, place, toWorld } from './compositor';
+import { specializedPoses, transformed } from './layoutGenerator';
+import { debtOf, edgeMask, flatten, groupDebt, innerMask, pop, type Stamp, stamp } from './occlusionPlanner';
+import { strokeRuns } from './strokeRuns';
+import type { Checkpoint, Material, Pose, Shape } from './types';
 import { getBlackFillWasmSync } from './wasmKernel';
-import { debtOf, edgeMask, flatten, groupDebt, innerMask, pop, stamp, type Stamp } from './occlusionPlanner';
 
 interface Layout {
   mask: Int32Array;

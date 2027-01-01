@@ -2,8 +2,8 @@ import { composite, contained, place, toWorld } from './compositor';
 import { criticalSamples, refits } from './criticalSamples';
 import { materialRoles } from './materialGeometry';
 import { contract } from './occlusionPlanner';
-import { rimPoses } from './rimSearch';
 import { isSolidBlack, lossless, type Verified } from './qualityValidator';
+import { rimPoses } from './rimSearch';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
 
 interface Layout {

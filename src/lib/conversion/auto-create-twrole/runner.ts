@@ -1,9 +1,8 @@
 import type { DecorationLayer } from '../../../types/role';
+import { roleExportScaleForTarget } from './candidateSearch';
+import { ColorLearningCollage } from './collageEngine';
 import {
   AUTO_CREATE_SNAPSHOT_VERSION,
-  AutoCreateTwroleStoppedError,
-  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-  autoCreateSnapshotSettingsSignature,
   type AutoCreateTwroleCheckpoint,
   type AutoCreateTwroleLegacyDecoEntry,
   type AutoCreateTwroleProgress,
@@ -11,16 +10,17 @@ import {
   type AutoCreateTwroleResult,
   type AutoCreateTwroleSettings,
   type AutoCreateTwroleSnapshot,
+  AutoCreateTwroleStoppedError,
+  autoCreateSnapshotSettingsSignature,
+  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
   type RunAutoCreateTwroleOptions
 } from './contracts';
+import type { AutoCreateDiagnosticsCollector } from './diagnostics';
 import type { TargetImageData } from './internalTypes';
-import { ColorLearningCollage } from './collageEngine';
-import { loadAutoCreateWasmExports, WasmCollageEngine } from './wasmCollageEngine';
-import { roleExportScaleForTarget } from './candidateSearch';
 import { SeededRandom } from './numericCore';
 import { nextFrame, throwIfAborted } from './platform';
 import { loadSourceTiles, loadTargetImage, sourceSignatureForTiles, targetSignatureForImage } from './sourcePipeline';
-import type { AutoCreateDiagnosticsCollector } from './diagnostics';
+import { loadAutoCreateWasmExports, WasmCollageEngine } from './wasmCollageEngine';
 
 function hasValidSnapshotState(snapshot: NonNullable<RunAutoCreateTwroleOptions['resumeSnapshot']>): boolean {
   const counters = [snapshot.accepted, snapshot.rejected, snapshot.pruned, snapshot.replaced];

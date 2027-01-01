@@ -1,8 +1,8 @@
+import type { Vec2 } from '../pinOutlineGeometry';
 import { contained, footprint, place, sample, toWorld } from './compositor';
 import { BLACK, isSolidBlack, type Verified } from './qualityValidator';
 import { cell } from './shapeAnalysis';
 import type { Checkpoint, Pose, Shape } from './types';
-import type { Vec2 } from '../pinOutlineGeometry';
 
 function read(p: Pose, point: Vec2, rgba: Float64Array) {
   const dx = point.x - p.x,

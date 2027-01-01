@@ -1,14 +1,14 @@
-import { reportCollabError } from './collabTelemetry';
-import { isCompactTransformFlags } from './compactTransformProtocol';
-import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
-import { MSG_LIVE } from './collabFrameProtocol';
-import { decodeCompactTransform } from './compactTransform';
+import * as enc from 'lib0/encoding';
 import type { DragPreview } from '../../types/collab';
+import { MSG_LIVE } from './collabFrameProtocol';
+import { reportCollabError } from './collabTelemetry';
+import { decodeCompactTransform } from './compactTransform';
+import { isCompactTransformFlags } from './compactTransformProtocol';
 import type { Motion } from './liveMotionTypes';
 
-export { MSG_LIVE };
 export type { Motion };
+export { MSG_LIVE };
 
 // A cursor-only packet also terminates any previous preview. Moves reference
 // the immutable origin list in the last start packet for this drag.
@@ -89,7 +89,6 @@ export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, 
     if (dec.hasContent(d)) return;
     return { client, sequence, cursor, dragPreview };
   } catch (error) {
-
     reportCollabError('livePresence#1', error);
     return;
   }

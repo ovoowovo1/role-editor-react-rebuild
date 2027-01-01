@@ -1,6 +1,6 @@
 import type { RoleDocument } from '../../types/role';
-import { applyRoleHistoryPatch } from './editorRoleHistoryPatch';
 import type { RoleHistoryEntry } from './editorHistoryTypes';
+import { applyRoleHistoryPatch } from './editorRoleHistoryPatch';
 
 export interface RoleHistoryStepResult {
   nextRole: RoleDocument;

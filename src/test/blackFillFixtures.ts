@@ -1,7 +1,7 @@
+import egg from '../lib/conversion/black-fill-v2/fixtures/egg.json';
+import hat from '../lib/conversion/black-fill-v2/fixtures/hat.json';
 import type { BlackAreaFillDraft } from '../types/blackAreaFill';
 import type { PinOutlineDraft } from '../types/pinOutline';
-import hat from '../lib/conversion/black-fill-v2/fixtures/hat.json';
-import egg from '../lib/conversion/black-fill-v2/fixtures/egg.json';
 
 export function outline(points: number[][], prefix = 'p'): PinOutlineDraft {
   return {

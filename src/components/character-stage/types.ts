@@ -1,16 +1,18 @@
 import type { DecorationTransformTarget } from '../../lib/editor/editorHistoryTypes';
 import type { DecoDisplayRecord, PeerGlowLayerHandle } from './stagePrimitives';
+
 export type { DecoDisplayRecord };
-import type { MutableRefObject } from 'react';
+
 import type { Container, Graphics, Sprite, Text } from 'pixi.js';
+import type { MutableRefObject } from 'react';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
-import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
-import type { DragPreview, CollabCursorPoint, PeerMotionSource, RemotePeerPresence } from '../../types/collab';
-import type { DecorationLayer, RoleDocument } from '../../types/role';
+import type { CollabCursorPoint, DragPreview, PeerMotionSource, RemotePeerPresence } from '../../types/collab';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { DecorationLayer, RoleDocument } from '../../types/role';
 import type { DecorationHitIndex } from './decorationHitIndex';
 
 export interface StagePointerPosition {

@@ -2,7 +2,7 @@ import type { MutableRefObject } from 'react';
 import { useStableController } from '../../hooks/useStableController';
 import type { LayerDropPlacement, LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import { reorderOptionsForDragState } from './layerListDragHelpers';
-import { isReferenceImageRowId, nextDraggableRowId, type LayerDragState, type VirtualLayerRow } from './layerListVirtualization';
+import { isReferenceImageRowId, type LayerDragState, nextDraggableRowId, type VirtualLayerRow } from './layerListVirtualization';
 
 export function useLayerListDragKeyboard(options: {
   dragStateRef: MutableRefObject<LayerDragState | null>;

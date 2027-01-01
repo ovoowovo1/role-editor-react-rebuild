@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCommittedRef } from '../hooks/useCommittedRef';
 
 export function useMenubarController<MenuId extends string>(menuOrder: readonly MenuId[]) {

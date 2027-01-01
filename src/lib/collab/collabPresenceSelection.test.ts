@@ -1,10 +1,10 @@
+import { describe, expect, it } from 'vitest';
+import { Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import * as Y from 'yjs';
+import type { RemotePeerPresence } from '../../types/collab';
+import { CollabPresenceController } from './collabPresenceController';
 import { encodeCompact } from './compactTransform';
 import { encodeMotion } from './livePresence';
-import { encodeAwarenessUpdate, Awareness } from 'y-protocols/awareness';
-import * as Y from 'yjs';
-import { describe, expect, it } from 'vitest';
-import { CollabPresenceController } from './collabPresenceController';
-import type { RemotePeerPresence } from '../../types/collab';
 
 function withPresence(run: (state: ReturnType<typeof fixture>) => void) {
   const setup = fixture();

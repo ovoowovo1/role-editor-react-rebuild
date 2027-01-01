@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import { Modal } from '../ui/Modal';
 import { InvalidLayerNumberError, InvalidLayerRangeError, LayerNumberOutOfRangeError, parseLayerNumberInput } from './layerListVirtualization';

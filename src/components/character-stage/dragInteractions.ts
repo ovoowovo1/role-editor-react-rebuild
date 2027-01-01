@@ -1,13 +1,13 @@
+import type { Container } from 'pixi.js';
+import { dragAnchorPosition, multiDragStartMode, positionRange, summarizeMultiDragPositions } from '../../lib/stage/characterStageHelpers';
 import type { CollabCursorPoint } from '../../types/collab';
+import type { DecorationLayer } from '../../types/role';
 import { releaseDragBatch } from './dragBatch';
 import { alignPeerGlows } from './peerSelectionGlow';
-import type { Container } from 'pixi.js';
 import { applyPreviewDimensions, positionPreview } from './remoteDrag';
-import type { DecorationLayer } from '../../types/role';
-import { dragAnchorPosition, multiDragStartMode, positionRange, summarizeMultiDragPositions } from '../../lib/stage/characterStageHelpers';
-import { createLargeMultiDragPreview } from './stageOverlayVisuals';
 import { getDisplayRootPosition } from './sceneGeometry';
 import { isDecorationDisplaySyncCurrent, setDecorationInteractionEnabled, syncDisguiseChildOrder, syncSelectionControllerForIds } from './sceneSync';
+import { createLargeMultiDragPreview } from './stageOverlayVisuals';
 import type { DraggedDisplayItem, DragState, StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 
 let dragSequence = 0;

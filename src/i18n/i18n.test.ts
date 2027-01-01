@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getLocale, setLocale, subscribeLocale, toggleLocale } from './index';
 import { en } from './en';
+import { getLocale, setLocale, subscribeLocale, toggleLocale } from './index';
 import { zhTW } from './zh-TW';
 
 afterEach(() => {

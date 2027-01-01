@@ -1,6 +1,6 @@
 import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { clamp, normalizeRotationDegrees, round } from '../../math';
-import { isConvexHullStrictlyInsidePolygon, transformLocalHull, type EdgeBbox, type Vec2 } from '../pinOutlineGeometry';
+import { type EdgeBbox, isConvexHullStrictlyInsidePolygon, transformLocalHull, type Vec2 } from '../pinOutlineGeometry';
 import type { PinOutlineMaterialSpec } from '../pinOutlineMaterials';
 import { lerpPoint } from './simplify';
 import { HEALTHY_SY_FLOOR_RATIO, HULL_SAFETY_PAD, MIN_ADAPTIVE_SCALE, type PlacedSegmentDeco } from './types';

@@ -1,4 +1,4 @@
-import { Rectangle, Texture, type BaseTexture, type Sprite } from 'pixi.js';
+import { type BaseTexture, Rectangle, type Sprite, Texture } from 'pixi.js';
 import type { GafAtlasFrame } from '../../types/role';
 
 const subTextureCache = new WeakMap<BaseTexture, Map<string, Texture>>();

@@ -103,8 +103,6 @@
 
   .top-bar-button {
     flex: 1;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
     cursor: pointer;
     font-weight: 650;
     letter-spacing: 0.02em;

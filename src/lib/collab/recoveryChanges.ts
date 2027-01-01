@@ -1,6 +1,6 @@
 import type { RoleDocument } from '../../types/role';
-import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
 import { editDecorationArray, layerIndex } from '../editor/decorationEdits';
+import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
 
 type Target = 'layer' | 'head' | 'group' | 'role' | 'parts' | 'partFrames' | 'partScales';
 
@@ -39,7 +39,9 @@ export function recoveryChanges(patch: RoleHistoryPatch): RecoveryChange[] {
     for (const item of batch.presence) add(target, ids[item.index], 'presence', item.before, item.after);
   }
   const visibility = patch.decorations.visibility;
-  visibility?.indices.forEach((index, i) => add('layer', ids[index], 'visible', Boolean(visibility.before[i]), Boolean(visibility.after[i])));
+  visibility?.indices.forEach((index, i) => {
+    add('layer', ids[index], 'visible', Boolean(visibility.before[i]), Boolean(visibility.after[i]));
+  });
   if (patch.layerOrder) {
     const resolve = (index: number) => ids[index];
     add('role', '', 'layerOrder', Array.from(patch.layerOrder.before, resolve), Array.from(patch.layerOrder.after, resolve));

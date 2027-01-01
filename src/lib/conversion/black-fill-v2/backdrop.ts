@@ -1,7 +1,7 @@
-import { insertIndexForVirtualLength, settingsForScope, type InsertDraftSettings } from '../../editor/editorInsertSettings';
+import type { DecorationLayer, RoleDocument } from '../../../types/role';
+import { type InsertDraftSettings, insertIndexForVirtualLength, settingsForScope } from '../../editor/editorInsertSettings';
 import { descendantLayerIdsFromIndex, groupById } from '../../editor/groupTree';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
-import type { DecorationLayer, RoleDocument } from '../../../types/role';
 import { rasterizeOptionToRgba } from '../decorationRaster';
 import { footprint } from './compositor';
 import type { Checkpoint, FillRequest, Grid, Sprite } from './types';

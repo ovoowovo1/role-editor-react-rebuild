@@ -1,8 +1,8 @@
 import type { Container } from 'pixi.js';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import type { DecorationLayer } from '../../types/role';
 import { clamp } from '../../lib/math';
 import { decorationDisplayKey, replaceContainerChildrenChunked, selectionControllerPosition } from '../../lib/stage/characterStageHelpers';
+import type { DecorationLayer } from '../../types/role';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
 import { getCachedControllerGlowFilter, getCachedHoverGlowFilter } from './stageOverlayVisuals';
 import type { StageSceneState } from './types';

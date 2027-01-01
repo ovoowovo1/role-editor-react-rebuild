@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FederatedPointerEvent } from 'pixi.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrushDrawState, DragState, StageRuntimeRefs, StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({

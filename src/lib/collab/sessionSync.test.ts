@@ -1,13 +1,13 @@
-import { encodeControlFrame } from './collabFrameProtocol';
-import { hasCompactPlacementMode, hasPlacementMode } from './rolePlacementSlots';
-import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE } from './placementRoomProtocol';
-import { expect, it, vi } from 'vitest';
-import * as Y from 'yjs';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
+import { expect, it, vi } from 'vitest';
 import * as sync from 'y-protocols/sync';
+import * as Y from 'yjs';
 import { makeRoleDocument } from '../../test/roleFixtures';
+import { encodeControlFrame } from './collabFrameProtocol';
 import { CollabSessionEngine } from './collabSession';
+import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE } from './placementRoomProtocol';
+import { hasCompactPlacementMode, hasPlacementMode } from './rolePlacementSlots';
 import { isYDocInitialized, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 import * as cache from './roomCacheWriter';
 

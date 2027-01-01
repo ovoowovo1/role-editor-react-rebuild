@@ -1,9 +1,8 @@
-import { it, expect } from 'vitest';
-import type { Pose } from './types';
-import { guardWhite } from './whiteGuard';
+import { expect, it } from 'vitest';
 import { cpuScore as royal } from './royalOptimize';
 import { cpuScore as third } from './thirdOptimize';
-import type { Material } from './types';
+import type { Material, Pose } from './types';
+import { guardWhite } from './whiteGuard';
 
 const make = (n: number) => Array.from({ length: n }, (_, x) => ({ x, y: 0, sx: 1, sy: 1, cos: 1, sin: 0 }) as Pose);
 it('retries smaller batches when joint removal exposes colour and keeps layer order', async () => {

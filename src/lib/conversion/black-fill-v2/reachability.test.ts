@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
 import { outline } from '../../../test/blackFillFixtures';
-import { analyzeShape } from './shapeAnalysis';
-import { markUnreachableBoundary } from './reachability';
+import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
 import type { BoundarySpec } from './reachability';
+import { markUnreachableBoundary } from './reachability';
+import { analyzeShape } from './shapeAnalysis';
 import type { Grid, Shape } from './types';
 
 // Independent multi-source BFS: zone 0 has distance zero and virtual

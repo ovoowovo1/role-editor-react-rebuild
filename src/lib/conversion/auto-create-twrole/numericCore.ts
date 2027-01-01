@@ -1,6 +1,6 @@
+import { clamp } from '../../math';
 import { ALPHA_MSE_WEIGHT } from './contracts';
 import type { BBox, Vec3 } from './internalTypes';
-import { clamp } from '../../math';
 
 export class SeededRandom {
   private state: number;

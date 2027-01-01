@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { makeGroupMap, roleWithUngrouped, setGroupVisibleInRole, ungroupedSelectedIds } from './editorGroupMutations';
 import { applyRoleHistoryPatch, createHistoryIdPool } from './editorRoleHistoryPatch';
 import { syncGroups } from './editorRoleUtils';
 import { createRoleTransactionDraft } from './roleTransactionDraft';
-import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { makeGroupMap, roleWithUngrouped, setGroupVisibleInRole, ungroupedSelectedIds } from './editorGroupMutations';
 
 function groupedRole() {
   const child = makeDecorationGroup('child', {

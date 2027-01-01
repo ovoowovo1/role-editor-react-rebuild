@@ -46,15 +46,15 @@ const sources = new WeakMap<Y.Doc, WeakMap<RoleDocument, SnapshotSource>>();
 const orderTrackers = new WeakMap<Y.Doc, OrderRevisionTracker>();
 
 function ensureOrderTracker(doc: Y.Doc): OrderRevisionTracker {
-  let tracker = orderTrackers.get(doc);
-  if (tracker) return tracker;
-  tracker = { rev: 0, inTransaction: hasActiveYjsTransaction(doc), pendingSources: [] };
+  const existing = orderTrackers.get(doc);
+  if (existing) return existing;
+  const tracker: OrderRevisionTracker = { rev: 0, inTransaction: hasActiveYjsTransaction(doc), pendingSources: [] };
   orderTrackers.set(doc, tracker);
   doc.on('beforeTransaction', () => {
-    tracker!.inTransaction = true;
+    tracker.inTransaction = true;
   });
   doc.on('afterTransaction', (transaction: Y.Transaction) => {
-    tracker!.inTransaction = false;
+    tracker.inTransaction = false;
     const roots = getRoleYRoots(doc);
     let orderMutated = false;
     for (const [type, keys] of transaction.changed) {
@@ -68,12 +68,12 @@ function ensureOrderTracker(doc: Y.Doc): OrderRevisionTracker {
         break;
       }
     }
-    if (orderMutated) tracker!.rev += 1;
-    if (tracker!.pendingSources.length) {
-      for (const pending of tracker!.pendingSources) {
-        pending.orderRevision = tracker!.rev;
+    if (orderMutated) tracker.rev += 1;
+    if (tracker.pendingSources.length) {
+      for (const pending of tracker.pendingSources) {
+        pending.orderRevision = tracker.rev;
       }
-      tracker!.pendingSources.length = 0;
+      tracker.pendingSources.length = 0;
     }
   });
   return tracker;

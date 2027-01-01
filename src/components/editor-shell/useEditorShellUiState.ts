@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import type { TopBarMode } from '../../constants/tabs';
-import { useGlobalHistory, type GlobalHistoryController } from '../../hooks/useGlobalHistory';
+import { type GlobalHistoryController, useGlobalHistory } from '../../hooks/useGlobalHistory';
 import { createShellUiStore } from '../../store/shellUiStore';
 import type { PartTab } from '../../types/role';
 
@@ -13,6 +13,12 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
   const historyRef = useRef(globalHistory);
   historyRef.current = globalHistory;
 
-  const [store] = useState(() => createShellUiStore(initialTopBarMode, () => onPartTabChangeRef.current, () => historyRef.current));
+  const [store] = useState(() =>
+    createShellUiStore(
+      initialTopBarMode,
+      () => onPartTabChangeRef.current,
+      () => historyRef.current
+    )
+  );
   return useStore(store);
 }

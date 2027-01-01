@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container, Rectangle } from 'pixi.js';
-import { PRECISE_SELECTION_BOUNDS_LIMIT } from '../../constants/stage';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { PRECISE_SELECTION_BOUNDS_LIMIT } from '../../constants/stage';
 import { makeDecorationLayer } from '../../test/roleFixtures';
 import type { StageSceneState } from './types';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Grid, Pose } from './types';
 import { batchDelta } from './whiteBatch';
-import type { Pose, Grid } from './types';
 
 const grid = { x: 0, y: 0, width: 1, height: 1, step: 1, zone: new Uint8Array([1]) } as Grid;
 function sprite(red: number, x = 0.5) {

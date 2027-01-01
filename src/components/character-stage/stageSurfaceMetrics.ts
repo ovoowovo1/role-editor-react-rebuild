@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useEffect, useLayoutEffect, useState } from 'react';
 import { stageSurfaceMetrics } from '../../lib/stage/characterStageHelpers';
 import type { StageSceneState } from './types';
 

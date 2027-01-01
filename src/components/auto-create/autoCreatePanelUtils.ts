@@ -1,6 +1,6 @@
-import type { PartOption } from '../../types/role';
 import type { AutoCreateTwroleSettings } from '../../lib/conversion/auto-create-twrole/contracts';
 import { downloadBlob } from '../../lib/math';
+import type { PartOption } from '../../types/role';
 
 export { downloadBlob };
 

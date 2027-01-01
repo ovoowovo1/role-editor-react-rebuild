@@ -2,8 +2,8 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 import type { CollabCursorPoint, CollabPeerProfile, CollabTransportMode, DragPreview, RemotePeerPresence } from '../../types/collab';
 import { encodePrefixedFrame, MSG_AWARENESS, QUEUED_LIVE } from './collabFrameProtocol';
-import { isQueueableMotion } from './liveBatch';
 import { encodeCompact } from './compactTransform';
+import { isQueueableMotion } from './liveBatch';
 import { decodeMotion, encodeMotion, type Motion } from './livePresence';
 import { PresenceThrottle } from './presenceThrottle';
 

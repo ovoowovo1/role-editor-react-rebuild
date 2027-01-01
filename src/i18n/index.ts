@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { zhTW } from './zh-TW';
 import { en } from './en';
+import { zhTW } from './zh-TW';
 
 export type Locale = 'zh-TW' | 'en';
 export type TranslationParams = Record<string, string | number>;

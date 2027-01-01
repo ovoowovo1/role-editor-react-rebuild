@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { readWasmExportedTiles, restoreWasmEngineState } from './wasmMemoryBridge';
-import { loadAutoCreateWasmExports, WasmCollageEngine, type AutoCreateWasmExports } from './wasmCollageEngine';
 import type { AutoCreateTwroleSettings } from './contracts';
+import { type AutoCreateWasmExports, loadAutoCreateWasmExports, WasmCollageEngine } from './wasmCollageEngine';
+import { readWasmExportedTiles, restoreWasmEngineState } from './wasmMemoryBridge';
 
 it('shares in-flight loads but retries a temporary download failure on the next job', async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));

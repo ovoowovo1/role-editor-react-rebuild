@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { createRoleUndoManager } from './roleUndo';
-import { enablePlacementSlots } from './rolePlacementSlots';
 import { getRoleYRoots, LOCAL_YJS_ORIGIN, memberKey } from './role-yjs/roots';
+import { enablePlacementSlots } from './rolePlacementSlots';
+import { createRoleUndoManager } from './roleUndo';
 import { createRoleProjection, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 
 const leaf = (id: string) => ({ type: 'layer' as const, id });

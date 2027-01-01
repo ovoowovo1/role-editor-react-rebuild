@@ -1,16 +1,16 @@
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { t } from '../../i18n';
-import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import {
-  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-  isAutoCreateTwroleStoppedError,
   type AutoCreateTwroleProgress,
-  type AutoCreateTwroleSettings
+  type AutoCreateTwroleSettings,
+  DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
+  isAutoCreateTwroleStoppedError
 } from '../../lib/conversion/auto-create-twrole/contracts';
 import { canRunAutoCreateTwroleWorker, runAutoCreateTwroleInWorker } from '../../lib/conversion/autoCreateTwroleWorkerClient';
-import { settingsForScope, type InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { insertDecorationBatchIntoRole } from '../../lib/editor/editorImportMerge';
+import { type InsertDraftSettings, settingsForScope } from '../../lib/editor/editorInsertSettings';
+import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { preloadAutoCreateMseChartCanvas, shouldRecordMseProgress } from './AutoCreateMseChart';
 import {
   downloadBlob,

@@ -1,18 +1,17 @@
-import { decorationTransformsBetween, layerIndex } from '../../lib/editor/decorationEdits';
-import { releaseDragBatch } from './dragBatch';
 import type { Container } from 'pixi.js';
-import type { DecorationLayer, RoleDocument } from '../../types/role';
-import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
+import { decorationTransformsBetween, layerIndex } from '../../lib/editor/decorationEdits';
+import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import { decorationDisplayKey, decorationTransformKey, replaceContainerChildrenChunked, sameChildOrder } from '../../lib/stage/characterStageHelpers';
-import { applyDecorationDisplayTransform, createDisguiseEntryDisplay } from './pixiVisuals';
-import type { StageSceneState } from './types';
-import { hideHoverHighlight, syncHeadLayerSelection, syncHoverHighlight, syncSelectionDragController } from './selectionControllerSync';
-import { syncReferenceImageDisplayRecords } from './referenceImageVisuals';
-import { flushTranslations, buildDecorationHitIndex, type DecorationHitIndex } from './decorationHitIndex';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
-import type { ReferenceImageOptions } from './types';
+import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
+import type { DecorationLayer, RoleDocument } from '../../types/role';
+import { buildDecorationHitIndex, type DecorationHitIndex, flushTranslations } from './decorationHitIndex';
+import { releaseDragBatch } from './dragBatch';
+import { applyDecorationDisplayTransform, createDisguiseEntryDisplay } from './pixiVisuals';
+import { syncReferenceImageDisplayRecords } from './referenceImageVisuals';
+import { hideHoverHighlight, syncHeadLayerSelection, syncHoverHighlight, syncSelectionDragController } from './selectionControllerSync';
+import type { ReferenceImageOptions, StageSceneState } from './types';
 
 interface OrderCache {
   decorations: readonly DecorationLayer[];

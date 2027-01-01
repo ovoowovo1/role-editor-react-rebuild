@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecorationLayer } from '../../types/role';
-import { PERSISTENT_VECTOR_THRESHOLD, diffPersistentDecorationArray, samePersistentDecorationArray, updateDecorationArray } from './persistentDecorationArray';
+import { diffPersistentDecorationArray, PERSISTENT_VECTOR_THRESHOLD, samePersistentDecorationArray, updateDecorationArray } from './persistentDecorationArray';
 
 function makeLayer(i: number, x = 0): DecorationLayer {
   return {

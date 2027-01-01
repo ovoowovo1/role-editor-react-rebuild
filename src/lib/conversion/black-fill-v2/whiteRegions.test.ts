@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
+import { contained, toWorld } from './compositor';
 import { describe as material } from './materialGeometry';
 import { analyzeShape } from './shapeAnalysis';
-import { contained, toWorld } from './compositor';
-import { concaveLayout, gapCandidates, insertColourRepairs } from './whiteLayout';
-import { cornersOf, localRegion } from './whiteRegions';
 import { planes } from './thirdOptimize';
 import type { FillRequest } from './types';
+import { concaveLayout, gapCandidates, insertColourRepairs } from './whiteLayout';
+import { cornersOf, localRegion } from './whiteRegions';
 
 const fixture = JSON.parse(readFileSync('src/lib/conversion/black-fill-v2/fixtures/thirdWhiteConcaveCleanupSeed.json', 'utf8'));
 const atlas = decodePngFile('public/assets/gaf/decorations.png');

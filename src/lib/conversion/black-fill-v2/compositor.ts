@@ -1,8 +1,8 @@
-import { createId, normalizeRotationDegrees, round } from '../../math';
 import { ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
-import { isConvexHullStrictlyInsidePolygon, pointInPolygon, type Vec2 } from '../pinOutlineGeometry';
 import type { DecorationLayer } from '../../../types/role';
-import type { Grid, Pose, Shape, Sprite, Material } from './types';
+import { createId, normalizeRotationDegrees, round } from '../../math';
+import { isConvexHullStrictlyInsidePolygon, pointInPolygon, type Vec2 } from '../pinOutlineGeometry';
+import type { Grid, Material, Pose, Shape, Sprite } from './types';
 
 // Every proposal uses the actual editor precision from the start.
 export function place(m: Material, at: Vec2, sx: number, sy: number, rad: number, pivot = m.core): Pose {

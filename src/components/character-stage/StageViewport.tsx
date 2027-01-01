@@ -1,4 +1,4 @@
-import { memo, type MutableRefObject } from 'react';
+import { type MutableRefObject, memo } from 'react';
 
 interface Size {
   width: number;

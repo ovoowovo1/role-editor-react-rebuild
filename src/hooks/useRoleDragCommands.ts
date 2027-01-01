@@ -1,5 +1,5 @@
-import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
+import { useCallback } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import { commandSelectionIdsForRole } from '../lib/editor/editorRoleCommands';
 import type { RoleDocument } from '../types/role';

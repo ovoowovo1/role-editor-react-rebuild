@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { type CSSProperties, memo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, useEffect, useRef, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import { LayerViewActionButtons } from './LayerActionButtons';
+import { LayerDragHandle, type RowDragKeyDown, type RowDragPointerDown, resolveLockTitle } from './LayerRowShared';
 import type { LayerGroupRowModel } from './layerListModels';
-import { LayerDragHandle, resolveLockTitle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
 
 export const GroupHeaderRow = memo(function GroupHeaderRow({
   row,

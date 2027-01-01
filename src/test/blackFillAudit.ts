@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { rasterizeOptionToRgba, type DecodedAtlasRgba } from '../lib/conversion/decorationRaster';
+import { type DecodedAtlasRgba, rasterizeOptionToRgba } from '../lib/conversion/decorationRaster';
 import { pointInPolygon, samplePinOutlineBoundary } from '../lib/conversion/pinOutlineGeometry';
 import type { BlackAreaFillDraft } from '../types/blackAreaFill';
 import type { DecorationLayer, PartOption } from '../types/role';

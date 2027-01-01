@@ -1,18 +1,7 @@
 import { HEAD_ATOM, HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../types/role';
-import type { LayerReorderOptions } from './editorLayerDrag';
-import {
-  atomToLayerId,
-  atomsForRole,
-  deriveRoleFromAtoms,
-  insertMembersAtAnchor,
-  layerIdToAtom,
-  moveOrderedBlock,
-  orderedLayerIds,
-  parseLayerDragTarget,
-  type LayerDragTarget
-} from './layerOrdering';
 import { applyGroupVisibilityToDraft, buildUngroupedRoleDraft, groupForItem, nextGroupName } from './editorGroupMutations';
+import type { LayerReorderOptions } from './editorLayerDrag';
 import { syncGroups } from './editorRoleUtils';
 import {
   createGroupTreeIndex,
@@ -23,6 +12,17 @@ import {
   removeMembersFromAllGroups,
   withGroupMembers
 } from './groupTree';
+import {
+  atomsForRole,
+  atomToLayerId,
+  deriveRoleFromAtoms,
+  insertMembersAtAnchor,
+  type LayerDragTarget,
+  layerIdToAtom,
+  moveOrderedBlock,
+  orderedLayerIds,
+  parseLayerDragTarget
+} from './layerOrdering';
 
 function atomsForTarget(role: RoleDocument, target: LayerDragTarget, options: LayerReorderOptions = {}): string[] {
   if (options.intent !== 'join-group') {

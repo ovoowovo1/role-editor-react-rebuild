@@ -1,11 +1,11 @@
-import { largestLeakArea as measureLargestLeak } from './largestLeakArea';
 import { backdropPixels } from './backdrop';
 import { composite, contained, layer } from './compositor';
-import { makeGrid } from './shapeAnalysis';
-import { getBlackFillWasmSync } from './wasmKernel';
-import type { BlackFillV2Result, Checkpoint, Grid, FillRequest, Pose, Shape } from './types';
-
+import { largestLeakArea as measureLargestLeak } from './largestLeakArea';
 import { BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT, LEAK_MIN_ALPHA } from './pixelClassification';
+import { makeGrid } from './shapeAnalysis';
+import type { BlackFillV2Result, Checkpoint, FillRequest, Grid, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
+
 export { BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT, LEAK_MIN_ALPHA };
 
 export const MAX_LEAK = 0.0002;

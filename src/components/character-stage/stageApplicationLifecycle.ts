@@ -1,7 +1,7 @@
-import { useEffect, type MutableRefObject } from 'react';
 import { Application, Texture } from 'pixi.js';
-import { stageRendererResolution } from '../../lib/stage/characterStageHelpers';
+import { type MutableRefObject, useEffect } from 'react';
 import { getDevTestHooks } from '../../lib/dev/testHooks';
+import { stageRendererResolution } from '../../lib/stage/characterStageHelpers';
 import type { StageSceneState } from './types';
 
 interface StageRender {
@@ -31,7 +31,10 @@ export function requestStageRender(app: Application | null | undefined, beforeRe
   if (!isPixiAppUsable(app)) return;
   const existing = pendingStageRenders.get(app);
   if (existing) {
-    if (beforeRender) (existing.beforeRender ??= new Set()).add(beforeRender);
+    if (beforeRender) {
+      if (!existing.beforeRender) existing.beforeRender = new Set();
+      existing.beforeRender.add(beforeRender);
+    }
     return;
   }
   const pending: StageRender = { frame: 0, beforeRender: beforeRender ? new Set([beforeRender]) : undefined };

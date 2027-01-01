@@ -41,12 +41,12 @@ export function useAutoCreateSourceFilter(decoOptions: PartOption[], onSelection
     onSelectionChange();
   };
 
-  const useAllSourceTitles = () => {
+  const includeAllSourceTitles = () => {
     setExcludedSourceTitles([]);
     onSelectionChange();
   };
 
-  const useVisibleSourceTitles = () => {
+  const includeVisibleSourceTitles = () => {
     const visible = new Set(visibleSourceTitleItems.map(item => item.title));
     setExcludedSourceTitles(current => current.filter(title => !visible.has(title)));
     onSelectionChange();
@@ -71,8 +71,8 @@ export function useAutoCreateSourceFilter(decoOptions: PartOption[], onSelection
     filteredDecoOptions,
     usedTitleCount,
     toggleSourceTitle,
-    useAllSourceTitles,
-    useVisibleSourceTitles,
+    useAllSourceTitles: includeAllSourceTitles,
+    useVisibleSourceTitles: includeVisibleSourceTitles,
     excludeVisibleSourceTitles
   };
 }

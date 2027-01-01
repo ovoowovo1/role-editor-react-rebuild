@@ -140,7 +140,8 @@ export class CollabRoomStorage {
   }
 
   persistSyncUpdates(doc: Y.Doc, applied: Uint8Array[], pending: Uint8Array | null, payload: Uint8Array): void {
-    const incomingBytes = applied.reduce((sum, u) => sum + u.byteLength, 0) + (pending ? Math.max(0, pending.byteLength - (this._durablePending?.byteLength ?? 0)) : 0);
+    const incomingBytes =
+      applied.reduce((sum, u) => sum + u.byteLength, 0) + (pending ? Math.max(0, pending.byteLength - (this._durablePending?.byteLength ?? 0)) : 0);
     if (incomingBytes > 0) {
       this.assertStorageQuota(incomingBytes);
     }

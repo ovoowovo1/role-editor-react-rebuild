@@ -1,6 +1,6 @@
-import { MEMORY_VERSION, type AutoCreateTwroleSnapshot } from './contracts';
-import type { MemoryStat, SourceTile, TileRecord } from './internalTypes';
+import { type AutoCreateTwroleSnapshot, MEMORY_VERSION } from './contracts';
 import type { ExperienceMemory } from './experienceMemory';
+import type { MemoryStat, SourceTile, TileRecord } from './internalTypes';
 import type { AutoCreateWasmExports } from './wasmTypes';
 
 export type RestoredExperienceState = NonNullable<ReturnType<ExperienceMemory['prepareSnapshotState']>>;

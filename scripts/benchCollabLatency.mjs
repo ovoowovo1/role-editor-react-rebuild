@@ -1,6 +1,6 @@
-import { build } from 'vite';
-import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { build } from 'vite';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
 import { percentile } from './lib/benchStats.ts';
 import {

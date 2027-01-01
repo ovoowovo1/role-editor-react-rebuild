@@ -1,13 +1,13 @@
-import { enablePlacementSlots } from './rolePlacementSlots';
-import { replaceDecorationGroupBatchIntoRole } from '../editor/editorImportMerge';
-import { DEFAULT_INSERT_SETTINGS } from '../editor/editorInsertSettings';
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { replaceDecorationGroupBatchIntoRole } from '../editor/editorImportMerge';
+import { DEFAULT_INSERT_SETTINGS } from '../editor/editorInsertSettings';
 import { applyTranslateDelta } from '../editor/editorTransformUtils';
+import { enablePlacementSlots } from './rolePlacementSlots';
 import { createRoleUndoManager } from './roleUndo';
-import { recordUngroupIntent } from './ungroupIntent';
 import { applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
+import { recordUngroupIntent } from './ungroupIntent';
 
 function role(name: string, x: number) {
   return makeRoleDocument({

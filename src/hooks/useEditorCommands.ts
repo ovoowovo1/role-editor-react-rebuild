@@ -1,18 +1,18 @@
-import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { type Dispatch, type MutableRefObject, type SetStateAction, useRef } from 'react';
 import { camps, createDefaultRole } from '../data/options';
-import { useStableController } from './useStableController';
-import type { RoleCollabBridge } from '../types/collab';
-import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
+import type { RoleCollabBridge } from '../types/collab';
+import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import { useRoleClipboardCommands } from './useRoleClipboardCommands';
 import { useRoleDecorationCommands } from './useRoleDecorationCommands';
-import { useRoleHistoryController } from './useRoleHistoryController';
 import { useRoleGroupCommands } from './useRoleGroupCommands';
+import { useRoleHistoryController } from './useRoleHistoryController';
 import { useRoleLayerCommands } from './useRoleLayerCommands';
 import { useRoleMergeCommands } from './useRoleMergeCommands';
 import { useRoleSelection } from './useRoleSelection';
+import { useStableController } from './useStableController';
 
 export function useEditorCommands({
   globalHistory,

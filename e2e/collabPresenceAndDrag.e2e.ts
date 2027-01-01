@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createWsRoom, decorationTransforms, dropRoomSockets, observeStage, pair, preview, xAt, type Probe } from './collab.helpers';
+import { expect, type Page, test } from '@playwright/test';
+import { createWsRoom, decorationTransforms, dropRoomSockets, observeStage, type Probe, pair, preview, xAt } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,

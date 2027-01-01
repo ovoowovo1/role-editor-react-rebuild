@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { CollabPersistenceManager, restoreSessionState } from './collabPersistence';
 import { bytesToBase64 } from './collabFrameProtocol';
+import { CollabPersistenceManager, restoreSessionState } from './collabPersistence';
 import * as cache from './roomCacheWriter';
 
 afterEach(() => {

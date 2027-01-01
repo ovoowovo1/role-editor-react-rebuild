@@ -3,25 +3,25 @@ import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
-import { classifyWhiteReplacement, hasNarrowWhitePocket, shouldTryRoyalCentralSeed, longestSeam, verifyWhiteTs } from './whiteFill';
 import { composite, place } from './compositor';
 import { describe as describeMat } from './materialGeometry';
-import { analyzeShape, makeGrid } from './shapeAnalysis';
-import { ensureBlackFillWasm } from './wasmKernel';
-import { solveBlackFill } from './solver';
 import { pocketRequest } from './pocketFixture';
+import { analyzeShape, makeGrid } from './shapeAnalysis';
+import { solveBlackFill } from './solver';
+import type { FillRequest } from './types';
+import { ensureBlackFillWasm } from './wasmKernel';
+import { classifyWhiteReplacement, hasNarrowWhitePocket, longestSeam, shouldTryRoyalCentralSeed, verifyWhiteTs } from './whiteFill';
 import {
   buildMultiPocketSeedTrunks,
   buildSinkMask,
   findPerPocketSinkRects,
-  splitConnectedMask,
   measureWhiteContour,
   outsideInBlock,
   royalSpiral,
   spiralTrial,
+  splitConnectedMask,
   whiteSpec
 } from './whiteFillGeometry';
-import type { FillRequest } from './types';
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const box = (x: number, y: number) =>

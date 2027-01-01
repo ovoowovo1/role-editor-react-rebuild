@@ -1,6 +1,6 @@
 import { gzip } from 'pako';
-import { DEFAULT_LEGACY_DR } from '../../constants/legacy';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { DEFAULT_LEGACY_DR } from '../../constants/legacy';
 import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
 import type { LayerViewState } from '../editor/layerViewState';
@@ -8,7 +8,7 @@ import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
 import { asFiniteNumberOrNull } from './rawInput';
-import { TWROLE_HEADER, type LegacyCompactDecoEntry, type LegacyCompactRoleConfig } from './roleSerializationLegacy';
+import { type LegacyCompactDecoEntry, type LegacyCompactRoleConfig, TWROLE_HEADER } from './roleSerializationLegacy';
 
 export interface LegacyTwroleThumb {
   dataUrl: string;

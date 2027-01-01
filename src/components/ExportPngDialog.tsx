@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { t } from '../i18n';
 import { computePngOutputDimensions, type PngExportBackground, type PngExportMode, type PngExportScale } from '../lib/stage/pngExportMath';
 import { Modal } from './ui/Modal';

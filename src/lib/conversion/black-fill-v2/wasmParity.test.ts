@@ -1,16 +1,16 @@
 import fs from 'node:fs';
-import { createBlackFillWasmLoader } from './wasmLoader';
 import { describe, expect, it, vi } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
 import { backdrop, backdropPixels } from './backdrop';
-import { composite, place } from './compositor';
+import { composite, place, sample } from './compositor';
 import { contourFit } from './contourFit';
 import { optimizeLayout } from './layoutOptimizer';
 import { materials } from './materialGeometry';
 import { stamp } from './occlusionPlanner';
-import { validator } from './qualityValidator';
+import { createVerifier } from './precision';
+import { isColorLeak, isExposed, isSolidBlack, validator, visibleFlags } from './qualityValidator';
 import { analyzeShape } from './shapeAnalysis';
 import type { FillRequest, Material, Pose, Sprite } from './types';
 import {
@@ -23,9 +23,7 @@ import {
   setBlackFillWasmEnabled,
   splitConnectedMaskWasm
 } from './wasmKernel';
-import { createVerifier } from './precision';
-import { sample } from './compositor';
-import { isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
+import { createBlackFillWasmLoader } from './wasmLoader';
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');

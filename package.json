@@ -31,7 +31,7 @@
     "check:cycles": "node scripts/checkImportCycles.mjs",
     "check:memo": "node scripts/checkMemoBudget.mjs",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
-    "check": "bun run test:wasm && bun run build:wasm && bun run check:cycles && bun run check:memo && bun run test:run && bun run build && bun run typecheck:worker && bun run renderer:build && bun run typecheck:e2e && bun run typecheck:scripts",
+    "check": "bun run test:wasm && bun run build:wasm && bun run check:cycles && bun run check:memo && bun run biome:check && bun run test:run && bun run build && bun run typecheck:worker && bun run renderer:build && bun run typecheck:e2e && bun run typecheck:scripts",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "test:e2e": "playwright test",
     "test:e2e:affected": "node scripts/e2e-affected.mjs",

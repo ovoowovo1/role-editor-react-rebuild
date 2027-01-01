@@ -1,5 +1,5 @@
-import { contained, place } from './compositor';
 import type { Vec2 } from '../pinOutlineGeometry';
+import { contained, place } from './compositor';
 import type { Material, Pose, Shape } from './types';
 
 /** The compositor draws outer layers first. Grow them around a fixed

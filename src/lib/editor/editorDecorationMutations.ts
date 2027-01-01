@@ -1,9 +1,9 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../../types/role';
-import { editDecorationArrayByPredicate } from './decorationEdits';
-import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { createId } from '../math';
+import { editDecorationArrayByPredicate } from './decorationEdits';
 import { membersForGroup, withGroupMembers } from './groupTree';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 
 function insertAfterSelectionInOrder(layerOrder: readonly string[], selectedIds: string[]): number {
   if (!selectedIds.length) return 0;

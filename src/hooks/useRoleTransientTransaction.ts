@@ -1,8 +1,8 @@
 import type { MutableRefObject } from 'react';
+import type { HistoryIdPool } from '../lib/editor/editorHistoryTypes';
 import { beginTransientSession, commandSelectionIdsForRole, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { applyTransformUpdate } from '../lib/editor/editorTransformUpdates';
 import { applyDecorationTransformTarget, captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
-import type { HistoryIdPool } from '../lib/editor/editorHistoryTypes';
 import { createRoleTransactionDraft, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
 import type { RoleDocument } from '../types/role';
 import type { UseRoleHistoryControllerOptions } from './roleHistoryControllerTypes';

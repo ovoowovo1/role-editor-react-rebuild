@@ -1,5 +1,5 @@
-import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
+import { type MutableRefObject, useEffect } from 'react';
 import type { PeerMotionSource, RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { syncPeerGlows } from './peerSelectionGlow';

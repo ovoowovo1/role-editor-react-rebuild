@@ -1,16 +1,15 @@
-import { spendBudget } from './budgetRepair';
-import type { Material, Pose } from './types';
-import { describe } from './materialGeometry';
-import { analyzeShape, makeGrid } from './shapeAnalysis';
-import { contained, place, composite } from './compositor';
-import { measure } from './qualityValidator';
 import { readFileSync } from 'node:fs';
-import { it, expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
+import { spendBudget } from './budgetRepair';
+import { composite, contained, place } from './compositor';
+import { describe } from './materialGeometry';
+import { measure } from './qualityValidator';
+import { analyzeShape, makeGrid } from './shapeAnalysis';
 import { solveBlackFill } from './solver';
-import type { FillRequest } from './types';
+import type { FillRequest, Material, Pose } from './types';
 
 const data = JSON.parse(readFileSync('src/test/blackBudget91.json', 'utf8'));
 const parts = filterPartOptionsByCamp('deco', 'third');
@@ -97,7 +96,8 @@ it.each([
   [220, 1, 2, true]
 ] as const)('alpha %i with %i spare layers accepts %i', async (alpha, spare, expected, shift) => {
   const shape = analyzeShape(request.draft, 60)!;
-  const grid = (shape.grid = { x: -6.5, y: -0.5, width: 1, height: 1, step: 0.1, total: 1, zone: new Uint8Array([1]) });
+  const grid = { x: -6.5, y: -0.5, width: 1, height: 1, step: 0.1, total: 1, zone: new Uint8Array([1]) };
+  shape.grid = grid;
   const pool = [0, 1].map(
     i =>
       ({

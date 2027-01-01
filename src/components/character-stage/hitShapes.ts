@@ -1,13 +1,13 @@
 import type { BaseTexture, Container } from 'pixi.js';
-import type { DecorationLayer } from '../../types/role';
 import { displayTransformPatchForDecoration } from '../../lib/stage/characterStageHelpers';
+import type { DecorationLayer } from '../../types/role';
 import {
   ALPHA_HIT_THRESHOLD,
+  type AlphaSampler,
   computeShapesTightLocalBounds,
   extractContainerSpriteShapes,
-  sampleShapesAlphaAt,
-  type AlphaSampler,
-  type SpriteHitShape
+  type SpriteHitShape,
+  sampleShapesAlphaAt
 } from './atlasAlphaMap';
 import { directDisplayTransformInRoot, transformLocalBounds } from './sceneGeometry';
 import type { DecoDisplayRecord } from './stagePrimitives';

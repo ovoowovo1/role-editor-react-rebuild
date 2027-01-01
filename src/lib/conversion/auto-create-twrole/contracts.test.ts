@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AUTO_CREATE_TWROLE_SETTINGS, autoCreateSnapshotSettingsSignature } from './contracts';
+import { autoCreateSnapshotSettingsSignature, DEFAULT_AUTO_CREATE_TWROLE_SETTINGS } from './contracts';
 
 describe('AutoCreate snapshot settings identity', () => {
   it('changes for algorithm settings but ignores observer-only cadence', () => {

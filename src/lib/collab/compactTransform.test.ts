@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import * as decoding from 'lib0/decoding';
+import { describe, expect, it } from 'vitest';
 import { encodeCompact } from './compactTransform';
 import { compactRelay } from './compactTransformRelay';
 import { decodeMotion, encodeMotion } from './livePresence';

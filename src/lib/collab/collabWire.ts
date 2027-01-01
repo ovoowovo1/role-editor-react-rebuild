@@ -1,10 +1,10 @@
-import { reportCollabError } from './collabTelemetry';
-import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol } from './placementRoomProtocol';
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { bytesToBase64, generateRoomId } from './collabFrameProtocol';
+import { reportCollabError } from './collabTelemetry';
 import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
+import { COMPACT_PLACEMENT_PROTOCOL, collabRoomPath, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol } from './placementRoomProtocol';
 import { replaceYDocFromRole } from './roleYjsSchema';
 
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
@@ -54,7 +54,6 @@ export async function createCollabRoomOnServer(
     try {
       localStorage.setItem(`${LOCAL_ROOM_META_PREFIX}${roomId}`, JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash }));
     } catch (error) {
-
       reportCollabError('collabWire#1', error);
       await deleteCollabRoomState(roomId);
       throw new Error('Cannot store local room access settings');
@@ -92,7 +91,6 @@ export function localAccess(roomId: string): { hasPassword: boolean; passwordHas
     if (meta.hasPassword === false && meta.passwordHash === null) return meta;
     if (meta.hasPassword === true && typeof meta.passwordHash === 'string' && meta.passwordHash) return meta;
   } catch (error) {
-
     reportCollabError('collabWire#2', error);
     // Missing or unreadable metadata must never grant access to a cached document.
   }
@@ -151,7 +149,6 @@ export async function fetchRemoteRoomInfo(roomId: string): Promise<RemoteRoomInf
     }
     return { status: 'ok', hasPassword: Boolean(data.hasPassword) };
   } catch (error) {
-
     reportCollabError('collabWire#3', error);
     return { status: 'unreachable' };
   } finally {

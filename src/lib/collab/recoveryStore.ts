@@ -1,6 +1,6 @@
 import { reportCollabError } from './collabTelemetry';
-import type { RecoveryChange } from './recoveryChanges';
 import { openIdbDatabase } from './idbHelper';
+import type { RecoveryChange } from './recoveryChanges';
 
 export interface RecoveryEntry {
   room: string;
@@ -91,7 +91,6 @@ export async function saveRecovery(entry: RecoveryEntry, onFailure?: () => void)
   try {
     await writeEntry(entry, item);
   } catch (error) {
-
     reportCollabError('recoveryStore#1', error);
     onFailure?.();
     scheduleRetry(entry, item, 0);

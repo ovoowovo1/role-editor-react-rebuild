@@ -1,7 +1,7 @@
-import express from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import express from 'express';
 import { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, VALID_SCORE_METRICS as SCORE_METRIC_NAMES } from './protocol.js';
 export { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION };
 export const DEFAULT_BODY_LIMIT = '25mb';

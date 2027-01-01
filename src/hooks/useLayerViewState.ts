@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
-import type { GlobalHistoryController } from './useGlobalHistory';
+import { layerIndex } from '../lib/editor/decorationEdits';
+import { type EffectiveLockResolution, type ResolvedLayerViewState, resolveLayerViewState } from '../lib/editor/layerViewState';
+import { createLayerViewStore, type LayerViewStateStore } from '../store/layerViewStore';
 import type { ReferenceImageLayer } from '../types/referenceImage';
 import type { RoleDocument } from '../types/role';
-import { layerIndex } from '../lib/editor/decorationEdits';
-import { resolveLayerViewState, type EffectiveLockResolution, type ResolvedLayerViewState } from '../lib/editor/layerViewState';
-import { createLayerViewStore, type LayerViewStateStore } from '../store/layerViewStore';
+import type { GlobalHistoryController } from './useGlobalHistory';
 
 export type { LayerViewStateStore };
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 import type { ColorBlockPreset } from '../src/data/colorBlocks';
+import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 
 const colorBlockPresets: ColorBlockPreset[] = Array.from({ length: 6 }, (_, index) => ({
   id: `layout-color-${index + 1}`,

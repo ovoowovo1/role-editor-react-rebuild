@@ -1,6 +1,6 @@
-import type { Shape, Material, Pose, Grid } from './types';
-import { place, contained } from './compositor';
+import { contained, place } from './compositor';
 import { planes } from './thirdOptimize';
+import type { Grid, Material, Pose, Shape } from './types';
 import { cornersOf } from './whiteRegions';
 
 // A stamp behind an opaque colour defect cannot hide it. Place a white
@@ -75,8 +75,12 @@ export function gapCandidates(source: Pose[], grid: Grid, cells: Uint8Array, lim
     const y = (p.y - grid.y + (third ? -5.5 * p.sx * p.sin : 7.5 * p.sy * p.cos)) / step;
     if (x < 0 || x >= w || y < 0 || y >= h) return;
     const id = bin(x, y);
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id)!.push(i);
+    let bucket = groups.get(id);
+    if (!bucket) {
+      bucket = [];
+      groups.set(id, bucket);
+    }
+    bucket.push(i);
   });
   const ranks: { i: number; score: number }[] = [];
   for (const [id, indices] of groups)

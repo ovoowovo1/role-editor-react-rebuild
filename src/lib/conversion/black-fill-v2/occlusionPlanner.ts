@@ -1,7 +1,7 @@
 import { contained, footprint, place, toWorld } from './compositor';
 import { nearestFocus, nearestPocket } from './shapeAnalysis';
-import { getBlackFillWasmSync } from './wasmKernel';
 import type { Grid, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
 
 /** A contraction is planned in the forward painter direction. All intermediate
  * cores may be visible. The dump constrains the last layer, never the first. */

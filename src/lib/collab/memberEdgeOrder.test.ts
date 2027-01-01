@@ -1,11 +1,11 @@
-import * as Y from 'yjs';
 import { expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { HEAD_LAYER_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { reorderBaseEditorLayersImmutable } from '../editor/editorLayerDrag';
 import { generateNKeysBetween, tryDenseLayerBoundedBatch } from './fractionalIndex';
 import { createRoleUndoManager } from './roleUndo';
-import { applyRoleDiffToYDoc, getRoleYRoots, replaceYDocFromRole, yDocToRoleDocument as read } from './roleYjsSchema';
+import { applyRoleDiffToYDoc, getRoleYRoots, yDocToRoleDocument as read, replaceYDocFromRole } from './roleYjsSchema';
 
 const groupId = 'fixed';
 const oldIds = ['first', 'last'];
@@ -73,7 +73,9 @@ it.each([2, 24, 32].flatMap(count => [true, false].flatMap(front => [true, false
     // layer-order effects. The mixed-version peer contributes ordinary keys.
     ordinary.transact(() => {
       join(ordinary, theirs, front, bounded);
-      theirs.forEach((id, index) => members(ordinary).set('l:' + id, legacyKeys[index]));
+      theirs.forEach((id, index) => {
+        members(ordinary).set('l:' + id, legacyKeys[index]);
+      });
     });
     const vector = Y.encodeStateVector(initial);
     const a = Y.encodeStateAsUpdate(local, vector);

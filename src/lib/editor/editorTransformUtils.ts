@@ -1,12 +1,12 @@
+import { HEAD_LAYER_ID } from '../../constants/layers';
+import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { round } from '../math';
 import { cachedLayerIndex, editDecorations, layerIndex } from './decorationEdits';
-import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
-import { HEAD_LAYER_ID } from '../../constants/layers';
-import { normalizeLayerOrder } from './layerOrdering';
-import { createGroupTreeIndex, membersForGroup, type GroupTreeIndex } from './groupTree';
 import type { DecorationTransformTarget, RoleHistoryEntry } from './editorHistoryTypes';
+import { createGroupTreeIndex, type GroupTreeIndex, membersForGroup } from './groupTree';
+import { normalizeLayerOrder } from './layerOrdering';
 
-export type { DecorationTransformTarget, RoleHistoryEntry, LocalHistoryEntry } from './editorHistoryTypes';
+export type { DecorationTransformTarget, LocalHistoryEntry, RoleHistoryEntry } from './editorHistoryTypes';
 export { HISTORY_LIMIT } from './editorHistoryTypes';
 export function roundPosition(value: number): number {
   return round(value, 2);

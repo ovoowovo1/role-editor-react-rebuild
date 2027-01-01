@@ -1,10 +1,10 @@
-import { positionPreview, syncRemoteDrags } from './remoteDrag';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container, type Graphics, Sprite } from 'pixi.js';
-import { editDecorationArray } from '../../lib/editor/decorationEdits';
-import { hitTestDecorationAt } from './decorationHitIndex';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { editDecorationArray } from '../../lib/editor/decorationEdits';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { hitTestDecorationAt } from './decorationHitIndex';
+import { positionPreview, syncRemoteDrags } from './remoteDrag';
 import type { StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({
@@ -28,8 +28,8 @@ vi.mock('./selectionControllerSync', () => ({
 
 import {
   ensureDecorationHitIndex,
-  setDecorationInteractionEnabled,
   isDecorationDisplaySyncCurrent,
+  setDecorationInteractionEnabled,
   syncDecorationDisplayRecords,
   syncDisguiseChildOrder,
   syncSelectionControllerForIds

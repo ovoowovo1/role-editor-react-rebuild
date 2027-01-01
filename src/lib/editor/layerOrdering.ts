@@ -1,7 +1,7 @@
 import { GROUP_ROW_PREFIX, HEAD_ATOM, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroupMember, DecorationLayer, RoleDocument } from '../../types/role';
-import { descendantLayerIdsForGroup } from './groupTree';
 import { clamp } from '../math';
+import { descendantLayerIdsForGroup } from './groupTree';
 
 export type LayerDragTarget = { kind: 'head' } | { kind: 'group'; id: string } | { kind: 'item'; id: string };
 
@@ -233,7 +233,9 @@ export function deriveRoleFromLayerOrder(
   extraDecorations: Map<string, DecorationLayer> = new Map()
 ): RoleDocument {
   const decorationById = new Map(role.decorations.map(item => [item.id, item] as const));
-  extraDecorations.forEach((item, id) => decorationById.set(id, item));
+  extraDecorations.forEach((item, id) => {
+    decorationById.set(id, item);
+  });
   const decorations: DecorationLayer[] = [];
   const layerOrder: string[] = [];
   let foundHead = false;
@@ -266,7 +268,9 @@ export function deriveRoleFromLayerOrder(
 
 export function deriveRoleFromAtoms(role: RoleDocument, atoms: string[], extraDecorations: Map<string, DecorationLayer> = new Map()): RoleDocument {
   const decorationById = new Map(role.decorations.map(item => [item.id, item] as const));
-  extraDecorations.forEach((item, id) => decorationById.set(id, item));
+  extraDecorations.forEach((item, id) => {
+    decorationById.set(id, item);
+  });
   const decorations: DecorationLayer[] = [];
   const layerOrder: string[] = [];
   let foundHead = false;

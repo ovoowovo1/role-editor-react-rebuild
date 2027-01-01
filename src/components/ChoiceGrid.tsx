@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PartOption, PartTab } from '../types/role';
 import { PART_TAB_I18N_KEYS } from '../constants/tabs';
 import { t, useLocale } from '../i18n';
+import type { PartOption, PartTab } from '../types/role';
 import { AssetPreview } from './AssetPreview';
 import { CHOICE_ROW_HEIGHT, initialChoiceGridViewport, resizeChoiceGridViewport, updateChoiceGridViewport } from './choiceGridViewport';
 

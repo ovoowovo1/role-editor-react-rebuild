@@ -1,15 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import { t, useLocale } from '../../i18n';
-import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
-import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode, PinOutlinePrecision } from '../../types/pinOutline';
 import { samplePinOutlineBoundary } from '../../lib/conversion/pinOutlineGeometry';
 import { DEFAULT_CIVIL_PIN_MATERIAL_CODE, PIN_OUTLINE_CURATED_LIST, resolvePinOutlineMaterial } from '../../lib/conversion/pinOutlineMaterials';
 import { generatePinOutlineDecos, type PinOutlineConversionResult } from '../../lib/conversion/pinOutlineToDeco';
 import { clamp } from '../../lib/math';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode, PinOutlinePrecision } from '../../types/pinOutline';
+import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
-import { PinEdgeEditorSection, PinStageModeButtons, canReplaceExistingGroup } from './PinDraftControls';
+import { canReplaceExistingGroup, PinEdgeEditorSection, PinStageModeButtons } from './PinDraftControls';
 
 export interface PinOutlinePanelProps {
   decoOptions: PartOption[];

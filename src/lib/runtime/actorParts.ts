@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
+import { type CreateGafClipOptions, createGafClip, type GafMovieClip } from './gafMovieClip';
 import { actorRuntimeManifest } from './gafRuntimeManifest';
-import { createGafClip, type CreateGafClipOptions, type GafMovieClip } from './gafMovieClip';
 import { actorPartRuntime } from './twlibPartRuntime';
 
 export function makeActorPartClip(library: string, failedTextures: Set<string>, options: CreateGafClipOptions = {}): GafMovieClip {

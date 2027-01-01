@@ -1,6 +1,6 @@
 import { memo } from 'react';
-import { t, useLocale } from '../../i18n';
 import { EDITOR_STAGE_SCALE_STEP } from '../../constants/editor';
+import { t, useLocale } from '../../i18n';
 
 interface EditToolbarProps {
   disabled: boolean;

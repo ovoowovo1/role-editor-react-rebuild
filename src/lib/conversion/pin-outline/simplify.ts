@@ -1,4 +1,4 @@
-import { simplifyIndicesDouglasPeucker, type SampledPinBoundary, type Vec2 } from '../pinOutlineGeometry';
+import { type SampledPinBoundary, simplifyIndicesDouglasPeucker, type Vec2 } from '../pinOutlineGeometry';
 import type { BoundarySegment } from './types';
 
 export { simplifyIndicesDouglasPeucker };

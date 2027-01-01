@@ -1,6 +1,6 @@
-import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from './compactTransformProtocol';
-import { isValidCompactTransformMaskAndCount, varUintByteLength } from './compactTransformHeader';
 import * as dec from 'lib0/decoding';
+import { isValidCompactTransformMaskAndCount, varUintByteLength } from './compactTransformHeader';
+import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from './compactTransformProtocol';
 
 /** Preflight exact legacy size and geometry without materializing layer objects. */
 export function compactRelay(bytes: Uint8Array, sequenceAt: number) {

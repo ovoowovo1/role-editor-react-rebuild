@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { startBlackFillV2 } from './blackAreaFillWorkerClient';
 import type { FillRequest } from './black-fill-v2/types';
+import { startBlackFillV2 } from './blackAreaFillWorkerClient';
 
 it.each([
   ['pause', 0.91, false, 3],

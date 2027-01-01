@@ -8,18 +8,18 @@ import {
   committedBrushFillMask,
   decorationDisplayKey,
   decorationTransformKey,
-  dragAnchorPosition,
   displayTransformPatchForDecoration,
   displayTransformPatchForHeadLayer,
+  dragAnchorPosition,
   interpolatedBrushPoints,
+  multiDragStartMode,
   positionRange,
   quarterTurnRotationRadians,
   sameChildOrder,
   selectionControllerPosition,
   stageRendererResolution,
   stageSurfaceMetrics,
-  summarizeMultiDragPositions,
-  multiDragStartMode
+  summarizeMultiDragPositions
 } from './characterStageHelpers';
 
 describe('character stage helpers', () => {

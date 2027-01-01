@@ -1,16 +1,16 @@
 import type { DecorationLayer } from '../../../types/role';
+import { buildDecoDraft, canonicalCandidateTransform } from './candidateSearch';
+import { candidateFitsContainment } from './containment';
 import {
   AUTO_CREATE_SNAPSHOT_VERSION,
-  autoCreateSnapshotSettingsSignature,
   type AutoCreateTwroleLegacyDecoEntry,
   type AutoCreateTwroleSettings,
-  type AutoCreateTwroleSnapshot
+  type AutoCreateTwroleSnapshot,
+  autoCreateSnapshotSettingsSignature
 } from './contracts';
 import type { BBox, SourceTile, TargetImageData, TileRecord, TransformedImage } from './internalTypes';
 import { sourceSignatureForTiles } from './sourcePipeline';
-import { variantGeometry, type VariantCache } from './variantCache';
-import { candidateFitsContainment } from './containment';
-import { buildDecoDraft, canonicalCandidateTransform } from './candidateSearch';
+import { type VariantCache, variantGeometry } from './variantCache';
 
 export interface RestoreTileValidationOptions {
   cache?: VariantCache;

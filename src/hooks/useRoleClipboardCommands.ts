@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { useState } from 'react';
+import { type InsertDraftSettings, insertDecorations, settingsForScope } from '../lib/editor/editorInsertSettings';
 import {
   centeredMirroredCopiedDecorations,
   clipboardDecorationsFromSelection,

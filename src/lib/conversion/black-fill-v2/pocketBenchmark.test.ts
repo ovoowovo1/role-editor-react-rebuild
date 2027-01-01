@@ -1,13 +1,13 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { it, expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
+import { composite, place } from './compositor';
+import { describe } from './materialGeometry';
 import { pocketRequest } from './pocketFixture';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
-import { describe } from './materialGeometry';
-import { composite, place } from './compositor';
-import { buildSinkMask, splitConnectedMask } from './whiteFillGeometry';
 import { solveWhiteFill } from './whiteFill';
+import { buildSinkMask, splitConnectedMask } from './whiteFillGeometry';
 
 it.skipIf(!process.env.POCKET_VERSION).each([1, 2, 3, 4, 5])(
   'pocket offset %i',

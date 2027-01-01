@@ -2,14 +2,14 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import type { AlphaSampler } from './atlasAlphaMap';
 import {
-  RING_1_OFFSETS,
-  RING_2_OFFSETS,
+  type CachedDisplayShape,
   createDecorationHitEntry,
   createHeadOccluder,
+  type DecorationHitEntry,
   entryBlocksAsSelected,
   entryHitsPoint,
-  type CachedDisplayShape,
-  type DecorationHitEntry,
+  RING_1_OFFSETS,
+  RING_2_OFFSETS,
   type StageHeadOccluder
 } from './hitShapes';
 import type { DecoDisplayRecord } from './stagePrimitives';
@@ -259,7 +259,7 @@ function findRingHit(
       const sx = x + offsets[j][0] * radius;
       const sy = y + offsets[j][1] * radius;
       if (!entryHitsPoint(entry, sx, sy, alphaSampler)) continue;
-      if (behindHead && headOccluder!.containsOpaquePoint(sx, sy, alphaSampler)) continue;
+      if (behindHead && headOccluder?.containsOpaquePoint(sx, sy, alphaSampler)) continue;
       return entry.id;
     }
   }

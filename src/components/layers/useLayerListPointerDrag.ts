@@ -1,10 +1,10 @@
-import { useMemo, useRef, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, useMemo, useRef } from 'react';
 import { useStableController } from '../../hooks/useStableController';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import type { DecorationGroup } from '../../types/role';
 import { createLayerDragGroupQueries } from './layerDragGroupQueries';
 import { dragDropStateMatches, reorderOptionsForDragState } from './layerListDragHelpers';
-import { canJoinTargetGroup, closestDraggableTarget, dropStateForTarget, type DraggableTarget, type LayerDragState } from './layerListVirtualization';
+import { canJoinTargetGroup, closestDraggableTarget, type DraggableTarget, dropStateForTarget, type LayerDragState } from './layerListVirtualization';
 
 export function useLayerListPointerDrag(options: {
   scrollRef: RefObject<HTMLDivElement | null>;

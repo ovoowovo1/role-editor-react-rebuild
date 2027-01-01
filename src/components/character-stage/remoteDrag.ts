@@ -1,6 +1,6 @@
-import { beginDragBatch, releaseDragBatch } from './dragBatch';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
+import { beginDragBatch, releaseDragBatch } from './dragBatch';
 import type { DragState, StageSceneState } from './types';
 
 // Deferred Pixi synchronization can briefly lag the committed document.
@@ -22,7 +22,8 @@ export function positionPreview(scene: StageSceneState, id: string, x: number, y
   const visuals = scene.peerGlowLayer?.byId.get(id);
   if (visuals) for (const visual of visuals) visual.position.set(x, y);
   if (scene.decorationHitIndex) {
-    (scene.decorationHitIndex.pending ??= new Map()).set(id, { x, y });
+    if (!scene.decorationHitIndex.pending) scene.decorationHitIndex.pending = new Map();
+    scene.decorationHitIndex.pending.set(id, { x, y });
   }
   const glow = scene.selectionDragVisualsById?.get(id);
   if (glow) {
@@ -145,7 +146,10 @@ export function syncRemoteDrags(
         point.y = nextY;
         if (!scene.dragBatch?.moving) positionPreview(scene, id, point.x, point.y);
         else {
-          if (scene.decorationHitIndex) (scene.decorationHitIndex.pending ??= new Map()).set(id, point);
+          if (scene.decorationHitIndex) {
+            if (!scene.decorationHitIndex.pending) scene.decorationHitIndex.pending = new Map();
+            scene.decorationHitIndex.pending.set(id, point);
+          }
           if (scene.hoverHighlightDecoId === id) scene.hoverHighlightVisual?.position.copyFrom(point);
         }
       }
@@ -176,7 +180,10 @@ export function syncRemoteDrags(
       const nextY = y + preview.dy;
       if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) continue;
       const existing = next.get(id);
-      if (existing) (sharedIds ??= new Set()).add(id);
+      if (existing) {
+        if (!sharedIds) sharedIds = new Set();
+        sharedIds.add(id);
+      }
       const point = existing ?? { x: 0, y: 0 };
       point.x = nextX;
       point.y = nextY;

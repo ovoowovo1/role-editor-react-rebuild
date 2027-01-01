@@ -1,8 +1,8 @@
 import type { Container } from 'pixi.js';
-import type { DecorationLayer } from '../../types/role';
-import { createDecorationVisual } from '../../lib/stage/decorationVisual';
 import { applyDisplayTransform } from '../../lib/stage/actorVisuals';
 import { displayTransformPatchForDecoration } from '../../lib/stage/characterStageHelpers';
+import { createDecorationVisual } from '../../lib/stage/decorationVisual';
+import type { DecorationLayer } from '../../types/role';
 
 export { applyDisplayTransform, createDecorationVisual };
 

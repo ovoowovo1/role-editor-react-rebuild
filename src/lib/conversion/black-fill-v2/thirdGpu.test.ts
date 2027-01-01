@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ThirdBackend, type ThirdCompute } from './thirdGpu';
-import { planes, cpuScore } from './thirdOptimize';
+import { cpuScore, planes } from './thirdOptimize';
 import type { Material, Shape } from './types';
 
 afterEach(() => vi.restoreAllMocks());

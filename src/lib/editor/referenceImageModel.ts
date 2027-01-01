@@ -1,5 +1,5 @@
+import { type ReferenceImageLayer, type ReferenceImageTransformPatch, referenceImageLayerToken } from '../../types/referenceImage';
 import { clamp, clampToDisc, createId } from '../math';
-import { referenceImageLayerToken, type ReferenceImageLayer, type ReferenceImageTransformPatch } from '../../types/referenceImage';
 
 export const REFERENCE_IMAGE_MAX_SCALE = 8;
 export const REFERENCE_IMAGE_MIN_SCALE = 0.05;

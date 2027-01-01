@@ -1,7 +1,7 @@
-import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { HEAD_ATOM, HEAD_LAYER_ID } from '../../constants/layers';
-import { atomsForRole, deriveRoleFromAtoms, normalizeLayerOrder } from './layerOrdering';
+import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { clamp } from '../math';
+import { atomsForRole, deriveRoleFromAtoms, normalizeLayerOrder } from './layerOrdering';
 
 export type InsertDraftPlacement = 'top' | 'bottom' | 'after_index';
 

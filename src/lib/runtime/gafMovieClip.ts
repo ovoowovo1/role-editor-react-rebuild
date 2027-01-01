@@ -1,10 +1,10 @@
-import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
-import { clamp01 } from '../math';
-import type { GafRuntimeManifest, GafElementSerialized, GafFrameInstanceSerialized, GafSequenceSerialized, GafTimeline } from '../../types/gafRuntime';
+import { ColorMatrixFilter, Container, type IDestroyOptions, Matrix, Rectangle, Sprite, Texture } from 'pixi.js';
+import type { GafElementSerialized, GafFrameInstanceSerialized, GafRuntimeManifest, GafSequenceSerialized, GafTimeline } from '../../types/gafRuntime';
 import type { GafAtlasFrame } from '../../types/role';
+import { clamp01 } from '../math';
 import { applyGafAtlasToSprite } from './gafAtlasSprite';
-import { resolveGafFrameOneGeometry } from './gafFrameOneGeometry';
 import { gafFrameInstances } from './gafFrameInstances';
+import { resolveGafFrameOneGeometry } from './gafFrameOneGeometry';
 import { elementPivotMatrix, resolveGafTimelineId, timelineRenderOrder } from './gafTimelineUtils';
 
 export { resolveGafTimelineId };

@@ -1,16 +1,16 @@
 import { Application, Assets, Container, Graphics, Sprite } from 'pixi.js';
-import type { BodyPartTab, RoleDocument } from '../../types/role';
-import type { ActorClip } from '../runtime/actorClip';
-import { normalizeImportedRole } from '../serialization/roleSerializationImport';
-import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../runtime/atlasTextureAvailability';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import type { BodyPartTab, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
+import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
+import type { ActorClip } from '../runtime/actorClip';
+import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../runtime/atlasTextureAvailability';
+import { prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../runtime/weaponAtlasAvailability';
+import { normalizeImportedRole } from '../serialization/roleSerializationImport';
 import { ACTOR_BODY_SCALE, buildActorClipForRole as buildBaseActorClipForRole, prepareDisguiseRoot as prepareBaseDisguiseRoot } from './actorVisuals';
 import { addContainerChildrenChunked, quarterTurnRotationRadians } from './characterStageHelpers';
 import { createDecorationVisual } from './decorationVisual';
 import { scanAlphaCoverage } from './renderMetrics';
-import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
-import { prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../runtime/weaponAtlasAvailability';
 
 export type RenderBackground = 'transparent' | string;
 export type RenderPart = BodyPartTab;

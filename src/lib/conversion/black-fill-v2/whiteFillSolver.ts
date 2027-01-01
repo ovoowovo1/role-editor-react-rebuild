@@ -2,16 +2,16 @@ import { layer } from './compositor';
 import { describe as describeMaterial } from './materialGeometry';
 import { lossless, type Verified } from './qualityValidator';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
+import { type BlackFillV2Result, type FillRequest, type Grid, type Pose, WHITE_WORKING_BUDGET, WHITE_WORKING_BUDGET_STEP } from './types';
 import { ensureBlackFillWasm } from './wasmKernel';
 import {
-  isTightAngularThirdPocket,
-  whitePolygonMean,
   hasNarrowWhitePocket,
+  isTightAngularThirdPocket,
   measureWhiteContour,
-  whiteSpec,
-  type PinwheelVerifyResult
+  type PinwheelVerifyResult,
+  whitePolygonMean,
+  whiteSpec
 } from './whiteFillGeometry';
-import { classifyWhiteReplacement, coarseWhiteScore, verifyWhite, verifyWhiteTs, whiteScore, type WhiteVerification } from './whiteVerify';
 import {
   refineWhiteRuns,
   refineWhiteSpiral,
@@ -26,7 +26,7 @@ import {
   type WhiteSolveControl,
   type WhiteSolverContext
 } from './whiteSolverStages';
-import { WHITE_WORKING_BUDGET, WHITE_WORKING_BUDGET_STEP, type BlackFillV2Result, type FillRequest, type Grid, type Pose } from './types';
+import { classifyWhiteReplacement, coarseWhiteScore, verifyWhite, verifyWhiteTs, type WhiteVerification, whiteScore } from './whiteVerify';
 
 export async function solveWhiteFill(request: FillRequest, control: WhiteSolveControl) {
   const start = performance.now();

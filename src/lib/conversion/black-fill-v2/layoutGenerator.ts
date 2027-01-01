@@ -1,8 +1,8 @@
-import { cell, nearestFocus } from './shapeAnalysis';
+import type { Vec2 } from '../pinOutlineGeometry';
 import { contained, place, toWorld } from './compositor';
 import { materialRoles } from './materialGeometry';
+import { cell, nearestFocus } from './shapeAnalysis';
 import type { Checkpoint, Material, Pose, Shape } from './types';
-import type { Vec2 } from '../pinOutlineGeometry';
 
 export function randomSource(seed: number) {
   return () => {

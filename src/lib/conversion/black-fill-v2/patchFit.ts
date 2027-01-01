@@ -1,12 +1,13 @@
 // Exact discrete patch search, always commit with a full editor validation.
-import { visibleFlags, isExposed, isSolidBlack, isColorLeak } from './qualityValidator';
+
+import { composite, contained, footprint, place, toWorld } from './compositor';
+import { slideAlongEdge } from './edgeContact';
 import { randomSource } from './layoutGenerator';
 import { paint } from './layoutOptimizer';
+import { isColorLeak, isExposed, isSolidBlack, visibleFlags } from './qualityValidator';
 import { rimGaps, rimPoses } from './rimSearch';
-import { slideAlongEdge } from './edgeContact';
-import { composite, contained, place, toWorld, footprint } from './compositor';
+import type { BlackFillV2Result, Checkpoint, Grid, Material, Pose, Shape } from './types';
 import { getBlackFillWasmSync } from './wasmKernel';
-import type { Checkpoint, Grid, Shape, Pose, BlackFillV2Result, Material } from './types';
 
 export async function patchFit(
   start: Pose[],
@@ -92,7 +93,10 @@ export async function patchFit(
         for (const a of above) {
           const data: number[] = [];
           footprint(a, sub, (i, v) => {
-            if (zone[i] === 1 && mask[4 * i + 3] !== 1 && (remaining -= 5) >= 0) data.push(i, ...v);
+            if (zone[i] === 1 && mask[4 * i + 3] !== 1) {
+              remaining -= 5;
+              if (remaining >= 0) data.push(i, ...v);
+            }
           });
           if (remaining < 0) break;
           over.push(new Float64Array(data));

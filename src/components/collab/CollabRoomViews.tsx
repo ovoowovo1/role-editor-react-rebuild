@@ -1,7 +1,7 @@
 import type { FormEvent, RefObject } from 'react';
+import { buildCollabShareUrl, COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
 import { t } from '../../i18n';
 import type { CollabRoomState, CollabTransportMode } from '../../types/collab';
-import { COLLAB_PEER_COLORS, buildCollabShareUrl } from '../../hooks/useCollabSession';
 
 export function CollabUnlockView({
   roomId,

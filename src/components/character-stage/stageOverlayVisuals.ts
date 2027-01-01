@@ -97,7 +97,8 @@ function syncPinNumberLabels(
 ): void {
   const container = scene.pinOutlineLabelsContainer;
   if (!container) return;
-  const pool = (scene.pinOutlineLabelPool ??= []);
+  if (!scene.pinOutlineLabelPool) scene.pinOutlineLabelPool = [];
+  const pool = scene.pinOutlineLabelPool;
   const counterRotation = -quarterTurnRotationRadians(facingQuarterTurns);
   const labelOffset = Math.max(1.8, 9 * invScale);
   const offsetCos = Math.cos(counterRotation);

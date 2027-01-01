@@ -1,8 +1,8 @@
-import { composite, contained, footprint, place, toWorld } from './compositor';
 import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
+import { composite, contained, footprint, place, toWorld } from './compositor';
+import type { Checked, RedundancyReport } from './precision';
 import { cell } from './shapeAnalysis';
 import type { Grid, Pose, Shape } from './types';
-import type { Checked, RedundancyReport } from './precision';
 import type { WhiteMaterialSpec } from './whiteFillGeometry';
 
 export type WhiteTrial = 'branch' | 'recycle' | 'edge' | 'micro' | 'shift' | 'pair';

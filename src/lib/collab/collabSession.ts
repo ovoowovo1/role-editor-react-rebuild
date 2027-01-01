@@ -1,11 +1,6 @@
-import { reportCollabError } from './collabTelemetry';
-import { createRoleHistoryPatch } from '../editor/editorRoleHistoryPatch';
-import { getDevTestHooks } from '../dev/testHooks';
-import { recoveryChanges } from './recoveryChanges';
-import { saveRecovery } from './recoveryStore';
 import * as encoding from 'lib0/encoding';
-import * as syncProtocol from 'y-protocols/sync';
 import type * as awarenessProtocol from 'y-protocols/awareness';
+import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import type {
   CollabConnectionStatus,
@@ -13,27 +8,33 @@ import type {
   CollabHistoryStepStatus,
   CollabHistorySyncAction,
   CollabHistorySyncPayload,
-  DragPreview,
   CollabPeerProfile,
   CollabTransportMode,
+  DragPreview,
   RemotePeerPresence
 } from '../../types/collab';
-import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
 import type { RoleDocument } from '../../types/role';
-import { encodeControlFrame, encodePrefixedFrame, MSG_SYNC, type CollabControlMessage } from './collabFrameProtocol';
+import { getDevTestHooks } from '../dev/testHooks';
+import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
+import { createRoleHistoryPatch } from '../editor/editorRoleHistoryPatch';
+import { type CollabFrameDispatchContext, dispatchCollabIncomingFrame } from './collabFrameDispatch';
+import { type CollabControlMessage, encodeControlFrame, encodePrefixedFrame, MSG_SYNC } from './collabFrameProtocol';
+import { CollabPersistenceManager, IDB_ORIGIN, type RestoredSessionState, restoreSessionState } from './collabPersistence';
+import { CollabPresenceController } from './collabPresenceController';
+import { reportCollabError } from './collabTelemetry';
+import { type CollabTransport, createBroadcastCollabTransport, createWebSocketCollabTransport } from './collabTransports';
 import {
   authenticateRemoteRoom,
+  type CreateRemoteRoomResult,
   createCollabRoomOnServer,
   fetchRemoteRoomInfo,
   getCollabApiBase,
   localAccess,
-  verifyLocalRoomPassword,
-  type CreateRemoteRoomResult
+  verifyLocalRoomPassword
 } from './collabWire';
-import { CollabPersistenceManager, IDB_ORIGIN, restoreSessionState, type RestoredSessionState } from './collabPersistence';
-import { CollabPresenceController } from './collabPresenceController';
-import { dispatchCollabIncomingFrame, type CollabFrameDispatchContext } from './collabFrameDispatch';
-import { createBroadcastCollabTransport, createWebSocketCollabTransport, type CollabTransport } from './collabTransports';
+import { recoveryChanges } from './recoveryChanges';
+import { saveRecovery } from './recoveryStore';
+import { createRoleUndoManager, type RoleUndoManager } from './roleUndo';
 import {
   applyRoleDiffToYDoc,
   applyRolePatchToYDoc,
@@ -44,9 +45,8 @@ import {
   replaceYDocFromRole,
   retainYjsDecorationIds
 } from './roleYjsSchema';
-import { createRoleUndoManager, type RoleUndoManager } from './roleUndo';
 
-export { authenticateRemoteRoom, createCollabRoomOnServer, getCollabApiBase, verifyLocalRoomPassword, type CreateRemoteRoomResult };
+export { authenticateRemoteRoom, type CreateRemoteRoomResult, createCollabRoomOnServer, getCollabApiBase, verifyLocalRoomPassword };
 
 const REMOTE_ORIGIN = 'remote-sync';
 
@@ -197,7 +197,6 @@ export class CollabSessionEngine {
       if (this.destroyed) return false;
       this.grantAccess(cached);
     } catch (error) {
-
       reportCollabError('collabSession#1', error);
       if (!this.destroyed) {
         this.callbacks.onStatusChange('error', 'Cannot restore local room data', this.hasPassword);
@@ -316,7 +315,6 @@ export class CollabSessionEngine {
     try {
       token = await authenticateRemoteRoom(this.roomId, password);
     } catch (error) {
-
       reportCollabError('collabSession#2', error);
       if (this.destroyed) return false;
       this.password = undefined;

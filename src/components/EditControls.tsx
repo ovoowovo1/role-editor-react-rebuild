@@ -1,8 +1,8 @@
 import { memo } from 'react';
 import { t, useLocale } from '../i18n';
 import { EditToolbar } from './edit-controls/EditToolbar';
-import { TransformRangePanel } from './edit-controls/TransformRangePanel';
 import { ReferenceImageControls } from './edit-controls/ReferenceImageControls';
+import { TransformRangePanel } from './edit-controls/TransformRangePanel';
 import type { EditControlsProps } from './edit-controls/types';
 
 const NOOP = () => undefined;

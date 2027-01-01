@@ -1,10 +1,10 @@
-import { compressionStages } from './whiteCompression';
-import { cornersOf, localRegion, snapInside } from './whiteRegions';
-import { planes } from './thirdOptimize';
+import { contained, place } from './compositor';
 import { gradients } from './royalShaders';
 import type { ThirdBackend } from './thirdGpu';
+import { planes } from './thirdOptimize';
 import type { Grid, Material, Pose, Shape } from './types';
-import { contained, place } from './compositor';
+import { compressionStages } from './whiteCompression';
+import { cornersOf, localRegion, snapInside } from './whiteRegions';
 
 export type Score = (p: Float32Array, n: number, stride: number, seed: number, penalty: number) => Promise<Float32Array>;
 export const tileSize = 96;
@@ -270,7 +270,9 @@ export async function refineRoyal(
   stack
     .slice()
     .reverse()
-    .forEach((q, i) => p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], i * 6));
+    .forEach((q, i) => {
+      p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], i * 6);
+    });
   // Optimize the mixed layout before pruning. Increase colour protection
   // and sample density as the distance between neighbouring lips shrinks.
   const gradual = staged === true && !local && budget <= 500 && n > budget;

@@ -1,13 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { selectionIdsToRestoreForRole } from '../lib/editor/editorRoleCommands';
 import { selectedLayerIdsForGroup } from '../lib/editor/editorSelectionCommands';
 import {
+  type DecorationSelectionIndex,
   decorationSelectionIndex,
   orderedIndexedDecorations,
   stableIndexedSelectionIds,
-  validIndexedLayerIds,
-  type DecorationSelectionIndex
+  validIndexedLayerIds
 } from '../lib/editor/editorSelectionIndex';
 import { toggleLayerSelection } from '../lib/editor/headLayerMutations';
 import { layerIdsForRole } from '../lib/editor/layerOrdering';

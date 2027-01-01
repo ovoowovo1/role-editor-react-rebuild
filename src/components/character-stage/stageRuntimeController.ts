@@ -1,9 +1,9 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Application } from 'pixi.js';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
-import type { RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { RoleDocument } from '../../types/role';
 import { beginReferenceImageDrag } from './dragInteractions';
 import { clearStageDecorationHover } from './selectionControllerSync';
 import { requestStageRender } from './stageApplicationLifecycle';

@@ -1,18 +1,18 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import {
-  commitUngroupAcks,
-  latestUngroupAcks,
-  recordUngroupIntent,
-  recordDeferredVisibility,
-  hasActiveDeferredReveal,
-  createHistoricalReplayFloorLookup,
-  liveUngroupIntents,
-  needsRootExit,
-  UNGROUP_INTENTS
-} from './ungroupIntent';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { createRoleProjection, getRoleYRoots, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
+import {
+  commitUngroupAcks,
+  createHistoricalReplayFloorLookup,
+  hasActiveDeferredReveal,
+  latestUngroupAcks,
+  liveUngroupIntents,
+  needsRootExit,
+  recordDeferredVisibility,
+  recordUngroupIntent,
+  UNGROUP_INTENTS
+} from './ungroupIntent';
 
 it('checks each author’s roster independently and only acknowledges once', () => {
   const earlier = new Y.Doc();

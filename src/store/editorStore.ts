@@ -3,7 +3,7 @@ import { devtools, subscribeWithSelector } from 'zustand/middleware';
 import { EDITOR_STAGE_MAX_SCALE, EDITOR_STAGE_MIN_SCALE, EDITOR_STAGE_SCALE_STEP } from '../constants/editor';
 import { createDefaultRole } from '../data/options';
 import { t } from '../i18n';
-import { DEFAULT_INSERT_SETTINGS, sanitizeInsertDraftSettings, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { DEFAULT_INSERT_SETTINGS, type InsertDraftSettings, sanitizeInsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import { clamp } from '../lib/math';
 import type { PartTab, RoleDocument } from '../types/role';
 
@@ -92,11 +92,7 @@ export const useEditorStore = create<EditorStoreState>()(
       },
 
       setSelectedTab(tab) {
-        set(
-          state => ({ selectedTab: typeof tab === 'function' ? tab(state.selectedTab) : tab }),
-          false,
-          'editor/setSelectedTab'
-        );
+        set(state => ({ selectedTab: typeof tab === 'function' ? tab(state.selectedTab) : tab }), false, 'editor/setSelectedTab');
       },
 
       setStageScale(value) {
@@ -109,11 +105,7 @@ export const useEditorStore = create<EditorStoreState>()(
       },
 
       setStatus(message) {
-        set(
-          state => ({ status: typeof message === 'function' ? message(state.status) : message }),
-          false,
-          'shell/setStatus'
-        );
+        set(state => ({ status: typeof message === 'function' ? message(state.status) : message }), false, 'shell/setStatus');
       },
 
       setCollabDialogOpen(open) {

@@ -1,7 +1,7 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { contained, place, sample } from './compositor';
-import { getBlackFillWasmSync } from './wasmKernel';
 import type { Grid, Material, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
 
 type Point = { x: number; y: number };
 

@@ -1,5 +1,5 @@
-import type { TransformValues } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { TransformValues } from '../../types/role';
 
 export interface EditPlaybackControlsConfig {
   bodyAnimationLabel: string;

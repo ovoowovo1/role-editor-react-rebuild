@@ -5,7 +5,6 @@ import { renderRoleDirectionsWithSingleApp } from './fullRoleRenderer';
 import {
   BASE_PNG_SIZE,
   BASE_TRIM_PADDING,
-  SHOWCASE_DIRECTIONS,
   buildPngExportFilename,
   computePngOutputDimensions,
   computeShowcaseLayout,
@@ -14,13 +13,13 @@ import {
   type PngExportMode,
   type PngExportScale,
   type RolePngExportOptions,
+  SHOWCASE_DIRECTIONS,
   type ShowcaseLayout
 } from './pngExportMath';
 
 export {
   BASE_PNG_SIZE,
   BASE_TRIM_PADDING,
-  SHOWCASE_DIRECTIONS,
   buildPngExportFilename,
   computePngOutputDimensions,
   computeShowcaseLayout,
@@ -29,6 +28,7 @@ export {
   type PngExportMode,
   type PngExportScale,
   type RolePngExportOptions,
+  SHOWCASE_DIRECTIONS,
   type ShowcaseLayout
 };
 

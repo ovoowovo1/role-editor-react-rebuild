@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoPageErrors, watchPageErrors, importRoleFile, makeEditorSmokeRole, writeRoleFixture } from './editorSmoke.helpers';
+import { expectNoPageErrors, importRoleFile, makeEditorSmokeRole, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
 test('pin outline full workflow: place, drag, Ctrl+Z/Y, edit mode, edge select, generate & atomic replace', async ({ page }) => {
   const monitor = watchPageErrors(page);

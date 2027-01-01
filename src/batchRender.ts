@@ -1,33 +1,33 @@
 import { Assets } from 'pixi.js';
 import {
-  captureFullRoleForBatch,
-  createBatchRoleCapture,
-  renderFullRoleToDataUrl,
-  type FullRoleBatchCapture,
-  type FullRoleRenderOptions,
-  type FullRoleRenderResult
-} from './lib/stage/fullRoleRenderer';
-import {
-  computeRenderMetrics,
-  compositeScore,
-  contributionFromAblations,
-  imageDeltaMagnitude,
-  stripPngDataUrlPrefix,
-  type MetricMap,
-  type PartContribution,
-  type RenderMetricName
-} from './lib/stage/renderMetrics';
-import { defaultGafAssetManifest, gafSources } from './data/gafManifest';
-import {
   errorMessage,
   MAX_RENDER_DIMENSION,
   RENDERER_BROWSER_MODE,
   RENDERER_NAME,
   RENDERER_VERSION,
-  type RenderMode,
   type RendererInfo,
+  type RenderMode,
   type TwroleBrowserRenderer as SharedBrowserRenderer
 } from '../renderer/protocol';
+import { defaultGafAssetManifest, gafSources } from './data/gafManifest';
+import {
+  captureFullRoleForBatch,
+  createBatchRoleCapture,
+  type FullRoleBatchCapture,
+  type FullRoleRenderOptions,
+  type FullRoleRenderResult,
+  renderFullRoleToDataUrl
+} from './lib/stage/fullRoleRenderer';
+import {
+  compositeScore,
+  computeRenderMetrics,
+  contributionFromAblations,
+  imageDeltaMagnitude,
+  type MetricMap,
+  type PartContribution,
+  type RenderMetricName,
+  stripPngDataUrlPrefix
+} from './lib/stage/renderMetrics';
 
 interface RenderRoleRequest {
   payload: unknown;

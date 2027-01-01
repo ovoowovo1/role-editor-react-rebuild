@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { type MutableRefObject, useLayoutEffect, useRef } from 'react';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
 import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { captureDecorationTransforms } from '../lib/editor/editorTransformUtils';

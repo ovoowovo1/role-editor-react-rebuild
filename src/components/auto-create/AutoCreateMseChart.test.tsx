@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
 import type { AutoCreateTwroleProgress } from '../../lib/conversion/autoCreateTwrole';
 import { AutoCreateMseChart, mseHistoryPoint, shouldRecordMseProgress } from './AutoCreateMseChart';
 

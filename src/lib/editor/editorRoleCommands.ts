@@ -1,13 +1,12 @@
 import type { BodyPartTab, DecorationLayer, GenderCode, PartOption, RoleDocument } from '../../types/role';
-import { getPartFrame } from '../runtime/twlibPartRuntime';
 import { normalizeDegrees } from '../math';
-import { copyDecoration } from './editorImportMerge';
-import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
-import { captureDecorationTransforms, roundPosition } from './editorTransformUtils';
-import { cloneRole, syncGroups, touch } from './editorRoleUtils';
-import { cloneGroup } from './groupTree';
-import { validSelectionIds } from './editorTransformUtils';
+import { getPartFrame } from '../runtime/twlibPartRuntime';
 import type { DecorationTransformTarget } from './editorHistoryTypes';
+import { copyDecoration } from './editorImportMerge';
+import { type InsertDraftSettings, insertDecorations } from './editorInsertSettings';
+import { cloneRole, syncGroups, touch } from './editorRoleUtils';
+import { captureDecorationTransforms, roundPosition, validSelectionIds } from './editorTransformUtils';
+import { cloneGroup } from './groupTree';
 
 export function selectionIdsForCommand(...candidates: string[][]): string[] {
   const selected = candidates.find(ids => ids.length > 0) ?? [];

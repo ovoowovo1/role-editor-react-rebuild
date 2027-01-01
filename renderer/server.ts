@@ -1,17 +1,17 @@
-import { chromium, type Browser, type Page } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type Browser, chromium, type Page } from 'playwright';
+import type { TwroleBrowserRenderer } from './protocol.js';
 import {
   assertRendererAuthConfig,
   createRendererApp,
   createTaskQueue,
   DEFAULT_BODY_LIMIT,
   DEFAULT_MAX_QUEUE_DEPTH,
-  errorMessage,
-  type EvaluateMethod
+  type EvaluateMethod,
+  errorMessage
 } from './serverCore.js';
-import type { TwroleBrowserRenderer } from './protocol.js';
 
 type RendererWindow = Window & {
   __TWROLE_RENDER_TO_DATA_URL__?: TwroleBrowserRenderer;

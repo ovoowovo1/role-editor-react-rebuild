@@ -1,8 +1,8 @@
-import { contained, place, sample } from './compositor';
-import { getBlackFillWasmSync } from './wasmKernel';
-import { findPolygonArcs, planArcStrips } from './arcBands';
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
+import { findPolygonArcs, planArcStrips } from './arcBands';
+import { contained, place, sample } from './compositor';
 import type { Grid, Material, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
 
 type Point = { x: number; y: number };
 

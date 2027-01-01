@@ -1,6 +1,6 @@
 import { contained, place } from './compositor';
 import { findRims, polygonSides, poseKey } from './edgeBands';
-import { precisionGrid, type Checked } from './precision';
+import { type Checked, precisionGrid } from './precision';
 import type { Grid, Material, Pose, Shape } from './types';
 import { evalBlockUnderCurWasm, getBlackFillWasmSync } from './wasmKernel';
 

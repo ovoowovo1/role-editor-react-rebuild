@@ -6,9 +6,7 @@ const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{6,32}$/;
 const PBKDF2_ITERATIONS = 100_000;
 const encoder = new TextEncoder();
 
-export type RoomPasswordValidation =
-  | { ok: true; value: string | undefined }
-  | { ok: false; error: string };
+export type RoomPasswordValidation = { ok: true; value: string | undefined } | { ok: false; error: string };
 
 export function validateCreateRoomPassword(raw: unknown): RoomPasswordValidation {
   if (raw === undefined || raw === null) return { ok: true, value: undefined };

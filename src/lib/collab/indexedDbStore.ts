@@ -1,6 +1,6 @@
-import { reportCollabError } from './collabTelemetry';
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
+import { reportCollabError } from './collabTelemetry';
 import { openIdbDatabase } from './idbHelper';
 
 const DB_NAME = 'tw-role-editor-collab-v1';
@@ -72,12 +72,10 @@ async function accessRoom<T>(
           result = value;
         });
       } catch (error) {
-
         reportCollabError('indexedDbStore#1', error);
         tx.abort();
       }
     } catch (error) {
-
       reportCollabError('indexedDbStore#2', error);
       db.close();
       resolve(fallback);

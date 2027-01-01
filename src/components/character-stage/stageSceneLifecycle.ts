@@ -1,28 +1,28 @@
+import { type Application, Assets } from 'pixi.js';
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react';
+import { gafSources } from '../../data/gafManifest';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
+import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
+import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../../lib/runtime/atlasTextureAvailability';
+import { weaponAtlasNeedsLoad } from '../../lib/runtime/weaponAtlasAvailability';
+import { applyHeadLayerDisplayTransform } from '../../lib/stage/actorVisuals';
+import type { RoleDocument } from '../../types/role';
 import { releaseDragBatch } from './dragBatch';
 import { clearPeerGlows } from './peerSelectionGlow';
-import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { Assets, type Application } from 'pixi.js';
-import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../../lib/runtime/actorBodyAnimation';
-import { weaponAtlasNeedsLoad } from '../../lib/runtime/weaponAtlasAvailability';
-import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../../lib/runtime/atlasTextureAvailability';
-import type { RoleDocument } from '../../types/role';
-import { applyHeadLayerDisplayTransform } from '../../lib/stage/actorVisuals';
+import { destroyReferenceImageDisplay } from './referenceImageVisuals';
 import {
   setDecorationInteractionEnabled,
   syncDecorationDisplayRecords,
-  syncReferenceImages,
   syncDisguiseChildOrder,
+  syncReferenceImages,
   syncSelectionControllerForIds
 } from './sceneSync';
 import { hideHoverHighlight } from './selectionControllerSync';
-import { createStagePointerHandlers } from './stageInteractions';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
-import { gafSources } from '../../data/gafManifest';
-import { destroyReferenceImageDisplay } from './referenceImageVisuals';
+import { failedStageAtlasImage } from './stageAtlasResources';
+import { createStagePointerHandlers } from './stageInteractions';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { buildStageScene } from './stageSceneBuilder';
-import { getDevTestHooks } from '../../lib/dev/testHooks';
-import { failedStageAtlasImage } from './stageAtlasResources';
 import type { BrushFillState, DragState, ReferenceImageOptions, StageRuntimeRefs, StageSceneBuildConfig, StageSceneState } from './types';
 
 export function useStageSceneLifecycle({

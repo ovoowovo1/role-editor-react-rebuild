@@ -1,5 +1,5 @@
-import type { Shape, Pose } from './types';
 import { contained, toWorld } from './compositor';
+import type { Pose, Shape } from './types';
 
 type Point = { x: number; y: number };
 

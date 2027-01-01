@@ -1,5 +1,5 @@
-import { createId } from '../lib/math';
 import { buildLayerOrder } from '../lib/editor/layerOrdering';
+import { createId } from '../lib/math';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../types/role';
 import { findOptionByCode } from './options';
 

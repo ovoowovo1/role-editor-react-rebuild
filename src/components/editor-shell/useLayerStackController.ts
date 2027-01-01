@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
-import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
-import { createGroupTreeIndex, groupForLayer, type GroupTreeIndex } from '../../lib/editor/groupTree';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
+import { createGroupTreeIndex, type GroupTreeIndex, groupForLayer } from '../../lib/editor/groupTree';
+import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
 import { REFERENCE_IMAGE_LAYER_PREFIX, referenceImageLayerToken } from '../../types/referenceImage';
 import type { DecorationGroup } from '../../types/role';
 import { createAdaptiveGroupParentLookup } from '../layers/layerDragGroupQueries';

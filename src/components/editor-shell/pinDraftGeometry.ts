@@ -1,4 +1,4 @@
-import { getActiveDumpIndex, getDumpDrafts, withDumpDrafts, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { type BlackAreaFillDraft, getActiveDumpIndex, getDumpDrafts, withDumpDrafts } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 
 export function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean {

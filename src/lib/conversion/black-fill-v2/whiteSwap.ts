@@ -1,9 +1,9 @@
-import { swapGaps } from './whiteSwapGaps';
-import type { ThirdBackend } from './thirdGpu';
-import type { Grid, Pose, Shape } from './types';
 import { contained, place, toWorld } from './compositor';
-import type { Score } from './thirdOptimize';
+import type { ThirdBackend } from './thirdGpu';
 import { packPoses } from './thirdGpu';
+import type { Score } from './thirdOptimize';
+import type { Grid, Pose, Shape } from './types';
+import { swapGaps } from './whiteSwapGaps';
 
 // Use identical stratified samples for every proposal. This score orders
 // trials only; the editor verifier still checks every changed tile at 8x.

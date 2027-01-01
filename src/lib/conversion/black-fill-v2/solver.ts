@@ -1,34 +1,34 @@
-import { spendBudget } from './budgetRepair';
-import { solveWhiteFill } from './whiteFill';
-import { patchFit, repairJointNeighbors, sealRimUnderlay } from './patchFit';
-import { LineHistory, repairLines } from './lineRepair';
-import { neighborhoodSize, rebuildNeighborhood } from './neighborhood';
-import { guardedNeighborhood } from './guardedNeighborhood';
-import { rebuildRim } from './rebuildRim';
-import { rimGaps, rimPoses } from './rimSearch';
-import { insertGapPatches } from './gapPatch';
-import { relocateStroke } from './relocateStroke';
-import { trainedRanker } from './ranker';
-import { graphSearch, type Ranker } from './occlusionGraph';
-import { contourFit } from './contourFit';
-import { exploreLayouts, fitPrior } from './globalSearch';
-import { backdrop } from './backdrop';
 import { MAX_POSITION_RANGE } from '../../../constants/editor';
+import type { DecorationLayer } from '../../../types/role';
+import { backdrop } from './backdrop';
 import { searchLayouts } from './beamSearch';
+import { spendBudget } from './budgetRepair';
 import { place } from './compositor';
+import { contourFit } from './contourFit';
+import { insertGapPatches } from './gapPatch';
+import { exploreLayouts, fitPrior } from './globalSearch';
+import { guardedNeighborhood } from './guardedNeighborhood';
 import { closingBases, layoutDictionary } from './layoutGenerator';
-import { optimizeLayout, repack, redistribute, sealBackdrop } from './layoutOptimizer';
+import { optimizeLayout, redistribute, repack, sealBackdrop } from './layoutOptimizer';
+import { LineHistory, repairLines } from './lineRepair';
 import { compactLayout } from './losslessOptimizer';
 import { describe as describeMaterial, materials, rimSpecialistMaterials } from './materialGeometry';
+import { neighborhoodSize, rebuildNeighborhood } from './neighborhood';
+import { graphSearch, type Ranker } from './occlusionGraph';
 import { contract } from './occlusionPlanner';
-import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
+import { patchFit, repairJointNeighbors, sealRimUnderlay } from './patchFit';
+import { diagnostic, lossless, noExtraArtifacts, type Verified, validator, verifiedDiagnostic, visibleCount } from './qualityValidator';
+import { trainedRanker } from './ranker';
+import { rebuildRim } from './rebuildRim';
+import { relocateStroke } from './relocateStroke';
+import { rimGaps, rimPoses } from './rimSearch';
+import type { SearchControl } from './searchControlTypes';
 import { analyzeShape } from './shapeAnalysis';
 import { buildResampledFineShape, createSolverProgressRunner, refineSolverShape, resolveSolverLayerCap } from './solverSetup';
-import { ensureBlackFillWasm, getBlackFillWasmSync } from './wasmKernel';
-import type { DecorationLayer } from '../../../types/role';
 import type { BlackFillV2Result, Checkpoint, FillRequest, Grid, Material, Phase, Pose, Shape } from './types';
+import { ensureBlackFillWasm, getBlackFillWasmSync } from './wasmKernel';
+import { solveWhiteFill } from './whiteFill';
 
-import type { SearchControl } from './searchControlTypes';
 export type { SearchControl };
 
 /** Royal's black materials can grow a denser initial unlimited beam when
@@ -133,11 +133,16 @@ export async function repairBlackFill(
     const history = control.neighborhood ? new LineHistory() : undefined;
     history?.publish(initial);
     let stalls = 0;
+    const requireChampion = () => {
+      if (!champion) throw Error('Expected active champion');
+      return champion;
+    };
     const checked = async (stack: readonly Pose[]) => {
       const v = await validate(stack);
       if (!v || !history) return v;
-      const before = champion!.verified;
-      if (!history.allows(v) || v.result.lineLength! > before.result.lineLength! || (stack.length < champion!.stack.length && !lossless(before, v)))
+      const current = requireChampion();
+      const before = current.verified;
+      if (!history.allows(v) || (v.result.lineLength ?? 0) > (before.result.lineLength ?? 0) || (stack.length < current.stack.length && !lossless(before, v)))
         return null;
       return v;
     };
@@ -151,10 +156,12 @@ export async function repairBlackFill(
     const patchShape = await buildResampledFineShape(request, shape, g, tick);
     const fine = g.zone.length * (seedStack.length + 2) <= 5_000_000 ? patchShape : coarse;
     const acceptRepair = async (stack: Pose[], requireGain = false) => {
-      if (!stack.length || stack.length > cap || stack.length > Math.max(patchLimit, champion!.stack.length)) return;
+      const current = requireChampion();
+      if (!stack.length || stack.length > cap || stack.length > Math.max(patchLimit, current.stack.length)) return;
       const verified = await checked(stack);
       if (!verified) return;
-      const prev = champion!.verified.result,
+      const latest = requireChampion();
+      const prev = latest.verified.result,
         r = verified.result;
       if (requireGain && r.coveredRatio <= prev.coveredRatio) return;
       if (r.coveredRatio < prev.coveredRatio || !noExtraArtifacts(prev, r) || visibleCount(r) > visibleCount(prev)) return;
@@ -162,8 +169,8 @@ export async function repairBlackFill(
         visibleCount(r) < visibleCount(prev) ||
         r.leakSamples < prev.leakSamples ||
         r.exposedSamples < prev.exposedSamples ||
-        (history && r.lineLength! < prev.lineLength!);
-      if (!cleaner && r.coveredRatio <= prev.coveredRatio && stack.length >= champion!.stack.length) return;
+        (history && (r.lineLength ?? 0) < (prev.lineLength ?? 0));
+      if (!cleaner && r.coveredRatio <= prev.coveredRatio && stack.length >= latest.stack.length) return;
       r.referenceLayerCount = prev.referenceLayerCount;
       r.originalLayerCount = prev.originalLayerCount;
       history?.publish(verified);
@@ -174,7 +181,8 @@ export async function repairBlackFill(
     };
     const improve = async () => {
       if (maxLayerCount === undefined || history || control.repairRounds !== undefined) return;
-      if (champion!.stack.length >= patchLimit || best!.coveredRatio >= request.options.targetCoverage) return;
+      const current = requireChampion();
+      if (current.stack.length >= patchLimit || (best?.coveredRatio ?? 0) >= request.options.targetCoverage) return;
       await spendBudget(
         patchShape,
         rimPool,
@@ -182,7 +190,7 @@ export async function repairBlackFill(
         patchLimit,
         request.options.targetCoverage,
         tick,
-        () => champion!,
+        requireChampion,
         stack => acceptRepair(stack, true),
         control.onBudgetTrial
       );
@@ -196,9 +204,9 @@ export async function repairBlackFill(
         const size = Math.min(neighborhoodSize(stalls), champion.stack.length);
         const startBest = best;
         const submit = async (poses: Pose[], changed: number, middle: boolean) => {
-          const before = champion!.verified.result;
+          const before = requireChampion().verified.result;
           await acceptRepair(poses);
-          const after = champion!.verified.result;
+          const after = requireChampion().verified.result;
           control.neighborhood?.onTrial?.({
             size,
             changed,
@@ -222,14 +230,14 @@ export async function repairBlackFill(
         blackThreshold,
         patchLimit,
         tick,
-        () => champion!.verified.result,
+        () => requireChampion().verified.result,
         acceptRepair,
         811 + seed,
         10,
         6
       );
-      await patchFit(champion.stack, patchShape, blackThreshold, tick, () => champion!.verified.result, acceptRepair, 594303 + seed, 1, 40);
-      await repairJointNeighbors(champion.stack, patchShape, blackThreshold, tick, () => champion!.verified.result, acceptRepair, 713 + seed);
+      await patchFit(champion.stack, patchShape, blackThreshold, tick, () => requireChampion().verified.result, acceptRepair, 594303 + seed, 1, 40);
+      await repairJointNeighbors(champion.stack, patchShape, blackThreshold, tick, () => requireChampion().verified.result, acceptRepair, 713 + seed);
       if (best.leakSamples === 0 && visibleCount(best) === 0 && best.exposedSamples === 0 && best.coveredRatio >= request.options.targetCoverage) {
         const reduced = await compactLayout(champion, shape, pool, blackThreshold, tick, checked, layout => {
           history?.publish(layout.verified);
@@ -524,7 +532,7 @@ async function search(
         if (stack.length > cap) return false;
         const verified = await validate(stack);
         if (!verified) {
-          if (!best && control.onProgress) report('occlude', diagnostic(stack, shape!.grid, blackThreshold));
+          if (!best && control.onProgress && shape) report('occlude', diagnostic(stack, shape.grid, blackThreshold));
           return false;
         }
         const result = verified.result;
@@ -688,11 +696,11 @@ async function search(
       if (champion && preferred >= 8 && variant !== 'v3') {
         const limit = maxLayerCount === undefined ? preferred : cap;
         const inspect = async (stack: Pose[]) => {
-          if (!stack.length || stack.length > limit) return;
+          if (!stack.length || stack.length > limit || !champion) return;
           const verified = await validate(stack);
-          if (!verified) return;
+          if (!verified || !champion) return;
           const r = verified.result,
-            old = champion!.verified.result;
+            old = champion.verified.result;
           if (
             r.leakSamples > old.leakSamples ||
             r.exposedSamples > old.exposedSamples ||
@@ -751,13 +759,19 @@ async function search(
         enter('contour');
         const coarse = await refine(refineResolution ?? 180);
         const g = champion.verified.grid;
-        const patchShape = (verifiedShape ??= await buildResampledFineShape(request, shape, g, tick));
+        if (!verifiedShape) verifiedShape = await buildResampledFineShape(request, shape, g, tick);
+        const patchShape = verifiedShape;
         const fine = g.zone.length * (champion.stack.length + 2) <= 5_000_000 ? patchShape : coarse;
+        const requireCurrentChampion = () => {
+          if (!champion) throw Error('Expected active champion');
+          return champion;
+        };
         const polish = async (stack: Pose[]) => {
-          if (stack.length !== champion!.stack.length || stack.length > cap) return;
+          const current = champion;
+          if (!current || stack.length !== current.stack.length || stack.length > cap) return;
           const verified = await validate(stack);
-          if (!verified) return;
-          const prev = champion!.verified.result;
+          if (!verified || !champion) return;
+          const prev = champion.verified.result;
           if (!noExtraArtifacts(prev, verified.result) || verified.result.coveredRatio < prev.coveredRatio) return;
           // A neutral edit must clean the image. Do not discard a coverage gain
           // solely for moving a dark, sub-threshold fringe during exploration.
@@ -795,34 +809,36 @@ async function search(
         const dirty = champion.verified.result.leakSamples > 0 || visibleCount(champion.verified.result) > 0;
         if (history?.current.length)
           await repairLines(history.current, champion.stack, patchShape, tick, async stack => {
-            const prev = champion!.verified.result;
+            const current = champion;
+            if (!current) return false;
+            const prev = current.verified.result;
             const v = await validate(stack);
             if (
               !v ||
               v.result.coveredRatio < prev.coveredRatio ||
               !noExtraArtifacts(prev, v.result) ||
               !history.allows(v) ||
-              v.result.lineLength! >= prev.lineLength!
+              (v.result.lineLength ?? 0) >= (prev.lineLength ?? 0)
             )
               return false;
             v.result.referenceLayerCount = prev.referenceLayerCount;
             v.result.originalLayerCount = prev.originalLayerCount;
             consider(stack, v);
-            return champion!.verified === v;
+            return champion?.verified === v;
           });
         await patchFit(
           champion.stack,
           patchShape,
           blackThreshold,
           tick,
-          () => champion!.verified.result,
+          () => requireCurrentChampion().verified.result,
           polish,
           594303 + seed,
           !quick && dirty ? 2 : 1,
           quick ? 16 : 80
         );
         if (!quick && dirty) {
-          await repairJointNeighbors(champion.stack, patchShape, blackThreshold, tick, () => champion!.verified.result, polish, 713 + seed);
+          await repairJointNeighbors(champion.stack, patchShape, blackThreshold, tick, () => requireCurrentChampion().verified.result, polish, 713 + seed);
         }
         if (rebuild) {
           enter('contour');
@@ -843,12 +859,12 @@ async function search(
             materialLimit: gapPatchMaterials,
             seed: 9001 + seed,
             accept: async candidate => {
-              if (candidate.length > gapBudget) return false;
-              const prev = champion!.verified.result;
+              if (candidate.length > gapBudget || !champion) return false;
+              const prev = champion.verified.result;
               const v = await validate(candidate);
               if (!v || v.result.coveredRatio <= prev.coveredRatio || !noExtraArtifacts(prev, v.result)) return false;
               consider(candidate, v);
-              return champion!.verified === v;
+              return champion?.verified === v;
             }
           });
         }

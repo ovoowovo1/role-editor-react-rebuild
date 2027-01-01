@@ -1,5 +1,5 @@
-import { contained, place, toWorld } from './compositor';
 import { gapMap } from './adaptiveFill';
+import { contained, place, toWorld } from './compositor';
 import { poseKey } from './edgeBands';
 import type { Checked } from './precision';
 import type { Grid, Pose, Shape } from './types';
@@ -27,7 +27,11 @@ export function createThirdFrontier(shape: Shape, grid: Grid, threshold: number,
     const turn = round++;
     // After exhausting a batch, steer the next pass toward a different
     // sample of the largest remaining component (even gapMap seeds).
-    const focus = stalled ? (gaps ??= gapMap(grid, cells, 4))(turn * 2) : null;
+    let focus: ReturnType<ReturnType<typeof gapMap>> | null = null;
+    if (stalled) {
+      if (!gaps) gaps = gapMap(grid, cells, 4);
+      focus = gaps(turn * 2);
+    }
     const seen = new Set(best.stack.map(poseKey));
     const ranked: { pose: Pose; index: number; score: number }[] = [];
     const stride = 6;

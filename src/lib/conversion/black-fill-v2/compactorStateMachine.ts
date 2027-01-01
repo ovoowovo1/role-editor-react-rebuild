@@ -1,11 +1,11 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
-import { poseKey } from './edgeBands';
-import { boxesOverlap, poseBounds, type PoseBox as Box } from './poseBounds';
-import type { Checked, RedundancyReport } from './precision';
-import type { Pose, Shape } from './types';
-import { proposeAbsorbMerge, proposeCoalesce } from './mergeProposals';
-import { buildFallbackChunks, buildRebuildTrials, collectDupeGroups, hasStaircaseSide, packDisjointBatches, type RebuildEntry } from './rimRebuildTrials';
 import type { RebuildContext } from './compactorTypes';
+import { poseKey } from './edgeBands';
+import { proposeAbsorbMerge, proposeCoalesce } from './mergeProposals';
+import { type PoseBox as Box, boxesOverlap, poseBounds } from './poseBounds';
+import type { Checked, RedundancyReport } from './precision';
+import { buildFallbackChunks, buildRebuildTrials, collectDupeGroups, hasStaircaseSide, packDisjointBatches, type RebuildEntry } from './rimRebuildTrials';
+import type { Pose, Shape } from './types';
 
 export type { RebuildContext };
 
@@ -340,7 +340,8 @@ export function createCompactor(
       }
 
       if (stage === 'trim_dupes' && activeDupe) {
-        const remainingCount = checked.stack.reduce((acc, p) => acc + (poseKey(p) === activeDupe!.key ? 1 : 0), 0);
+        const dupeKey = activeDupe.key;
+        const remainingCount = checked.stack.reduce((acc, p) => acc + (poseKey(p) === dupeKey ? 1 : 0), 0);
         if (remainingCount < 2) {
           activeDupe = null;
         } else {

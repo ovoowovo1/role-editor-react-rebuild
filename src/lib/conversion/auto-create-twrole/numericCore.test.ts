@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeSyntheticRgbaFixture } from '../../../test/autoCreateFixtures';
 import { ALPHA_MSE_WEIGHT } from './contracts';
-import { BinaryMaskIndex, ErrorField, SeededRandom, TargetMomentIndex, TileSpatialIndex, bboxClip, bboxIntersects, cumulativeWeights } from './numericCore';
+import { BinaryMaskIndex, bboxClip, bboxIntersects, cumulativeWeights, ErrorField, SeededRandom, TargetMomentIndex, TileSpatialIndex } from './numericCore';
 
 describe('auto-create numeric core', () => {
   it('replays seeded random sequences and cached normal values from a snapshot', () => {

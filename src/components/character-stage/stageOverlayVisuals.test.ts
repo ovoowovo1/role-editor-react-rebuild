@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
 import type { Container, Graphics } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
 import { drawBrushFillOverlay } from './stageOverlayVisuals';
 
 describe('brush fill overlay', () => {

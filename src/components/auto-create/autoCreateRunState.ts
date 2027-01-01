@@ -1,5 +1,5 @@
 import type { AutoCreateTwroleCheckpoint, AutoCreateTwroleProgress, AutoCreateTwroleResult } from '../../lib/conversion/auto-create-twrole/contracts';
-import { MAX_MSE_HISTORY_POINTS, mseHistoryPoint, shouldRecordMseProgress, type MseHistoryPoint } from './AutoCreateMseChart';
+import { MAX_MSE_HISTORY_POINTS, type MseHistoryPoint, mseHistoryPoint, shouldRecordMseProgress } from './AutoCreateMseChart';
 
 export interface AutoCreateRunState {
   result: AutoCreateTwroleResult | null;

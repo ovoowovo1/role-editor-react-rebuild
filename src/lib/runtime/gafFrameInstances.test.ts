@@ -51,7 +51,9 @@ describe('GAF frame instance reading', () => {
       tx: -8192.25,
       ty: 0
     };
-    Object.values(expected).forEach((value, index) => raw.writeFloatLE(value, 24 + index * 4));
+    Object.values(expected).forEach((value, index) => {
+      raw.writeFloatLE(value, 24 + index * 4);
+    });
     const timeline: GafPackedTimeline = {
       ...metadata,
       packedFrames: { '1': [['1', 0, 1, 1]], '2': [['2', 1, 0.9, 1]] }

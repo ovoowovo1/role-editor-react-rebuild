@@ -1,9 +1,9 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { findCurvedMaterials, findPolygonArcs } from './arcBands';
+import type { RebuildContext } from './compactorTypes';
 import { contained, place, toWorld } from './compositor';
 import { findLongRims, findRims, polygonSides, poseKey } from './edgeBands';
-import { boxesOverlap, poseBounds, type PoseBox as Box } from './poseBounds';
-import type { RebuildContext } from './compactorTypes';
+import { type PoseBox as Box, boxesOverlap, poseBounds } from './poseBounds';
 import type { Pose, Shape } from './types';
 
 export function packDisjointBatches(candidates: readonly Pose[], maxBatch = 48): Pose[][] {

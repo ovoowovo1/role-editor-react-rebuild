@@ -1,7 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import {
   clearGlobalHistory,
   clearGlobalRedo,
@@ -12,9 +11,10 @@ import {
   pushGlobalHistoryEntry,
   shiftGlobalRedo
 } from '../lib/editor/globalHistoryCore';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../test/roleFixtures';
 import type { RoleCollabBridge } from '../types/collab';
 import type { RoleDocument } from '../types/role';
-import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../test/roleFixtures';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import { useRoleHistoryController } from './useRoleHistoryController';
 

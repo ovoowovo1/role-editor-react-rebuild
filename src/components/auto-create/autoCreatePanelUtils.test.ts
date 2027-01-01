@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PartOption } from '../../types/role';
 import { DEFAULT_AUTO_CREATE_TWROLE_SETTINGS } from '../../lib/conversion/auto-create-twrole/contracts';
+import type { PartOption } from '../../types/role';
 import {
   AUTO_CREATE_PROCESS_PREVIEW_EXPORT_EVERY,
   buildSourceTitleItems,

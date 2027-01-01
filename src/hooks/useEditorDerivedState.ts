@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
-import { filterPartOptionsByCamp } from '../data/options';
-import type { RoleDocument } from '../types/role';
-import { hasGroupableSelectedLayerIds } from '../lib/editor/headLayerMutations';
 import { HEAD_LAYER_ID } from '../constants/layers';
+import { filterPartOptionsByCamp } from '../data/options';
+import { hasGroupableSelectedLayerIds } from '../lib/editor/headLayerMutations';
+import type { RoleDocument } from '../types/role';
 
 export function useEditorDerivedState({
   role,

@@ -1,10 +1,10 @@
-import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
+import { type MutableRefObject, useEffect } from 'react';
 import { BODY_ANIMATION_FRAME_MS } from '../../constants/stage';
+import { clearLoadedWeaponAtlasFailure, prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../../lib/runtime/weaponAtlasAvailability';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import { isPixiAppUsable, requestStageRender } from './stageApplicationLifecycle';
 import type { StageSceneState } from './types';
-import { clearLoadedWeaponAtlasFailure, prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../../lib/runtime/weaponAtlasAvailability';
 
 interface PlaybackResetState {
   sceneVersion: number;

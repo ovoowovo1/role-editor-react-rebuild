@@ -4,8 +4,8 @@ import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../.
 import { roleWithUngrouped } from '../editor/editorGroupMutations';
 import { rememberDraggedLayer, rememberExplicitUngroup } from '../editor/ungroupCommandIntent';
 import { createRoleUndoManager } from './roleUndo';
-import { recordUngroupIntent } from './ungroupIntent';
 import { applyRoleDiffToYDoc, replaceYDocFromRole, yDocToRoleDocument as roleOf } from './roleYjsSchema';
+import { recordUngroupIntent } from './ungroupIntent';
 
 const layer = (id: string) => ({ type: 'layer' as const, id });
 const group = (id: string) => ({ type: 'group' as const, id });

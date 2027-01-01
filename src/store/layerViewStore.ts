@@ -1,19 +1,19 @@
 import { createStore } from 'zustand/vanilla';
-import type { GlobalHistoryController } from './historyStore';
 import {
   addSoloLayers as addSoloLayersToState,
   clearAllSolo as clearAllSoloState,
   createEmptyLayerViewState,
   EMPTY_STRING_SET,
+  type LayerViewState,
   toggleLockGroup as toggleLockGroupState,
   toggleLockLayer as toggleLockLayerState,
   toggleLockReferenceImage as toggleLockReferenceImageState,
   toggleSoloGroup as toggleSoloGroupState,
   toggleSoloLayer as toggleSoloLayerState,
-  unlockAllLayers as unlockAllLayersState,
-  type LayerViewState
+  unlockAllLayers as unlockAllLayersState
 } from '../lib/editor/layerViewState';
 import type { SerializedLayerViewState } from '../types/role';
+import type { GlobalHistoryController } from './historyStore';
 
 export interface LayerViewStateStore {
   state: LayerViewState;

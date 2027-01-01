@@ -36,7 +36,7 @@ function ShortcutKeys({ item }: { item: ShortcutItem }) {
   return (
     <>
       {item.keys.map((key, index) => (
-        <span className="shortcut-key-part" key={`${item.description}-${key}-${index}`}>
+        <span className="shortcut-key-part" key={`${item.description}-${key}`}>
           {index > 0 ? <span className="shortcut-plus">+</span> : null}
           <kbd>{key}</kbd>
         </span>

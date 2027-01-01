@@ -1,8 +1,8 @@
-import { enablePlacementSlots, placements } from './rolePlacementSlots';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { roleWithUngrouped } from '../editor/editorGroupMutations';
+import { enablePlacementSlots, placements } from './rolePlacementSlots';
 import { createRoleUndoManager } from './roleUndo';
 import { applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 

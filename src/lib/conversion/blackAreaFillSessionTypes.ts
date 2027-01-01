@@ -1,5 +1,5 @@
-import type { PrecisionControlMode } from '../../workers/precisionWorkerProtocol';
 import type { DecorationLayer } from '../../types/role';
+import type { PrecisionControlMode } from '../../workers/precisionWorkerProtocol';
 import type { BlackFillV2Result } from './black-fill-v2/types';
 
 export interface FillSession {

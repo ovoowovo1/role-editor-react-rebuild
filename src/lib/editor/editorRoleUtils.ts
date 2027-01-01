@@ -1,4 +1,3 @@
-import type { DecorationLayer, RoleDocument } from '../../types/role';
 import {
   DEFAULT_POSITION_RANGE,
   HEAD_DECO_MAX_SCALE,
@@ -9,10 +8,11 @@ import {
   ORIGINAL_DECO_MIN_RATIO,
   ORIGINAL_DECO_MIN_SCALE
 } from '../../constants/editor';
+import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { clamp } from '../math';
-import { normalizeLayerOrder } from './layerOrdering';
-import { cloneGroup, normalizeGroupsForRole } from './groupTree';
 import { cachedLayerIndex } from './decorationEdits';
+import { cloneGroup, normalizeGroupsForRole } from './groupTree';
+import { normalizeLayerOrder } from './layerOrdering';
 
 export function cloneRole(role: RoleDocument): RoleDocument {
   return {

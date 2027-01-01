@@ -1,8 +1,8 @@
 import { composite } from './compositor';
 import { LEAK_BRIGHTNESS_PAD, LEAK_MIN_ALPHA } from './pixelClassification';
-import type { ensureBlackFillWasm } from './wasmKernel';
-import { hasNarrowWhitePocket, resolveMaxOutsideCyan, type PinwheelVerifyResult } from './whiteFillGeometry';
 import type { BlackFillV2Result, Grid, Pose, Shape } from './types';
+import type { ensureBlackFillWasm } from './wasmKernel';
+import { hasNarrowWhitePocket, type PinwheelVerifyResult, resolveMaxOutsideCyan } from './whiteFillGeometry';
 
 const WHITE_BIT = 1;
 const EXPOSED_BIT = 2;

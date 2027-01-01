@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import { DEFAULT_INSERT_SETTINGS } from './editorInsertSettings';
-import { makeRoleHistoryEntry, applyRoleHistoryPatch } from './editorRoleHistoryPatch';
 import { insertDecorationBatchIntoRole, mergeImportedDecorationsIntoRole, remapImportedGroups, replaceDecorationGroupBatchIntoRole } from './editorImportMerge';
+import { DEFAULT_INSERT_SETTINGS } from './editorInsertSettings';
+import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 
 function layer(id: string): DecorationLayer {
   return {

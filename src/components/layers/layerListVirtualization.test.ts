@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_ROW_PREFIX, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup } from '../../types/role';
-import type { LayerRowModel } from './layerListModels';
 import { createLayerDragGroupQueries } from './layerDragGroupQueries';
+import type { LayerRowModel } from './layerListModels';
 import {
   buildVirtualGeometry,
   canJoinGroupId,
@@ -13,9 +13,9 @@ import {
   nextDraggableRowId,
   parseLayerNumberInput,
   updateVirtualWindow,
+  type VirtualLayerRow,
   virtualItemsInViewport,
-  virtualItemsInWindow,
-  type VirtualLayerRow
+  virtualItemsInWindow
 } from './layerListVirtualization';
 
 function group(id: string, members: NonNullable<DecorationGroup['members']>, patch: Partial<DecorationGroup> = {}): DecorationGroup {

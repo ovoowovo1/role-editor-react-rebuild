@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
-import { expectNoPageErrors, watchPageErrors, writeRoleFixture, importRoleFile, makeEditorSmokeRole } from './editorSmoke.helpers';
+import { expect, type Page, test } from '@playwright/test';
 import { makeDecorationLayer, makeRoleDocument } from '../src/test/roleFixtures';
 import { openBlackFillPanel, pinOffsets, pinRectZone, stageCenter } from './blackFill.helpers';
+import { expectNoPageErrors, importRoleFile, makeEditorSmokeRole, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
+
 async function setup(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 

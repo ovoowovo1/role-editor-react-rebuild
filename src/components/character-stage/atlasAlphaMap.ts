@@ -1,4 +1,4 @@
-import { type Container, Sprite, type BaseTexture } from 'pixi.js';
+import { type BaseTexture, type Container, Sprite } from 'pixi.js';
 import { transformLocalBounds } from './sceneGeometry';
 
 export const ALPHA_HIT_THRESHOLD = 16;

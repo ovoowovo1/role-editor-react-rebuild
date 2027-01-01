@@ -1,7 +1,7 @@
 import type { DragPreview } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
-import type { DecorationTransformTarget } from './editorHistoryTypes';
 import { editDecorations } from './decorationEdits';
+import type { DecorationTransformTarget } from './editorHistoryTypes';
 
 const fields = ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const;
 

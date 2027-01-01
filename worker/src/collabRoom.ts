@@ -1,12 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../../src/lib/collab/compactTransformProtocol';
-import { compactRelay } from '../../src/lib/collab/compactTransformRelay';
-import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom } from '../../src/lib/collab/placementRoomProtocol';
-import { isQueueableMotion } from '../../src/lib/collab/liveBatch';
 import {
   base64ToBytes,
   decodeControlFrame,
@@ -18,11 +14,15 @@ import {
   MSG_SYNC,
   QUEUED_LIVE
 } from '../../src/lib/collab/collabFrameProtocol';
+import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../../src/lib/collab/compactTransformProtocol';
+import { compactRelay } from '../../src/lib/collab/compactTransformRelay';
+import { isQueueableMotion } from '../../src/lib/collab/liveBatch';
+import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom } from '../../src/lib/collab/placementRoomProtocol';
 import { encodePendingStoreUpdate, getPendingDeleteSet, getPendingStructsUpdate } from '../../src/lib/collab/yjsInternals';
 import { generateSaltHex, generateSecureToken, hashRoomPassword, sha256Hex, validateCreateRoomPassword } from './collabProtocol';
-import { createLiveMotionRelay } from './liveMotionRelay';
 import { FULL_SYNC_BURST_MS, fullSyncReplyCache } from './fullSyncReplyCache';
-import { CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type AuthenticateRoomResult, type RoomTokenRole } from './roomAuth';
+import { createLiveMotionRelay } from './liveMotionRelay';
+import { type AuthenticateRoomResult, CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type RoomTokenRole } from './roomAuth';
 import { asUint8Array, CollabRoomStorage, initRoomTables, MAX_ROOM_STORAGE_BYTES, RoomStorageQuotaError } from './roomStorage';
 
 export type { AuthenticateRoomResult, RoomTokenRole };

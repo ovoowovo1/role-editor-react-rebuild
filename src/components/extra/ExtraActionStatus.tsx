@@ -1,8 +1,8 @@
 import { t } from '../../i18n';
 import type { ImageToDecoProgress } from '../../lib/conversion/imageToDeco';
+import { ProgressBar } from '../ui/ProgressBar';
 import type { ExtraStatItem, ExtraToolMode } from './extraPanelModels';
 import { progressLabel, progressPercent } from './extraPanelModels';
-import { ProgressBar } from '../ui/ProgressBar';
 
 interface ExtraActionBarProps {
   toolMode: ExtraToolMode;

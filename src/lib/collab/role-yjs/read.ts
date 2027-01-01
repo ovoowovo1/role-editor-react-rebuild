@@ -1,4 +1,3 @@
-import { GROUP_LINEAGE, DEFERRED_UNGROUP, UNGROUP_INTENTS, hasActiveDeferredReveal, liveUngroupIntents, suppressDeferredMember } from '../ungroupIntent';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import { createDefaultRole } from '../../../data/options';
@@ -7,19 +6,20 @@ import { normalizeGroupsForRole } from '../../editor/groupTree';
 import { compareOrderKeys } from '../fractionalIndex';
 import { placementOverlay } from '../rolePlacementOverlay';
 import { hasCompactPlacementMode, hasPlacementMode } from '../rolePlacementSlots';
+import { DEFERRED_UNGROUP, GROUP_LINEAGE, hasActiveDeferredReveal, liveUngroupIntents, suppressDeferredMember, UNGROUP_INTENTS } from '../ungroupIntent';
 import { conflictingMemberships, groupsAlreadyCanonical, type LayerProjection } from './groupForest';
 import {
-  BODY_PARTS,
-  type RoleRoots,
-  type SnapshotSource,
-  UNKNOWN_UPDATED_AT,
   asBoolean,
   asNumber,
   asString,
+  BODY_PARTS,
   getRoleYRoots,
   memberKey,
   parseMemberKey,
-  rememberSource
+  type RoleRoots,
+  rememberSource,
+  type SnapshotSource,
+  UNKNOWN_UPDATED_AT
 } from './roots';
 
 export { conflictingMemberships };

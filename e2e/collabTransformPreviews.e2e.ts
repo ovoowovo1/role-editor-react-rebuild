@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { createDecoder, readUint8, readVarUint } from 'lib0/decoding';
 import { decodeControlFrame, MSG_CONTROL, MSG_LIVE } from '../src/lib/collab/collabFrameProtocol';
 import { isCompactTransformFlags } from '../src/lib/collab/compactTransformProtocol';
-import { createDecoder, readUint8, readVarUint } from 'lib0/decoding';
 import { decodeMotion, type Motion } from '../src/lib/collab/livePresence';
-import { createWsRoom, decorationTransforms, isCollabSocketUrl, makeLargeCollabRole, observeStage, pair, xAt, type Probe } from './collab.helpers';
+import { createWsRoom, decorationTransforms, isCollabSocketUrl, makeLargeCollabRole, observeStage, type Probe, pair, xAt } from './collab.helpers';
 import {
   downloadJsonExport,
   findDecoEntry,

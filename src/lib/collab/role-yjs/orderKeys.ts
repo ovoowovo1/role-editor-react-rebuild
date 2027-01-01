@@ -1,11 +1,11 @@
 import {
-  MAX_DENSE_MEMBER_BATCH,
-  UnsplittableFractionalBoundsError,
   compareOrderKeys,
   generateLayerInsertKey,
   generateNKeysBetween,
+  MAX_DENSE_MEMBER_BATCH,
+  tryDenseLayerBoundedBatch,
   tryDenseLayerEdgeBatch,
-  tryDenseLayerBoundedBatch
+  UnsplittableFractionalBoundsError
 } from '../fractionalIndex';
 
 // A longest increasing subsequence of original positions identifies the
@@ -76,7 +76,9 @@ export function computeMinimalOrderKeyUpdates(targetOrder: readonly string[], cu
     while (true) {
       try {
         const keys = generateNKeysBetween(left, right, index - start);
-        keys.forEach((key, i) => updates.set(targetOrder[start + i], key));
+        keys.forEach((key, i) => {
+          updates.set(targetOrder[start + i], key);
+        });
         break;
       } catch (error) {
         if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;

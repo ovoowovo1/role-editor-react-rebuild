@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { makePartOption } from '../../test/roleFixtures';
+import type { PartOption } from '../../types/role';
+import { round } from '../math';
 import {
+  type BrushFillConversionResult,
+  type BrushFillMask,
   brushMaskBounds,
   convertBrushFillToDecos,
   createBrushMaskPointTester,
   maskContainsPoint,
-  parseHexColor,
-  type BrushFillConversionResult,
-  type BrushFillMask
+  parseHexColor
 } from './brushFillToDeco';
-import { visualWidthForOption, type ImageToDecoConversionOptions } from './imageToDeco';
-import { round } from '../math';
-import type { PartOption } from '../../types/role';
+import { type ImageToDecoConversionOptions, visualWidthForOption } from './imageToDeco';
 
 const conversionOptions: ImageToDecoConversionOptions = {
   maxSize: 64,

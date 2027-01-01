@@ -1,20 +1,20 @@
 import * as Y from 'yjs';
 import type { DecorationGroup, DecorationGroupMember } from '../../../types/role';
+import { hasPlacementMode } from '../rolePlacementSlots';
 import {
   DEFERRED_UNGROUP,
-  GROUP_LINEAGE,
-  UNGROUP_INTENTS,
   deferredPromotionIds,
+  GROUP_LINEAGE,
   latestUngroupAcks,
   liveUngroupIntents,
   needsRootExit,
   recordRootExit,
+  UNGROUP_INTENTS,
   type UngroupAck
 } from '../ungroupIntent';
-import { hasPlacementMode } from '../rolePlacementSlots';
 import { yMapItem, yTypeItem } from '../yjsInternals';
-import { memberKey } from './roots';
 import { sameMembers } from './membershipWrite';
+import { memberKey } from './roots';
 import type { ReadyWriteContext } from './writeContext';
 
 export interface PendingRootExit {

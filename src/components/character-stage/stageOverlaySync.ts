@@ -1,10 +1,10 @@
-import { useEffect, type MutableRefObject } from 'react';
 import type { Application } from 'pixi.js';
+import { type MutableRefObject, useEffect } from 'react';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
-import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { requestStageRender } from './stageApplicationLifecycle';
+import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import type { BrushDrawState, PinOutlineDragState, PinOutlineSecondaryOverlay, PinOutlineStageState, PinOutlineVisualTheme, StageSceneState } from './types';
 
 export function useStageOverlaySync({

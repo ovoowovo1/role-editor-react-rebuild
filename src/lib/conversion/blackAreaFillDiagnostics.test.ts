@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_BLACK_AREA_FILL_DRAFT, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { type BlackAreaFillDraft, EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
 import { buildBlackAreaFillDiagnostics, buildDecorationRows, stringifyDiagnostics, summarizeGaps } from './blackAreaFillDiagnostics';
 
 const empty = { selectedPinId: null, selectedEdgePinId: null };

@@ -1,7 +1,7 @@
-import type { DecorationLayer, PartOption } from '../../../types/role';
 import type { BlackAreaFillDraft } from '../../../types/blackAreaFill';
-import type { Vec2, EdgeBbox } from '../pinOutlineGeometry';
+import type { DecorationLayer, PartOption } from '../../../types/role';
 import type { DecodedAtlasRgba } from '../decorationRaster';
+import type { EdgeBbox, Vec2 } from '../pinOutlineGeometry';
 
 // White sprites expose only a thin colour rim; unlimited construction grows
 // a finite working window instead of ever materialising an infinite draft.

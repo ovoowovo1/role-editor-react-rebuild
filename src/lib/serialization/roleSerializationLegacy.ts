@@ -1,5 +1,5 @@
-import type { HeadLayerTransform } from '../../types/role';
 import { SAFE_SCALE_FALLBACK } from '../../constants/legacy';
+import type { HeadLayerTransform } from '../../types/role';
 import { normalizeDegrees, safeNumber } from '../math';
 import { asCoercedString, asFiniteNumberOrNull, asRecord, readProperty } from './rawInput';
 

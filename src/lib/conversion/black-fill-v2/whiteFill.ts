@@ -1,10 +1,10 @@
+export { solveWhiteFill } from './whiteFillSolver';
 export {
-  longestSeam,
-  verifyWhiteTs,
-  whiteScore,
   classifyWhiteReplacement,
   hasNarrowWhitePocket,
+  longestSeam,
   shouldTryRoyalCentralSeed,
-  type WhiteVerification
+  verifyWhiteTs,
+  type WhiteVerification,
+  whiteScore
 } from './whiteVerify';
-export { solveWhiteFill } from './whiteFillSolver';

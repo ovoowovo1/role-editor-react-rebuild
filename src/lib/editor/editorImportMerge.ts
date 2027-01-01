@@ -2,12 +2,12 @@ import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/edit
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, EditorClipboardItem, PartOption, RoleDocument } from '../../types/role';
 import { createId } from '../math';
-import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
-import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
+import { nextGroupName } from './editorGroupMutations';
+import { type InsertDraftSettings, insertDecorations } from './editorInsertSettings';
 import { syncGroups } from './editorRoleUtils';
 import { createGroupTreeIndex, descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds } from './groupTree';
-import { nextGroupName } from './editorGroupMutations';
 import { nextGroupId } from './headLayerMutations';
+import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 
 export { nextGroupName };
 

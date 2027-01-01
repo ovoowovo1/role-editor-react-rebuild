@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig, type Plugin } from 'vite';
 
 const colorBlockApiProxyTarget = process.env.COLOR_BLOCK_API_PROXY_TARGET ?? 'http://127.0.0.1:8787';
 const apiProxy = {

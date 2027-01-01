@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
 import { t, useLocale } from '../../i18n';
 import type { CollabPeerProfile, CollabRoomState, RemotePeerPresence } from '../../types/collab';
-import { COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
 
 interface CollabToolbarProps {
   state: CollabRoomState;

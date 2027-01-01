@@ -1,6 +1,6 @@
-import { buildSinkMaskWasm, findSinkRectsWasm, splitConnectedMaskWasm } from './wasmKernel';
 import type { Vec2 } from '../pinOutlineGeometry';
 import type { Grid } from './types';
+import { buildSinkMaskWasm, findSinkRectsWasm, splitConnectedMaskWasm } from './wasmKernel';
 
 export interface SinkRect {
   uNear: number;

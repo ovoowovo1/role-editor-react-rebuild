@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { expect, it } from 'vitest';
 import { detectLines, LineHistory } from './lineRepair';
 import type { Verified } from './qualityValidator';
 

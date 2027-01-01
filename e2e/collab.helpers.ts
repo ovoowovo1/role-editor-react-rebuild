@@ -1,7 +1,7 @@
-import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, type TestInfo } from '@playwright/test';
+import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
 import { importRoleFile, makeEditorSmokeRole, pointerDrag, writeRoleFixture } from './editorSmoke.helpers';
 

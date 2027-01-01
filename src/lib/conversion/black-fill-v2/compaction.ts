@@ -1,12 +1,12 @@
 export {
+  type CompactDropBudget,
+  createCompactor,
+  type RebuildContext
+} from './compactorStateMachine';
+export {
+  createCoverageBandReplacement,
   createCoveragePruner,
-  pruneZeroCoverageRun,
   createFineCoveragePruner,
   createWeakWhitePruner,
-  createCoverageBandReplacement
+  pruneZeroCoverageRun
 } from './coveragePruners';
-export {
-  createCompactor,
-  type RebuildContext,
-  type CompactDropBudget
-} from './compactorStateMachine';

@@ -1,8 +1,8 @@
-﻿import { getDumpDrafts, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+﻿import { type BlackAreaFillDraft, getDumpDrafts } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { DecorationLayer } from '../../types/role';
-import { validateDumpsInsideTarget } from './blackAreaFillGeometry';
 import type { BlackFillV2Result } from './black-fill-v2/types';
+import { validateDumpsInsideTarget } from './blackAreaFillGeometry';
 
 export interface DiagnosticGrid {
   width: number;
@@ -69,7 +69,8 @@ export function summarizeGaps(grid: DiagnosticGrid, maxRegions = 20): Record<str
         }
       }
     }
-    (out[name] ??= []).push({ bbox: [minX, minY, maxX, maxY], cells: count });
+    if (!out[name]) out[name] = [];
+    out[name].push({ bbox: [minX, minY, maxX, maxY], cells: count });
   }
   for (const key of Object.keys(out)) {
     out[key].sort((a, b) => b.cells - a.cells);

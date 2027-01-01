@@ -1,9 +1,9 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { contained, footprint, place, toWorld } from './compositor';
-import { transformed, seamPoses } from './layoutGenerator';
+import { seamPoses, transformed } from './layoutGenerator';
 import { backdropBlendPenalty, LEAK_BRIGHTNESS_PAD } from './qualityValidator';
-import { getBlackFillWasmSync } from './wasmKernel';
 import type { Checkpoint, Grid, Material, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
 
 // Premultiplied preview caches. The layers above a changed interval stay fixed,
 // so each pose trial needs only its own footprint, not a full stack replay.

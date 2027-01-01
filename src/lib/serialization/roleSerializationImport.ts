@@ -1,10 +1,10 @@
 import type { ImportResult, RoleDocument } from '../../types/role';
 import { applyLegacyPayloadMetadata } from './legacyImportMetadata';
 import { asRecord, readProperty } from './rawInput';
-import { normalizeRoleDocumentWithMeta } from './roleSchemaV1';
 import { convertLegacyRole } from './roleLegacyNormalizer';
-import { isMissingDecoAssetId } from './roleSerializationLegacy';
 import { decodeRolePayload } from './rolePayloadDecoder';
+import { normalizeRoleDocumentWithMeta } from './roleSchemaV1';
+import { isMissingDecoAssetId } from './roleSerializationLegacy';
 
 function collectMissingDecoCodes(role: RoleDocument): string[] {
   const missing = new Set<string>();

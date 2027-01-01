@@ -1,10 +1,10 @@
-import { fitRim, type RimFit } from './rimSearch';
-import { slideAlongEdge } from './edgeContact';
 import { contained, footprint, place, toWorld } from './compositor';
+import { slideAlongEdge } from './edgeContact';
 import { paint } from './layoutOptimizer';
-import { backdropBlendPenalty, BLACK_CHROMA_LIMIT, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT } from './qualityValidator';
+import { BLACK_CHROMA_LIMIT, backdropBlendPenalty, LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_LIMIT } from './qualityValidator';
+import { fitRim, type RimFit } from './rimSearch';
+import type { Checkpoint, Pose, Shape } from './types';
 import { getBlackFillWasmSync } from './wasmKernel';
-import type { Pose, Shape, Checkpoint } from './types';
 
 // Approximate the validator with a ramp around its alpha cutoff. Contrast is
 // measured against the same underlay even when refining a smaller patch.

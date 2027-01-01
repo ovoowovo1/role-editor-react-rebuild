@@ -1,33 +1,33 @@
-import { pocketExtensions, stretchWhiteRun, repairWhiteBudget, type WhiteTrial } from './whiteBudget';
 import { contained, place } from './compositor';
+import type { Verified } from './qualityValidator';
 import { resolveEffectiveMinScale } from './reachability';
+import type { SearchControl } from './searchControlTypes';
 import { makeGrid } from './shapeAnalysis';
+import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
+import type { ensureBlackFillWasm } from './wasmKernel';
+import { pocketExtensions, repairWhiteBudget, stretchWhiteRun, type WhiteTrial } from './whiteBudget';
 import {
   buildBaseSweep,
   buildContourVortex,
   buildMultiBandSweep,
-  buildPocketSeedTrunk,
   buildMultiPocketSeedTrunks,
-  growPocketBranches,
+  buildPocketSeedTrunk,
   buildRimSweep,
   buildRingsBase,
-  shouldUseTightThirdSeed,
-  isNearCentralWhitePocket,
+  growPocketBranches,
   hasNarrowWhitePocket,
+  isNearCentralWhitePocket,
+  type PinwheelVerifyResult,
+  royalSpiral,
   runPinwheelCascade,
   runThirdSeed,
-  spiralTrial,
-  royalSpiral,
+  shouldUseTightThirdSeed,
   slideWhiteEdge,
-  type PinwheelVerifyResult,
+  spiralTrial,
   type WhiteContour,
   type whiteSpec
 } from './whiteFillGeometry';
 import { angleRing, coarseWhiteScore, shouldTryRoyalCentralSeed, verifyWhite, type WhiteVerification } from './whiteVerify';
-import type { SearchControl } from './searchControlTypes';
-import type { Verified } from './qualityValidator';
-import type { ensureBlackFillWasm } from './wasmKernel';
-import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
 
 type WhiteSpec = ReturnType<typeof whiteSpec>;
 type BlackFillWasm = Awaited<ReturnType<typeof ensureBlackFillWasm>>;

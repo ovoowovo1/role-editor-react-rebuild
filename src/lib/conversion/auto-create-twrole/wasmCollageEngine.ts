@@ -1,15 +1,16 @@
 import type { DecorationLayer } from '../../../types/role';
-import { DEFAULT_ROLE_EXPORT_MAX_SIDE, type AutoCreateTwroleLegacyDecoEntry, type AutoCreateTwroleSettings, type AutoCreateTwroleSnapshot } from './contracts';
-import type { AutoCreateCanvas, BBox, SourceTile, TargetImageData } from './internalTypes';
 import { buildDecoDraft, decorationFromDraft } from './candidateSearch';
+import { buildCollageSnapshot, validateAndBuildRestoredTiles } from './collageSnapshot';
+import { type AutoCreateTwroleLegacyDecoEntry, type AutoCreateTwroleSettings, type AutoCreateTwroleSnapshot, DEFAULT_ROLE_EXPORT_MAX_SIDE } from './contracts';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
 import { ExperienceMemory } from './experienceMemory';
+import type { AutoCreateCanvas, BBox, SourceTile, TargetImageData } from './internalTypes';
 import { canvasToDataUrl, createCanvas, get2d } from './platform';
 import { variantGeometry } from './variantCache';
-import { buildCollageSnapshot, validateAndBuildRestoredTiles } from './collageSnapshot';
-import { allocateBuffers, withBuffers, exportWasmExperienceState, readWasmExportedTiles, restoreWasmEngineState } from './wasmMemoryBridge';
 import wasmUrl from './wasm/auto_create_wasm.wasm?url';
+import { allocateBuffers, exportWasmExperienceState, readWasmExportedTiles, restoreWasmEngineState, withBuffers } from './wasmMemoryBridge';
 import type { AutoCreateWasmExports } from './wasmTypes';
+
 export type { AutoCreateWasmExports };
 
 let cachedWasmPromise: Promise<AutoCreateWasmExports | null> | null = null;

@@ -1,8 +1,8 @@
 import { contained, place, toWorld } from './compositor';
 import { poseKey } from './edgeBands';
-import { posesMayOverlap, type Checked } from './precision';
-import type { BlackFillV2Result, FillRequest, Pose, Shape } from './types';
+import { type Checked, posesMayOverlap } from './precision';
 import { MAX_LEAK, visibleCount } from './qualityValidator';
+import type { BlackFillV2Result, FillRequest, Pose, Shape } from './types';
 import { getBlackFillWasmSync } from './wasmKernel';
 
 /** Continue a verified high-coverage full budget without changing fresh search. */

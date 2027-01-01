@@ -1,12 +1,12 @@
 import * as Y from 'yjs';
-import { DEFERRED_VISIBILITY, UNGROUP_INTENTS, isRootExitField } from '../ungroupIntent';
-import { yTypeItem } from '../yjsInternals';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../../types/role';
 import { rememberDecorationTransforms } from '../../editor/decorationEdits';
 import { hasCompactPlacementMode, hasPlacementMode, hasPlacementSlot, isPlacementSlot } from '../rolePlacementSlots';
-import { TRANSFORM_KEYS, UNKNOWN_UPDATED_AT, asBoolean, asString, getRoleYRoots, getSnapshotSource, rawGroupsExcludeLayers, rememberSource } from './roots';
-import { layerOrderKey, createDecorationReader, type readDecoration, readOrderedLayers, readMetadata, projectRoleDocument, readUpdatedAt } from './read';
+import { DEFERRED_VISIBILITY, isRootExitField, UNGROUP_INTENTS } from '../ungroupIntent';
+import { yTypeItem } from '../yjsInternals';
+import { createDecorationReader, layerOrderKey, projectRoleDocument, type readDecoration, readMetadata, readOrderedLayers, readUpdatedAt } from './read';
+import { asBoolean, asString, getRoleYRoots, getSnapshotSource, rawGroupsExcludeLayers, rememberSource, TRANSFORM_KEYS, UNKNOWN_UPDATED_AT } from './roots';
 
 function applyIncrementalLayerMutations(
   current: RoleDocument,

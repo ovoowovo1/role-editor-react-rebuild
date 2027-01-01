@@ -1,9 +1,9 @@
-import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales, RoleParts } from '../../types/role';
-import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
-import type { LayerViewState } from './layerViewState';
-import type { PinOutlineDraft } from '../../types/pinOutline';
-import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
 import { EDITOR_HISTORY_LIMIT } from '../../constants/editor';
+import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
+import type { PinOutlineDraft } from '../../types/pinOutline';
+import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales, RoleParts } from '../../types/role';
+import type { LayerViewState } from './layerViewState';
+import type { ReferenceImageHistorySnapshot } from './referenceImageModel';
 
 export const HISTORY_LIMIT = EDITOR_HISTORY_LIMIT;
 

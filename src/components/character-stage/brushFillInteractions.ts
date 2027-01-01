@@ -1,7 +1,7 @@
 import type { BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
 import { committedBrushFillMask, interpolatedBrushPoints } from '../../lib/stage/characterStageHelpers';
-import { appendBrushFillDraft, beginBrushFillDraft, drawBrushFillOverlay } from './stageOverlayVisuals';
 import { setDecorationInteractionEnabled } from './sceneSync';
+import { appendBrushFillDraft, beginBrushFillDraft, drawBrushFillOverlay } from './stageOverlayVisuals';
 import type { StagePointerPosition, StageRuntimeRefs } from './types';
 
 export function beginBrushFillDraw(global: StagePointerPosition, refs: StageRuntimeRefs): boolean {

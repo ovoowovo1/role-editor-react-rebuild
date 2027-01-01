@@ -1,9 +1,9 @@
-import { contained, place, toWorld } from './compositor';
 import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
-import { polygonChordV, type SinkRect } from './whiteSinkMask';
+import { contained, place, toWorld } from './compositor';
+import type { Material, Pose, Shape } from './types';
 import type { WhiteMaterialSpec } from './whiteFillPocket';
 import type { PinwheelVerifyResult } from './whitePinwheelTypes';
-import type { Material, Pose, Shape } from './types';
+import { polygonChordV, type SinkRect } from './whiteSinkMask';
 
 /**
  * Build a straight, zero-tilt backward-grown block whose trailing non-white body terminates

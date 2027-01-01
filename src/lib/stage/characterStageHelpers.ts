@@ -1,6 +1,6 @@
-import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import { LIVE_MULTI_DRAG_ITEM_LIMIT, SCROLL_SURFACE_PADDING, STAGE_MAX_RESOLUTION } from '../../constants/stage';
+import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import type { BrushFillPoint } from '../conversion/brushFillToDeco';
 import { clamp, clampToDisc } from '../math';
 

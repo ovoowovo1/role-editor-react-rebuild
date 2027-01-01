@@ -14,9 +14,9 @@ import {
 } from './editorRoleHistoryPatch';
 import { touch } from './editorRoleUtils';
 import { patchDecorationForSelectionDrag as applySelectionDragPatch } from './editorSelectionCommands';
-import { applyDecorationTransformTarget, applyTranslateDelta } from './editorTransformUtils';
 import { applyTransformUpdate } from './editorTransformUpdates';
-import { diffHeadLayerIntoPatch, diffRoleMetaIntoPatch, setGroupPatchField, type GroupFieldKey } from './roleFieldKeys';
+import { applyDecorationTransformTarget, applyTranslateDelta } from './editorTransformUtils';
+import { diffHeadLayerIntoPatch, diffRoleMetaIntoPatch, type GroupFieldKey, setGroupPatchField } from './roleFieldKeys';
 
 const DRAFT_GROUP_FIELD_KEYS: readonly GroupFieldKey[] = ['name', 'visible'];
 

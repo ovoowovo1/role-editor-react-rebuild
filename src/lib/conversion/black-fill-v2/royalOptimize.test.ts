@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { cpuScore, refineRoyal, royalScore, texture } from './royalOptimize';
 import { ThirdBackend } from './thirdGpu';
-import { cpuScore, royalScore, texture, refineRoyal } from './royalOptimize';
 import type { Material, Shape } from './types';
 
 const rgba = new Uint8Array(21 * 17 * 4);

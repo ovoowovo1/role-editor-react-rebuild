@@ -3,10 +3,10 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../data/options';
-import type { DecorationLayer } from '../../types/role';
 import type { PinOutlineDraft } from '../../types/pinOutline';
+import type { DecorationLayer } from '../../types/role';
 import { distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type Vec2 } from './pinOutlineGeometry';
-import { resolvePinOutlineMaterial, type PinOutlinePlayerCamp } from './pinOutlineMaterials';
+import { type PinOutlinePlayerCamp, resolvePinOutlineMaterial } from './pinOutlineMaterials';
 import { generatePinOutlineDecos } from './pinOutlineToDeco';
 
 interface DecodedPng {

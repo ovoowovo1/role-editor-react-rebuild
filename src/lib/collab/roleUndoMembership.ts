@@ -1,22 +1,22 @@
 import * as Y from 'yjs';
+import { HEAD_LAYER_ID } from '../../constants/layers';
+import { hasPlacementMode, isPlacementSlot, type Placement, parsePlacement, placements } from './rolePlacementSlots';
+import { getRoleYRoots, yDocToRoleDocument } from './roleYjsSchema';
 import {
-  GROUP_LINEAGE,
+  createHistoricalReplayFloorLookup,
   DEFERRED_UNGROUP,
   deferredVisibilityKey,
-  recordDeferredVisibility,
-  UNGROUP_INTENTS,
-  stampDeferredGroupMembers,
-  type UngroupIntent,
+  GROUP_LINEAGE,
   groupGeneration,
-  liveUngroupIntents,
   hasRootExit,
   isRootExitField,
-  createHistoricalReplayFloorLookup,
-  recordHistoricalReplay
+  liveUngroupIntents,
+  recordDeferredVisibility,
+  recordHistoricalReplay,
+  stampDeferredGroupMembers,
+  UNGROUP_INTENTS,
+  type UngroupIntent
 } from './ungroupIntent';
-import { getRoleYRoots, yDocToRoleDocument } from './roleYjsSchema';
-import { HEAD_LAYER_ID } from '../../constants/layers';
-import { hasPlacementMode, isPlacementSlot, parsePlacement, placements, type Placement } from './rolePlacementSlots';
 import { yMapItem, yMapRaw, yTypeItem } from './yjsInternals';
 
 type HistoryItem = Y.UndoManager['undoStack'][number];

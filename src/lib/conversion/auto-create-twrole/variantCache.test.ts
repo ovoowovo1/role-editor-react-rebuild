@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SourceTile } from './internalTypes';
 import { AutoCreateDiagnosticsCollector } from './diagnostics';
+import type { SourceTile } from './internalTypes';
 import { VariantCache, variantGeometry } from './variantCache';
 
 class FakeCanvasContext {

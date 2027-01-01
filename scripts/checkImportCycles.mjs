@@ -57,7 +57,9 @@ for (const node of adj.keys()) {
 
 if (cycles.length > 0) {
   console.error(`[import-cycles] Found ${cycles.length} static import cycle(s):`);
-  cycles.forEach((cycle, index) => console.error(`  ${index + 1}. ${cycle.join(' -> ')}`));
+  for (const [index, cycle] of cycles.entries()) {
+    console.error(`  ${index + 1}. ${cycle.join(' -> ')}`);
+  }
   process.exit(1);
 }
 

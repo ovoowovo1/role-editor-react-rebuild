@@ -1,6 +1,6 @@
-import { memo, useRef, type ChangeEvent, type ReactNode } from 'react';
-import { t, useLocale } from '../i18n';
+import { type ChangeEvent, memo, type ReactNode, useRef } from 'react';
 import { camps, genders } from '../data/options';
+import { t, useLocale } from '../i18n';
 import type { GenderCode } from '../types/role';
 import { useMenubarController } from './useMenubarController';
 

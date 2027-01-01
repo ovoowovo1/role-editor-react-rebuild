@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject
-} from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { useStableController } from '../../hooks/useStableController';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import type { DecorationGroup } from '../../types/role';

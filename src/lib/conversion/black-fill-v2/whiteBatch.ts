@@ -1,9 +1,9 @@
+import { contained, place, sample, toWorld } from './compositor';
+import { packPoses, type ThirdBackend } from './thirdGpu';
+import { planes } from './thirdOptimize';
 import type { Grid, Pose, Shape } from './types';
 import { batchShader } from './whiteBatchShader';
-import { packPoses, type ThirdBackend } from './thirdGpu';
-import { contained, place, toWorld, sample } from './compositor';
 import { cornersOf, localRegion, snapInside } from './whiteRegions';
-import { planes } from './thirdOptimize';
 
 function prepare(source: Pose) {
   const { width: w, height: h, rgba } = source.m;
@@ -156,7 +156,10 @@ export async function tuneWhite(
   if (denseFan) passes = Math.min(passes, 320);
   const pivot = third ? { x: -5.5, y: 0 } : { x: 0, y: 7.5 };
   let seed = 12349 + round * 573;
-  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296 - 0.5) * 2;
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed / 4294967296 - 0.5) * 2;
+  };
   const previous: (Pose | undefined)[] = front.map(() => undefined);
   for (let it = 0; it < passes; it++) {
     // Shorter batches on fallback so that verification and progressive

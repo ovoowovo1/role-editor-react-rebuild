@@ -1,6 +1,6 @@
 import { Container, type DisplayObject } from 'pixi.js';
-import type { StageSceneState } from './types';
 import type { DragPreview } from '../../types/collab';
+import type { StageSceneState } from './types';
 
 const MIN_BATCH = 128;
 const MAX_EDGE = 2048;

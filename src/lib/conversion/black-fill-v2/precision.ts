@@ -1,16 +1,16 @@
-import { largestLeakArea as measureLargestLeak } from './largestLeakArea';
-import { getBlackFillWasmSync } from './wasmKernel';
-import { contained, layer, place, sample } from './compositor';
-import { MAX_LEAK, MAX_PATCH } from './qualityValidator';
-import { makeGrid, nearestFocus } from './shapeAnalysis';
-import { resolveMaxOutsideCyan, isTightAngularThirdPocket } from './whiteFillGeometry';
 import { createBackdropSampler } from './backdrop';
-import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
-import { screenFan } from './whiteFan';
+import { contained, layer, place, sample } from './compositor';
+import { largestLeakArea as measureLargestLeak } from './largestLeakArea';
 import { boxesOverlap, poseBounds, posesIntersectingTile, tileIntersectsAny } from './poseBounds';
-import { computeDirtyBoxes, selectDirtyTilePoses, sliceGridTiles, type GridTileBlock } from './precisionGridTiles';
-import { evaluatePrecisionTile, rankRedundancyTs, type PrecisionTileResult } from './precisionTileEval';
+import { computeDirtyBoxes, type GridTileBlock, selectDirtyTilePoses, sliceGridTiles } from './precisionGridTiles';
+import { evaluatePrecisionTile, type PrecisionTileResult, rankRedundancyTs } from './precisionTileEval';
+import { MAX_LEAK, MAX_PATCH } from './qualityValidator';
+import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
+import { makeGrid, nearestFocus } from './shapeAnalysis';
 import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
+import { screenFan } from './whiteFan';
+import { isTightAngularThirdPocket, resolveMaxOutsideCyan } from './whiteFillGeometry';
 
 export function precisionGrid(shape: Shape, scale: 1 | 2 | 4 | 8) {
   const step = Math.max(shape.extent / 1280, Math.min(1 / 12, shape.extent / 320));
@@ -219,9 +219,10 @@ export function createVerifier(
         safe.add(p);
       }
     }
-    const lockCoverage = !!(prior && (compact || (!white && prior.result.coveredRatio >= request.options.targetCoverage)));
-    const effectiveFloorCells = lockCoverage ? (compactFloorCells ?? prior!.result.verification?.covered ?? 0) : undefined;
-    if (lockCoverage && stack.length >= prior!.stack.length) return 'noGain';
+    const lockPrior = prior && (compact || (!white && prior.result.coveredRatio >= request.options.targetCoverage)) ? prior : undefined;
+    const lockCoverage = Boolean(lockPrior);
+    const effectiveFloorCells = lockPrior ? (compactFloorCells ?? lockPrior.result.verification?.covered ?? 0) : undefined;
+    if (lockPrior && stack.length >= lockPrior.stack.length) return 'noGain';
 
     const dirtyBoxes = prior ? computeDirtyBoxes(prior.stack, stack) : null;
     const boxes = dirtyBoxes === null ? stack.map(poseBounds) : null;
@@ -271,19 +272,20 @@ export function createVerifier(
         tile = evaluated;
       }
 
-      tiles.push(tile!);
-      covered += tile!.covered;
-      leaks += tile!.leaks;
-      exposed += tile!.exposed;
-      visible += tile!.visible;
-      loss += tile!.loss;
+      if (!tile) return 'empty';
+      tiles.push(tile);
+      covered += tile.covered;
+      leaks += tile.leaks;
+      exposed += tile.exposed;
+      visible += tile.visible;
+      loss += tile.loss;
       if (lockCoverage && effectiveFloorCells !== undefined && covered + remainingZone1[index] < effectiveFloorCells) {
         return 'noGain';
       }
       if (prior && leakBudget !== undefined && leaks > leakBudget) {
         return preserveWhiteArtifacts ? 'noGain' : 'color';
       }
-      if (preserveWhiteArtifacts && exposed > prior!.result.exposedSamples) return 'noGain';
+      if (preserveWhiteArtifacts && prior && exposed > prior.result.exposedSamples) return 'noGain';
       if (prior && !white && visible > visibleBudget) return 'color';
       if (performance.now() - last > 40) {
         await yieldTask();
@@ -304,12 +306,18 @@ export function createVerifier(
       if (!white && largestLeakArea >= MAX_PATCH) return 'color';
     }
 
+    const verification: NonNullable<BlackFillV2Result['verification']> = {
+      scale: 8,
+      covered,
+      total,
+      ...(excludedBoundary ? { excludedBoundary } : {})
+    };
     const result: BlackFillV2Result = {
       white,
       decorations: stack.slice().reverse().map(layer),
       originalLayerCount: stack.length,
       coveredRatio: covered / total,
-      verification: { scale: 8, covered, total, ...(excludedBoundary ? { excludedBoundary } : {}) },
+      verification,
       spillSamples: 0,
       leakSamples: leaks,
       leakRatio: leaks / total,
@@ -321,7 +329,7 @@ export function createVerifier(
     if (white) {
       let fullCovered = covered;
       for (const [t, i] of whiteBoundary) if (tiles[t].cells[i] === 2) fullCovered++;
-      result.verification!.fullCovered = fullCovered;
+      verification.fullCovered = fullCovered;
     }
     return { result, stack, tiles };
   }
@@ -496,10 +504,11 @@ export function createVerifier(
         };
       }
 
-      tiles.push(tile!);
-      covered += tile!.covered;
-      leaks += tile!.leaks;
-      visible += tile!.visible;
+      if (!tile) return null;
+      tiles.push(tile);
+      covered += tile.covered;
+      leaks += tile.leaks;
+      visible += tile.visible;
       if (enforceLock && lockPrior) {
         if (floorCells4 !== undefined && covered + rem4[index] < floorCells4) return null;
         if (leaks > (leakCap4 ?? lockPrior.leaks) || (!white && visible > (visibleCap4 ?? lockPrior.visible))) {

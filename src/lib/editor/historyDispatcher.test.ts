@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
-import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import type { RoleCollabBridge } from '../../types/collab';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
+import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
 import type { GlobalHistoryEntry } from './editorHistoryTypes';
 import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
-import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
-import { createEmptyLayerViewState, toggleLockLayer, toggleSoloLayer } from './layerViewState';
 import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from './historyDispatcher';
+import { createEmptyLayerViewState, toggleLockLayer, toggleSoloLayer } from './layerViewState';
 
 describe('historyDispatcher', () => {
   it('dispatches composite multi-domain entries in reverse on undo and forward on redo', () => {

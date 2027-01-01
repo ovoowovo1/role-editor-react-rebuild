@@ -1,5 +1,5 @@
-import { clamp01 } from '../math';
 import type { GafElementSerialized, GafFrameInstanceSerialized, GafMatrixSerialized, GafRuntimeManifest, GafTimeline } from '../../types/gafRuntime';
+import { clamp01 } from '../math';
 import { gafFrameInstances } from './gafFrameInstances';
 import { elementPivotMatrix, finiteOr, resolveGafTimeline, timelineRenderOrder } from './gafTimelineUtils';
 

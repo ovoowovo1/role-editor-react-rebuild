@@ -1,24 +1,24 @@
 import * as Y from 'yjs';
-import { hasActiveDeferredReveal } from '../ungroupIntent';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../../types/role';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
 import { generateKeyBetween, generateNKeysBetween } from '../fractionalIndex';
+import { hasActiveDeferredReveal } from '../ungroupIntent';
 import {
   BODY_PARTS,
   DECO_SCALAR_KEYS,
-  HEAD_LAYER_SCALAR_KEYS,
-  LOCAL_YJS_ORIGIN,
-  Y_ROOT_DECOS,
-  Y_ROOT_GROUPS,
-  Y_ROOT_META,
   ensureHeadLayerMap,
   getRoleYRoots,
   getSnapshotSource,
+  HEAD_LAYER_SCALAR_KEYS,
   imports,
   isYDocInitialized,
+  LOCAL_YJS_ORIGIN,
   memberKey,
-  rememberSource
+  rememberSource,
+  Y_ROOT_DECOS,
+  Y_ROOT_GROUPS,
+  Y_ROOT_META
 } from './roots';
 
 export function writeDecorationMap(target: Y.Map<unknown>, deco: DecorationLayer, orderKey: string): void {

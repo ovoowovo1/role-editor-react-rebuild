@@ -1,12 +1,12 @@
 import type { Grid, Material, Pose, Shape, Sprite } from './types';
 import {
-  WasmScratchSlot,
-  withTempBuffers,
   type BlackFillWasmExports,
   type WasmPrecisionTileResult,
+  WasmScratchSlot,
   type WasmSinkRect,
   type WasmValidationMetrics,
-  type WasmWhiteValidationMetrics
+  type WasmWhiteValidationMetrics,
+  withTempBuffers
 } from './wasmExports';
 import { createBlackFillWasmLoader } from './wasmLoader';
 

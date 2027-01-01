@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container, type Filter } from 'pixi.js';
-import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
-import { LIVE_MULTI_DRAG_ITEM_LIMIT } from '../../constants/stage';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { LIVE_MULTI_DRAG_ITEM_LIMIT } from '../../constants/stage';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import { beginDecorationDrag, beginReferenceImageDrag, commitDecorationDrag, updateDecorationDrag } from './dragInteractions';
 import type { StageRuntimeRefs, StageSceneState } from './types';
 

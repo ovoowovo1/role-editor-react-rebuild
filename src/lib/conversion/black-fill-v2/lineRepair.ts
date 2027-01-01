@@ -1,6 +1,6 @@
+import { contained, place, sample } from './compositor';
 import type { Verified } from './qualityValidator';
-import type { Pose, Grid, Shape, Checkpoint } from './types';
-import { sample, place, contained } from './compositor';
+import type { Checkpoint, Grid, Pose, Shape } from './types';
 
 type Line = { cells: number[]; length: number };
 export function detectLines(mask: Uint8Array, g: Grid) {

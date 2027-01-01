@@ -1,7 +1,7 @@
-import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
 import { assertRendererAuthConfig, createRendererApp, createTaskQueue, DEFAULT_BODY_LIMIT, DEFAULT_MAX_QUEUE_DEPTH, errorMessage } from './serverCore.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

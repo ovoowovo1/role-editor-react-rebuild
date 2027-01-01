@@ -20,8 +20,8 @@ vi.mock('../../lib/stage/fullRoleRenderer', () => ({
 import {
   renderAutoCreateWorkspacePreview,
   shouldRenderAutoCreateWorkspacePreview,
-  workspacePreviewRole,
-  WorkspacePreviewRequestGate
+  WorkspacePreviewRequestGate,
+  workspacePreviewRole
 } from './autoCreateWorkspacePreview';
 
 describe('AutoCreate workspace preview', () => {

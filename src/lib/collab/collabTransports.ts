@@ -1,24 +1,24 @@
-import { reportCollabError } from './collabTelemetry';
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import type { CollabConnectionStatus } from '../../types/collab';
 import {
+  type CollabControlMessage,
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
   encodeTextBytes,
   MSG_CONTROL,
-  MSG_SYNC,
-  type CollabControlMessage
+  MSG_SYNC
 } from './collabFrameProtocol';
-import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, placementProtocolForRoom } from './placementRoomProtocol';
-import { getCollabApiBase, toWebSocketUrl } from './collabWire';
-import { restoreSessionState, type RestoredSessionState } from './collabPersistence';
+import { type RestoredSessionState, restoreSessionState } from './collabPersistence';
 import { mayShrinkSyncUpdate } from './collabSyncCompaction';
-import { tryCompactSyncUpdate } from './roomCacheWriter';
+import { reportCollabError } from './collabTelemetry';
+import { getCollabApiBase, toWebSocketUrl } from './collabWire';
+import { COMPACT_PLACEMENT_PROTOCOL, collabRoomPath, PLACEMENT_UPGRADE_MESSAGE, placementProtocolForRoom } from './placementRoomProtocol';
 import { enablePlacementSlots } from './rolePlacementSlots';
+import { tryCompactSyncUpdate } from './roomCacheWriter';
 
 const LARGE_SYNC_UPDATE_BYTES = 256 * 1024;
 const INITIAL_SYNC_TIMEOUT_MS = 30_000;
@@ -154,7 +154,6 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
               if (host.isDestroyed() || socket !== ws) return;
               host.grantAccess(cached);
             } catch (error) {
-
               reportCollabError('collabTransports#1', error);
               if (host.isDestroyed() || socket !== ws) return;
               closedByUser = true;

@@ -1,6 +1,6 @@
 import { contained, toWorld } from './compositor';
 import { transformed } from './layoutGenerator';
-import { flatten, pop, stamp, type Stamp } from './occlusionPlanner';
+import { flatten, pop, type Stamp, stamp } from './occlusionPlanner';
 import type { Pose, Shape } from './types';
 
 function nearestEdge(shape: Shape, p: Pose) {

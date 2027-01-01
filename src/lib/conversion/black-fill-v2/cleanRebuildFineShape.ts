@@ -1,12 +1,12 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { gapMap, propose } from './adaptiveFill';
 import { planArcStrips } from './arcBands';
-import { refineSolverShape } from './solverSetup';
 import { composite, contained } from './compositor';
 import { edgePlanner } from './edgeBands';
 import { isColorLeak, isSolidBlack, visibleFlags } from './qualityValidator';
-import { getBlackFillWasmSync } from './wasmKernel';
+import { refineSolverShape } from './solverSetup';
 import type { Checkpoint, FillRequest, Material, Pose, Shape } from './types';
+import { getBlackFillWasmSync } from './wasmKernel';
 
 const noopTick: Checkpoint = () => undefined;
 

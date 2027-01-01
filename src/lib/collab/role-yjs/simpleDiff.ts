@@ -1,15 +1,15 @@
-import { reportCollabError } from '../collabTelemetry';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
-import { diffPersistentDecorationArray } from '../../editor/persistentDecorationArray';
 import type { RoleDocument } from '../../../types/role';
+import { diffPersistentDecorationArray } from '../../editor/persistentDecorationArray';
+import { reportCollabError } from '../collabTelemetry';
 import { generateKeyBetween, generateLayerInsertKey, generateNKeysBetween, tryDenseLayerEdgeBatch } from '../fractionalIndex';
 import { indexedPlacements } from '../rolePlacementIndex';
 import { hasCompactPlacementMode, hasPlacementMode } from '../rolePlacementSlots';
 import { yMapItem } from '../yjsInternals';
 import { layerOrderKey } from './read';
 import { getDocOrderRevision, rawGroupsExcludeLayers, rememberSource } from './roots';
-import { writeDecorationMap, type ReadyWriteContext } from './writeContext';
+import { type ReadyWriteContext, writeDecorationMap } from './writeContext';
 
 export function findSameOrderChangedDecorationIndices(before: RoleDocument, after: RoleDocument): number[] | undefined {
   if (
@@ -141,7 +141,6 @@ export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, befo
     try {
       newKey = leftKey !== null && rightKey !== null ? generateLayerInsertKey(leftKey, rightKey) : generateKeyBetween(leftKey, rightKey);
     } catch (error) {
-
       reportCollabError('simpleDiff#1', error);
       return null;
     }
@@ -178,7 +177,6 @@ export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, befo
       keys = aMidCount === 1 ? [generateLayerInsertKey(leftKey, rightKey)] : generateNKeysBetween(leftKey, rightKey, aMidCount);
       keys = tryDenseLayerEdgeBatch(leftKey, rightKey, aMidCount, keys) ?? keys;
     } catch (error) {
-
       reportCollabError('simpleDiff#2', error);
       return null;
     }

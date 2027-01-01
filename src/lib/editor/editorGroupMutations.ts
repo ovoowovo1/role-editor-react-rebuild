@@ -9,11 +9,11 @@ export function nextGroupName(role: RoleDocument): string {
 
 export function makeGroupMap(groups: DecorationGroup[]): Map<string, DecorationGroup> {
   const map = new Map<string, DecorationGroup>();
-  groups.forEach(group =>
+  groups.forEach(group => {
     membersForGroup(group).forEach(member => {
       if (member.type === 'layer') map.set(member.id, group);
-    })
-  );
+    });
+  });
   return map;
 }
 

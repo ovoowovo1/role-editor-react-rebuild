@@ -1,17 +1,17 @@
 import { createStore } from 'zustand/vanilla';
-import { HISTORY_LIMIT, type GlobalHistoryEntry, type GlobalHistoryLeafEntry } from '../lib/editor/editorHistoryTypes';
+import { type GlobalHistoryEntry, type GlobalHistoryLeafEntry, HISTORY_LIMIT } from '../lib/editor/editorHistoryTypes';
 import {
   clearGlobalHistory,
   clearGlobalRedo,
   collectLiveRoleCrdtTxIds,
   collectReachableReferenceImageUrls,
   createGlobalHistoryState,
-  popGlobalUndo,
-  pushGlobalHistoryEntry,
-  shiftGlobalRedo,
   type GlobalHistoryResolver,
   type GlobalHistoryState,
-  type LiveRoleCrdtTxIds
+  type LiveRoleCrdtTxIds,
+  popGlobalUndo,
+  pushGlobalHistoryEntry,
+  shiftGlobalRedo
 } from '../lib/editor/globalHistoryCore';
 import type { CollabHistorySyncAction, CollabHistorySyncPayload } from '../types/collab';
 

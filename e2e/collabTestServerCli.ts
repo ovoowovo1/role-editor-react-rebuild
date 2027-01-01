@@ -9,6 +9,8 @@ let closing = false;
 const shutdown = () => {
   if (closing) return;
   closing = true;
+  const forceExit = setTimeout(() => process.exit(0), 1500);
+  forceExit.unref();
   void server.close().finally(() => process.exit(0));
 };
 

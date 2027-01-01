@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { localOrderUpdates } from './role-yjs/orderKeys';
 import {
   compareOrderKeys,
   generateAppendKey,
@@ -9,6 +8,7 @@ import {
   generatePrependKey,
   UnsplittableFractionalBoundsError
 } from './fractionalIndex';
+import { localOrderUpdates } from './role-yjs/orderKeys';
 
 describe('fractional indexing', () => {
   it('generates strictly ascending keys for append, prepend, and repeated midpoint inserts', () => {

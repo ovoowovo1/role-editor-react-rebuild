@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
-import type { ExtraToolMode } from './extraPanelModels';
 import { ImageDropzone } from '../ui/ImageDropzone';
+import type { ExtraToolMode } from './extraPanelModels';
 
 interface ExtraModeSwitchProps {
   toolMode: ExtraToolMode;

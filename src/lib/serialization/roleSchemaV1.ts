@@ -1,11 +1,12 @@
-import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } from '../../data/options';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } from '../../data/options';
 import type { BodyPartTab, DecorationLayer, GenderCode, HeadLayerTransform, PartOption, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
-import { clamp, createId, safeNumber } from '../math';
 import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../editor/layerOrdering';
-import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
+import { clamp, createId, safeNumber } from '../math';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
+import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
+import { asArray, asCoercedString, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
 import {
   defaultHeadLayer,
   isMissingDecoAssetId,
@@ -14,7 +15,7 @@ import {
   readImportedScales,
   readRotationDegrees
 } from './roleSerializationLegacy';
-import { asArray, asCoercedString, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
+
 interface PartSelection {
   id: string;
   frame: number;

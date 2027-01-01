@@ -1,8 +1,8 @@
 import { memo, useEffect, useState } from 'react';
 import { t, useLocale } from '../i18n';
-import type { PartOption } from '../types/role';
 import { shouldUseActorPartRuntimePreview } from '../lib/runtime/actorPartPreviewPolicy';
 import { getCachedAtlasTextureStatus, probeAtlasTextureUrl } from '../lib/runtime/atlasTextureAvailability';
+import type { PartOption } from '../types/role';
 
 interface AssetPreviewProps {
   option?: PartOption;

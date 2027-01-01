@@ -1,6 +1,6 @@
 import { isAutoCreateTwroleStoppedError } from '../lib/conversion/auto-create-twrole/contracts';
-import { runAutoCreateTwrole, runAutoCreateTwroleWithDiagnostics } from '../lib/conversion/auto-create-twrole/runner';
 import { AutoCreateDiagnosticsCollector } from '../lib/conversion/auto-create-twrole/diagnostics';
+import { runAutoCreateTwrole, runAutoCreateTwroleWithDiagnostics } from '../lib/conversion/auto-create-twrole/runner';
 import type { WorkerRequestMessage, WorkerResponseMessage, WorkerSerializedError } from '../lib/conversion/auto-create-twrole/workerProtocol';
 
 const scope = globalThis as unknown as {

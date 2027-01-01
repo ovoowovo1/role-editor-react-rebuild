@@ -1,5 +1,5 @@
+import { type PreviewProof, previewProof } from '../lib/conversion/black-fill-v2/previewProof';
 import { solveBlackFill } from '../lib/conversion/black-fill-v2/solver';
-import { previewProof, type PreviewProof } from '../lib/conversion/black-fill-v2/previewProof';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from '../lib/conversion/black-fill-v2/types';
 
 export type FillResponse =

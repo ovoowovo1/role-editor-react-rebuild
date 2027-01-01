@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { openBlackFillPanel, pinOffsets } from './blackFill.helpers';
 
 test('verified layouts update the center canvas before apply and clear on cancel', async ({ page }) => {

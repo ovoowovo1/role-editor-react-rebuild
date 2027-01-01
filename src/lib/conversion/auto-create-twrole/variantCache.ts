@@ -1,5 +1,5 @@
-import type { AutoCreateCanvas, SourceTile, TransformedImage } from './internalTypes';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
+import type { AutoCreateCanvas, SourceTile, TransformedImage } from './internalTypes';
 import { createCanvas, get2d } from './platform';
 
 export interface VariantGeometry {

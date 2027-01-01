@@ -1,7 +1,7 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
-import { contained, place, footprint } from './compositor';
+import { contained, footprint, place } from './compositor';
+import { type Grid, type Material, type Pose, type Shape, WHITE_WORKING_BUDGET, WHITE_WORKING_BUDGET_STEP } from './types';
 import { getBlackFillWasmSync } from './wasmKernel';
-import { WHITE_WORKING_BUDGET, WHITE_WORKING_BUDGET_STEP, type Grid, type Material, type Pose, type Shape } from './types';
 
 /** Keep each unlimited fan trial finite, while permitting larger drafts as
  * search progresses. An explicit user limit remains authoritative. */

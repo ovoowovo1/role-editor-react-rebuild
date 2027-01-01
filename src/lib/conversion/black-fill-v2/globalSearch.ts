@@ -2,8 +2,8 @@ import { composite, contained, toWorld } from './compositor';
 import { contourFit } from './contourFit';
 import { randomSource, transformed } from './layoutGenerator';
 import { repack } from './layoutOptimizer';
-import { cell } from './shapeAnalysis';
 import { BLACK_CHROMA_LIMIT, isColorLeak } from './qualityValidator';
+import { cell } from './shapeAnalysis';
 import type { Checkpoint, Pose, Shape } from './types';
 
 // Median of 579 adjacent transitions from 191 runs (analyzeBlackStrokes.ts).

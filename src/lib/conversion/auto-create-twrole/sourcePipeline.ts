@@ -1,9 +1,9 @@
 import type { PartOption } from '../../../types/role';
-import { dualHashBytes, dualHashString, type AutoCreateTwroleSettings } from './contracts';
+import { erodeContainmentMask } from './containment';
+import { type AutoCreateTwroleSettings, dualHashBytes, dualHashString } from './contracts';
+import { gafFrameOneDisplayListSignature, rasterizeDecorationFrameOne } from './gafSourceRaster';
 import type { AutoCreateImage, SourceTile, TargetImageData, Vec3 } from './internalTypes';
 import { clamp255, createCanvas, get2d, imagePixelHeight, imagePixelWidth, loadImage, loadImageFromFile, nextFrame, throwIfAborted } from './platform';
-import { gafFrameOneDisplayListSignature, rasterizeDecorationFrameOne } from './gafSourceRaster';
-import { erodeContainmentMask } from './containment';
 
 export const AUTO_CREATE_EMPTY_TARGET_ERROR_NAME = 'AutoCreateEmptyTargetError';
 export const AUTO_CREATE_NO_PLACEMENT_AREA_ERROR_NAME = 'AutoCreateNoPlacementAreaError';
@@ -181,13 +181,28 @@ export async function optionToSourceTile(option: PartOption, idx: number, settin
   const atlas = option.atlas;
   const image = await loadImage(atlas?.texture ?? option.icon);
   const exactGaf = rasterizeDecorationFrameOne(option, image);
-  const size = exactGaf ? null : visualSizeForOption(option, image);
-  const localCenter = exactGaf ? { x: exactGaf.localCenterX, y: exactGaf.localCenterY } : localCenterOffsetForOption(option, size!);
-  const renderW = exactGaf?.width ?? size!.frameWidth;
-  const renderH = exactGaf?.height ?? size!.frameHeight;
-  const origW = exactGaf?.width ?? size!.width;
-  const origH = exactGaf?.height ?? size!.height;
-  const renderCanvas = exactGaf?.canvas ?? createCanvas(renderW, renderH);
+  let localCenter: { x: number; y: number };
+  let renderW: number;
+  let renderH: number;
+  let origW: number;
+  let origH: number;
+  let renderCanvas: HTMLCanvasElement | OffscreenCanvas;
+  if (exactGaf) {
+    localCenter = { x: exactGaf.localCenterX, y: exactGaf.localCenterY };
+    renderW = exactGaf.width;
+    renderH = exactGaf.height;
+    origW = exactGaf.width;
+    origH = exactGaf.height;
+    renderCanvas = exactGaf.canvas;
+  } else {
+    const size = visualSizeForOption(option, image);
+    localCenter = localCenterOffsetForOption(option, size);
+    renderW = size.frameWidth;
+    renderH = size.frameHeight;
+    origW = size.width;
+    origH = size.height;
+    renderCanvas = createCanvas(renderW, renderH);
+  }
 
   const renderContext = get2d(renderCanvas);
   if (!exactGaf) {

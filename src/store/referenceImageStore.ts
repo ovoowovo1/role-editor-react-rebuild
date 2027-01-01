@@ -5,13 +5,13 @@ import {
   createReferenceImageLayer,
   isReferenceImageFile,
   patchReferenceImageLayer,
+  type ReferenceImageHistorySnapshot,
   reconcileReferenceImageLayerOrder,
   reorderReferenceImageLayerOrder,
-  sameReferenceImageSnapshot,
-  type ReferenceImageHistorySnapshot
+  sameReferenceImageSnapshot
 } from '../lib/editor/referenceImageModel';
 import { createReferenceImageUrlOwner } from '../lib/editor/referenceImageUrlResources';
-import { referenceImageLayerToken, type ReferenceImageLayer, type ReferenceImageTransformPatch } from '../types/referenceImage';
+import { type ReferenceImageLayer, type ReferenceImageTransformPatch, referenceImageLayerToken } from '../types/referenceImage';
 import type { GlobalHistoryController } from './historyStore';
 
 const EMPTY_LAYER_ORDER: string[] = [];

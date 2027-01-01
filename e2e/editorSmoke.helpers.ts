@@ -1,9 +1,9 @@
-import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
-import { expect, type Download, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { type Download, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { ungzip } from 'pako';
+import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
 
 interface LegacyDecoEntry {

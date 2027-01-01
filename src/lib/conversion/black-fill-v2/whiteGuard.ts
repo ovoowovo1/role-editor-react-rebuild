@@ -1,5 +1,5 @@
-import type { Pose } from './types';
 import type { Score } from './thirdOptimize';
+import type { Pose } from './types';
 
 // Score each stroke in front-to-back order. Recheck the complete batch:
 // two individually redundant strokes can be masking each other.
@@ -8,7 +8,9 @@ export async function guardWhite(stack: Pose[], budget: number, score: Score, ch
   let front = stack.slice().reverse();
   const measure = async (poses: Pose[]) => {
     const p = new Float32Array(poses.length * 6);
-    poses.forEach((q, i) => p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], 6 * i));
+    poses.forEach((q, i) => {
+      p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], 6 * i);
+    });
     const cost = new Float64Array(poses.length);
     let risk = 0;
     for (const seed of [943, 1811]) {

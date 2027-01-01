@@ -54,9 +54,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <h2 style={{ margin: '0 0 0.5rem', fontSize: scope === 'root' ? '1.15rem' : '0.95rem' }}>
           {scope === 'root' ? t('errorBoundary.rootTitle') : t('errorBoundary.panelTitle')}
         </h2>
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.875rem', opacity: 0.9 }}>
-          {t('errorBoundary.description')}
-        </p>
+        <p style={{ margin: '0 0 0.75rem', fontSize: '0.875rem', opacity: 0.9 }}>{t('errorBoundary.description')}</p>
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button type="button" onClick={this.handleRetry}>
             {t('errorBoundary.retry')}

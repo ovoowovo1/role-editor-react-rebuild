@@ -1,7 +1,7 @@
 import { gafSources } from '../../data/gafManifest';
 import type { PartOption } from '../../types/role';
 import { autoCreateDecorationRuntimeManifest } from '../runtime/autoCreateGafRuntimeManifest';
-import { resolveGafFrameOneDisplayList, type GafTextureDisplayItem } from '../runtime/gafFrameDisplayList';
+import { type GafTextureDisplayItem, resolveGafFrameOneDisplayList } from '../runtime/gafFrameDisplayList';
 
 export interface DecodedAtlasRgba {
   width: number;

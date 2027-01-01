@@ -1,8 +1,8 @@
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { decorationTransformsBetween, editDecorationArrayByIds } from './decorationEdits';
-import { diffPersistentDecorationArray } from './persistentDecorationArray';
-import { cloneGroup } from './groupTree';
 import type { HistoryIdPool, HistoryValueChange, RoleHistoryEntry, RoleHistoryPatch } from './editorHistoryTypes';
+import { cloneGroup } from './groupTree';
+import { diffPersistentDecorationArray } from './persistentDecorationArray';
 import {
   applyGroupPatchFields,
   applyHeadLayerPatchValues,
@@ -10,9 +10,9 @@ import {
   diffHeadLayerIntoPatch,
   diffRoleMetaIntoPatch,
   GROUP_FIELD_KEYS,
+  type GroupFieldKey,
   pickHistoryValue,
-  setGroupPatchField,
-  type GroupFieldKey
+  setGroupPatchField
 } from './roleFieldKeys';
 
 export function createHistoryIdPool(): HistoryIdPool {

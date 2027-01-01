@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DecorationLayer } from '../../types/role';
 import { makeRoleDocument } from '../../test/roleFixtures';
+import type { DecorationLayer } from '../../types/role';
 import { applyGroupParentToItem, deriveFirstItemPosition, snapshotGroupSelection, snapshotKeyFromIds } from './decoGroupTransform';
 import { applySingleTransformPatchToSelectedRole, nextGroupTransformForPatch, selectionRatioBounds } from './editorGroupTransformCommands';
 

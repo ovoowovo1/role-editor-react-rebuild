@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BlackFillWasmKernel, ensureBlackFillWasm } from './wasmKernel';
 import type { Grid, Pose, Sprite } from './types';
+import { BlackFillWasmKernel, ensureBlackFillWasm } from './wasmKernel';
 
 function makeSprite(width = 4, height = 4, rgba?: Uint8Array): Sprite {
   const buf = rgba ?? new Uint8Array(width * height * 4).fill(255);
@@ -48,7 +48,11 @@ describe('BlackFillWasmKernel', () => {
   it('registers and releases grids, composites poses, and validates coverage', async () => {
     const kernel = await ensureBlackFillWasm();
     expect(kernel).not.toBeNull();
-    const sprite = makeSprite(4, 4, new Uint8Array(4 * 4 * 4).map((_, i) => (i % 4 === 3 ? 255 : 0)));
+    const sprite = makeSprite(
+      4,
+      4,
+      new Uint8Array(4 * 4 * 4).map((_, i) => (i % 4 === 3 ? 255 : 0))
+    );
     const grid = makeGrid(8, 8);
     const gridKey = { id: 'test-grid' };
 

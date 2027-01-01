@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react';
-import { roleWithUngrouped, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
+import { type GroupRoleUpdate, roleWithUngrouped } from '../lib/editor/editorGroupMutations';
 import { createGroupFromLayerSelection, groupContainsHeadLayer, setGroupVisibilityIncludingHead, ungroupIncludingHead } from '../lib/editor/headLayerMutations';
 import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
 import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';

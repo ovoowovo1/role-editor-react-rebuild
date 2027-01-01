@@ -1,21 +1,5 @@
 import type { DecorationLayer } from '../../../types/role';
-import {
-  ALPHA_MSE_WEIGHT,
-  AUTO_CREATE_EXPERIENCE_STORAGE_PREFIX,
-  DEFAULT_MEMORY_NAME,
-  type AutoCreateTwroleLegacyDecoEntry,
-  type AutoCreateTwroleSettings,
-  type AutoCreateTwroleSnapshot
-} from './contracts';
-import type { AutoCreateCanvas, BBox, Candidate, SourceTile, TargetImageData, TileRecord, TransformedImage, Vec3 } from './internalTypes';
-import type { AutoCreateDiagnosticsCollector } from './diagnostics';
-import { BinaryMaskIndex, ErrorField, type SeededRandom, TargetMomentIndex, TileSpatialIndex, bboxClip, bboxIntersects, pixelOffset } from './numericCore';
 import { clamp } from '../../math';
-import { canvasToDataUrl, createCanvas, get2d } from './platform';
-import { premultToStraightImageData } from './sourcePipeline';
-import { ExperienceMemory } from './experienceMemory';
-import { VariantCache } from './variantCache';
-import { candidateContainmentMode, candidateFitsContainment } from './containment';
 import { autoMaxRenderedPx, buildDecoDraft, chooseSourceIds, decorationFromDraft, proposeCandidate, sourceChoiceScores } from './candidateSearch';
 import {
   alphaOverFull,
@@ -34,6 +18,22 @@ import {
   serializeActiveSnapshotTiles,
   validateAndBuildRestoredTiles
 } from './collageSnapshot';
+import { candidateContainmentMode, candidateFitsContainment } from './containment';
+import {
+  ALPHA_MSE_WEIGHT,
+  AUTO_CREATE_EXPERIENCE_STORAGE_PREFIX,
+  type AutoCreateTwroleLegacyDecoEntry,
+  type AutoCreateTwroleSettings,
+  type AutoCreateTwroleSnapshot,
+  DEFAULT_MEMORY_NAME
+} from './contracts';
+import type { AutoCreateDiagnosticsCollector } from './diagnostics';
+import { ExperienceMemory } from './experienceMemory';
+import type { AutoCreateCanvas, BBox, Candidate, SourceTile, TargetImageData, TileRecord, TransformedImage, Vec3 } from './internalTypes';
+import { BinaryMaskIndex, bboxClip, bboxIntersects, ErrorField, pixelOffset, type SeededRandom, TargetMomentIndex, TileSpatialIndex } from './numericCore';
+import { canvasToDataUrl, createCanvas, get2d } from './platform';
+import { premultToStraightImageData } from './sourcePipeline';
+import { VariantCache } from './variantCache';
 
 export { replacePartialSseCannotBeat };
 

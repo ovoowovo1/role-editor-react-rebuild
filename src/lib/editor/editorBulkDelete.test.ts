@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import type { RoleDocument } from '../../types/role';
 import { referenceImageLayerToken } from '../../types/referenceImage';
+import type { RoleDocument } from '../../types/role';
 import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { removeSelectedDecos } from './editorTransformUtils';
 import { descendantLayerIdsForGroup, membersForGroup, withGroupMembers } from './groupTree';

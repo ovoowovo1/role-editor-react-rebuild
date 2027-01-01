@@ -1,11 +1,11 @@
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { useEffect, useState } from 'react';
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { t } from '../../i18n';
-import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
-import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
-import type { BlackAreaFillDraft, BlackAreaFillStagePreview, BlackAreaFillZone } from '../../types/blackAreaFill';
-import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
+import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
+import type { BlackAreaFillDraft, BlackAreaFillStagePreview, BlackAreaFillZone } from '../../types/blackAreaFill';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
+import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { DEFAULT_EXTRA_GROUP_NAME, type ExtraToolMode } from './extraPanelModels';
 import { useExtraBrushConversion } from './useExtraBrushConversion';
 import { useExtraImageConversion } from './useExtraImageConversion';

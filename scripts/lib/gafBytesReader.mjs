@@ -45,7 +45,9 @@ export class GafBytesReader {
   }
 
   readInt32() {
-    return this.buf.readInt32LE((this.pos += 4) - 4);
+    const v = this.buf.readInt32LE(this.pos);
+    this.pos += 4;
+    return v;
   }
 
   readFloat() {

@@ -1,13 +1,13 @@
-import type { BrushFillConversionResult, BrushFillSource } from '../../lib/conversion/brushFillToDeco';
 import { DEFAULT_EXTRA_GROUP_NAME, DEFAULT_IMAGE_QUALITY } from '../../constants/conversion';
+import type { TranslationParams } from '../../i18n';
+import type { BrushFillConversionResult, BrushFillSource } from '../../lib/conversion/brushFillToDeco';
 import {
-  IMAGE_TO_DECO_PRESETS,
   type ColorMatchAlgorithm,
+  IMAGE_TO_DECO_PRESETS,
   type ImageToDecoConversionResult,
   type ImageToDecoProgress,
   type ImageToDecoQuality
 } from '../../lib/conversion/imageToDeco';
-import type { TranslationParams } from '../../i18n';
 
 export type ExtraToolMode = 'image' | 'brush';
 export type BrushFillSourceMode = BrushFillSource['type'];

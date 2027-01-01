@@ -1,13 +1,13 @@
 import type { ChangeEvent } from 'react';
 import { t } from '../../i18n';
-import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
+import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { ImageDropzone } from '../ui/ImageDropzone';
 import { ProgressBar } from '../ui/ProgressBar';
 import { AutoCreateMseChart } from './AutoCreateMseChart';
 import { AutoCreateSourceFilter } from './AutoCreateSourceFilter';
 import { formatNumber } from './autoCreatePanelUtils';
-import { useAutoCreateController, type AutoCreateNumericSettingKey } from './useAutoCreateController';
+import { type AutoCreateNumericSettingKey, useAutoCreateController } from './useAutoCreateController';
 
 export interface AutoCreateTwrolePanelProps {
   decoOptions: PartOption[];

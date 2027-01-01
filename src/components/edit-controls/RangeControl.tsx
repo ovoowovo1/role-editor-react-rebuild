@@ -1,5 +1,5 @@
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { memo, useEffect, useId, useRef, useState } from 'react';
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { isRangeValueKey } from '../../lib/keyboardShortcuts';
 import type { RangeControlProps } from './types';
 

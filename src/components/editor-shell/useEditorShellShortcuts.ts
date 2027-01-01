@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
+import { t } from '../../i18n';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { EditorApi } from './types';
 

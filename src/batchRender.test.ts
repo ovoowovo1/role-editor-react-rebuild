@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { computeRenderMetrics, compositeScore, contributionFromAblations, imageDeltaMagnitude } from './lib/stage/renderMetrics';
+import { compositeScore, computeRenderMetrics, contributionFromAblations, imageDeltaMagnitude } from './lib/stage/renderMetrics';
 
 const { render, capture, createCapture } = vi.hoisted(() => ({
   render: vi.fn(),

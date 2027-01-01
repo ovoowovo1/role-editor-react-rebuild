@@ -1,5 +1,5 @@
-import type { DecorationLayer } from '../types/role';
 import type { BlackFillV2Result, FillRequest, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
+import type { DecorationLayer } from '../types/role';
 
 export type PrecisionControlMode = 'coverage' | 'compact';
 

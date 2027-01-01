@@ -1,34 +1,34 @@
-import { explicitlyDraggedLayerId, explicitlyUngroupedId } from '../../editor/ungroupCommandIntent';
-import {
-  GROUP_LINEAGE,
-  TRACK_MEMBERSHIP_ORIGIN,
-  UNGROUP_INTENTS,
-  commitUngroupAcks,
-  groupGeneration,
-  liveUngroupIntents,
-  recordRootExit,
-  suppressDeferredMember,
-  recordUngroupIntent,
-  type UngroupAck
-} from '../ungroupIntent';
-import { stampOrderMaintenance } from '../orderMaintenance';
-import { yMapItem, yTypeItem } from '../yjsInternals';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationGroup, DecorationGroupMember, DecorationLayer, RoleDocument } from '../../../types/role';
 import { changedDecorationIndices } from '../../editor/decorationEdits';
 import type { RoleHistoryPatch } from '../../editor/editorHistoryTypes';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
-import { MAX_DENSE_MEMBER_BATCH, generateKeyBetween } from '../fractionalIndex';
+import { explicitlyDraggedLayerId, explicitlyUngroupedId } from '../../editor/ungroupCommandIntent';
+import { generateKeyBetween, MAX_DENSE_MEMBER_BATCH } from '../fractionalIndex';
+import { stampOrderMaintenance } from '../orderMaintenance';
 import { markGroupGeneration } from '../rolePlacementOverlay';
 import { hasPlacementMode } from '../rolePlacementSlots';
-import { localOrderUpdates, type CompactOrder } from './orderKeys';
-import { BODY_PARTS, DECO_SCALAR_KEYS, HEAD_LAYER_SCALAR_KEYS, LOCAL_YJS_ORIGIN, ensureHeadLayerMap, memberKey, rememberSource } from './roots';
-import { findSameOrderChangedDecorationIndices, tryApplySimpleLayerDiff, unclaimedDeletionIds } from './simpleDiff';
-import { beginYDocWriteContext, replaceYDocFromRole, writeDecorationMap, writeGroupMap, type ReadyWriteContext } from './writeContext';
-import { prepareMembershipWrite, sameMembers, type MembershipWrite } from './membershipWrite';
+import {
+  commitUngroupAcks,
+  GROUP_LINEAGE,
+  groupGeneration,
+  liveUngroupIntents,
+  recordRootExit,
+  recordUngroupIntent,
+  suppressDeferredMember,
+  TRACK_MEMBERSHIP_ORIGIN,
+  UNGROUP_INTENTS,
+  type UngroupAck
+} from '../ungroupIntent';
+import { yMapItem, yTypeItem } from '../yjsInternals';
+import { type MembershipWrite, prepareMembershipWrite, sameMembers } from './membershipWrite';
+import { type CompactOrder, localOrderUpdates } from './orderKeys';
 import { tryApplyDirectRolePatchToYDoc } from './patchWrite';
+import { BODY_PARTS, DECO_SCALAR_KEYS, ensureHeadLayerMap, HEAD_LAYER_SCALAR_KEYS, LOCAL_YJS_ORIGIN, memberKey, rememberSource } from './roots';
+import { findSameOrderChangedDecorationIndices, tryApplySimpleLayerDiff, unclaimedDeletionIds } from './simpleDiff';
 import { collectUngroupAcknowledgements, findDraggedLayerRootExit, retireLatentDeferredClaims } from './ungroupDiff';
+import { beginYDocWriteContext, type ReadyWriteContext, replaceYDocFromRole, writeDecorationMap, writeGroupMap } from './writeContext';
 
 export { replaceYDocFromRole };
 

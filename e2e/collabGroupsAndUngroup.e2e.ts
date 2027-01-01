@@ -1,6 +1,6 @@
+import { expect, type Page, test } from '@playwright/test';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
-import { expect, test, type Page } from '@playwright/test';
-import { createWsRoom, isCollabSocketUrl, observeStage, pointerDrag, restoreRoomOnline, takeRoomOffline, type Probe } from './collab.helpers';
+import { createWsRoom, isCollabSocketUrl, observeStage, type Probe, pointerDrag, restoreRoomOnline, takeRoomOffline } from './collab.helpers';
 import { firstGroupId, importRoleFile, makeEditorSmokeRole, visibleLayerIds, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
 test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictly local', async ({ page, context }, testInfo) => {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { applyBaseGroupVisibilityUpdate, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../lib/editor/editorHistoryCommands';
 import type { HistoryIdPool, RoleHistoryEntry, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
-import { selectionIdsToRestoreForRole, type BaseRoleAppearanceUpdate } from '../lib/editor/editorRoleCommands';
+import { type BaseRoleAppearanceUpdate, selectionIdsToRestoreForRole } from '../lib/editor/editorRoleCommands';
 import { createHistoryIdPool, createRoleHistoryPatch, isDirectYjsPatch } from '../lib/editor/editorRoleHistoryPatch';
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';

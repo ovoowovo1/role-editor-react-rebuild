@@ -1,7 +1,7 @@
-import type { BlackFillV2Result } from './types';
+import { detectLines } from './lineRepair';
 import type { Verified } from './qualityValidator';
 import { noExtraArtifacts, visibleCount } from './qualityValidator';
-import { detectLines } from './lineRepair';
+import type { BlackFillV2Result } from './types';
 
 // Internal worker protocol only. Keep full resolution buffers out of the UI.
 export interface PreviewProof {

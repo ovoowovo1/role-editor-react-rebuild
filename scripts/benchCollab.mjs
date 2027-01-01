@@ -1,8 +1,8 @@
-import { build } from 'vite';
-import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, posix, relative, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { build } from 'vite';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
 import { percentile } from './lib/benchStats.ts';
 import {

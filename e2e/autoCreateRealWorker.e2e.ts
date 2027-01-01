@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
 
 interface NormalizedAutoCreateResult {
   exportJson: { deco: Array<{ c: string; x: number; y: number; sx: number; sy: number; r: number }> };

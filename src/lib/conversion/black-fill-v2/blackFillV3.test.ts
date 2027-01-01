@@ -1,29 +1,28 @@
-import { redistribute } from './layoutOptimizer';
-import { patchFit } from './patchFit';
-import { contributions } from './rebuildRim';
-import { rimGaps, rimPoses } from './rimSearch';
-import { weakestSlot } from './relocateStroke';
-import { slideAlongEdge } from './edgeContact';
-import { contained } from './compositor';
-import { budgets } from './globalSearch';
 import { describe, expect, it, vi } from 'vitest';
-import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
 import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile, renderDecorations } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
+import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
 import { mixedRoute } from './beamSearch';
-import { layer, place } from './compositor';
+import { contained, layer, place } from './compositor';
 import { criticalSamples } from './criticalSamples';
+import { slideAlongEdge } from './edgeContact';
+import eggFullBudgetSeed from './fixtures/eggFullBudgetSeed.json';
+import { budgets } from './globalSearch';
+import { redistribute } from './layoutOptimizer';
 import { compactLayout } from './losslessOptimizer';
 import { materials } from './materialGeometry';
 import { innerMask } from './occlusionPlanner';
+import { patchFit } from './patchFit';
 import { lossless, validator } from './qualityValidator';
+import { contributions } from './rebuildRim';
+import { weakestSlot } from './relocateStroke';
+import { rimGaps, rimPoses } from './rimSearch';
 import { analyzeShape, makeGrid } from './shapeAnalysis';
 import { initialBlackWorkingBudget, restoreSeedStack, solveBlackFill } from './solver';
-import eggFullBudgetSeed from './fixtures/eggFullBudgetSeed.json';
-import { ensureBlackFillWasm } from './wasmKernel';
 import { strokeRuns } from './strokeRuns';
 import type { BlackFillV2Result, Material } from './types';
+import { ensureBlackFillWasm } from './wasmKernel';
 
 const request = {
   draft: fillCases.contrast,

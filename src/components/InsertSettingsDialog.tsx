@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { t } from '../i18n';
 import type { InsertDraftSettings } from '../hooks/useRoleEditor';
+import { t } from '../i18n';
 import { Modal } from './ui/Modal';
 
 interface InsertSettingsDialogProps {

@@ -1,10 +1,10 @@
-import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE } from '../../src/lib/collab/placementRoomProtocol';
-import { describe, expect, it, vi } from 'vitest';
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import * as syncProtocol from 'y-protocols/sync';
+import * as encoding from 'lib0/encoding';
+import { describe, expect, it, vi } from 'vitest';
 import * as awarenessProtocol from 'y-protocols/awareness';
+import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { COMPACT_PLACEMENT_PROTOCOL, collabRoomPath, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE } from '../../src/lib/collab/placementRoomProtocol';
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class DurableObject<E = unknown> {
@@ -22,9 +22,9 @@ import {
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
-  MSG_LIVE,
   MSG_AWARENESS,
   MSG_CONTROL,
+  MSG_LIVE,
   MSG_SYNC
 } from '../../src/lib/collab/collabFrameProtocol';
 import { generateRoomId, generateSaltHex, hashRoomPassword, isValidRoomId, verifyRoomPassword } from './collabProtocol';

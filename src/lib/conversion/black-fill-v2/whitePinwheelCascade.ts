@@ -4,9 +4,11 @@ import { evalBlockUnderCurWasm } from './wasmKernel';
 import { buildSinkBlock, mergePocketTrunks, outsideInBlock } from './whiteBlockBuilders';
 import { resolveMaxOutsideCyan, type WhiteMaterialSpec } from './whiteFillPocket';
 import type { PinwheelVerifyResult } from './whitePinwheelTypes';
+
 export type { PinwheelVerifyResult };
-import { buildSinkMask, findGapSinkTargets, findPerPocketSinkRects, findSinkRects, splitConnectedMask, type SinkRect } from './whiteSinkMask';
+
 import type { Grid, Material, Pose, Shape } from './types';
+import { buildSinkMask, findGapSinkTargets, findPerPocketSinkRects, findSinkRects, type SinkRect, splitConnectedMask } from './whiteSinkMask';
 
 export interface PinwheelOptions {
   seedPerPocket?: boolean;

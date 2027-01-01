@@ -2,7 +2,7 @@ import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
 import { reorderGroupWithoutUngrouping } from '../lib/editor/editorGroupReorder';
-import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
+import { type LayerReorderOptions, reorderBaseEditorLayersImmutable } from '../lib/editor/editorLayerDrag';
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { groupForLayer } from '../lib/editor/groupTree';
 import { reorderIncludingHead } from '../lib/editor/headLayerMutations';

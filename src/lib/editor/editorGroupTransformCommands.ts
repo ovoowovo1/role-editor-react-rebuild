@@ -1,16 +1,16 @@
-import type { DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../constants/editor';
+import type { DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
 import { clamp, clampToDisc, normalizeDegrees, round } from '../math';
-import { editDecorations } from './decorationEdits';
-import { mapSelectedDecorationTransforms } from './editorTransformUpdates';
 import {
   applyGroupParentToItem,
-  deriveFirstItemPosition,
   DECO_GROUP_IDENTITY,
   type DecoGroupParentTransform,
-  type DecoGroupSnapshot
+  type DecoGroupSnapshot,
+  deriveFirstItemPosition
 } from './decoGroupTransform';
+import { editDecorations } from './decorationEdits';
 import { clampDecoRatio, clampDecoScaleForLayer, decorationScaleBounds, getFirstSelected, positionRangeFromRole } from './editorRoleUtils';
+import { mapSelectedDecorationTransforms } from './editorTransformUpdates';
 
 export interface ValueBounds {
   min: number;

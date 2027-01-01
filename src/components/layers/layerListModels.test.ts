@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
+import { editDecorationArray } from '../../lib/editor/decorationEdits';
+import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer } from '../../types/role';
 import {
   applyLayerSelection,
   buildLayerRowModels,
-  projectLayerRows,
   collapsedAncestorGroupIdsForLayer,
   createLayerSelectionState,
   mergeReferenceImageRows,
-  orderedSelectionTargetsForScroll
+  orderedSelectionTargetsForScroll,
+  projectLayerRows
 } from './layerListModels';
-import { editDecorationArray } from '../../lib/editor/decorationEdits';
-import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { buildVirtualGeometry, type VirtualLayerRow } from './layerListVirtualization';
 import {
   projectStableLayerListInput,

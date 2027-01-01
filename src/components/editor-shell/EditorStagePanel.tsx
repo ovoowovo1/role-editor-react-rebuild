@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo } from 'react';
+import { lazy, Suspense, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { useLocale } from '../../i18n';

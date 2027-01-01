@@ -1,8 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { samePersistentDecorationArray } from '../../lib/editor/persistentDecorationArray';
-import type { DecorationLayer } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { DecorationLayer } from '../../types/role';
 
 export function sameLayerListInput<T>(previous: readonly T[], next: readonly T[], sameItem: (left: T, right: T) => boolean): boolean {
   return previous === next || (previous.length === next.length && previous.every((item, index) => item === next[index] || sameItem(item, next[index])));

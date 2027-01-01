@@ -1,28 +1,28 @@
-import { contained } from '../lib/conversion/black-fill-v2/compositor';
-import { shortenThirdWave } from '../lib/conversion/black-fill-v2/thirdPrune';
-import { improvesWhite } from '../lib/conversion/black-fill-v2/whitePrecision';
-import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from '../lib/conversion/black-fill-v2/whiteFan';
 import { gapMap } from '../lib/conversion/black-fill-v2/adaptiveFill';
+import { createBlackCompactRebuildState, runBlackCompactRebuildStep, stripBlackFreeRiders } from '../lib/conversion/black-fill-v2/blackPrecisionLoop';
 import { createCompactor } from '../lib/conversion/black-fill-v2/compaction';
-import { createVerifier, preservesWhiteCells, improves, precisionGrid, shouldPreferCoarseSeed, type Checked } from '../lib/conversion/black-fill-v2/precision';
+import { contained } from '../lib/conversion/black-fill-v2/compositor';
+import { describe as describeMaterial, materials } from '../lib/conversion/black-fill-v2/materialGeometry';
+import { type Checked, createVerifier, improves, precisionGrid, preservesWhiteCells, shouldPreferCoarseSeed } from '../lib/conversion/black-fill-v2/precision';
+import { PrecisionControlState } from '../lib/conversion/black-fill-v2/precisionControl';
+import { createLocalTrialScheduler } from '../lib/conversion/black-fill-v2/precisionTrialScheduler';
 import { MAX_LEAK, noExtraArtifacts, visibleCount } from '../lib/conversion/black-fill-v2/qualityValidator';
 import { resolveEffectiveMinScale } from '../lib/conversion/black-fill-v2/reachability';
 import { analyzeShape } from '../lib/conversion/black-fill-v2/shapeAnalysis';
-import { materials, describe as describeMaterial } from '../lib/conversion/black-fill-v2/materialGeometry';
 import { restoreSeedStack } from '../lib/conversion/black-fill-v2/solver';
-import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
-import {
-  resolveMaxOutsideCyan,
-  shouldUseTightThirdSeed,
-  isNearCentralWhitePocket,
-  isTightAngularThirdPocket
-} from '../lib/conversion/black-fill-v2/whiteFillGeometry';
-import { PrecisionControlState } from '../lib/conversion/black-fill-v2/precisionControl';
-import { createBlackCompactRebuildState, runBlackCompactRebuildStep, stripBlackFreeRiders } from '../lib/conversion/black-fill-v2/blackPrecisionLoop';
-import { WhitePrecisionGpuController } from '../lib/conversion/black-fill-v2/whitePrecisionLoop';
-import { createLocalTrialScheduler } from '../lib/conversion/black-fill-v2/precisionTrialScheduler';
-import type { DecorationLayer } from '../types/role';
+import { shortenThirdWave } from '../lib/conversion/black-fill-v2/thirdPrune';
 import type { FillRequest, Material, Pose, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
+import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
+import { screenFan, screenSparseWhiteFan, sparseWhiteFanProfile, whiteFan, whiteFanBudget } from '../lib/conversion/black-fill-v2/whiteFan';
+import {
+  isNearCentralWhitePocket,
+  isTightAngularThirdPocket,
+  resolveMaxOutsideCyan,
+  shouldUseTightThirdSeed
+} from '../lib/conversion/black-fill-v2/whiteFillGeometry';
+import { improvesWhite } from '../lib/conversion/black-fill-v2/whitePrecision';
+import { WhitePrecisionGpuController } from '../lib/conversion/black-fill-v2/whitePrecisionLoop';
+import type { DecorationLayer } from '../types/role';
 import { PRECISION_WORKER_CONFIG, type PrecisionControlMode, type PrecisionInput, type PrecisionOutput } from './precisionWorkerProtocol';
 
 export type { PrecisionControlMode, PrecisionInput, PrecisionOutput };

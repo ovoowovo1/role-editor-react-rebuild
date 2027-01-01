@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { partOptions } from '../../data/options';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { partOptions } from '../../data/options';
 import type { DecorationLayer } from '../../types/role';
 import { buildLayerOrder } from '../editor/layerOrdering';
 import { asArray, asRecord, readProperty } from './rawInput';
 import { convertLegacyRole, normalizeLegacyDecorations } from './roleLegacyNormalizer';
-import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 import { normalizeDecoration, readHeadLayer } from './roleSchemaV1';
+import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 
 // Frozen pre-optimization two-pass logic. Plain legacy role rows carry
 // explicit IDs in this oracle so the comparison isn't affected by random IDs.

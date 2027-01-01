@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GafRuntimeManifest, GafTimelineSerialized } from '../../types/gafRuntime';
-import { decorationRuntimeManifest } from './gafRuntimeManifest';
 import { resolveGafFrameOneDisplayList } from './gafFrameDisplayList';
+import { decorationRuntimeManifest } from './gafRuntimeManifest';
 
 function expectMatrix(
   actual: { a: number; b: number; c: number; d: number; tx: number; ty: number },

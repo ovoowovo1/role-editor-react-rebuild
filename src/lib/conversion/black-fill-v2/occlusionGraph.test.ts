@@ -1,11 +1,11 @@
-import { contract } from './occlusionPlanner';
-import { place, toWorld } from './compositor';
-import { analyzeShape } from './shapeAnalysis';
+import { describe, expect, it } from 'vitest';
 import { outline } from '../../../test/blackFillFixtures';
-import { describe, it, expect } from 'vitest';
+import { place, toWorld } from './compositor';
 import { depths, link } from './occlusionGraph';
-import { trainedRanker } from './ranker';
 import type { Stamp } from './occlusionPlanner';
+import { contract } from './occlusionPlanner';
+import { trainedRanker } from './ranker';
+import { analyzeShape } from './shapeAnalysis';
 import type { Pose } from './types';
 
 const bits = (n: number) => Int32Array.of(n);

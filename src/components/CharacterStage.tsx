@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
-import { EMPTY_PIN_OUTLINE_DRAFT } from '../types/pinOutline';
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
-import type { RoleDocument } from '../types/role';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../types/pinOutline';
 import type { ReferenceImageLayer } from '../types/referenceImage';
-import type {
-  StageBrushFillConfig,
-  StageCollabConfig,
-  StageInteractionOptions,
-  StageLocksConfig,
-  StagePinOutlineConfig,
-  StagePlaybackConfig,
-  StageSelectionHandlers
-} from './character-stage/types';
+import type { RoleDocument } from '../types/role';
+import { StageViewport } from './character-stage/StageViewport';
 import {
   useBodyAnimationPlayback,
   useDeferredStageSync,
@@ -23,7 +15,15 @@ import {
 } from './character-stage/stageEffects';
 import { useStageRuntimeController } from './character-stage/stageRuntimeController';
 import { useStageSceneLifecycle } from './character-stage/stageSceneLifecycle';
-import { StageViewport } from './character-stage/StageViewport';
+import type {
+  StageBrushFillConfig,
+  StageCollabConfig,
+  StageInteractionOptions,
+  StageLocksConfig,
+  StagePinOutlineConfig,
+  StagePlaybackConfig,
+  StageSelectionHandlers
+} from './character-stage/types';
 
 export interface CharacterStageProps {
   role: RoleDocument;

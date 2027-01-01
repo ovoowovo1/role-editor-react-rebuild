@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { hasPlacementSlot, placements, type Placement } from './rolePlacementSlots';
+import { hasPlacementSlot, type Placement, placements } from './rolePlacementSlots';
 import { getYjsTransactionCleanups, yTypeItem } from './yjsInternals';
 
 type EntityRoot = Y.Map<Y.Map<unknown>>;

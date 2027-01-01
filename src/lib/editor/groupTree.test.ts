@@ -5,11 +5,11 @@ import {
   createGroupTreeIndex,
   descendantLayerIdsForGroup,
   descendantLayerIdsFromIndex,
-  groupById,
   directParentGroup,
   directParentGroupId,
-  membersForGroup,
+  groupById,
   isGroupDescendant,
+  membersForGroup,
   normalizeGroupsForRole,
   removeMembersFromAllGroups
 } from './groupTree';

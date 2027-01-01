@@ -1,11 +1,11 @@
-import { createPeerGlowLayer } from './peerSelectionGlow';
-import type { MutableRefObject } from 'react';
-import { Container, Graphics } from 'pixi.js';
 import type { Rectangle } from 'pixi.js';
-import type { RoleDocument } from '../../types/role';
-import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
+import { Container, Graphics } from 'pixi.js';
+import type { MutableRefObject } from 'react';
 import { ACTOR_BODY_SCALE, buildActorClipForRole, createHeadLayerClip, prepareDisguiseRoot } from '../../lib/stage/actorVisuals';
+import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
+import type { RoleDocument } from '../../types/role';
 import { createPeerCursors } from './collabPresenceOverlay';
+import { createPeerGlowLayer } from './peerSelectionGlow';
 import type { StageSceneState } from './types';
 
 export function buildStageScene({

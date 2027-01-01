@@ -1,6 +1,6 @@
-import { useCommittedRef } from './useCommittedRef';
 import { useEffect } from 'react';
 import { resolveKeyboardShortcutCommand } from '../lib/keyboardShortcuts';
+import { useCommittedRef } from './useCommittedRef';
 
 interface ShortcutActions {
   hasSelection: boolean;

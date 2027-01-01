@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { applyRolePatchToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole } from '../../lib/collab/roleYjsSchema';
 import { createRoleUndoManager } from '../../lib/collab/roleUndo';
+import { applyRolePatchToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole } from '../../lib/collab/roleYjsSchema';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../../lib/editor/editorHistoryCommands';
 import type { GlobalHistoryEntry, GlobalHistoryLeafEntry } from '../../lib/editor/editorHistoryTypes';
 import { applyBaseRoleAppearanceUpdate } from '../../lib/editor/editorRoleCommands';
 import { createHistoryIdPool, makeRoleHistoryEntry } from '../../lib/editor/editorRoleHistoryPatch';
-import { createRoleTransactionDraft } from '../../lib/editor/roleTransactionDraft';
 import { validSelectionIds } from '../../lib/editor/editorTransformUtils';
 import {
   clearGlobalHistory,
@@ -19,7 +17,9 @@ import {
   shiftGlobalRedo
 } from '../../lib/editor/globalHistoryCore';
 import type { ReferenceImageHistorySnapshot } from '../../lib/editor/referenceImageModel';
-import { EMPTY_BLACK_AREA_FILL_DRAFT, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { createRoleTransactionDraft } from '../../lib/editor/roleTransactionDraft';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { type BlackAreaFillDraft, EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
 import { EMPTY_PIN_OUTLINE_DRAFT, type PinOutlineDraft } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
 

@@ -1,5 +1,5 @@
 import { buildFineOptShape, runCleanResynthesis, runShrinkOptimizeHeal } from './cleanRebuild';
-import { improves, type Checked, type createVerifier } from './precision';
+import { type Checked, type createVerifier, improves } from './precision';
 import type { FillRequest, Material, Pose, Shape } from './types';
 
 type Verifier = ReturnType<typeof createVerifier>;

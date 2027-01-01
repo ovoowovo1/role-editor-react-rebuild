@@ -1,7 +1,7 @@
-import { cell } from './shapeAnalysis';
 import { composite, contained, footprint, place, toWorld } from './compositor';
 import { randomSource } from './layoutGenerator';
 import { isColorLeak, isExposed, isSolidBlack, visibleFlags } from './qualityValidator';
+import { cell } from './shapeAnalysis';
 import type { Checkpoint, Grid, Pose, Shape } from './types';
 
 export type Screening = 'geometry' | 'spill' | 'colour' | 'coverage' | 'visible' | 'neutral' | 'eligible';

@@ -1,8 +1,7 @@
 import { BaseTexture, Container, Sprite, Texture, utils } from 'pixi.js';
 import { registerReferenceImageUrlCleanup, retainReferenceImageUrl } from '../../lib/editor/referenceImageUrlResources';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
-import type { ReferenceImageOptions, ReferenceImageDisplayRecord } from './types';
-import type { StagePointerPosition } from './types';
+import type { ReferenceImageDisplayRecord, ReferenceImageOptions, StagePointerPosition } from './types';
 
 function evictPixiReferenceImageTexture(src: string): void {
   const texture = utils.TextureCache?.[src];

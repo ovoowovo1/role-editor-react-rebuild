@@ -1,13 +1,13 @@
-import { memo, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
-import { t, useLocale } from '../../i18n';
+import { type CSSProperties, memo, type MouseEvent as ReactMouseEvent } from 'react';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { optionById } from '../../data/options';
+import { t, useLocale } from '../../i18n';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { PartOption } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
 import { LayerViewActionButtons } from './LayerActionButtons';
+import { LayerDragHandle, LayerPeerBadges, type RowDragKeyDown, type RowDragPointerDown, resolveLockTitle } from './LayerRowShared';
 import type { LayerHeadRowModel, LayerItemRowModel } from './layerListModels';
-import { LayerDragHandle, LayerPeerBadges, resolveLockTitle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
 
 interface LayerSelectableRowLayoutProps {
   extraClassName?: string;

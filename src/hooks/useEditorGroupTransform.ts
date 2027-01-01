@@ -1,5 +1,5 @@
-import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { MutableRefObject } from 'react';
+import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { useEditorGroupTransformCommands } from './useEditorGroupTransformCommands';
 import { useEditorGroupTransformState } from './useEditorGroupTransformState';

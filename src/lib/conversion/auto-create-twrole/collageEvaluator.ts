@@ -1,8 +1,8 @@
+import { candidateContainmentMode } from './containment';
 import { ALPHA_MSE_WEIGHT, INV_255 } from './contracts';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
 import type { BBox, Candidate, TransformedImage } from './internalTypes';
 import { type BinaryMaskIndex, pixelOffset } from './numericCore';
-import { candidateContainmentMode } from './containment';
 
 export function replacePartialSseCannotBeat(beforeSse: number, partialAfterSse: number, denominator: number, incumbentGainMse: number): boolean {
   return (beforeSse - partialAfterSse) / denominator <= incumbentGainMse;

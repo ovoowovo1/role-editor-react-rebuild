@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { referenceImageLayerToken } from '../../types/referenceImage';
+import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { applyBaseGroupVisibilityUpdate, setGroupVisibleInRole } from './editorGroupMutations';
 import { applyRoleHistoryPatch, createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { cloneRole, syncGroups, touch } from './editorRoleUtils';

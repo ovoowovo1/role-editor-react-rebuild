@@ -1,39 +1,39 @@
 import {
   forwardRef,
   memo,
+  type MouseEvent as ReactMouseEvent,
+  type UIEvent as ReactUIEvent,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-  type UIEvent as ReactUIEvent
+  useState
 } from 'react';
+import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { t, useLocale } from '../../i18n';
 import { getDevTestHooks } from '../../lib/dev/testHooks';
-import { useEditorStore } from '../../store/editorStore';
-import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
-import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
-import type { RemotePeerPresence } from '../../types/collab';
-import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
-import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import { ancestorGroupIdsWithLockedDescendants, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
+import { useEditorStore } from '../../store/editorStore';
+import type { RemotePeerPresence } from '../../types/collab';
+import type { ReferenceImageLayer } from '../../types/referenceImage';
+import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
+import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
-import { applyLayerSelection, projectLayerRows, type LayerRowSnapshot, createLayerSelectionState, mergeReferenceImageRows } from './layerListModels';
+import { applyLayerSelection, createLayerSelectionState, type LayerRowSnapshot, mergeReferenceImageRows, projectLayerRows } from './layerListModels';
+import {
+  buildVirtualGeometry,
+  updateVirtualWindow,
+  VIRTUAL_DRAG_OVERSCAN_ROWS,
+  type VirtualLayerRow,
+  type VirtualWindow,
+  virtualItemsInWindow
+} from './layerListVirtualization';
 import { SelectLayerDialog } from './SelectLayerDialog';
 import { useLayerListDrag } from './useLayerListDrag';
 import { useLayerListScrollToSelected } from './useLayerListScrollToSelected';
 import { sameDecorationListInput, sameDecorationRow, sameReferenceImageRow, useStableLayerListInput } from './useStableLayerListInput';
-import {
-  VIRTUAL_DRAG_OVERSCAN_ROWS,
-  buildVirtualGeometry,
-  updateVirtualWindow,
-  virtualItemsInWindow,
-  type VirtualLayerRow,
-  type VirtualWindow
-} from './layerListVirtualization';
 
 export interface LayerListViewActions {
   toggleSoloLayer(id: string): void;

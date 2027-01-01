@@ -1,4 +1,4 @@
-import { HISTORY_LIMIT, type GlobalHistoryEntry, type GlobalHistoryLeafEntry } from './editorHistoryTypes';
+import { type GlobalHistoryEntry, type GlobalHistoryLeafEntry, HISTORY_LIMIT } from './editorHistoryTypes';
 import { cloneHistoryEntry } from './editorTransformUtils';
 
 export interface GlobalHistoryState {

@@ -1,13 +1,13 @@
 import { Container } from 'pixi.js';
-import type { BodyPartTab, PartOption, RoleDocument } from '../../types/role';
-import { getBodyPartOption } from '../../data/options';
 import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
-import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
+import { getBodyPartOption } from '../../data/options';
+import type { BodyPartTab, PartOption, RoleDocument } from '../../types/role';
 import { ActorClip } from '../runtime/actorClip';
+import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
 import { createGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
 import { actorRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
-import { displayTransformPatchForHeadLayer, type DisplayTransformPatch } from './characterStageHelpers';
+import { type DisplayTransformPatch, displayTransformPatchForHeadLayer } from './characterStageHelpers';
 
 function getRolePartFrame(role: RoleDocument, category: BodyPartTab, option: PartOption | undefined): number {
   return role.partFrames?.[category] ?? getPartFrame(option) ?? actorPartRuntime[category].defaultFrame;

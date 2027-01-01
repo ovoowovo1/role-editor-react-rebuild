@@ -1,7 +1,7 @@
-import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { Container } from 'pixi.js';
-import { createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
+import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { decorationDisplayKey } from '../../lib/stage/characterStageHelpers';
+import { createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationLayer } from '../../types/role';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';

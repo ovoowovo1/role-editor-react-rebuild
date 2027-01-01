@@ -1,18 +1,18 @@
-import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { COMPACT_PLACEMENT_PROTOCOL } from '../src/lib/collab/placementRoomProtocol';
+import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import {
   createWsRoom,
   dropRoomSockets,
   isCollabSocketUrl,
+  type Probe,
   pair,
   pointerDrag,
   preview,
   restoreRoomOnline,
   revokeRoomTokens,
   takeRoomOffline,
-  xAt,
-  type Probe
+  xAt
 } from './collab.helpers';
 import {
   downloadJsonExport,

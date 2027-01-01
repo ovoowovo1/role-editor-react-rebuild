@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t, useLocale } from '../../i18n';
-import type { DecorationLayer, PartOption } from '../../types/role';
 import {
   convertImageFileToDecos,
   IMAGE_TO_DECO_PRESETS,
@@ -9,8 +8,9 @@ import {
   type ImageToDecoProgress,
   type ImageToDecoQuality
 } from '../../lib/conversion/imageToDeco';
-import { DEFAULT_IMAGE_OPTIONS, DEFAULT_IMAGE_QUALITY, imageGroupName, imageResultStats } from './extraPanelModels';
+import type { DecorationLayer, PartOption } from '../../types/role';
 import { isImageFile } from '../auto-create/autoCreatePanelUtils';
+import { DEFAULT_IMAGE_OPTIONS, DEFAULT_IMAGE_QUALITY, imageGroupName, imageResultStats } from './extraPanelModels';
 
 export function useExtraImageConversion({
   decoOptions,

@@ -1,6 +1,6 @@
 import type { DecorationLayer, RoleDocument } from '../../types/role';
-import { touch } from './editorRoleUtils';
 import { editDecorationArray, layerIndex, rememberDecorationTransforms } from './decorationEdits';
+import { touch } from './editorRoleUtils';
 import { PERSISTENT_VECTOR_THRESHOLD } from './persistentDecorationArray';
 
 /** Only for pure transform commands; structural/mutating commands use updateRole. */

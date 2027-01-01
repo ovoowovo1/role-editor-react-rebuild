@@ -1,10 +1,10 @@
 import { useId, useMemo } from 'react';
 import { t } from '../../i18n';
-import type { PinEdgeConfig, PinEdgeMode, PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
-import type { RoleDocument } from '../../types/role';
 import { DEFAULT_PIN_FORMULA, PIN_OUTLINE_FORMULA_PRESETS } from '../../lib/conversion/pinOutlineFormula';
 import { defaultCurveControlPoint, getEdgeConfig } from '../../lib/conversion/pinOutlineGeometry';
 import { round } from '../../lib/math';
+import type { PinEdgeConfig, PinEdgeMode, PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
+import type { RoleDocument } from '../../types/role';
 
 export const PIN_INTERACTION_MODES: readonly PinOutlineInteractionMode[] = ['add', 'edit', 'off'];
 

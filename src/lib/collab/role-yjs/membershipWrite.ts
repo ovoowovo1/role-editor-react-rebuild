@@ -3,11 +3,11 @@ import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationGroup, DecorationGroupMember, DecorationLayer, RoleDocument } from '../../../types/role';
 import { placementOverlay, writeOverlayPlacement } from '../rolePlacementOverlay';
 import { createLocalPlacementFrontier, hasCompactPlacementMode, hasPlacementMode, initializeRecreatedPlacement, setPlacement } from '../rolePlacementSlots';
+import { yMapItem } from '../yjsInternals';
 import { localOrderUpdates } from './orderKeys';
 import { conflictingMemberships } from './read';
 import { memberKey, parseMemberKey } from './roots';
 import type { ReadyWriteContext } from './writeContext';
-import { yMapItem } from '../yjsInternals';
 
 export function sameMembers(a: readonly DecorationGroupMember[], b: readonly DecorationGroupMember[]): boolean {
   if (a === b) return true;
@@ -104,7 +104,9 @@ export function prepareMembershipWrite(
       const previous = previousOwners.get(key);
       const next = afterOwners.get(key);
       if (previous?.parent === next?.parent) continue;
-      const member = (next ?? previous)!.member;
+      const entry = next ?? previous;
+      if (!entry) continue;
+      const member = entry.member;
       const entity = entityFor(member);
       if (!(entity instanceof Y.Map)) continue;
       const dest = next?.parent ?? null;

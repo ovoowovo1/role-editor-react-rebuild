@@ -1,7 +1,7 @@
+import { place } from './compositor';
+import type { Grid, Material, Pose, Shape } from './types';
 import { compressionStages } from './whiteCompression';
 import { cornersOf, localRegion, snapInside } from './whiteRegions';
-import type { Grid, Material, Pose, Shape } from './types';
-import { place } from './compositor';
 
 export type Score = (p: Float32Array, n: number, stride: number, seed: number, penalty: number) => Promise<Float32Array>;
 export const tileSize = 96;
@@ -292,7 +292,9 @@ export async function refineThird(
   stack
     .slice()
     .reverse()
-    .forEach((q, i) => p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], i * 6));
+    .forEach((q, i) => {
+      p.set([q.x, q.y, q.sx, q.sy, q.cos, q.sin], i * 6);
+    });
   const gradual = staged === true && rebuild && budget <= 500 && n > budget;
   const stages =
     staged === 'balance'

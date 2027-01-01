@@ -1,24 +1,24 @@
-import { enablePlacementSlots } from './rolePlacementSlots';
-import { createRoleUndoManager } from './roleUndo';
-import { applyTranslateDelta, applyDecorationTransformTarget } from '../editor/editorTransformUtils';
-import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
-import * as groupTree from '../editor/groupTree';
+import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { applyDecorationTransformTarget, applyTranslateDelta } from '../editor/editorTransformUtils';
+import * as groupTree from '../editor/groupTree';
+import { createRoleTransactionDraft } from '../editor/roleTransactionDraft';
+import { projectRoleDocument } from './role-yjs/read';
+import { getSnapshotSource } from './role-yjs/roots';
+import { enablePlacementSlots } from './rolePlacementSlots';
+import { createRoleUndoManager } from './roleUndo';
 import {
-  createRoleProjection,
   applyRoleDiffToYDoc,
   applyRolePatchToYDoc,
+  createRoleProjection,
   getRoleYRoots,
   LOCAL_YJS_ORIGIN,
   replaceYDocFromRole,
   retainYjsDecorationIds,
   yDocToRoleDocument
 } from './roleYjsSchema';
-import { projectRoleDocument } from './role-yjs/read';
-import { getSnapshotSource } from './role-yjs/roots';
-import { createRoleTransactionDraft } from '../editor/roleTransactionDraft';
 
 describe('Yjs role document schema', () => {
   it('round-trips a full RoleDocument with HEAD position, decorations, and nested groups', () => {

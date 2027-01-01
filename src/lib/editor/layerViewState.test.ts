@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { decorationTransformsBetween, editDecorations } from './decorationEdits';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { decorationTransformsBetween, editDecorations } from './decorationEdits';
 import {
   addSoloLayers,
   ancestorGroupIdsWithLockedDescendants,

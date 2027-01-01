@@ -9,10 +9,7 @@ export default defineConfig({
       'reports/**',
       'scripts/archive/**',
       ...(process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1'
-        ? [
-            'src/lib/conversion/black-fill-v2/!(wasmKernel).test.ts',
-            'src/lib/conversion/blackAreaFill*.test.ts'
-          ]
+        ? ['src/lib/conversion/black-fill-v2/!(wasmKernel).test.ts', 'src/lib/conversion/blackAreaFill*.test.ts']
         : [])
     ],
     coverage: {

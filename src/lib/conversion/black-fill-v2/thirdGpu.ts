@@ -1,6 +1,6 @@
-import type { Grid, Material, Pose } from './types';
-import { cpuScore, texture, type Score } from './thirdOptimize';
+import { cpuScore, type Score, texture } from './thirdOptimize';
 import { gradients, seedShader, waveShader } from './thirdShaders';
+import type { Grid, Material, Pose } from './types';
 
 const GPU_SHADER_STAGE_COMPUTE = 4;
 const GPU_BUFFER_USAGE_MAP_READ = 1;
@@ -56,7 +56,9 @@ export async function openThirdDevice() {
 
 export function packPoses(stack: Pose[]) {
   const data = new Float32Array(stack.length * 6);
-  stack.forEach((p, i) => data.set([p.x, p.y, p.sx, p.sy, p.cos, p.sin], i * 6));
+  stack.forEach((p, i) => {
+    data.set([p.x, p.y, p.sx, p.sy, p.cos, p.sin], i * 6);
+  });
   return data;
 }
 

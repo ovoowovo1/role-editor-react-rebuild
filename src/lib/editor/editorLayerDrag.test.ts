@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { reorderBaseEditorLayers, reorderBaseEditorLayersImmutable } from './editorLayerDrag';
-import { makeRoleHistoryEntry, applyRoleHistoryPatch } from './editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 
 function layer(id: string): DecorationLayer {
   return {

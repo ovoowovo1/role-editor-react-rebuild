@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import type { LayerViewState } from '../lib/editor/layerViewState';
 import { downloadBlob } from '../lib/math';

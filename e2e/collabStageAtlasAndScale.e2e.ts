@@ -1,6 +1,6 @@
-import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import { expect, test } from '@playwright/test';
-import { createWsRoom, dropRoomSockets, makeLargeCollabRole, observeStage, pair, pointerDrag, xAt, type Probe } from './collab.helpers';
+import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
+import { createWsRoom, dropRoomSockets, makeLargeCollabRole, observeStage, type Probe, pair, pointerDrag, xAt } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,

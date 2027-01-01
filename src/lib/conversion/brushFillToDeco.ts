@@ -1,7 +1,7 @@
-import type { DecorationLayer, PartOption } from '../../types/role';
 import { DEFAULT_FILL_COLOR } from '../../constants/conversion';
+import type { DecorationLayer, PartOption } from '../../types/role';
 import { createId, round } from '../math';
-import { bestPaletteMatch, buildDecoPalette, visualWidthForOption, type ImageToDecoConversionOptions } from './imageToDeco';
+import { bestPaletteMatch, buildDecoPalette, type ImageToDecoConversionOptions, visualWidthForOption } from './imageToDeco';
 
 export interface BrushFillPoint {
   x: number;

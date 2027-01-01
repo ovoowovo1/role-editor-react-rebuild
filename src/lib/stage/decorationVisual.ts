@@ -1,7 +1,7 @@
-import { Container, Graphics, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
-import type { DecorationLayer, PartOption } from '../../types/role';
+import { Container, Graphics, type IDestroyOptions, Sprite, Texture } from 'pixi.js';
 import { decorationAtlasFrames, gafSources } from '../../data/gafManifest';
 import { optionById } from '../../data/options';
+import type { DecorationLayer, PartOption } from '../../types/role';
 import { applyGafAtlasToSprite, getCachedSubTexture } from '../runtime/gafAtlasSprite';
 import { createGafClip, drawGafFrameOne, resolveGafTimelineId, resolveOwnedSubTextureDestroyOptions } from '../runtime/gafMovieClip';
 import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';

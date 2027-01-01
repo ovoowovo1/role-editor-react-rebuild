@@ -249,16 +249,16 @@ export function groupContainsLockedDescendant(
   if (!hasLockedLayers && !hasLockedGroups) return false;
   const groupTree = createGroupTreeIndex(groups as DecorationGroup[]);
   if (!groupTree.byId.has(groupId)) return false;
-  if (hasLockedLayers) {
+  if (lockedLayerIds?.size) {
     for (const layerId of groupTree.descendantLayerIds(groupId)) {
-      if (lockedLayerIds!.has(layerId)) return true;
+      if (lockedLayerIds.has(layerId)) return true;
     }
   }
-  if (hasLockedGroups) {
+  if (lockedGroupIds?.size) {
     const childGroups = new Set<string>();
     collectDescendantGroupIds(groupTree, groupId, childGroups);
     for (const childGroupId of childGroups) {
-      if (lockedGroupIds!.has(childGroupId)) return true;
+      if (lockedGroupIds.has(childGroupId)) return true;
     }
   }
   return false;
@@ -340,10 +340,10 @@ export function resolveLayerViewState(
   const validLayerIds = needsGraph ? createValidLayerMembership(role.decorations) : EMPTY_STRING_SET;
   const groups: DecorationGroup[] = role.groups ?? [];
   const groupTree = needsGraph ? createGroupTreeIndex(groups) : null;
-  const locks = precomputedLocks ?? resolveLocksWithIndex(validLayerIds, groupTree!, state);
+  const locks = precomputedLocks ?? (groupTree ? resolveLocksWithIndex(validLayerIds, groupTree, state) : EMPTY_LOCK_RESOLUTION);
 
   const activeSoloLayerIds = hasSoloState ? pruneToSet(state.soloLayerIds, validLayerIds) : EMPTY_STRING_SET;
-  const activeSoloGroupIds = hasSoloState ? pruneToSet(state.soloGroupIds, groupTree!.byId) : EMPTY_STRING_SET;
+  const activeSoloGroupIds = hasSoloState && groupTree ? pruneToSet(state.soloGroupIds, groupTree.byId) : EMPTY_STRING_SET;
   const isSoloActive = activeSoloLayerIds.size > 0 || activeSoloGroupIds.size > 0;
 
   let effectiveSoloLayerIds: ReadonlySet<string> = activeSoloLayerIds;

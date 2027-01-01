@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gzip } from 'pako';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
+import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { createTwroleBlobWithThumb } from './legacyTwroleExport';
 import { parseRoleFileWithWorkerFallback } from './roleImportClient';
-import { normalizeImportedRole, parseRoleBytes } from './roleSerializationImport';
 import { decodeRolePayload } from './rolePayloadDecoder';
+import { normalizeImportedRole, parseRoleBytes } from './roleSerializationImport';
 import { isMissingDecoAssetId, makeMissingDecoAssetId } from './roleSerializationLegacy';
 
 vi.mock('../stage/fullRoleRenderer', () => ({

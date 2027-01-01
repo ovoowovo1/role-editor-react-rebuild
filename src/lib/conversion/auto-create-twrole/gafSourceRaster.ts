@@ -1,6 +1,6 @@
 import type { PartOption } from '../../../types/role';
-import { resolveGafFrameOneDisplayList, type GafTextureDisplayItem } from '../../runtime/gafFrameDisplayList';
 import { autoCreateDecorationRuntimeManifest } from '../../runtime/autoCreateGafRuntimeManifest';
+import { type GafTextureDisplayItem, resolveGafFrameOneDisplayList } from '../../runtime/gafFrameDisplayList';
 import type { AutoCreateCanvas, AutoCreateImage } from './internalTypes';
 import { createCanvas, get2d } from './platform';
 

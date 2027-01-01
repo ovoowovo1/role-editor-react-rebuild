@@ -1,12 +1,12 @@
+import { describe, expect, it, vi } from 'vitest';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import { encodeMotion, decodeMotion, type Motion } from './livePresence';
-import { describe, expect, it, vi } from 'vitest';
-import { CollabSessionEngine } from './collabSession';
 import { syncRemoteDrags } from '../../components/character-stage/remoteDrag';
-import type { StageSceneState, DragState } from '../../components/character-stage/types';
+import type { DragState, StageSceneState } from '../../components/character-stage/types';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { nextTransformPreview } from '../editor/transformPreviewDraft';
+import { CollabSessionEngine } from './collabSession';
+import { decodeMotion, encodeMotion, type Motion } from './livePresence';
 
 const preview = { dragId: '1', items: [{ id: 'a', x: 2, y: 3 }], dx: 4, dy: 5 };
 const profile = { name: 'Alice', color: '#ff0000' };

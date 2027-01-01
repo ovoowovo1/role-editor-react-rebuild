@@ -1,9 +1,9 @@
 import { lazy, memo, Suspense, useCallback } from 'react';
-import { t, useLocale } from '../../i18n';
+import { PART_TAB_I18N_KEYS } from '../../constants/tabs';
 import { colorBlockToRole } from '../../data/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
+import { t, useLocale } from '../../i18n';
 import type { PartOption } from '../../types/role';
-import { PART_TAB_I18N_KEYS } from '../../constants/tabs';
 import { ChoiceGrid } from '../ChoiceGrid';
 import { ColorBlockGrid } from '../ColorBlockGrid';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -24,51 +24,51 @@ export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell, 
     return (
       <ErrorBoundary scope="panel">
         <Suspense
-        fallback={
-          <section className="choice-list extra-panel" aria-label={t('extra.title')}>
-            <p className="extra-section" role="status">
-              {t('extra.loading')}
-            </p>
-          </section>
-        }
-      >
-        <ExtraPanel
-          decoOptions={editor.visibleOptionsByTab.deco}
-          role={editor.role}
-          insertDraftSettings={editor.insertDraftSettings}
-          brushFillActive={shell.brushFillActive}
-          brushFillBrushSize={shell.brushFillBrushSize}
-          brushFillMask={shell.brushFillMask}
-          onBrushFillActiveChange={shell.setBrushFillActive}
-          onBrushFillBrushSizeChange={shell.setBrushFillBrushSize}
-          onBrushFillClear={shell.clearBrushFillMask}
-          pinOutlineMode={shell.pinOutlineMode}
-          pinOutlineDraft={shell.pinOutlineDraft}
-          pinOutlineLastGroupId={shell.pinOutlineLastGroupId}
-          onPinOutlineModeChange={shell.setPinOutlineMode}
-          onPinOutlineDraftChange={shell.setPinOutlineDraft}
-          onPinOutlineDeleteSelected={shell.deleteSelectedPin}
-          onPinOutlineClear={shell.clearPinOutlineDraft}
-          onPinOutlineLastGroupIdChange={shell.setPinOutlineLastGroupId}
-          blackAreaFillMode={shell.blackAreaFillMode}
-          blackAreaFillDraft={shell.blackAreaFillDraft}
-          blackAreaFillLastGroupId={shell.blackAreaFillLastGroupId}
-          onBlackAreaFillModeChange={shell.setBlackAreaFillMode}
-          onBlackAreaFillDraftChange={shell.setBlackAreaFillDraft}
-          onBlackAreaFillActiveZoneChange={shell.setBlackAreaFillActiveZone}
-          onBlackAreaFillDeleteSelected={shell.deleteSelectedBlackAreaFillPin}
-          onBlackAreaFillClearZone={shell.clearBlackAreaFillZone}
-          onBlackAreaFillAddDumpZone={shell.addBlackAreaFillDumpZone}
-          onBlackAreaFillSelectDumpZone={shell.selectBlackAreaFillDumpZone}
-          onBlackAreaFillRemoveDumpZone={shell.removeBlackAreaFillDumpZone}
-          onBlackAreaFillClearAll={shell.clearBlackAreaFillDraft}
-          onBlackAreaFillLastGroupIdChange={shell.setBlackAreaFillLastGroupId}
-          onBlackAreaFillPreviewChange={shell.setBlackAreaFillPreview}
-          onInsert={editor.insertDecorationBatch}
-          onReplaceGroupBatch={editor.replaceDecorationGroupBatch}
-          onStatus={setStatus}
-          onAddReferenceImage={onAddReferenceImage}
-        />
+          fallback={
+            <section className="choice-list extra-panel" aria-label={t('extra.title')}>
+              <p className="extra-section" role="status">
+                {t('extra.loading')}
+              </p>
+            </section>
+          }
+        >
+          <ExtraPanel
+            decoOptions={editor.visibleOptionsByTab.deco}
+            role={editor.role}
+            insertDraftSettings={editor.insertDraftSettings}
+            brushFillActive={shell.brushFillActive}
+            brushFillBrushSize={shell.brushFillBrushSize}
+            brushFillMask={shell.brushFillMask}
+            onBrushFillActiveChange={shell.setBrushFillActive}
+            onBrushFillBrushSizeChange={shell.setBrushFillBrushSize}
+            onBrushFillClear={shell.clearBrushFillMask}
+            pinOutlineMode={shell.pinOutlineMode}
+            pinOutlineDraft={shell.pinOutlineDraft}
+            pinOutlineLastGroupId={shell.pinOutlineLastGroupId}
+            onPinOutlineModeChange={shell.setPinOutlineMode}
+            onPinOutlineDraftChange={shell.setPinOutlineDraft}
+            onPinOutlineDeleteSelected={shell.deleteSelectedPin}
+            onPinOutlineClear={shell.clearPinOutlineDraft}
+            onPinOutlineLastGroupIdChange={shell.setPinOutlineLastGroupId}
+            blackAreaFillMode={shell.blackAreaFillMode}
+            blackAreaFillDraft={shell.blackAreaFillDraft}
+            blackAreaFillLastGroupId={shell.blackAreaFillLastGroupId}
+            onBlackAreaFillModeChange={shell.setBlackAreaFillMode}
+            onBlackAreaFillDraftChange={shell.setBlackAreaFillDraft}
+            onBlackAreaFillActiveZoneChange={shell.setBlackAreaFillActiveZone}
+            onBlackAreaFillDeleteSelected={shell.deleteSelectedBlackAreaFillPin}
+            onBlackAreaFillClearZone={shell.clearBlackAreaFillZone}
+            onBlackAreaFillAddDumpZone={shell.addBlackAreaFillDumpZone}
+            onBlackAreaFillSelectDumpZone={shell.selectBlackAreaFillDumpZone}
+            onBlackAreaFillRemoveDumpZone={shell.removeBlackAreaFillDumpZone}
+            onBlackAreaFillClearAll={shell.clearBlackAreaFillDraft}
+            onBlackAreaFillLastGroupIdChange={shell.setBlackAreaFillLastGroupId}
+            onBlackAreaFillPreviewChange={shell.setBlackAreaFillPreview}
+            onInsert={editor.insertDecorationBatch}
+            onReplaceGroupBatch={editor.replaceDecorationGroupBatch}
+            onStatus={setStatus}
+            onAddReferenceImage={onAddReferenceImage}
+          />
         </Suspense>
       </ErrorBoundary>
     );

@@ -1,14 +1,14 @@
-import { reportCollabError } from './collabTelemetry';
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
-import { bytesToBase64 } from './collabFrameProtocol';
 import {
+  type ClosingCheckpointReceipt,
   clearClosingCheckpoints,
   decodeStoredCheckpoint,
   readClosingCheckpoints,
-  saveClosingCheckpoint,
-  type ClosingCheckpointReceipt
+  saveClosingCheckpoint
 } from './closingCheckpoint';
+import { bytesToBase64 } from './collabFrameProtocol';
+import { reportCollabError } from './collabTelemetry';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
 import { hasPendingStoreState } from './yjsInternals';
 
@@ -28,7 +28,6 @@ function readReloadUpdate(roomId: string): string | null {
   try {
     return sessionStorage.getItem(reloadKey(roomId));
   } catch (error) {
-
     reportCollabError('collabPersistence#1', error);
     return null;
   }
@@ -199,7 +198,6 @@ export class CollabPersistenceManager {
         sessionStorage.removeItem(reloadKey(this.roomId));
       }
     } catch (error) {
-
       reportCollabError('collabPersistence#2', error);
       /* Storage can become unavailable between read and clear. */
     }
@@ -280,13 +278,11 @@ export class CollabPersistenceManager {
       try {
         sessionStorage.setItem(reloadKey(this.roomId), encoded);
       } catch (error) {
-
         reportCollabError('collabPersistence#3', error);
         if (!shared) return;
       }
       return { encoded, mergedPrior: Boolean(prior), shared };
     } catch (error) {
-
       reportCollabError('collabPersistence#4', error);
       // Session storage can be unavailable or full independently of IDB.
     }

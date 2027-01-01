@@ -1,4 +1,4 @@
-import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RoleParts, RolePartScales } from '../../types/role';
+import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales, RoleParts } from '../../types/role';
 import type { HistoryValueChange, RoleHistoryPatch } from './editorHistoryTypes';
 
 export const DECORATION_FIELD_KEYS = ['code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'] as const satisfies readonly (keyof Omit<

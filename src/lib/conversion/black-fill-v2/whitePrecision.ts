@@ -1,20 +1,20 @@
+import { type gapMap, propose } from './adaptiveFill';
 import { bandSearch, poseKey, rimFinisher } from './edgeBands';
 import { fringeCandidates, reinforce } from './fringeRepair';
-import { propose, type gapMap } from './adaptiveFill';
-import { precisionGrid, type Checked, type RedundancyReport } from './precision';
-import { evalBlockUnderCurWasm, getBlackFillWasmSync } from './wasmKernel';
-import {
-  runPinwheelCascade,
-  spiralTrial,
-  whiteSpec,
-  measureWhiteContour,
-  shouldUseTightThirdSeed,
-  isNearCentralWhitePocket,
-  type PinwheelVerifyResult,
-  type WhiteMaterialSpec
-} from './whiteFillGeometry';
-import { createWhiteOpacityPruner, stretchWhiteRun } from './whiteBudget';
+import { type Checked, precisionGrid, type RedundancyReport } from './precision';
 import type { BlackFillV2Result, Grid, Material, Pose, Shape } from './types';
+import { evalBlockUnderCurWasm, getBlackFillWasmSync } from './wasmKernel';
+import { createWhiteOpacityPruner, stretchWhiteRun } from './whiteBudget';
+import {
+  isNearCentralWhitePocket,
+  measureWhiteContour,
+  type PinwheelVerifyResult,
+  runPinwheelCascade,
+  shouldUseTightThirdSeed,
+  spiralTrial,
+  type WhiteMaterialSpec,
+  whiteSpec
+} from './whiteFillGeometry';
 
 // A complete fan can replace a tiny, spotless preview. Judge the whole
 // verified layout against the configured tolerance, not black per-layer gain.

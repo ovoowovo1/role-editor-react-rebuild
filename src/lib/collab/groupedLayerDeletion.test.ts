@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import { buildLayerOrder } from '../editor/layerOrdering';
 import { removeSelectedDecos } from '../editor/editorTransformUtils';
-import { createRoleUndoManager } from './roleUndo';
-import { enablePlacementSlots } from './rolePlacementSlots';
+import { buildLayerOrder } from '../editor/layerOrdering';
 import { rawGroupsExcludeLayers } from './role-yjs/roots';
+import { enablePlacementSlots } from './rolePlacementSlots';
+import { createRoleUndoManager } from './roleUndo';
 import { applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 
 const member = (id: string) => ({ type: 'layer' as const, id });

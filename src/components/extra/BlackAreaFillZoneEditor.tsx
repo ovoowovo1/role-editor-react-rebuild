@@ -1,8 +1,20 @@
 import { t } from '../../i18n';
-import { withDumpDrafts, type BlackAreaFillDraft, type BlackAreaFillZone } from '../../types/blackAreaFill';
-import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { MultiDumpContainmentResult } from '../../lib/conversion/blackAreaFillGeometry';
+import { type BlackAreaFillDraft, type BlackAreaFillZone, withDumpDrafts } from '../../types/blackAreaFill';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import { PinStageModeButtons } from './PinDraftControls';
+
+let nextEmptyDumpKeyId = 1;
+const emptyDumpKeyMap = new WeakMap<object, number>();
+function getDumpDraftKey(draft: { pins: { id: string }[] }): string {
+  if (draft.pins.length > 0) return `dump-pin-${draft.pins[0].id}`;
+  let id = emptyDumpKeyMap.get(draft);
+  if (id === undefined) {
+    id = nextEmptyDumpKeyId++;
+    emptyDumpKeyMap.set(draft, id);
+  }
+  return `dump-empty-${id}`;
+}
 
 interface BlackAreaFillZoneEditorProps {
   camp: string | undefined;
@@ -146,7 +158,7 @@ export function BlackAreaFillZoneEditor({
                   (!res?.dumpClosed || res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0 || Object.keys(res.dumpEdgeErrors).length > 0)
               );
               return (
-                <div key={idx} className="pin-outline-row black-fill-dump-row" role="listitem">
+                <div key={getDumpDraftKey(item)} className="pin-outline-row black-fill-dump-row" role="listitem">
                   <button
                     type="button"
                     className={`primary-button subtle black-fill-dump-button${isSelected ? ' selected' : ''}${hasErr ? ' has-error' : ''}`}

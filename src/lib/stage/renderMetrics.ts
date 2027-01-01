@@ -281,13 +281,18 @@ export function computeRenderMetrics(
   // Keep the pair local to this call: arrays may be reused and mutated by
   // callers between requests, and alpha-only metrics don't need the bounds.
   let bounds: [AlphaBounds | null, AlphaBounds | null] | undefined;
-  const getBounds = () => (bounds ??= [alphaBounds(target), alphaBounds(candidate)]);
+  const getBounds = () => {
+    if (!bounds) bounds = [alphaBounds(target), alphaBounds(candidate)];
+    return bounds;
+  };
   const wantsPixelSuite = requested.length >= 3 && requested.includes(RGBA_MSE) && requested.includes(ALPHA_IOU) && requested.includes(ALPHA_MAE);
   let pixelSuite: ReturnType<typeof comparePixels> | undefined;
   for (const metric of requested) {
     if (metric === RGBA_MSE || metric === ALPHA_IOU || metric === ALPHA_MAE) {
-      if (wantsPixelSuite) metrics[metric] = (pixelSuite ??= comparePixels(target, candidate))[metric];
-      else if (metric === RGBA_MSE) metrics[metric] = rgbaMseAlphaWeighted(target, candidate);
+      if (wantsPixelSuite) {
+        if (!pixelSuite) pixelSuite = comparePixels(target, candidate);
+        metrics[metric] = pixelSuite[metric];
+      } else if (metric === RGBA_MSE) metrics[metric] = rgbaMseAlphaWeighted(target, candidate);
       else if (metric === ALPHA_IOU) metrics[metric] = alphaIou(target, candidate);
       else metrics[metric] = alphaMae(target, candidate);
     }

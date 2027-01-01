@@ -28,9 +28,7 @@ type AuthFailureRow = {
   locked_until: number;
 };
 
-export type AuthenticateRoomResult =
-  | { ok: true; authToken: string; role: RoomTokenRole }
-  | { ok: false; lockedUntil?: number; retryAfterSeconds?: number };
+export type AuthenticateRoomResult = { ok: true; authToken: string; role: RoomTokenRole } | { ok: false; lockedUntil?: number; retryAfterSeconds?: number };
 
 export class CollabRoomAuth {
   constructor(private readonly sql: SqlStorage) {}
@@ -107,13 +105,7 @@ export class CollabRoomAuth {
       const duration = Math.min(LOCKOUT_BASE_MS * 2 ** exponent, LOCKOUT_MAX_MS);
       lockedUntil = now + duration;
     }
-    this.sql.exec(
-      'INSERT OR REPLACE INTO auth_failures (key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)',
-      key,
-      nextCount,
-      lockedUntil,
-      now
-    );
+    this.sql.exec('INSERT OR REPLACE INTO auth_failures (key, fail_count, locked_until, updated_at) VALUES (?, ?, ?, ?)', key, nextCount, lockedUntil, now);
     return {
       failCount: nextCount,
       lockedUntil,
@@ -140,9 +132,7 @@ export class CollabRoomAuth {
     const valid = await verifyRoomPassword(password.trim(), meta.password_salt, meta.password_hash);
     if (!valid) {
       const failure = this.recordAuthFailure(clientKey, now);
-      return failure.lockedUntil > now
-        ? { ok: false, lockedUntil: failure.lockedUntil, retryAfterSeconds: failure.retryAfterSeconds }
-        : { ok: false };
+      return failure.lockedUntil > now ? { ok: false, lockedUntil: failure.lockedUntil, retryAfterSeconds: failure.retryAfterSeconds } : { ok: false };
     }
     this.clearAuthFailures(clientKey);
     return { ok: true, authToken: await this.issueAuthToken(now, 'editor'), role: 'editor' };
@@ -170,8 +160,6 @@ export class CollabRoomAuth {
       }
     }
     const failure = this.recordAuthFailure(clientKey, now);
-    return failure.lockedUntil > now
-      ? { ok: false, locked: true, retryAfterSeconds: failure.retryAfterSeconds }
-      : { ok: false };
+    return failure.lockedUntil > now ? { ok: false, locked: true, retryAfterSeconds: failure.retryAfterSeconds } : { ok: false };
   }
 }

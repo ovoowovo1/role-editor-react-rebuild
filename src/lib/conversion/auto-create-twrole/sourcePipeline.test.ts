@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makePartOption } from '../../../test/roleFixtures';
 import { makeRgbaPixels, referencePremultiply } from '../../../test/autoCreateFixtures';
-import { localCenterOffsetForOption, premultToStraightImageData, premultiply, visualSizeForOption } from './sourcePipeline';
+import { makePartOption } from '../../../test/roleFixtures';
+import { localCenterOffsetForOption, premultiply, premultToStraightImageData, visualSizeForOption } from './sourcePipeline';
 
 afterEach(() => {
   vi.unstubAllGlobals();

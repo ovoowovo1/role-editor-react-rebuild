@@ -53,7 +53,6 @@ export function decodeControlFrame(payload: Uint8Array): CollabControlMessage | 
     if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return null;
     return parsed as CollabControlMessage;
   } catch (error) {
-
     reportCollabError('collabFrameProtocol#1', error);
     return null;
   }

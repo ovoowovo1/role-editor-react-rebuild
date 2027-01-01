@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makePartOption, makeRoleDocument } from '../../test/roleFixtures';
+import { roleWithPastedBaseClipboard } from './editorDecorationMutations';
 import { sameRole } from './editorHistoryTypes';
-import { applyRoleHistoryPatch, createRoleHistoryPatch } from './editorRoleHistoryPatch';
-import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import {
   applyBaseRoleAppearanceUpdate,
   beginTransientSession,
@@ -14,10 +13,11 @@ import {
   mirroredCopiedDecorations,
   pasteLocalClipboardIntoRole,
   roleWithChosenBodyPart,
-  selectionIdsToRestoreForRole,
-  selectionIdsForCommand
+  selectionIdsForCommand,
+  selectionIdsToRestoreForRole
 } from './editorRoleCommands';
-import { roleWithPastedBaseClipboard } from './editorDecorationMutations';
+import { applyRoleHistoryPatch, createRoleHistoryPatch } from './editorRoleHistoryPatch';
+import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import { createRoleTransactionDraft } from './roleTransactionDraft';
 
 describe('editor role commands', () => {

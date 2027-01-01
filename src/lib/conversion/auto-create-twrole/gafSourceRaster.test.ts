@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { partOptions } from '../../../data/options';
-import { decorationRuntimeManifest } from '../../runtime/gafRuntimeManifest';
 import { resolveGafFrameOneDisplayList } from '../../runtime/gafFrameDisplayList';
+import { decorationRuntimeManifest } from '../../runtime/gafRuntimeManifest';
 
 interface RecordedDraw {
   alpha: number;

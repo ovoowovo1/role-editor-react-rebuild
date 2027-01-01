@@ -5,8 +5,8 @@ import { roleWithUngrouped } from '../editor/editorGroupMutations';
 import { rememberDraggedLayer, rememberExplicitUngroup } from '../editor/ungroupCommandIntent';
 import { createRoleProjection } from './role-yjs/projection';
 import { createRoleUndoManager } from './roleUndo';
+import { applyRoleDiffToYDoc, yDocToRoleDocument as read, replaceYDocFromRole } from './roleYjsSchema';
 import { recordUngroupIntent } from './ungroupIntent';
-import { applyRoleDiffToYDoc, replaceYDocFromRole, yDocToRoleDocument as read } from './roleYjsSchema';
 
 const layer = (id: string) => ({ type: 'layer' as const, id });
 const group = (id: string) => ({ type: 'group' as const, id });

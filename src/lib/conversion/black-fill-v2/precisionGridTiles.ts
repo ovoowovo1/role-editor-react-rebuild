@@ -1,4 +1,4 @@
-import { poseBounds, posesIntersectingTile, tileIntersectsAny, type PoseBox } from './poseBounds';
+import { type PoseBox, poseBounds, posesIntersectingTile, tileIntersectsAny } from './poseBounds';
 import type { Grid, Pose } from './types';
 
 export interface GridTileBlock {

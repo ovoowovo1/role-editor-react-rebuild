@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
+import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
+import type { RoleHistoryEntry } from './editorHistoryTypes';
 import { makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { createRoleTransactionDraft } from './roleTransactionDraft';
-import type { RoleHistoryEntry } from './editorHistoryTypes';
-import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from './editorHistoryCommands';
 
 describe('editor history commands', () => {
   it('undoes and redoes direct translate patches while preserving selection ids', () => {

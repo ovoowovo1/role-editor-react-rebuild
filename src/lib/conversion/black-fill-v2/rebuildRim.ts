@@ -3,7 +3,7 @@ import { contourFit } from './contourFit';
 import { redistribute } from './layoutOptimizer';
 import { measure } from './qualityValidator';
 import { rimGaps, rimPoses } from './rimSearch';
-import type { Shape, Pose, Checkpoint, Material } from './types';
+import type { Checkpoint, Material, Pose, Shape } from './types';
 
 // Estimate contribution in painter order, including tint and exposed background.
 export async function contributions(stack: Pose[], shape: Shape, threshold: number, tick: Checkpoint) {

@@ -3,7 +3,7 @@ import { HEAD_LAYER_ID } from '../constants/layers';
 import { findOptionByCode, optionById, partOptions } from '../data/options';
 import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
-import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
+import { type InsertDraftSettings, insertDecorations, settingsForScope } from '../lib/editor/editorInsertSettings';
 import { type BaseRoleAppearanceUpdate, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';

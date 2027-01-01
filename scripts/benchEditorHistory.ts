@@ -2,12 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { createDefaultRole, partOptions } from '../src/data/options';
+import { sameRole } from '../src/lib/editor/editorHistoryTypes';
 import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
 import { applyTranslateDelta, captureDecorationTransforms } from '../src/lib/editor/editorTransformUtils';
-import { sameRole } from '../src/lib/editor/editorHistoryTypes';
 import { normalizeImportedRole } from '../src/lib/serialization/roleSerializationImport';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
-import { measure, type BenchSummary } from './lib/benchStats';
+import { type BenchSummary, measure } from './lib/benchStats';
 
 type ScenarioName = 'patch-create' | 'patch-undo-redo' | 'transform-snapshot' | 'no-op-equality' | 'import-normalization';
 type EditScope = 'all-layers' | 'single-layer';
