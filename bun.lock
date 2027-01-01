@@ -15,7 +15,7 @@
         "pixi.js": "^7.4.3",
         "playwright": "^1.60.0",
         "react": "^18.3.1",
-        "react-chartjs-2": "^5.3.1",
+        "react-chartjs-2": "^6.0.2",
         "react-dom": "^18.3.1",
         "y-protocols": "^1.0.7",
         "yjs": "^13.6.33",
@@ -834,7 +834,7 @@
 
     "react": ["react@18.3.1", "", { "dependencies": { "loose-envify": "^1.1.0" } }, ""],
 
-    "react-chartjs-2": ["react-chartjs-2@5.3.1", "", { "peerDependencies": { "chart.js": "^4.1.1", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, ""],
+    "react-chartjs-2": ["react-chartjs-2@6.0.2", "", { "peerDependencies": { "chart.js": "^4.1.1", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-kxOKK37g5vgnkNe5lVwiRAVz5c1bs4uM8uYKy2FcaEYpN9wDktzFmdprd1ITmQmK++YFpB7IrWXjhVfMSSXfYA=="],
 
     "react-dom": ["react-dom@18.3.1", "", { "dependencies": { "loose-envify": "^1.1.0", "scheduler": "^0.23.2" }, "peerDependencies": { "react": "^18.3.1" } }, ""],
 
