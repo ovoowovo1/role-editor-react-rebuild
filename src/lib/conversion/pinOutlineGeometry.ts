@@ -44,6 +44,20 @@ export function defaultCurveControlPoint(a: Vec2, b: Vec2): Vec2 {
   };
 }
 
+export function resolveCurveControlPoint(
+  draft: PinOutlineDraft,
+  a: PinPoint,
+  b: PinPoint
+): Vec2 | null {
+  const cfg = getEdgeConfig(draft, a.id);
+  if (cfg.mode !== 'curve') return null;
+  const fallback = defaultCurveControlPoint(a, b);
+  return {
+    x: Number.isFinite(cfg.controlX) ? (cfg.controlX as number) : fallback.x,
+    y: Number.isFinite(cfg.controlY) ? (cfg.controlY as number) : fallback.y
+  };
+}
+
 export function getEdgeConfig(draft: PinOutlineDraft, pinId: string): PinEdgeConfig {
   return draft.edgesByPinId[pinId] ?? { mode: 'line' };
 }
@@ -72,14 +86,15 @@ export function distancePointToSegmentSquared(
   return { distSq: dx * dx + dy * dy, t, projX, projY };
 }
 
-export function simplifyPolylineDouglasPeucker(points: readonly Vec2[], tolerance: number): Vec2[] {
-  if (points.length <= 2) return points.slice();
+export function simplifyIndicesDouglasPeucker(points: readonly Vec2[], tolerance: number): number[] {
+  const n = points.length;
+  if (n <= 2) return n === 2 ? [0, 1] : n === 1 ? [0] : [];
   const tolSq = Math.max(0, tolerance) ** 2;
-  const keep = new Uint8Array(points.length);
+  const keep = new Uint8Array(n);
   keep[0] = 1;
-  keep[points.length - 1] = 1;
+  keep[n - 1] = 1;
 
-  const stack: Array<[number, number]> = [[0, points.length - 1]];
+  const stack: Array<[number, number]> = [[0, n - 1]];
   while (stack.length > 0) {
     const [start, end] = stack.pop()!;
     if (end - start <= 1) continue;
@@ -100,11 +115,16 @@ export function simplifyPolylineDouglasPeucker(points: readonly Vec2[], toleranc
     }
   }
 
-  const result: Vec2[] = [];
-  for (let i = 0; i < points.length; i += 1) {
-    if (keep[i]) result.push(points[i]);
+  const indices: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    if (keep[i]) indices.push(i);
   }
-  return result;
+  return indices;
+}
+
+export function simplifyPolylineDouglasPeucker(points: readonly Vec2[], tolerance: number): Vec2[] {
+  if (points.length <= 2) return points.slice();
+  return simplifyIndicesDouglasPeucker(points, tolerance).map((i) => points[i]);
 }
 
 function sampleSingleEdge(
@@ -122,9 +142,10 @@ function sampleSingleEdge(
   }
 
   if (config.mode === 'curve') {
+    const fallback = defaultCurveControlPoint(a, b);
     const ctrl = {
-      x: Number.isFinite(config.controlX) ? (config.controlX as number) : (a.x + b.x) / 2,
-      y: Number.isFinite(config.controlY) ? (config.controlY as number) : (a.y + b.y) / 2
+      x: Number.isFinite(config.controlX) ? (config.controlX as number) : fallback.x,
+      y: Number.isFinite(config.controlY) ? (config.controlY as number) : fallback.y
     };
     const polyLen = Math.hypot(ctrl.x - a.x, ctrl.y - a.y) + Math.hypot(b.x - ctrl.x, b.y - ctrl.y);
     const steps = Math.max(8, Math.min(240, Math.ceil(polyLen / Math.max(0.25, stepSize))));
@@ -213,15 +234,18 @@ export function polygonSignedArea(polygon: readonly Vec2[]): number {
   return area2 * 0.5;
 }
 
-function segmentsProperlyIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
-  const eps = 1e-6;
-  const cross = (p: Vec2, q: Vec2, r: Vec2) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const d1 = cross(a, b, c);
-  const d2 = cross(a, b, d);
-  const d3 = cross(c, d, a);
-  const d4 = cross(c, d, b);
+function cross2d(p: Vec2, q: Vec2, r: Vec2): number {
+  return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+}
+
+function segmentsStrictlyCross(d1: number, d2: number, d3: number, d4: number, eps: number): boolean {
   return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
     ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+}
+
+function segmentsProperlyIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const eps = 1e-6;
+  return segmentsStrictlyCross(cross2d(a, b, c), cross2d(a, b, d), cross2d(c, d, a), cross2d(c, d, b), eps);
 }
 
 function pointOnSegment(p: Vec2, a: Vec2, b: Vec2, eps = 1e-6): boolean {
@@ -235,16 +259,12 @@ function pointOnSegment(p: Vec2, a: Vec2, b: Vec2, eps = 1e-6): boolean {
 
 function segmentsIntersectOrTouch(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   const eps = 1e-6;
-  const cross = (p: Vec2, q: Vec2, r: Vec2) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const d1 = cross(a, b, c);
-  const d2 = cross(a, b, d);
-  const d3 = cross(c, d, a);
-  const d4 = cross(c, d, b);
+  const d1 = cross2d(a, b, c);
+  const d2 = cross2d(a, b, d);
+  const d3 = cross2d(c, d, a);
+  const d4 = cross2d(c, d, b);
 
-  if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
-      ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps))) {
-    return true;
-  }
+  if (segmentsStrictlyCross(d1, d2, d3, d4, eps)) return true;
   if (Math.abs(d1) <= eps && pointOnSegment(c, a, b, eps)) return true;
   if (Math.abs(d2) <= eps && pointOnSegment(d, a, b, eps)) return true;
   if (Math.abs(d3) <= eps && pointOnSegment(a, c, d, eps)) return true;

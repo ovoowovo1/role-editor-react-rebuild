@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
@@ -70,9 +70,12 @@ export function useRoleMergeCommands({
     [addCollapsedGroupIds, collapsedGroupIdsRef, commitRole, insertDraftSettings, roleRef]
   );
 
-  return {
-    mergeImportedRole,
-    insertDecorationBatch,
-    replaceDecorationGroupBatch
-  };
+  return useMemo(
+    () => ({
+      mergeImportedRole,
+      insertDecorationBatch,
+      replaceDecorationGroupBatch
+    }),
+    [insertDecorationBatch, mergeImportedRole, replaceDecorationGroupBatch]
+  );
 }

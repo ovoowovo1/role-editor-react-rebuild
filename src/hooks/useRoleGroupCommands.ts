@@ -1,5 +1,5 @@
 import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
 import {
@@ -87,11 +87,14 @@ export function useRoleGroupCommands({
     [commitRole, commitRolePreservingSelection, lockedGroupIdsRef, lockedLayerIdsRef, roleRef]
   );
 
-  return {
-    groupSelected,
-    toggleGroupCollapsed,
-    renameGroup,
-    toggleGroupVisibility,
-    ungroup
-  };
+  return useMemo(
+    () => ({
+      groupSelected,
+      toggleGroupCollapsed,
+      renameGroup,
+      toggleGroupVisibility,
+      ungroup
+    }),
+    [groupSelected, renameGroup, toggleGroupCollapsed, toggleGroupVisibility, ungroup]
+  );
 }

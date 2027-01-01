@@ -1,19 +1,28 @@
-import { build, preview } from 'vite';
+import { build } from 'vite';
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, posix, relative, resolve } from 'node:path';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
-import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers.ts';
+import { percentile } from './lib/benchStats.ts';
+import {
+  DEFAULT_COLLAB_BENCH_API_PORT,
+  DEFAULT_COLLAB_BENCH_PREVIEW_PORT,
+  importRoleAndCreateRoom,
+  makeBenchCollabRole,
+  readCliArg,
+  resolveChromeLaunchOptions,
+  startCollabPreview,
+  waitMs
+} from './lib/collabBenchHarness.mjs';
 
 const staticCacheDisabled = process.argv.includes('--without-static-cache');
-const base = '865e9e0';
+const base = readCliArg(process.argv, '--base', '865e9e0');
 const folder = process.env.COLLAB_BENCH_DIR ?? (process.argv.includes('--after') ? 'reports/collab-followup' : 'reports/collab');
 mkdirSync(folder, { recursive: true });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 << 20 });
 const changed = new Set(git('diff', '--name-only', base, '--', 'src').trim().split(/\r?\n/));
 const baseFiles = new Set(git('ls-tree', '-r', '--name-only', base, '--', 'src').trim().split(/\r?\n/));
-const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
 function resolveBaseImport(source, importer) {
   if (!importer || !source.startsWith('.')) return null;
@@ -72,10 +81,7 @@ async function compile(version) {
     }
   }] });
   if (seen.size !== hooks.length) throw Error('Missing probes: ' + hooks.filter(h => !seen.has(h[2])));
-  return preview({ configFile: false, build: { outDir }, preview: {
-    host: '127.0.0.1', port: 18925, strictPort: true,
-    proxy: { '/api/collab': { target: 'http://127.0.0.1:18924', ws: true } }
-  } });
+  return startCollabPreview(outDir);
 }
 
 function probes() {
@@ -123,37 +129,22 @@ function probes() {
   };
 }
 
-function percentile(values, q = .95) {
-  return values.length ? values.slice().sort((a,b) => a-b)[Math.ceil(values.length*q)-1] : null;
-}
 const bytes = packets => packets.reduce((sum, [size]) => sum + size, 0);
-const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+const wait = waitMs;
 const reset = p => p.evaluate(() => window.reset());
 
 async function scenario(browser, version, n, users, slow, rows) {
   const ctx = await browser.newContext();
   ctx.setDefaultTimeout(20000);
   await ctx.addInitScript(probes);
-  const origin = 'http://127.0.0.1:18925/';
+  const origin = `http://127.0.0.1:${DEFAULT_COLLAB_BENCH_PREVIEW_PORT}/`;
   await ctx.route('**/*', r => r.request().url().startsWith(origin) ? r.continue() : r.abort());
   const a = await ctx.newPage(), b = await ctx.newPage();
   const errors = [];
   ctx.on('pageerror', error => errors.push(error.message));
-  const role = makeEditorSmokeRole(1);
-  role.decorations = Array.from({length:n}, (_,i) => ({ ...role.decorations[0],
-    id: 'deco_00000000-0000-4000-8000-' + String(i).padStart(12,'0'),
-    x: i ? (i%23-11)*4 : 0, y: i ? (i%17-8)*5 : 0, scaleX: i ? 0.3 : 1, scaleY: i ? 0.3 : 1 }));
-  role.headLayerIndex = n;
+  const role = makeBenchCollabRole(n, (i) => 'deco_00000000-0000-4000-8000-' + String(i).padStart(12, '0'));
   const id = role.decorations[0].id;
-  await a.goto(origin);
-  await a.getByTestId('import-file-input').setInputFiles({ name:'perf.json', mimeType:'application/json',
-    buffer: Buffer.from(JSON.stringify(role)) });
-  const badge = a.getByTestId('layer-row-' + id).locator('.layer-badge');
-  await badge.waitFor();
-  await a.getByTestId('collab-open-button').click();
-  await a.getByTestId('collab-create-submit').click();
-  const url = await a.getByTestId('collab-share-url-input').inputValue();
-  await a.keyboard.press('Escape');
+  const { url, badge } = await importRoleAndCreateRoom(a, origin, role, 'perf.json', id);
   const join = async p => {
     await p.goto(url);
     await p.getByTestId('layer-row-' + id).waitFor();
@@ -255,8 +246,8 @@ async function scenario(browser, version, n, users, slow, rows) {
   return { n, users, slow, memory };
 }
 
-const server = await startCollabTestServer(18924);
-const browser = await chromium.launch({ executablePath: existsSync(chrome) ? chrome : undefined });
+const server = await startCollabTestServer(DEFAULT_COLLAB_BENCH_API_PORT);
+const browser = await chromium.launch(resolveChromeLaunchOptions());
 const watchdog = setTimeout(() => { console.error('Benchmark exceeded ten minutes'); void browser.close(); }, 600_000);
 try {
   const versions = process.argv.includes('--before') ? ['before']

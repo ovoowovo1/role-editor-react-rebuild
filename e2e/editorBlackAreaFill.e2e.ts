@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoPageErrors, watchPageErrors, writeRoleFixture, importRoleFile, makeEditorSmokeRole } from './editorSmoke.helpers';
 import { makeDecorationLayer, makeRoleDocument } from '../src/test/roleFixtures';
-
+import { openBlackFillPanel, pinOffsets, pinRectZone, stageCenter } from './blackFill.helpers';
 async function setup(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
@@ -23,27 +23,9 @@ async function setup(page: Page) {
   await unlimited.check();
   await expect(page.getByTestId('black-fill-precision-coarse')).toHaveCount(0);
 
-  const canvas = page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (!box || box.width < 100 || box.height < 100) {
-    throw new Error('Expected stage canvas to have a valid bounding box');
-  }
-
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-
-  // 2. Pin 4 corners for outer Black Target zone (large blue polygon)
-  const targetCorners: Array<[number, number]> = [
-    [cx - 75, cy - 60],
-    [cx + 75, cy - 60],
-    [cx + 75, cy + 60],
-    [cx - 75, cy + 60]
-  ];
-  for (const [x, y] of targetCorners) {
-    await page.mouse.click(x, y);
-  }
-  await expect(page.getByTestId('black-fill-zone-target')).toContainText('(4)');
+  const center = await stageCenter(page);
+  const { cx, cy } = center;
+  await pinRectZone(page, center, 'target', 75, 60);
 
   // 3. Switch to Non-Black Dump zone: clicking OUTSIDE the blue polygon must be ignored!
   await page.getByTestId('black-fill-zone-dump').click();
@@ -51,15 +33,7 @@ async function setup(page: Page) {
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(0)');
 
   // 4. Pin 4 corners STRICTLY INSIDE the blue polygon for the orange dump pocket
-  const dumpCorners: Array<[number, number]> = [
-    [cx - 44, cy - 20],
-    [cx - 10, cy - 20],
-    [cx - 10, cy + 20],
-    [cx - 44, cy + 20]
-  ];
-  for (const [x, y] of dumpCorners) {
-    await page.mouse.click(x, y);
-  }
+  await pinOffsets(page, center, [[-44, -20], [-10, -20], [-10, 20], [-44, 20]]);
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
 
 }
@@ -70,7 +44,6 @@ test('black area fill workflow: V3 verified preview, cancel, apply and replace',
   test.setTimeout(180_000);
   const monitor = watchPageErrors(page);
   await setup(page);
-  const budget = page.getByTestId('black-fill-preferred-layers');
   const unlimited = page.getByTestId('black-fill-unlimited-budget');
   // Nothing should appear in the document until a verified layout is applied.
   await page.getByTestId('black-fill-generate-button').click();
@@ -130,38 +103,13 @@ test('black area fill workflow: multiple non-black dump areas', async ({ page })
   await page.getByTestId('extra-entry-black-area-fill-button').click();
   await expect(page.getByTestId('black-area-fill-panel')).toBeVisible();
 
-  const canvas = page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (!box || box.width < 100 || box.height < 100) {
-    throw new Error('Expected stage canvas to have a valid bounding box');
-  }
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-
-  // 1. Pin outer blue target polygon
-  const targetCorners: Array<[number, number]> = [
-    [cx - 85, cy - 60],
-    [cx + 85, cy - 60],
-    [cx + 85, cy + 60],
-    [cx - 85, cy + 60]
-  ];
-  for (const [x, y] of targetCorners) {
-    await page.mouse.click(x, y);
-  }
-  await expect(page.getByTestId('black-fill-zone-target')).toContainText('(4)');
+  const center = await stageCenter(page);
+  const { cx, cy } = center;
+  await pinRectZone(page, center, 'target', 85, 60);
 
   // 2. Pin first orange dump area (left pocket)
   await page.getByTestId('black-fill-zone-dump').click();
-  const dump1Corners: Array<[number, number]> = [
-    [cx - 58, cy - 22],
-    [cx - 22, cy - 22],
-    [cx - 22, cy + 22],
-    [cx - 58, cy + 22]
-  ];
-  for (const [x, y] of dump1Corners) {
-    await page.mouse.click(x, y);
-  }
+  await pinOffsets(page, center, [[-58, -22], [-22, -22], [-22, 22], [-58, 22]]);
   await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
 
   // 3. Add second orange dump area and pin right pocket inside target
@@ -174,15 +122,7 @@ test('black area fill workflow: multiple non-black dump areas', async ({ page })
   await page.mouse.click(cx + 130, cy - 100);
   await expect(page.getByTestId('black-fill-dump-item-1')).toContainText('(0)');
 
-  const dump2Corners: Array<[number, number]> = [
-    [cx + 22, cy - 22],
-    [cx + 58, cy - 22],
-    [cx + 58, cy + 22],
-    [cx + 22, cy + 22]
-  ];
-  for (const [x, y] of dump2Corners) {
-    await page.mouse.click(x, y);
-  }
+  await pinOffsets(page, center, [[22, -22], [58, -22], [58, 22], [22, 22]]);
   await expect(page.getByTestId('black-fill-dump-item-0')).toContainText('(4)');
   await expect(page.getByTestId('black-fill-dump-item-1')).toContainText('(4)');
 
@@ -276,26 +216,15 @@ for (const camp of ['royal','third']) {
 
 test('white fill applies a verified two-pocket preview within the layer limit', async ({page}) => {
   const monitor = watchPageErrors(page);
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByLabel('陣營').selectOption('third', {timeout: 15000});
-  await page.locator('[data-tab-mode="extra"]').click();
-  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  const center = await openBlackFillPanel(page, { camp: 'third' });
   await page.getByTestId('black-area-fill-panel').getByRole('button',{name:'填白',exact:true}).click();
   await expect(page.getByTestId('white-fill-limit')).toHaveValue('500');
   await page.getByTestId('white-fill-limit').fill('180');
-  const canvas = page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box = (await canvas.boundingBox())!;
-  const pin = async (points:number[][]) => {
-    for (const [x,y] of points) {
-      await page.mouse.click(box.x+box.width/2+x,box.y+box.height/2+y);
-    }
-  };
-  await pin([[-80,-65],[10,-100],[85,0],[10,100],[-80,65]]);
+  await pinOffsets(page, center, [[-80,-65],[10,-100],[85,0],[10,100],[-80,65]]);
   await page.getByTestId('black-fill-zone-dump').click();
-  await pin([[-25,-62],[20,-62],[0,-20]]);
+  await pinOffsets(page, center, [[-25,-62],[20,-62],[0,-20]]);
   await page.getByTestId('black-fill-dump-add').click();
-  await pin([[-25,62],[20,62],[0,20]]);
+  await pinOffsets(page, center, [[-25,62],[20,62],[0,20]]);
   await page.getByTestId('black-fill-generate-button').click();
   const apply = page.getByTestId('black-fill-stop-apply');
   await expect(apply).toBeEnabled({timeout:25000});
@@ -363,26 +292,10 @@ test("black fill samples an individually re-shown layer in a hidden group", asyn
 	await expect.poll(rendered).toEqual([true, false]);
 	await page.locator('[data-tab-mode="extra"]').click();
 	await page.getByTestId("extra-entry-black-area-fill-button").click();
-	const canvas = page.locator(".pixi-host canvas");
-	await expect(canvas).toBeVisible();
-	const box = (await canvas.boundingBox())!;
-	const cx = box.x + box.width / 2,
-		cy = box.y + box.height / 2;
-	for (const [x, y] of [
-		[-75, -60],
-		[75, -60],
-		[75, 60],
-		[-75, 60],
-	])
-		await page.mouse.click(cx + x, cy + y);
-	await page.getByTestId("black-fill-zone-dump").click();
-	for (const [x, y] of [
-		[-44, -20],
-		[-10, -20],
-		[-10, 20],
-		[-44, 20],
-	])
-		await page.mouse.click(cx + x, cy + y);
+	const center = await stageCenter(page);
+	await pinRectZone(page, center, 'target', 75, 60);
+	await page.getByTestId('black-fill-zone-dump').click();
+	await pinOffsets(page, center, [[-44, -20], [-10, -20], [-10, 20], [-44, 20]]);
 	await expect(page.getByTestId("black-fill-generate-button")).toBeEnabled();
 	await page.getByTestId("black-fill-generate-button").click();
 	await expect

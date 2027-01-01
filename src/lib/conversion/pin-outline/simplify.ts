@@ -1,55 +1,17 @@
 import {
-  distancePointToSegmentSquared,
+  simplifyIndicesDouglasPeucker,
   type SampledPinBoundary,
   type Vec2
 } from '../pinOutlineGeometry';
 import type { BoundarySegment } from './types';
+
+export { simplifyIndicesDouglasPeucker };
 
 export function lerpPoint(a: Vec2, b: Vec2, t: number): Vec2 {
   return {
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t
   };
-}
-
-/**
- * Douglas-Peucker returning kept indices so each simplified chord retains its
- * exact slice of dense curve points for concave inward-excursion checks.
- */
-export function simplifyIndicesDouglasPeucker(points: readonly Vec2[], tolerance: number): number[] {
-  const n = points.length;
-  if (n <= 2) return n === 2 ? [0, 1] : [0];
-  const tolSq = Math.max(0, tolerance) ** 2;
-  const keep = new Uint8Array(n);
-  keep[0] = 1;
-  keep[n - 1] = 1;
-
-  const stack: Array<[number, number]> = [[0, n - 1]];
-  while (stack.length > 0) {
-    const [start, end] = stack.pop()!;
-    if (end - start <= 1) continue;
-    const a = points[start];
-    const b = points[end];
-    let maxDistSq = -1;
-    let farthest = -1;
-    for (let i = start + 1; i < end; i += 1) {
-      const { distSq } = distancePointToSegmentSquared(points[i].x, points[i].y, a.x, a.y, b.x, b.y);
-      if (distSq > maxDistSq) {
-        maxDistSq = distSq;
-        farthest = i;
-      }
-    }
-    if (maxDistSq > tolSq && farthest > start && farthest < end) {
-      keep[farthest] = 1;
-      stack.push([start, farthest], [farthest, end]);
-    }
-  }
-
-  const indices: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    if (keep[i]) indices.push(i);
-  }
-  return indices;
 }
 
 export function maxInwardExcursion(a: Vec2, b: Vec2, densePoints: readonly Vec2[]): { maxIn: number; deepestIdx: number } {

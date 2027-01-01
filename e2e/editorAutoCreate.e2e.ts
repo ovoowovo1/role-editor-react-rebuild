@@ -293,7 +293,7 @@ test('renders one canonical Pixi preview only at done, stopped, and resumed term
   await page.getByTestId('auto-create-generate-button').click();
 
   await expect.poll(() => page.evaluate(() => (
-    window as Window & { __autoCreateCheckpointMessages: number }
+    window as Window & { __autoCreateCheckpointMessages?: number }
   ).__autoCreateCheckpointMessages)).toBe(3);
   await expect(page.locator('#extra-panel-autoCreate .auto-create-preview img')).toBeVisible();
   expect(await canonicalPreviewCounts()).toEqual({ starts: 0, measures: 0 });
@@ -319,7 +319,7 @@ test('renders one canonical Pixi preview only at done, stopped, and resumed term
   // terminal result renders once, then resume checkpoints also stay quiet.
   await page.getByTestId('auto-create-generate-button').click();
   await expect.poll(() => page.evaluate(() => (
-    window as Window & { __autoCreateCheckpointMessages: number }
+    window as Window & { __autoCreateCheckpointMessages?: number }
   ).__autoCreateCheckpointMessages)).toBe(6);
   expect(await canonicalPreviewCounts()).toEqual({ starts: 1, measures: 1 });
 
@@ -332,7 +332,7 @@ test('renders one canonical Pixi preview only at done, stopped, and resumed term
   await expect(generateButton).toBeEnabled();
   await generateButton.click();
   await expect.poll(() => page.evaluate(() => (
-    window as Window & { __autoCreateCheckpointMessages: number }
+    window as Window & { __autoCreateCheckpointMessages?: number }
   ).__autoCreateCheckpointMessages)).toBe(9);
   expect(await canonicalPreviewCounts()).toEqual({ starts: 2, measures: 2 });
 

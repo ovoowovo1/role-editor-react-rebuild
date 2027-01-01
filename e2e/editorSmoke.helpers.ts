@@ -1,4 +1,5 @@
-import { expect, type Download, type Page, type TestInfo } from '@playwright/test';
+import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
+import { expect, type Download, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -66,7 +67,7 @@ export function makeEditorSmokeRole(decoCount: number, options: { grouped?: bool
     parts: { head: '1', hand: '1', foot: '1', cape: '1' },
     partFrames: { head: 1, hand: 1, foot: 1, cape: 1 },
     partScales: { head: 1, hand: 1, foot: 1, cape: 1 },
-    headLayerIndex: decorations.length,
+    layerOrder: buildLayerOrder(decorations),
     headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
     decorations,
     groups: options.grouped
@@ -74,10 +75,8 @@ export function makeEditorSmokeRole(decoCount: number, options: { grouped?: bool
           {
             id: 'e2e-group-1',
             name: 'E2E Group',
-            itemIds: decorations.slice(0, 2).map((deco) => deco.id),
             members: decorations.slice(0, 2).map((deco) => ({ type: 'layer', id: deco.id })),
-            visible: true,
-            collapsed: false
+            visible: true
           }
         ]
       : [],
@@ -102,7 +101,10 @@ function decoAssetIdFromCode(code: string): string {
 export async function writeRoleFixture(testInfo: TestInfo, name: string, role: RoleDocument): Promise<string> {
   const filePath = testInfo.outputPath(`${name}.json`);
   await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify(role, null, 2), 'utf8');
+  // Legacy specs spread the modern fixture before setting headLayerIndex.
+  // Omit the inherited order so the importer actually exercises that fallback.
+  const fixture = 'headLayerIndex' in role ? { ...role, layerOrder: undefined } : role;
+  await writeFile(filePath, JSON.stringify(fixture, null, 2), 'utf8');
   return filePath;
 }
 
@@ -160,6 +162,29 @@ function isIgnorableConsoleError(text: string, sourceUrl = ''): boolean {
 
 export function expectNoPageErrors(monitor: PageErrorMonitor): void {
   expect(monitor.errors).toEqual([]);
+}
+
+export async function pointerDrag(
+  page: Page,
+  source: Locator,
+  target: Locator,
+  targetVerticalRatio = 0.2,
+  options: { steps?: number; release?: boolean } = {}
+): Promise<void> {
+  const sourceBox = await source.boundingBox();
+  const targetBox = await target.boundingBox();
+  if (!sourceBox || !targetBox) throw new Error('Expected both drag source and target to be visible.');
+  const { steps = 6, release = true } = options;
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    targetBox.x + targetBox.width / 2,
+    targetBox.y + targetBox.height * targetVerticalRatio,
+    { steps }
+  );
+  if (release) {
+    await page.mouse.up();
+  }
 }
 
 export async function saveDownload(download: Download, testInfo: TestInfo, name: string): Promise<string> {

@@ -1,10 +1,11 @@
 import { isCompactTransformFlags } from './compactTransformProtocol';
 import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
+import { MSG_LIVE } from './collabFrameProtocol';
 import { decodeCompactTransform } from './compactTransform';
 import type { CollabCursorPoint, DragPreview } from '../../types/collab';
 
-export const MSG_LIVE = 3;
+export { MSG_LIVE };
 export interface Motion {
   sequence: number;
   cursor: CollabCursorPoint | null;

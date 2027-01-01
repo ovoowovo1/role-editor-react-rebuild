@@ -1,16 +1,23 @@
 import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
-import { gapMap, propose } from './adaptiveFill';
 import { findCurvedMaterials, planArcStrips } from './arcBands';
-import { backdrop, backdropPixels } from './backdrop';
-import { composite, contained, place, toWorld } from './compositor';
+import { contained, place } from './compositor';
 import { edgePlanner, findLongRims, findRims, rimFinisher } from './edgeBands';
 import { closingBases } from './layoutGenerator';
 import { optimizeLayout, repack } from './layoutOptimizer';
+import { boxDistance, poseBounds } from './poseBounds';
 import { improves, type Checked, type RedundancyReport, type Rejection } from './precision';
-import { isColorLeak, isSolidBlack, noExtraArtifacts, visibleCount, visibleFlags } from './qualityValidator';
-import { cell, makeGrid } from './shapeAnalysis';
-import { getBlackFillWasmSync } from './wasmKernel';
-import type { Checkpoint, FillRequest, Grid, Material, Pose, Shape } from './types';
+import { noExtraArtifacts, visibleCount } from './qualityValidator';
+import {
+  buildFineOptShape,
+  evalOnGrid,
+  filterValidPoses,
+  healOnFineGrid,
+  makeYieldTick,
+  optimizeSubsetLayers
+} from './cleanRebuildFineShape';
+import type { Grid, Material, Pose, Shape } from './types';
+
+export { buildFineOptShape };
 
 interface VerifierLike {
   grid: Grid;
@@ -18,190 +25,6 @@ interface VerifierLike {
   checkSeed(stack: Pose[], prior?: Checked, compact?: boolean): Promise<Checked | Rejection>;
   prescreenCompact(stack: Pose[], prior: Checked, compactMaxDropRatio?: number, compactFloorRatio?: number): Promise<boolean>;
   mask(checked: Checked): Uint8Array;
-}
-
-const noopTick: Checkpoint = () => undefined;
-
-function makeYieldTick(shouldAbort?: () => boolean): Checkpoint {
-  let last = performance.now();
-  const stopErr = new Error('CLEAN_REBUILD_ABORT');
-  return () => {
-    if (shouldAbort?.()) throw stopErr;
-    const now = performance.now();
-    if (now - last >= 24) {
-      last = now;
-      return new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => {
-        if (shouldAbort?.()) throw stopErr;
-      });
-    }
-    return undefined;
-  };
-}
-
-/**
- * Build a lightweight ~180px optimization grid with backdrop and distance maps.
- * Reused across all WASM Shrink-Optimize-Heal and Clean Re-synthesis rounds.
- */
-export async function buildFineOptShape(
-  request: FillRequest,
-  shape: Shape,
-  resolution = 128
-): Promise<Shape> {
-  const step = Math.max(1e-4, shape.extent / resolution);
-  const grid = makeGrid(shape.polygon, shape.dumps ?? shape.dump, step);
-  const srcG = shape.grid;
-  const distance = Float32Array.from(grid.zone, (_, i) => {
-    const p = cell(grid, i);
-    const gx = Math.max(0, Math.min(srcG.width - 1, Math.floor((p.x - srcG.x) / srcG.step)));
-    const gy = Math.max(0, Math.min(srcG.height - 1, Math.floor((p.y - srcG.y) / srcG.step)));
-    return shape.distance[gx + gy * srcG.width] ?? 0;
-  });
-  const contrast = await backdrop(request, grid, noopTick);
-  const backdropRgba = await backdropPixels(request, grid, noopTick);
-  return { ...shape, grid, contrast, backdropRgba, distance };
-}
-
-interface CoarseEval {
-  cells: Uint8Array;
-  covered: number;
-  total: number;
-  leaks: number;
-  spill: number;
-  ratio: number;
-}
-
-function evalOnGrid(stack: readonly Pose[], shape: Shape, threshold: number): CoarseEval {
-  const g = shape.grid;
-  const pixels = new Uint8Array(g.zone.length * 4);
-  if (stack.length) composite(stack as Pose[], g, pixels);
-  const cells = new Uint8Array(g.zone.length);
-  const bg = shape.backdropRgba;
-  let covered = 0;
-  let leaks = 0;
-  let spill = 0;
-  for (let i = 0; i < cells.length; i++) {
-    const k = i * 4;
-    const a = pixels[k + 3];
-    const z = g.zone[i];
-    if (!z) {
-      if (a >= 8) spill++;
-      continue;
-    }
-    if (z === 2) {
-      cells[i] = 3;
-      continue;
-    }
-    const r = pixels[k];
-    const gr = pixels[k + 1];
-    const b = pixels[k + 2];
-    const solid = isSolidBlack(r, gr, b, a, threshold);
-    const leak = isColorLeak(r, gr, b, a, threshold);
-    if (z === 3) {
-      const fg = visibleFlags(r, gr, b, a, threshold, undefined, 0);
-      if (leak) leaks++;
-      cells[i] = leak || fg ? 4 : solid ? 2 : 0;
-      continue;
-    }
-    const flags = visibleFlags(r, gr, b, a, threshold, bg, k);
-    if (solid) covered++;
-    if (leak) leaks++;
-    cells[i] = solid ? 2 : leak || flags ? 4 : 1;
-  }
-  const total = Math.max(1, g.total);
-  return { cells, covered, total, leaks, spill, ratio: covered / total };
-}
-
-function filterValidPoses(stack: readonly Pose[], shape: Shape, minScale: number): Pose[] {
-  const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
-  const out: Pose[] = [];
-  for (let i = 0; i < stack.length; i++) {
-    const p = stack[i];
-    if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) < floorScale) continue;
-    if (!contained(p, shape)) continue;
-    out.push(p);
-  }
-  return out;
-}
-
-interface LocalBox {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-  cx: number;
-  cy: number;
-  area: number;
-}
-
-function localPoseBounds(p: Pose): LocalBox {
-  const m = p.m;
-  const c = toWorld(p, { x: m.originX + m.width / 2, y: m.originY + m.height / 2 });
-  const w = ((m.width + 1) * Math.abs(p.sx)) / 2;
-  const h = ((m.height + 1) * Math.abs(p.sy)) / 2;
-  const rx = Math.abs(p.cos) * w + Math.abs(p.sin) * h;
-  const ry = Math.abs(p.sin) * w + Math.abs(p.cos) * h;
-  return { left: c.x - rx, right: c.x + rx, top: c.y - ry, bottom: c.y + ry, cx: c.x, cy: c.y, area: rx * ry * 4 };
-}
-
-function localBoxDistance(a: LocalBox, b: LocalBox): number {
-  const dx = Math.max(0, a.left - b.right, b.left - a.right);
-  const dy = Math.max(0, a.top - b.bottom, b.top - a.bottom);
-  return Math.hypot(dx, dy);
-}
-
-/**
- * Freeze every layer outside `mutableIndices` and continuously optimize ONLY those
- * few surviving neighbors in exact top-down painter order using Rust WASM.
- * Zero collateral color leaks anywhere else in the layout.
- */
-async function optimizeSubsetLayers(
-  stack: Pose[],
-  mutableIndices: ReadonlySet<number>,
-  fineShape: Shape,
-  shape: Shape,
-  threshold: number,
-  minScale: number,
-  penalty = 110,
-  sweeps = 2
-): Promise<Pose[]> {
-  const wasm = getBlackFillWasmSync();
-  if (!wasm || !mutableIndices.size || !stack.length) return stack;
-  const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
-  let minMut = stack.length;
-  for (const idx of mutableIndices) {
-    if (idx >= 0 && idx < minMut) minMut = idx;
-  }
-  if (minMut >= stack.length) return stack;
-
-  // The sweep registers pixel buffers, not the polygon geometry required by the native search.
-  wasm.ensureShapeGeom(fineShape);
-  let cur = stack.slice();
-  for (let pass = 0; pass < sweeps; pass++) {
-    const gridId = wasm.optPrepareSweep(fineShape, cur);
-    const next = cur.slice();
-    for (let i = cur.length - 1; i >= minMut; i--) {
-      if (!mutableIndices.has(i)) {
-        wasm.optCommitLayer(gridId, cur[i]);
-        continue;
-      }
-      wasm.optSetLayer(gridId, i, threshold, penalty, 0);
-      const original = cur[i];
-      let chosen = original;
-      let bestScore = wasm.optEvalPose(gridId, original);
-      for (const { pose: p } of [
-        wasm.optSearchLayoutLayer(gridId, original),
-        wasm.optSearchContourLayer(gridId, original)
-      ]) {
-        if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) < floorScale || !contained(p, shape)) continue;
-        const score = wasm.optEvalPose(gridId, p);
-        if (score > bestScore + 0.001) { bestScore = score; chosen = p; }
-      }
-      next[i] = chosen;
-      wasm.optCommitLayer(gridId, chosen);
-    }
-    cur = next;
-  }
-  return cur;
 }
 
 export function preferRoyalCompactAffinity(best: Pick<Checked, 'stack' | 'result'>, maxDropRatio: number): boolean {
@@ -255,7 +78,7 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
   if (white || stack.length <= 2 || shouldAbort?.()) return null;
 
   const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
-  const boxes = stack.map(localPoseBounds);
+  const boxes = stack.map(poseBounds);
   const report = rankRedundancy ? rankRedundancy(best) : null;
 
   let victimOrder: number[];
@@ -298,7 +121,7 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
     const neighborPairs: { idx: number; dist: number; overlap: boolean }[] = [];
     for (let i = 0; i < stack.length; i++) {
       if (i === vIdx) continue;
-      const dist = localBoxDistance(vBox, boxes[i]);
+      const dist = boxDistance(vBox, boxes[i]);
       if (dist <= 0.65) {
         neighborPairs.push({ idx: i, dist, overlap: dist === 0 });
       }
@@ -458,76 +281,6 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
   }
 
   return null;
-}
-
-/**
- * Heal small leaks and rim gaps on the lightweight fineShape grid within a strict layer budget.
- */
-function healOnFineGrid(
-  input: readonly Pose[],
-  fineShape: Shape,
-  shape: Shape,
-  pool: Material[],
-  threshold: number,
-  minScale: number,
-  maxAdd: number,
-  targetRatio: number,
-  maxLeakRatio: number,
-  seedOffset = 0
-): Pose[] {
-  let stack = input.slice();
-  const plan = edgePlanner(shape, pool, fineShape.grid, false, threshold, minScale, 0);
-  const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
-  let added = 0;
-  for (let round = 0; round < 5 && added < maxAdd; round++) {
-    const ev = evalOnGrid(stack, fineShape, threshold);
-    const leakAllowed = Math.max(0, Math.ceil(ev.total * Math.max(maxLeakRatio, 0.0004)));
-    if (ev.ratio >= targetRatio && ev.leaks <= leakAllowed && ev.spill === 0) break;
-    const rem = maxAdd - added;
-    let progress = false;
-    if (rem > 0) {
-      const arcCands = planArcStrips(shape, pool, fineShape.grid, ev.cells, false, threshold, floorScale, Math.min(3, rem), round + seedOffset, stack, 0);
-      if (arcCands.length) {
-        const trial = [...arcCands.slice(0, Math.min(3, rem)), ...stack];
-        const nextEv = evalOnGrid(trial, fineShape, threshold);
-        if (nextEv.spill === 0 && nextEv.ratio > ev.ratio + 0.0003) {
-          added += trial.length - stack.length;
-          stack = trial;
-          progress = true;
-        }
-      }
-    }
-    if (!progress && rem > 0) {
-      const bandCands = plan(ev.cells, round + seedOffset, Math.min(4, rem), stack);
-      if (bandCands.length) {
-        const take = Math.min(bandCands.length, rem, Math.max(1, Math.min(4, Math.ceil(rem * 0.5))));
-        const trial = [...bandCands.slice(0, take), ...stack];
-        const nextEv = evalOnGrid(trial, fineShape, threshold);
-        if (nextEv.spill === 0 && (nextEv.ratio > ev.ratio + 0.0003 || nextEv.leaks < ev.leaks)) {
-          added += trial.length - stack.length;
-          stack = trial;
-          progress = true;
-        }
-      }
-    }
-    if (!progress && rem > 0) {
-      const gm = gapMap(fineShape.grid, ev.cells, 2);
-      const gap = gm(round + seedOffset);
-      if (gap) {
-        const cand = propose(stack, shape, pool, gap, round + seedOffset, stack.length + 1, false, threshold, floorScale);
-        if (cand && cand.length > stack.length && cand.length <= input.length + maxAdd) {
-          const nextEv = evalOnGrid(cand, fineShape, threshold);
-          if (nextEv.spill === 0 && nextEv.ratio > ev.ratio + 0.0002) {
-            added += cand.length - stack.length;
-            stack = cand;
-            progress = true;
-          }
-        }
-      }
-    }
-    if (!progress) break;
-  }
-  return stack;
 }
 
 export interface CleanResynthesisParams {

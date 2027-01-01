@@ -1,11 +1,12 @@
 import {
 	isCompactTransformFlags,
 	LIVE_MOTION_LIMIT,
-	MIN_COMPACT_TRANSFORM_ITEMS,
 } from "./compactTransformProtocol";
+import {
+	isValidCompactTransformMaskAndCount,
+	varUintByteLength,
+} from "./compactTransformHeader";
 import * as dec from "lib0/decoding";
-
-const varSize = (n: number) => (n < 128 ? 1 : n < 16384 ? 2 : 3);
 
 /** Preflight exact legacy size and geometry without materializing layer objects. */
 export function compactRelay(bytes: Uint8Array, sequenceAt: number) {
@@ -38,16 +39,11 @@ export function compactRelay(bytes: Uint8Array, sequenceAt: number) {
 	const count = dec.readVarUint(d);
 	const headerEnd = d.pos;
 	const mask = dec.readUint8(d);
-	if (
-		mask > 31 ||
-		count < MIN_COMPACT_TRANSFORM_ITEMS ||
-		count > Math.floor((LIVE_MOTION_LIMIT - headerEnd) / 41)
-	)
-		return;
+	if (!isValidCompactTransformMaskAndCount(mask, count, 0, headerEnd)) return;
 	const prefixAt = scanString(),
 		prefixSize = d.pos - prefixAt;
 	for (let i = prefixAt; i < d.pos; i++) if (bytes[i] >= 128) return;
-	if (count * (41 + prefixSize) + headerEnd > LIVE_MOTION_LIMIT) return;
+	if (!isValidCompactTransformMaskAndCount(mask, count, prefixSize, headerEnd)) return;
 	const commonAt = d.pos;
 	let commonCount = 0;
 	for (let f = 0; f < 5; f++) if (mask & (1 << f)) commonCount++;
@@ -57,7 +53,7 @@ export function compactRelay(bytes: Uint8Array, sequenceAt: number) {
 	for (let i = 0; i < count; i++) {
 		const at = scanString(),
 			idLength = prefixSize + d.pos - at;
-		length += varSize(idLength) + idLength + 40;
+		length += varUintByteLength(idLength) + idLength + 40;
 		if (length > LIVE_MOTION_LIMIT) return;
 		scanNumbers(5 - commonCount);
 	}

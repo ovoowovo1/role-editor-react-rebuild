@@ -319,7 +319,8 @@ export function ancestorGroupIdsWithLockedDescendants(
 export function resolveLayerViewState(
   role: RoleDocument,
   state: LayerViewState,
-  referenceImages?: readonly Pick<ReferenceImageLayer, 'id'>[]
+  referenceImages?: readonly Pick<ReferenceImageLayer, 'id'>[],
+  precomputedLocks?: EffectiveLockResolution
 ): ResolvedLayerViewState {
   const hasAnyState =
     state.soloLayerIds.size > 0 ||
@@ -344,20 +345,22 @@ export function resolveLayerViewState(
     };
   }
 
-  const validLayerIds = createValidLayerMembership(role.decorations);
+  const hasSoloState = state.soloLayerIds.size > 0 || state.soloGroupIds.size > 0;
+  const needsGraph = hasSoloState || !precomputedLocks;
+  const validLayerIds = needsGraph ? createValidLayerMembership(role.decorations) : EMPTY_STRING_SET;
   const groups: DecorationGroup[] = role.groups ?? [];
-  const groupTree = createGroupTreeIndex(groups);
-  const locks = resolveLocksWithIndex(validLayerIds, groupTree, state);
+  const groupTree = needsGraph ? createGroupTreeIndex(groups) : null;
+  const locks = precomputedLocks ?? resolveLocksWithIndex(validLayerIds, groupTree!, state);
 
-  const activeSoloLayerIds = pruneToSet(state.soloLayerIds, validLayerIds);
-  const activeSoloGroupIds = pruneToSet(state.soloGroupIds, groupTree.byId);
+  const activeSoloLayerIds = hasSoloState ? pruneToSet(state.soloLayerIds, validLayerIds) : EMPTY_STRING_SET;
+  const activeSoloGroupIds = hasSoloState ? pruneToSet(state.soloGroupIds, groupTree!.byId) : EMPTY_STRING_SET;
   const isSoloActive = activeSoloLayerIds.size > 0 || activeSoloGroupIds.size > 0;
 
   let effectiveSoloLayerIds: ReadonlySet<string> = activeSoloLayerIds;
   let effectiveSoloGroupIds: ReadonlySet<string> = activeSoloGroupIds;
   let forcedVisibleSoloLayerIds: ReadonlySet<string> = activeSoloLayerIds;
 
-  if (activeSoloGroupIds.size > 0) {
+  if (activeSoloGroupIds.size > 0 && groupTree) {
     const nextEffectiveLayers = new Set<string>(activeSoloLayerIds);
     const nextEffectiveGroups = new Set<string>(activeSoloGroupIds);
     const nextForcedVisible = new Set<string>(activeSoloLayerIds);

@@ -143,6 +143,29 @@ const SNAPSHOT_ALGORITHM_SETTING_KEYS = [
   'variantCacheItems'
 ] as const satisfies readonly (keyof AutoCreateTwroleSettings)[];
 
+export function dualHashString(value: string, mixB = false): string {
+  let hashA = 0x811c9dc5;
+  let hashB = 0x9e3779b9;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    hashA = Math.imul(hashA ^ code, 0x01000193);
+    hashB = Math.imul(hashB ^ code, 0x85ebca6b);
+    if (mixB) hashB ^= hashB >>> 13;
+  }
+  return `${(hashA >>> 0).toString(16)}:${(hashB >>> 0).toString(16)}`;
+}
+
+export function dualHashBytes(bytes: ArrayLike<number>): string {
+  let hashA = 0x811c9dc5;
+  let hashB = 0x9e3779b9;
+  for (let index = 0; index < bytes.length; index += 1) {
+    const value = bytes[index];
+    hashA = Math.imul(hashA ^ value, 0x01000193);
+    hashB = Math.imul(hashB ^ value, 0x85ebca6b);
+  }
+  return `${(hashA >>> 0).toString(16)}:${(hashB >>> 0).toString(16)}`;
+}
+
 /**
  * Identifies every setting that can change the generated sequence after a
  * checkpoint. Observer-only cadence and the captured RNG/experience identity
@@ -153,15 +176,7 @@ export function autoCreateSnapshotSettingsSignature(settings: AutoCreateTwroleSe
     const value = settings[key];
     return [key, typeof value === 'number' && !Number.isFinite(value) ? String(value) : value];
   }));
-  let hashA = 0x811c9dc5;
-  let hashB = 0x9e3779b9;
-  for (let index = 0; index < payload.length; index += 1) {
-    const code = payload.charCodeAt(index);
-    hashA = Math.imul(hashA ^ code, 0x01000193);
-    hashB = Math.imul(hashB ^ code, 0x85ebca6b);
-    hashB ^= hashB >>> 13;
-  }
-  return `${SNAPSHOT_SETTINGS_POLICY_VERSION}:${payload.length}:${(hashA >>> 0).toString(16)}:${(hashB >>> 0).toString(16)}`;
+  return `${SNAPSHOT_SETTINGS_POLICY_VERSION}:${payload.length}:${dualHashString(payload, true)}`;
 }
 
 export type AutoCreateTwroleProgressStage = 'sources' | 'run' | 'final';

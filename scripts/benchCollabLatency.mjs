@@ -1,47 +1,45 @@
-import { build, preview } from 'vite';
+import { build } from 'vite';
 import { chromium } from 'playwright';
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { startCollabTestServer } from '../e2e/collabTestServer.ts';
-import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers.ts';
+import { percentile } from './lib/benchStats.ts';
+import {
+  DEFAULT_COLLAB_BENCH_API_PORT,
+  DEFAULT_COLLAB_BENCH_PREVIEW_PORT,
+  importRoleAndCreateRoom,
+  makeBenchCollabRole,
+  resolveChromeLaunchOptions,
+  startCollabPreview,
+  waitMs
+} from './lib/collabBenchHarness.mjs';
 
 const outDir = 'node_modules/.cache/collab-latency';
 const senderScheduler = process.argv.includes('--sender-scheduler');
 const reportDir = process.env.COLLAB_BENCH_OUTPUT ?? (senderScheduler ? 'reports/collab-sender' : 'reports/collab-latency');
-const origin = 'http://127.0.0.1:18925';
+const origin = `http://127.0.0.1:${DEFAULT_COLLAB_BENCH_PREVIEW_PORT}`;
 const layers = 3000;
 const id = 'latency-0';
 const regularInterval = 80;
 const steps = 16;
-const chrome = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const launchOptions = { executablePath: existsSync(chrome) ? chrome : undefined };
-const wait = ms => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+const launchOptions = resolveChromeLaunchOptions();
+const wait = waitMs;
 
 function instrumentation() {
   const now = () => performance.timeOrigin + performance.now();
   const seen = new Set();
   const arrivals = new Map();
   const frames = new Map();
-  function motionHeader(data) {
-    let index = 1;
-    function integer() {
-      let n = 0, power = 1, byte;
-      do {
-        byte = data[index++];
-        n += (byte & 127) * power;
-        power *= 128;
-      } while (byte & 128);
-      return n;
-    }
-    const key = integer() + ':' + integer();
-    const flags = data[index++];
-    let dx;
-    if (flags & 6) {
-      if (flags & 1) index += 16;
-      const idLength = integer();
-      index += idLength;
-      dx = new DataView(data.buffer, data.byteOffset, data.byteLength).getFloat64(index);
-    }
-    return { key, flags, dx };
+  const receivedMotions = new Map();
+  const sentMotions = new Map();
+  function motionHeader(data, history) {
+    const decoded = window.__latency.decodeMotion?.(data.subarray(1), history, true);
+    if (!decoded) return null;
+    history.set(decoded.client, decoded);
+    return {
+      key: `${decoded.client}:${decoded.sequence}`,
+      hasDrag: Boolean(decoded.dragPreview),
+      dx: decoded.dragPreview?.dx
+    };
   }
   let currentMotion;
   let lastInput;
@@ -109,7 +107,10 @@ function instrumentation() {
       this.addEventListener('message', event => {
         const data = new Uint8Array(event.data);
         if (data[0] === 0 && data[1] === 2) syncReceived = now();
-        if (data[0] === 3) arrivals.set(motionHeader(data).key, now());
+        if (data[0] === 3) {
+          const header = motionHeader(data, receivedMotions);
+          if (header) arrivals.set(header.key, now());
+        }
       });
     }
     get bufferedAmount() { return probe.pressure ? 96_000 : super.bufferedAmount; }
@@ -118,9 +119,9 @@ function instrumentation() {
       if (data[0] === 3 || data[0] === 5) {
         const sent = now();
         samples.motionPackets.push(sent);
-        const { key, flags, dx } = motionHeader(data);
-        const frame = frames.get(dx);
-        if ((flags & 6) && frame) samples.sent.push({ key, input: frame.input, frameAt: frame.at, sent });
+        const header = motionHeader(data, sentMotions);
+        const frame = header ? frames.get(header.dx) : undefined;
+        if (header?.hasDrag && frame) samples.sent.push({ key: header.key, input: frame.input, frameAt: frame.at, sent });
       }
       super.send(data);
     }
@@ -142,6 +143,8 @@ const hooks = new Map([
       'const releaseStart = window.__latency.now(); scene.dragBatch?.release(); window.__latency.cache("releases", releaseStart, !!scene.dragBatch);']
   ]],
   ['collabPresenceController.ts', [
+    ["import { decodeMotion, encodeMotion, type Motion } from './livePresence';",
+      "import { decodeMotion, encodeMotion, type Motion } from './livePresence';\nif (typeof window !== 'undefined' && window.__latency) window.__latency.decodeMotion = decodeMotion;"],
     ['this.motions.set(motion.client,',
       'window.__latency.accept(motion.client, motion.sequence, nextPreview); this.motions.set(motion.client,']
   ]],
@@ -176,11 +179,6 @@ function probePlugin() {
   };
 }
 
-const percentile = (values, p) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.ceil(p * sorted.length) - 1] ?? null;
-};
-
 async function setup(senderBrowser, viewerBrowser) {
   const makePage = async browser => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -196,24 +194,8 @@ async function setup(senderBrowser, viewerBrowser) {
     page.on('pageerror', error => errors.push(error.message));
   }
 
-  const role = makeEditorSmokeRole(1);
-  role.decorations = Array.from({ length: layers }, (_, i) => ({
-    ...role.decorations[0], id: 'latency-' + i,
-    x: i ? (i % 23 - 11) * 4 : 0,
-    y: i ? (i % 17 - 8) * 5 : 0,
-    scaleX: i ? 0.3 : 1, scaleY: i ? 0.3 : 1
-  }));
-  role.headLayerIndex = layers;
-  await sender.goto(origin);
-  await sender.getByTestId('import-file-input').setInputFiles({
-    name: 'latency.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(role))
-  });
-  const badge = sender.getByTestId('layer-row-' + id).locator('.layer-badge');
-  await badge.waitFor();
-  await sender.getByTestId('collab-open-button').click();
-  await sender.getByTestId('collab-create-submit').click();
-  const url = await sender.getByTestId('collab-share-url-input').inputValue();
-  await sender.keyboard.press('Escape');
+  const role = makeBenchCollabRole(layers, (i) => `latency-${i}`);
+  const { url, badge } = await importRoleAndCreateRoom(sender, origin, role, 'latency.json', id);
   await viewer.goto(url);
   await viewer.getByTestId('layer-row-' + id).waitFor();
   await badge.click();
@@ -310,14 +292,11 @@ async function runTrial({ sender, viewer, input, x, y, errors }, enabled, trial,
 }
 
 mkdirSync(reportDir, { recursive: true });
-const server = await startCollabTestServer(18924);
+const server = await startCollabTestServer(DEFAULT_COLLAB_BENCH_API_PORT);
 let vite, senderBrowser, viewerBrowser;
 try {
   await build({ logLevel: 'error', build: { outDir }, plugins: [probePlugin()] });
-  vite = await preview({ configFile: false, logLevel: 'error', build: { outDir }, preview: {
-    host: '127.0.0.1', port: 18925, strictPort: true,
-    proxy: { '/api/collab': { target: 'http://127.0.0.1:18924', ws: true } }
-  } });
+  vite = await startCollabPreview(outDir, { logLevel: 'error' });
   senderBrowser = await chromium.launch(launchOptions);
   viewerBrowser = await chromium.launch(launchOptions);
   const pages = await setup(senderBrowser, viewerBrowser);

@@ -1,4 +1,5 @@
 import { useCommittedRef } from './useCommittedRef';
+import { useStableArray } from './useStableArray';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import {
@@ -8,7 +9,7 @@ import { selectedLayerIdsForGroup } from '../lib/editor/editorSelectionCommands'
 import { layerIdsForRole } from '../lib/editor/layerOrdering';
 import { selectionIdsToRestoreForRole } from '../lib/editor/editorRoleCommands';
 import {
-  decorationSelectionIndex, orderedIndexedDecorations, retainEqualArray,
+  decorationSelectionIndex, orderedIndexedDecorations,
   stableIndexedSelectionIds, validIndexedLayerIds, type DecorationSelectionIndex
 } from '../lib/editor/editorSelectionIndex';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
@@ -21,13 +22,6 @@ interface UseRoleSelectionOptions {
   roleRef: MutableRefObject<RoleDocument>;
   activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
   lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
-}
-
-function useStableArray<T>(values: T[]): T[] {
-  const previous = useRef(values);
-  const stable = retainEqualArray(previous.current, values);
-  useLayoutEffect(() => { previous.current = stable; }, [stable]);
-  return stable;
 }
 
 export interface RoleSelectionState {
@@ -61,11 +55,13 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
   const selectedLayerIdsRef = useCommittedRef(selectedLayerIds);
   const selectedIdsRef = useRef<string[]>([]);
   const previousIndex = useRef<DecorationSelectionIndex>();
-  const index = useMemo(() => {
-    const next = decorationSelectionIndex(role.decorations, previousIndex.current);
-    previousIndex.current = next;
-    return next;
-  }, [role.decorations]);
+  const index = useMemo(
+    () => decorationSelectionIndex(role.decorations, previousIndex.current),
+    [role.decorations]
+  );
+  useLayoutEffect(() => {
+    previousIndex.current = index;
+  }, [index]);
 
   const selectedDecorationIds = useStableArray(useMemo(
     () => selectedLayerIds.filter(id => index.positions.has(id)),

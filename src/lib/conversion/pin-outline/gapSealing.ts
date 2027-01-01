@@ -56,24 +56,35 @@ export function buildPerimeterSamples(polygon: readonly Vec2[], step = 0.75): Pe
   return samples;
 }
 
-function isSampleCoveredByBlackEdge(sample: PerimeterSample, placed: readonly PlacedSegmentDeco[]): boolean {
-  for (let i = 0; i < placed.length; i += 1) {
-    const deco = placed[i];
-    if (deco.blackThickness < 0.25) continue;
-    const dx = deco.flatB.x - deco.flatA.x;
-    const dy = deco.flatB.y - deco.flatA.y;
-    const flatLen = Math.hypot(dx, dy);
-    if (flatLen < 1e-5) continue;
-    const ux = dx / flatLen;
-    const uy = dy / flatLen;
-    const rx = sample.x - deco.flatA.x;
-    const ry = sample.y - deco.flatA.y;
-    const along = rx * ux + ry * uy;
-    if (along < 0 || along > flatLen) continue;
-    const perpDist = Math.abs(rx * -uy + ry * ux);
-    if (perpDist <= 0.36) return true;
-  }
-  return false;
+interface PrecomputedBlackEdge {
+  ax: number;
+  ay: number;
+  ux: number;
+  uy: number;
+  flatLen: number;
+}
+
+function precomputeBlackEdge(deco: PlacedSegmentDeco): PrecomputedBlackEdge | null {
+  if (deco.blackThickness < 0.25) return null;
+  const dx = deco.flatB.x - deco.flatA.x;
+  const dy = deco.flatB.y - deco.flatA.y;
+  const flatLen = Math.hypot(dx, dy);
+  if (flatLen < 1e-5) return null;
+  return {
+    ax: deco.flatA.x,
+    ay: deco.flatA.y,
+    ux: dx / flatLen,
+    uy: dy / flatLen,
+    flatLen
+  };
+}
+
+function isSampleCoveredByPrecomputedEdge(sample: PerimeterSample, edge: PrecomputedBlackEdge): boolean {
+  const rx = sample.x - edge.ax;
+  const ry = sample.y - edge.ay;
+  const along = rx * edge.ux + ry * edge.uy;
+  if (along < 0 || along > edge.flatLen) return false;
+  return Math.abs(rx * -edge.uy + ry * edge.ux) <= 0.36;
 }
 
 function countNewlyCovered(
@@ -81,9 +92,11 @@ function countNewlyCovered(
   samples: readonly PerimeterSample[],
   covered: Uint8Array
 ): number {
+  const edge = precomputeBlackEdge(candidate);
+  if (!edge) return 0;
   let hits = 0;
   for (let k = 0; k < samples.length; k += 1) {
-    if (!covered[k] && isSampleCoveredByBlackEdge(samples[k], [candidate])) {
+    if (!covered[k] && isSampleCoveredByPrecomputedEdge(samples[k], edge)) {
       hits += 1;
     }
   }
@@ -272,10 +285,19 @@ export function sealRemainingBoundaryGaps(
   if (!n) return 1;
   const covered = new Uint8Array(n);
   let coveredCount = 0;
+  const initialEdges: PrecomputedBlackEdge[] = [];
+  for (let i = 0; i < placed.length; i += 1) {
+    const edge = precomputeBlackEdge(placed[i]);
+    if (edge) initialEdges.push(edge);
+  }
   for (let i = 0; i < n; i += 1) {
-    if (isSampleCoveredByBlackEdge(samples[i], placed)) {
-      covered[i] = 1;
-      coveredCount += 1;
+    const sample = samples[i];
+    for (let j = 0; j < initialEdges.length; j += 1) {
+      if (isSampleCoveredByPrecomputedEdge(sample, initialEdges[j])) {
+        covered[i] = 1;
+        coveredCount += 1;
+        break;
+      }
     }
   }
 
@@ -347,10 +369,13 @@ export function sealRemainingBoundaryGaps(
           if (strictHits > 0) {
             placed.push(sealer);
             addedInPass += 1;
-            for (let k = 0; k < n; k += 1) {
-              if (!covered[k] && isSampleCoveredByBlackEdge(samples[k], [sealer])) {
-                covered[k] = 1;
-                coveredCount += 1;
+            const sealerEdge = precomputeBlackEdge(sealer);
+            if (sealerEdge) {
+              for (let k = 0; k < n; k += 1) {
+                if (!covered[k] && isSampleCoveredByPrecomputedEdge(samples[k], sealerEdge)) {
+                  covered[k] = 1;
+                  coveredCount += 1;
+                }
               }
             }
           } else if (sealer.blackThickness >= 0.2) {

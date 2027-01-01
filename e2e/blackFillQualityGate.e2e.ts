@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openBlackFillPanel, pinOffsets } from './blackFill.helpers';
 import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 
 /**
@@ -10,22 +11,8 @@ import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly, zero spill', async ({ page }) => {
   test.setTimeout(300_000);
   const monitor = watchPageErrors(page);
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-
-  await page.getByLabel('陣營').selectOption('third', { timeout: 15_000 });
-  await page.locator('[data-tab-mode="extra"]').click();
-  await expect(page.getByTestId('extra-entry-chooser')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('extra-entry-black-area-fill-button').click();
+  const center = await openBlackFillPanel(page, { camp: 'third' });
   await expect(page.getByTestId('black-area-fill-panel')).toBeVisible();
-
-  const canvas = page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (!box || box.width < 100 || box.height < 100) {
-    throw new Error('Expected stage canvas to have a valid bounding box');
-  }
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
 
   // 1. Pin a realistic-scale angled 6-pin hexagon (~60px spacing so pins never collide on click).
   const targetPins: Array<[number, number]> = [
@@ -36,16 +23,12 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
     [-54, 31],
     [-54, -31]
   ];
-  for (const [dx, dy] of targetPins) {
-    await page.mouse.click(cx + dx, cy + dy);
-  }
+  await pinOffsets(page, center, targetPins);
   await expect(page.getByTestId('black-fill-zone-target')).toContainText('(6)');
 
   // 2. Pin an interior 4-pin dump pocket.
   await page.getByTestId('black-fill-zone-dump').click();
-  for (const [dx, dy] of [[-14, -14], [14, -14], [14, 14], [-14, 14]]) {
-    await page.mouse.click(cx + dx, cy + dy);
-  }
+  await pinOffsets(page, center, [[-14, -14], [14, -14], [14, 14], [-14, 14]]);
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
 
   // 3. Start real Worker + WASM solver.

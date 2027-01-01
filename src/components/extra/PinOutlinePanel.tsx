@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import type {
   PinOutlineDraft,
@@ -62,6 +62,7 @@ export function PinOutlinePanel({
   onReplaceGroupBatch,
   onStatus
 }: PinOutlinePanelProps) {
+  const locale = useLocale();
   const idPrefix = useId();
   const [civilMaterialCode, setCivilMaterialCode] = useState<string>(DEFAULT_CIVIL_PIN_MATERIAL_CODE);
   const [targetThickness, setTargetThickness] = useState(1.2);
@@ -142,8 +143,11 @@ export function PinOutlinePanel({
   );
 
   const localizedWarnings = useMemo(
-    () => (lastResult?.warnings ?? []).map((item) => t(item.key, item.params)),
-    [lastResult]
+    () => {
+      void locale;
+      return (lastResult?.warnings ?? []).map((item) => t(item.key, item.params));
+    },
+    [lastResult, locale]
   );
 
   const thicknessId = `${idPrefix}-thickness`;

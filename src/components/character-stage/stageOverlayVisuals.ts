@@ -1,9 +1,9 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
 import {
-  defaultCurveControlPoint,
-  getEdgeConfig,
-  samplePinOutlineBoundary
+  resolveCurveControlPoint,
+  samplePinOutlineBoundary,
+  type Vec2
 } from '../../lib/conversion/pinOutlineGeometry';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import { createDecoHoverGlowFilter, createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
@@ -184,6 +184,25 @@ function pinThemeColors(theme: PinOutlineStageState['activeTheme']) {
   };
 }
 
+function drawFilledPolygon(graphic: Graphics, polygon: readonly Vec2[], color: number, alpha: number): void {
+  if (polygon.length < 3) return;
+  graphic.beginFill(color, alpha);
+  graphic.moveTo(polygon[0].x, polygon[0].y);
+  for (let i = 1; i < polygon.length; i += 1) {
+    graphic.lineTo(polygon[i].x, polygon[i].y);
+  }
+  graphic.closePath();
+  graphic.endFill();
+}
+
+function drawPolyline(graphic: Graphics, points: readonly Vec2[]): void {
+  if (points.length < 2) return;
+  graphic.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i += 1) {
+    graphic.lineTo(points[i].x, points[i].y);
+  }
+}
+
 export function drawPinOutlineOverlay(
   scene: PinOutlineOverlayScene,
   state: PinOutlineStageState,
@@ -226,28 +245,16 @@ export function drawPinOutlineOverlay(
 
   // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
   const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some((item) => item.theme === 'blackDump');
-  if (drawActiveFillFirst && sampled && sampled.isClosed && sampled.polygon.length >= 3) {
-    graphic.beginFill(colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
-    graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
-    for (let i = 1; i < sampled.polygon.length; i += 1) {
-      graphic.lineTo(sampled.polygon[i].x, sampled.polygon[i].y);
-    }
-    graphic.closePath();
-    graphic.endFill();
+  if (drawActiveFillFirst && sampled && sampled.isClosed) {
+    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
   }
 
   // Draw inactive secondary zones (outer target and/or other dump zones).
   for (const sec of secondaryList) {
     const secColors = pinThemeColors(sec.theme);
     const secSampled = samplePinOutlineBoundary(sec.draft, Math.max(0.5, 1.0 * invScale));
-    if (secSampled.isClosed && secSampled.polygon.length >= 3) {
-      graphic.beginFill(secColors.fill, secColors.secondaryFillAlpha);
-      graphic.moveTo(secSampled.polygon[0].x, secSampled.polygon[0].y);
-      for (let i = 1; i < secSampled.polygon.length; i += 1) {
-        graphic.lineTo(secSampled.polygon[i].x, secSampled.polygon[i].y);
-      }
-      graphic.closePath();
-      graphic.endFill();
+    if (secSampled.isClosed) {
+      drawFilledPolygon(graphic, secSampled.polygon, secColors.fill, secColors.secondaryFillAlpha);
     }
     for (const edge of secSampled.edges) {
       if (edge.points.length < 2) continue;
@@ -257,10 +264,7 @@ export function drawPinOutlineOverlay(
         color: isOutOfBounds ? 0xf87171 : secColors.edge,
         alpha: isOutOfBounds ? 0.96 : 0.72
       });
-      graphic.moveTo(edge.points[0].x, edge.points[0].y);
-      for (let i = 1; i < edge.points.length; i += 1) {
-        graphic.lineTo(edge.points[i].x, edge.points[i].y);
-      }
+      drawPolyline(graphic, edge.points);
     }
     for (const pin of sec.draft.pins) {
       const isOutOfBounds = Boolean(sec.outOfBoundsPinIds?.has(pin.id));
@@ -277,14 +281,8 @@ export function drawPinOutlineOverlay(
   }
 
   // Semi-transparent interior tint when closed (if not already drawn first).
-  if (!drawActiveFillFirst && sampled.isClosed && sampled.polygon.length >= 3) {
-    graphic.beginFill(colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
-    graphic.moveTo(sampled.polygon[0].x, sampled.polygon[0].y);
-    for (let i = 1; i < sampled.polygon.length; i += 1) {
-      graphic.lineTo(sampled.polygon[i].x, sampled.polygon[i].y);
-    }
-    graphic.closePath();
-    graphic.endFill();
+  if (!drawActiveFillFirst && sampled.isClosed) {
+    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
   }
 
   // Draw each edge polyline with selection / hover / error / out-of-bounds styling.
@@ -296,10 +294,7 @@ export function drawPinOutlineOverlay(
     const color = isError ? 0xf87171 : isSelected ? 0xfacc15 : isHovered ? colors.edgeHover : colors.edge;
     const width = isSelected || isError || isHovered ? selectedStrokeW : strokeW;
     graphic.lineStyle({ width, color, alpha: interactive ? 0.96 : 0.55 });
-    graphic.moveTo(edge.points[0].x, edge.points[0].y);
-    for (let i = 1; i < edge.points.length; i += 1) {
-      graphic.lineTo(edge.points[i].x, edge.points[i].y);
-    }
+    drawPolyline(graphic, edge.points);
   }
 
   // Draw Bezier curve control handles when interactive.
@@ -308,11 +303,10 @@ export function drawPinOutlineOverlay(
     for (let i = 0; i < edgeCount; i += 1) {
       const a = pins[i];
       const b = pins[(i + 1) % pins.length];
-      const cfg = getEdgeConfig(state.draft, a.id);
-      if (cfg.mode !== 'curve') continue;
-      const fallback = defaultCurveControlPoint(a, b);
-      const cx = Number.isFinite(cfg.controlX) ? (cfg.controlX as number) : fallback.x;
-      const cy = Number.isFinite(cfg.controlY) ? (cfg.controlY as number) : fallback.y;
+      const ctrl = resolveCurveControlPoint(state.draft, a, b);
+      if (!ctrl) continue;
+      const cx = ctrl.x;
+      const cy = ctrl.y;
       const isSelected = state.draft.selectedEdgePinId === a.id;
       const isHovered = hovered?.kind === 'control' && hovered.pinId === a.id;
 

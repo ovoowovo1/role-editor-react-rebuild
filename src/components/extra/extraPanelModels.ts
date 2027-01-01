@@ -54,8 +54,10 @@ export function progressLabel(progress: ImageToDecoProgress | null, translate: E
   return translate(`extra.progress.${progress.stage}`);
 }
 
+const usIntegerFormat = new Intl.NumberFormat('en-US');
+
 export function formatNumber(value: number): string {
-  return new Intl.NumberFormat('en-US').format(Math.round(value));
+  return usIntegerFormat.format(Math.round(value));
 }
 
 export function imageResultStats(

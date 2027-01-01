@@ -45,12 +45,21 @@ export default defineConfig({
       }
     }
   ],
-  webServer: {
-    command: 'bun run dev --host 127.0.0.1 --port 5174 --strictPort',
-    url: 'http://127.0.0.1:5174',
-    // A local Vite server may already be running from `bun run dev`. Reuse it
-    // for local E2E runs, while CI always starts and owns a clean server.
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000
-  }
+  webServer: [
+    {
+      command: 'bun e2e/collabTestServerCli.ts',
+      url: 'http://127.0.0.1:8787/__test__/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000
+    },
+    {
+      command: 'bun run dev --host 127.0.0.1 --port 5174 --strictPort --bypass-lock',
+      env: { PLAYWRIGHT_VITE: '1' },
+      url: 'http://127.0.0.1:5174',
+      // A local Vite server may already be running from `bun run dev`. Reuse it
+      // for local E2E runs, while CI always starts and owns a clean server.
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000
+    }
+  ]
 });

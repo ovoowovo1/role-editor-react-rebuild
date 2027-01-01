@@ -1,26 +1,29 @@
+import { largestLeakArea as measureLargestLeak } from './largestLeakArea';
 import { backdropPixels } from './backdrop';
 import { composite, contained, layer } from './compositor';
 import { makeGrid } from './shapeAnalysis';
 import { getBlackFillWasmSync } from './wasmKernel';
 import type { BlackFillV2Result, Checkpoint, Grid, FillRequest, Pose, Shape } from './types';
 
+import {
+  BLACK_CHROMA_LIMIT,
+  isColorLeak,
+  isSolidBlack,
+  LEAK_BRIGHTNESS_PAD,
+  LEAK_CHROMA_LIMIT,
+  LEAK_MIN_ALPHA
+} from './pixelClassification';
+export {
+  BLACK_CHROMA_LIMIT,
+  isColorLeak,
+  isSolidBlack,
+  LEAK_BRIGHTNESS_PAD,
+  LEAK_CHROMA_LIMIT,
+  LEAK_MIN_ALPHA
+};
+
 export const MAX_LEAK=0.0002;
 export const MAX_PATCH=0.04;
-export const BLACK_CHROMA_LIMIT=8;
-export const LEAK_CHROMA_LIMIT=12;
-export const LEAK_BRIGHTNESS_PAD=8;
-export const LEAK_MIN_ALPHA=24;
-
-export function isSolidBlack(r:number,g:number,b:number,a:number,threshold:number){
-  const hi=Math.max(r,g,b);
-  return a>=245 && hi<=threshold && hi-Math.min(r,g,b)<=BLACK_CHROMA_LIMIT;
-}
-
-export function isColorLeak(r:number,g:number,b:number,a:number,threshold:number){
-  if(a<LEAK_MIN_ALPHA)return false;
-  const hi=Math.max(r,g,b);
-  return hi>threshold+LEAK_BRIGHTNESS_PAD || hi-Math.min(r,g,b)>LEAK_CHROMA_LIMIT;
-}
 
 /** Exact premultiplied RGB penalty over backdropRgba for Stage B local optimizers. */
 export function backdropBlendPenalty(
@@ -88,25 +91,16 @@ export function measure(pixels: Uint8Array, grid: Grid, threshold: number, mask?
     if(isSolidBlack(pixels[j],pixels[j+1],pixels[j+2],a,threshold)) { covered++; if(mask)mask[i]=BLACK; }
     if(isColorLeak(pixels[j],pixels[j+1],pixels[j+2],a,threshold)){ patches[i]=1; leakSamples++; if(mask)mask[i]|=LEAK; }
   }
-  for(let i=0;i<patches.length && leakSamples;i++) if(patches[i]) {
-    const queue=[i]; patches[i]=0;
-    for(let k=0;k<queue.length;k++) {
-      const j=queue[k];
-      for(let dy=-width;dy<=width;dy+=width) for(let x=-1;x<=1;x++) {
-        const p=j+dy+x;
-        if(patches[p]){patches[p]=0;queue.push(p);}
-      }
-    }
-    largestLeakArea=Math.max(largestLeakArea,queue.length*step*step);
-  }
+  if(leakSamples)largestLeakArea=measureLargestLeak(patches,width,step);
   return {coveredRatio:covered/grid.total,leakRatio:leakSamples/grid.total,leakSamples,spillSamples,largestLeakArea};
 }
 
-export async function validator(shape: Shape, request: FillRequest, tick: Checkpoint) {
+export async function validator(shape: Shape, request: FillRequest, tick: Checkpoint, ownedGrids?: Set<Grid>) {
   const threshold = request.options.blackThreshold;
   // Keep the fine pass bounded for very large stage polygons; the outer hull
   // test remains continuous and independent of the sampling resolution.
   const fine=makeGrid(shape.polygon,shape.dumps??shape.dump,Math.max(shape.extent/1280,Math.min(1/12,shape.extent/320)));
+  ownedGrids?.add(fine);
   const bg=await backdropPixels(request,fine,tick);
   const pixels = new Uint8Array(fine.zone.length*4);
   return async (stack: readonly Pose[]):Promise<Verified|null>=>{

@@ -14,6 +14,9 @@ test-results/
 /reports/
 # Rust / Cargo build artifacts (final .wasm bundles live under src/)
 crates/*/target/
+# Python bytecode caches
+__pycache__/
+*.pyc
 .DS_Store
 
 # Ignore generated logs and patches throughout the repository

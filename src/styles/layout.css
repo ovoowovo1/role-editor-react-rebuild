@@ -29,7 +29,7 @@
   background: linear-gradient(180deg, rgba(3, 33, 45, 0.86), rgba(0, 20, 30, 0.28));
 }
 
-.menu-actions, .icon-actions {
+.icon-actions {
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -46,15 +46,6 @@
   box-shadow: none;
 }
 
-.icon-actions .menu-shortcuts {
-  padding: 0.375rem 0.75rem;
-  font-size: var(--text-base);
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  min-width: 4.75rem;
-  padding-inline: 0.6875rem;
-}
-
 .select-label {
   display: grid;
   gap: 0.1875rem;
@@ -66,16 +57,16 @@
 .select-label select {
   height: 2.125rem;
   padding: 0 1.75rem 0 0.625rem;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid var(--border-glass-strong);
   border-radius: 7px;
-  color: #fff;
+  color: var(--text-white);
   color-scheme: dark;
   border-color: var(--border-muted);
   background: rgba(5, 52, 68, 0.92);
 }
 
 .select-label option {
-  color: #eef9ff;
+  color: var(--text-primary);
   background: #082330;
 }
 
@@ -107,7 +98,7 @@
   scrollbar-width: thin;
   overscroll-behavior-x: contain;
   border-bottom: 1px solid rgba(232, 251, 255, 0.38);
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--overlay-dark-xs);
 }
 
 .top-bar-button {
@@ -129,7 +120,7 @@
 }
 
 .top-bar-button:hover {
-  color: #fff;
+  color: var(--text-white);
   border-color: rgba(156, 255, 178, 0.55);
   background: linear-gradient(180deg, rgba(10, 64, 80, 0.96), rgba(0, 27, 38, 0.92));
 }
@@ -137,8 +128,8 @@
 .top-bar-button.selected {
   border-color: rgba(174, 244, 255, 0.88);
   background: linear-gradient(180deg, rgba(54, 195, 234, 0.96), rgba(4, 105, 135, 0.95));
-  color: #fff;
-  box-shadow: 0 -4px 18px rgba(53, 208, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: var(--text-white);
+  box-shadow: 0 -4px 18px rgba(53, 208, 255, 0.2), inset 0 1px 0 var(--border-glass-lg);
 }
 
 .bottom-body {
@@ -158,19 +149,10 @@
   font-size: var(--text-sm);
 }
 
-.menu-command-area, .menu-context-area, .menu-selects {
+.menu-context-area, .menu-selects {
   display: flex;
   align-items: center;
   min-width: 0;
-}
-
-.menu-command-area {
-  gap: 0.625rem;
-  flex-wrap: wrap;
-}
-
-.menu-actions {
-  gap: 0.5rem;
 }
 
 .icon-actions {
@@ -212,7 +194,7 @@
 }
 
 .editor-footer-link:hover {
-  color: #9cffb2;
+  color: var(--accent-mint);
 }
 
 /* VS Code–style top menu bar */
@@ -223,12 +205,16 @@
   border-bottom: 1px solid rgba(218, 247, 255, 0.14);
 }
 
-.vscode-menubar {
+.vscode-menu-tools, .vscode-menubar {
   display: flex;
   align-items: center;
   gap: 0.25rem;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.vscode-menu-tools > .vscode-menubar {
+  flex: 0 1 auto;
 }
 
 .vscode-menu {
@@ -252,7 +238,7 @@
 .vscode-menu-trigger.open {
   background: rgba(53, 208, 255, 0.16);
   border-color: rgba(142, 232, 255, 0.28);
-  color: #fff;
+  color: var(--text-white);
 }
 
 .vscode-menu-dropdown {
@@ -277,7 +263,7 @@
   padding: 0.3125rem 0.625rem;
   border-radius: 4px;
   background: transparent;
-  color: #eef9ff;
+  color: var(--text-primary);
   font-size: var(--text-base);
   display: flex;
   align-items: center;
@@ -291,7 +277,7 @@
 .vscode-menu-item:hover:not(:disabled),
 .vscode-menu-item:focus-visible:not(:disabled) {
   background: rgba(0, 122, 166, 0.72);
-  color: #fff;
+  color: var(--text-white);
 }
 
 .vscode-menu-item kbd {

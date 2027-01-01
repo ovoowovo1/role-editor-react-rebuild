@@ -132,7 +132,7 @@ export function PinStageModeButtons({
           disabled={disabled}
           onClick={() => onModeChange(item)}
         >
-          {t(`extra.pinOutline.mode.${item}` as never)}
+          {t(`extra.pinOutline.mode.${item}`)}
         </button>
       ))}
     </div>
@@ -165,7 +165,7 @@ export function PinEdgeModeButtons({
           disabled={disabled}
           onClick={() => onSelectMode(edgeMode)}
         >
-          {t(`extra.pinOutline.edgeMode.${edgeMode}` as never)}
+          {t(`extra.pinOutline.edgeMode.${edgeMode}`)}
         </button>
       ))}
     </div>

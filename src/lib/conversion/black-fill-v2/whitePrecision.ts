@@ -141,7 +141,8 @@ function createSinkGrowth(
       return true;
     });
     if (!alternatives.length) return null;
-    const g = precisionGrid(shape, 2);
+    const g = fineScratch?.grid ?? precisionGrid(shape, 2);
+    fineScratch ??= { grid: g, mask: new Uint8Array(g.zone.length), cells: new Uint8Array(g.zone.length) };
     const rgba = new Uint8Array(g.zone.length * 4);
     const opaque = new Float32Array(g.zone.length);
     wasm.composite(stack, g, rgba);

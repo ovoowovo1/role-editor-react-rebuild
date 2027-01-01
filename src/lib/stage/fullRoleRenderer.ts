@@ -10,7 +10,10 @@ import {
   buildActorClipForRole as buildBaseActorClipForRole,
   prepareDisguiseRoot as prepareBaseDisguiseRoot
 } from './actorVisuals';
-import { quarterTurnRotationRadians } from './characterStageHelpers';
+import {
+  addContainerChildrenChunked,
+  quarterTurnRotationRadians
+} from './characterStageHelpers';
 import { createDecorationVisual } from './decorationVisual';
 import { scanAlphaCoverage } from './renderMetrics';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
@@ -199,10 +202,7 @@ export function addRoleDisplay(
     if (visual) topFirstChildren.push(visual);
   }
   topFirstChildren.reverse();
-  const ADD_CHUNK = 1000;
-  for (let i = 0; i < topFirstChildren.length; i += ADD_CHUNK) {
-    disguiseRoot.addChild(...topFirstChildren.slice(i, i + ADD_CHUNK));
-  }
+  addContainerChildrenChunked(disguiseRoot, topFirstChildren);
   return actorStage;
 }
 
@@ -270,25 +270,46 @@ function createOffscreenRoleApp(options: NormalizedRenderOptions): Application {
   });
 }
 
+async function withOffscreenRoleApp<T>(
+  describeRole: () => RoleCaptureInput,
+  options: NormalizedRenderOptions,
+  run: (ctx: {
+    app: Application;
+    actorStage: Container;
+    canvas: HTMLCanvasElement;
+    warnings: string[];
+    missingTextureCount: number;
+  }) => Promise<T> | T
+): Promise<T> {
+  const input = describeRole();
+  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
+  const app = createOffscreenRoleApp(options);
+
+  try {
+    const actorStage = addRoleDisplay(app, input.role, failedTextures, options);
+    app.renderer.render(app.stage);
+    await waitForNextFrame();
+    return await run({
+      app,
+      actorStage,
+      canvas: app.view as HTMLCanvasElement,
+      warnings: input.warnings,
+      missingTextureCount: failedTextures.size
+    });
+  } finally {
+    app.destroy(true, { children: true, texture: false });
+  }
+}
+
 async function withRenderedRoleCanvas<T>(
   describeRole: () => RoleCaptureInput,
   options: NormalizedRenderOptions,
   capture: (rendered: RenderedRoleCanvas) => T
 ): Promise<T> {
-  const input = describeRole();
-  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
-  const { role, warnings } = input;
-  const app = createOffscreenRoleApp(options);
-
-  try {
-    addRoleDisplay(app, role, failedTextures, options);
+  return withOffscreenRoleApp(describeRole, options, ({ app, canvas, warnings, missingTextureCount }) => {
     app.renderer.render(app.stage);
-    await waitForNextFrame();
-    app.renderer.render(app.stage);
-    return capture({ canvas: app.view as HTMLCanvasElement, warnings, missingTextureCount: failedTextures.size });
-  } finally {
-    app.destroy(true, { children: true, texture: false });
-  }
+    return capture({ canvas, warnings, missingTextureCount });
+  });
 }
 
 export interface RenderedDirectionFrame {
@@ -316,16 +337,8 @@ export async function renderRoleDirectionsWithSingleApp(
   const { directions, computeAlphaBounds = false, ...baseOptions } = renderOptions;
   if (!directions.length) return;
   const options = normalizeRenderOptions({ ...baseOptions, facingQuarterTurns: directions[0] });
-  const input = describeRoleForCapture(rawRole);
-  const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
-  const app = createOffscreenRoleApp(options);
 
-  try {
-    const actorStage = addRoleDisplay(app, input.role, failedTextures, options);
-    const canvas = app.view as HTMLCanvasElement;
-    app.renderer.render(app.stage);
-    await waitForNextFrame();
-
+  await withOffscreenRoleApp(() => describeRoleForCapture(rawRole), options, async ({ app, actorStage, canvas }) => {
     for (const dir of directions) {
       actorStage.rotation = quarterTurnRotationRadians(Math.round(dir));
       app.renderer.render(app.stage);
@@ -342,9 +355,7 @@ export async function renderRoleDirectionsWithSingleApp(
         nonTransparentBounds
       });
     }
-  } finally {
-    app.destroy(true, { children: true, texture: false });
-  }
+  });
 }
 
 export async function renderFullRoleToDataUrl(

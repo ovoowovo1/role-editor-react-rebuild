@@ -4,6 +4,7 @@ import type {
   DecorationGroupMember,
   RoleDocument
 } from '../../../types/role';
+import { hasActiveYjsTransaction, yMapRaw } from '../yjsInternals';
 
 export const Y_ROOT_META = 'meta';
 export const Y_ROOT_DECOS = 'decorations';
@@ -62,7 +63,7 @@ const orderTrackers = new WeakMap<Y.Doc, OrderRevisionTracker>();
 function ensureOrderTracker(doc: Y.Doc): OrderRevisionTracker {
   let tracker = orderTrackers.get(doc);
   if (tracker) return tracker;
-  tracker = { rev: 0, inTransaction: doc._transaction !== null, pendingSources: [] };
+  tracker = { rev: 0, inTransaction: hasActiveYjsTransaction(doc), pendingSources: [] };
   orderTrackers.set(doc, tracker);
   doc.on('beforeTransaction', () => {
     tracker!.inTransaction = true;
@@ -201,7 +202,7 @@ export function rawGroupsExcludeLayers(
     // The internal count includes tombstones, but choosing by it is O(1).
     // Scan only if the raw map is bounded by four times the number of probes.
     // Y.Map.keys()/has() likewise accept only nondeleted current items.
-    const raw = members._map;
+    const raw = yMapRaw(members);
     if (largeKeys && raw.size <= largeKeys.size * 4) {
       for (const [key, item] of raw) if (!item.deleted && largeKeys.has(key)) return false;
     } else {

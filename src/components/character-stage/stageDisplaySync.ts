@@ -1,4 +1,5 @@
 import { releaseDragBatch } from './dragBatch';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
 import { decorationTransformsBetween } from '../../lib/editor/decorationEdits';
 import { syncPeerGlows } from './peerSelectionGlow';
 import { useEffect, useRef, type MutableRefObject } from 'react';
@@ -7,7 +8,7 @@ import { DEFER_STAGE_SYNC_DECO_COUNT } from '../../constants/stage';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
-import type { RemotePeerPresence } from '../../types/collab';
+import type { PeerMotionSource, RemotePeerPresence } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
 import { applyHeadLayerDisplayTransform, syncActorParts } from '../../lib/stage/actorVisuals';
 import { invalidateHeadShapesCache } from './hitShapes';
@@ -21,9 +22,10 @@ import {
   syncSelectionControllerForIds,
 } from './sceneSync';
 import { hideHoverHighlight } from './selectionControllerSync';
-import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
 import { failedStageAtlasImage } from './stageAtlasResources';
+import { useStageOverlaySync } from './stageOverlaySync';
+import { useStagePresenceSync } from './stagePresenceSync';
 import { gafSources } from '../../mock/gafManifest';
 import type {
   BrushDrawState,
@@ -57,7 +59,7 @@ interface StageDisplaySyncOptions {
   referenceImages: ReferenceImageLayer[];
   lockedReferenceImageIds?: ReadonlySet<string>;
   layerOrder: string[];
-  motion?: import('../../types/collab').PeerMotionSource;
+  motion?: PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
   referenceImageOptions: ReferenceImageOptions;
   sceneVersion: number;
@@ -192,17 +194,19 @@ export function useStageDisplaySync({
     let queuedScene: StageSceneState | null = null;
     const applyDrag = () => {
       if (queuedScene && queuedScene === sceneRef.current) {
+        if (import.meta.env.DEV) getDevTestHooks()?.onRemoteDragApplied?.();
         syncRemoteDrags(queuedScene, roleRef.current, motion.current, dragRef.current, true, motion.localTransformIds);
       }
       queuedScene = null;
     };
-    motion.draw = dragging => {
+    motion.draw = (dragging) => {
       const scene = sceneRef.current;
       peersRef.current = motion.current;
       if (!scene) return;
       scene.peerCursors?.update(motion.current);
       if (!dragging) return;
       queuedScene = scene;
+      if (import.meta.env.DEV && getDevTestHooks()?.immediateRemoteDrag) applyDrag();
       requestStageRender(appRef.current, applyDrag);
     };
     return () => {
@@ -316,48 +320,24 @@ export function useStageDisplaySync({
     requestStageRender(appRef.current);
   }, [appRef, dragRef, headGlowAlwaysOn, role, sceneRef, sceneVersion, selectedIds]);
 
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene || brushDrawRef.current) return;
-    drawBrushFillOverlay(scene, brushFillMask);
-    requestStageRender(appRef.current);
-  }, [appRef, brushDrawRef, brushFillMask, sceneRef, sceneVersion]);
-
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene || pinOutlineDragRef.current) return;
-    drawPinOutlineOverlay(
-      scene,
-      {
-        mode: pinOutlineMode,
-        draft: pinOutlineDraft,
-        hoveredTarget: pinOutlineRef.current.hoveredTarget,
-        activeTheme: pinOutlineTheme,
-        secondaryOverlay: pinOutlineSecondaryOverlay,
-        constrainPolygon: pinOutlineConstrainPolygon,
-        outOfBoundsPinIds: pinOutlineOutOfBoundsPinIds,
-        outOfBoundsEdgePinIds: pinOutlineOutOfBoundsEdgePinIds
-      },
-      stageScale,
-      facingQuarterTurns
-    );
-    requestStageRender(appRef.current);
-  }, [
+  useStageOverlaySync({
     appRef,
-    facingQuarterTurns,
-    pinOutlineConstrainPolygon,
-    pinOutlineDraft,
-    pinOutlineDragRef,
-    pinOutlineMode,
-    pinOutlineOutOfBoundsEdgePinIds,
-    pinOutlineOutOfBoundsPinIds,
-    pinOutlineRef,
-    pinOutlineSecondaryOverlay,
-    pinOutlineTheme,
     sceneRef,
     sceneVersion,
-    stageScale
-  ]);
+    brushDrawRef,
+    brushFillMask,
+    pinOutlineRef,
+    pinOutlineDragRef,
+    pinOutlineMode,
+    pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds,
+    stageScale,
+    facingQuarterTurns
+  });
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -366,13 +346,17 @@ export function useStageDisplaySync({
     requestStageRender(appRef.current);
   }, [appRef, dragRef, layerOrder, referenceImages, role.decorations, role.layerOrder, sceneRef, sceneVersion]);
 
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    syncRemoteDrags(scene, role, peersRef.current, dragRef.current, false, motion?.localTransformIds);
-    syncPeerGlows(scene, peersRef.current, selectedIds);
-    scene.peerCursors?.update(peersRef.current);
-    // requestStageRender already coalesces renders into one animation frame per app.
-    requestStageRender(appRef.current);
-  }, [appRef, dragRef, facingQuarterTurns, motion, remotePeers, role, sceneRef, sceneVersion, selectedIds, stageScale]);
+  useStagePresenceSync({
+    appRef,
+    sceneRef,
+    dragRef,
+    peersRef,
+    role,
+    selectedIds,
+    stageScale,
+    facingQuarterTurns,
+    sceneVersion,
+    motion,
+    remotePeers
+  });
 }

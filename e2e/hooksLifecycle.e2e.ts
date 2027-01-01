@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+type LifecycleWindow = Window & {
+  countCollabListeners?: () => number;
+  editorRoot?: import('react-dom/client').Root;
+};
+
 test('Strict Mode leaves one collaboration page listener and removes it on unmount', async ({ page }) => {
   // Capture the real application root in this test only.
   await page.route('**/src/main.tsx*', async route => {
@@ -26,8 +31,12 @@ test('Strict Mode leaves one collaboration page listener and removes it on unmou
   });
   await page.goto('/');
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
-  const count = () => page.evaluate(() => (window as any).countCollabListeners());
+  const count = () => page.evaluate(() => (window as LifecycleWindow).countCollabListeners?.());
   await expect.poll(count).toBe(1);
-  await page.evaluate(() => (window as any).editorRoot.unmount());
+  await page.evaluate(() => {
+    const { editorRoot } = window as LifecycleWindow;
+    if (!editorRoot) throw new Error('Editor root not captured');
+    editorRoot.unmount();
+  });
   await expect.poll(count).toBe(0);
 });

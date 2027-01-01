@@ -6,11 +6,10 @@ import { insertDecorations, type InsertDraftSettings } from './editorInsertSetti
 import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from './layerOrdering';
 import { syncGroups } from './editorRoleUtils';
 import { createGroupTreeIndex, descendantLayerIdsFromIndex, groupById, membersForGroup, topLevelGroupIds } from './groupTree';
+import { nextGroupName } from './editorGroupMutations';
 import { nextGroupId } from './headLayerMutations';
 
-export function nextGroupName(role: RoleDocument): string {
-  return `Group ${(role.groups ?? []).length + 1}`;
-}
+export { nextGroupName };
 
 export function makeCenteredDecoration(option: PartOption): DecorationLayer {
   return {

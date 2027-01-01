@@ -4,7 +4,7 @@ import { getBodyPartOption } from '../../mock/options';
 import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
 import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
 import { ActorClip } from '../runtime/actorClip';
-import { createActorGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
+import { createGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
 import { actorRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
 import {
@@ -43,7 +43,7 @@ export function applyDisplayTransform(wrapper: Container, patch: DisplayTransfor
 /** Build the persisted head layer or an identical visual clone for overlays. */
 export function createHeadLayerClip(role: RoleDocument, failedTextures: Set<string>): GafMovieClip {
   const headLibrary = actorPartRuntime.head.library;
-  const headLayerClip = createActorGafClip(
+  const headLayerClip = createGafClip(
     failedTextures,
     headLibrary,
     actorRuntimeManifest,

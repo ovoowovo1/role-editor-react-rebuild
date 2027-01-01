@@ -1,7 +1,7 @@
 import { Application, Assets } from 'pixi.js';
 import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
 import type { PartOption } from '../../types/role';
-import { createActorGafClip, type CreateGafClipOptions } from './gafMovieClip';
+import { createGafClip, type CreateGafClipOptions } from './gafMovieClip';
 import { actorRuntimeManifest } from './gafRuntimeManifest';
 import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';
 
@@ -74,10 +74,6 @@ function enqueuePreviewRender<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function canRenderActorPartPreview(option: PartOption): boolean {
-  return shouldUseActorPartRuntimePreview(option);
-}
-
 function cacheKey(option: PartOption): string {
   return `${option.actorLibrary}:${option.frame}`;
 }
@@ -95,7 +91,7 @@ function actorPreviewClipOptions(option: PartOption): CreateGafClipOptions {
 }
 
 async function renderActorPartPreview(option: PartOption): Promise<string | null> {
-  if (!canRenderActorPartPreview(option)) return null;
+  if (!shouldUseActorPartRuntimePreview(option)) return null;
 
   try {
     await Assets.load(gafSources.actorTexture);
@@ -105,7 +101,7 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
 
   return enqueuePreviewRender(async () => {
     const failedTextures = new Set<string>();
-    const clip = createActorGafClip(
+    const clip = createGafClip(
       failedTextures,
       option.actorLibrary!,
       actorRuntimeManifest,
@@ -153,7 +149,7 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
 }
 
 export function loadActorPartPreview(option: PartOption): Promise<string | null> | null {
-  if (!canRenderActorPartPreview(option)) return null;
+  if (!shouldUseActorPartRuntimePreview(option)) return null;
   const key = cacheKey(option);
   const cached = previewCache.get(key);
   if (cached) return cached;

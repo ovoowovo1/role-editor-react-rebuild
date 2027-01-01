@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { createBlackFillWasmLoader } from './wasmLoader';
+import { describe, expect, it, vi } from 'vitest';
 import { filterPartOptionsByCamp } from '../../../mock/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
@@ -11,8 +12,17 @@ import { materials } from './materialGeometry';
 import { stamp } from './occlusionPlanner';
 import { validator } from './qualityValidator';
 import { analyzeShape } from './shapeAnalysis';
-import type { FillRequest, Pose } from './types';
-import { ensureBlackFillWasm, evalBlockUnderCurWasm, getBlackFillWasmSync, setBlackFillWasmEnabled } from './wasmKernel';
+import type { FillRequest, Material, Pose, Sprite } from './types';
+import {
+  BlackFillWasmKernel,
+  buildSinkMaskWasm,
+  ensureBlackFillWasm,
+  evalBlockUnderCurWasm,
+  findSinkRectsWasm,
+  getBlackFillWasmSync,
+  setBlackFillWasmEnabled,
+  splitConnectedMaskWasm
+} from './wasmKernel';
 import { createVerifier } from './precision';
 import { sample } from './compositor';
 import { isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityValidator';
@@ -20,6 +30,14 @@ import { isColorLeak, isSolidBlack, visibleFlags, isExposed } from './qualityVal
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');
 const tick = () => undefined;
+
+function testMaterial(sprite: Sprite): Material {
+  return {
+    ...sprite, part: parts[0], core: { x: 0, y: 0 }, pivot: { x: 0, y: 0 },
+    hull: [], ratio: 1, quality: 1, area: sprite.width * sprite.height,
+    blackArea: 0, colorArea: 0, rimLength: 0, tip: 0, tangent: 0,
+  };
+}
 
 function buildSampleStack(pool: Awaited<ReturnType<typeof materials>>, shape: NonNullable<ReturnType<typeof analyzeShape>>): Pose[] {
   const stack: Pose[] = [];
@@ -41,6 +59,53 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const kernel = await ensureBlackFillWasm(true);
     expect(kernel).not.toBeNull();
     expect(kernel?.supportsSolidProof()).toBe(true);
+  });
+
+  it('upgrades shared grids, refreshes geometry and reclaims slots under repeated load', async () => {
+    const loader = createBlackFillWasmLoader(exports => {
+      const api = {
+        ...exports,
+        bf_register_grid: vi.fn(exports.bf_register_grid),
+        bf_register_shape_geom: vi.fn(exports.bf_register_shape_geom),
+        bf_release_grid: vi.fn(exports.bf_release_grid),
+      };
+      return { kernel: new BlackFillWasmKernel(api), api };
+    });
+    const { kernel, api } = (await loader.ensure())!;
+    const shape = analyzeShape(fillCases.hat, 60)!;
+    const { grid } = shape;
+    const n = grid.zone.length;
+    const bg = new Float32Array(n * 4);
+    const invalid = new Float32Array(n + 1);
+    try {
+      expect(() => kernel.composite([], grid, new Uint8Array(n))).toThrow(RangeError);
+      expect(() => kernel.validateStack([], grid, 4, undefined, new Uint8Array(n - 1))).toThrow(RangeError);
+      kernel.ensureGrid(grid, grid, invalid, invalid, invalid);
+      expect(api.bf_register_grid.mock.calls[0].slice(8)).toEqual([0, 0, 0, 0, 0]);
+      kernel.ensureShapeGeom(shape);
+      kernel.ensureGrid(grid, grid, undefined, undefined, bg);
+      expect(api.bf_register_grid.mock.calls.at(-1)![8]).not.toBe(0);
+      expect(api.bf_register_grid.mock.calls.at(-1)![12]).toBe(1);
+      kernel.ensureShapeGeom(shape);
+      kernel.ensureShapeGeom(shape);
+      kernel.ensureShapeGeom({ ...shape });
+      expect(api.bf_register_shape_geom).toHaveBeenCalledTimes(3);
+      kernel.releaseGrid(grid);
+      kernel.releaseGrid(grid);
+      const repeat = () => {
+        for (let i = 0; i < 32; i++) {
+          kernel.ensureShapeGeom(shape);
+          kernel.releaseGrid(grid);
+        }
+      };
+      repeat();
+      const bytes = api.memory.buffer.byteLength;
+      repeat();
+      expect(api.memory.buffer.byteLength).toBe(bytes);
+      expect(api.bf_release_grid.mock.calls.length).toBe(api.bf_register_grid.mock.calls.length);
+    } finally {
+      kernel.dispose();
+    }
   });
 
   it.each(['hat', 'ribbon', 'contrast'] as const)('matches TS pixel-for-pixel on %s', async (caseId) => {
@@ -178,16 +243,10 @@ describe('BlackFill WASM vs TS exact parity', () => {
       }
     }
     const m = {
-      part: { id: 'p', code: 'p', label: 'p' },
-      width: 8,
-      height: 8,
-      originX: -4,
-      originY: -4,
-      rgba,
-      core: { x: 0, y: 0 },
+      ...testMaterial({ width: 8, height: 8, originX: -4, originY: -4, rgba }),
       hull: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 5 }]
     };
-    const pose = place(m as never, { x: 0, y: 0 }, 0.4, 0.4, 0.2);
+    const pose = place(m, { x: 0, y: 0 }, 0.4, 0.4, 0.2);
 
     const bg = new Float32Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
@@ -288,8 +347,8 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const solidRgba = new Uint8Array(8 * 8 * 4).fill(255);
     for (let i = 0; i < solidRgba.length; i += 4) { solidRgba[i] = 0; solidRgba[i + 1] = 0; solidRgba[i + 2] = 0; }
     const solidMat = { ...m, rgba: solidRgba };
-    const smallPose = place(solidMat as never, { x: 0, y: 0 }, 0.25, 0.25, 0);
-    const bigPose = place(solidMat as never, { x: 0, y: 0 }, 0.6, 0.6, 0);
+    const smallPose = place(solidMat, { x: 0, y: 0 }, 0.25, 0.25, 0);
+    const bigPose = place(solidMat, { x: 0, y: 0 }, 0.6, 0.6, 0);
     const report = wasm.rankTilesRedundancy(
       [{ grid }],
       [{ stack: [smallPose, bigPose] }],
@@ -309,7 +368,7 @@ describe('BlackFill WASM vs TS exact parity', () => {
       semiRgba[i + 3] = 160; // ~63% alpha: 4 copies reach >= 245; 10 copies are massively over-saturated
     }
     const semiMat = { ...m, rgba: semiRgba };
-    const stacked10 = Array.from({ length: 10 }, () => place(semiMat as never, { x: 0, y: 0 }, 0.4, 0.4, 0));
+    const stacked10 = Array.from({ length: 10 }, () => place(semiMat, { x: 0, y: 0 }, 0.4, 0.4, 0));
     const semiRep = wasm.rankTilesRedundancy(
       [{ grid }],
       [{ stack: stacked10 }],
@@ -325,8 +384,8 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const width = 16, height = 12, total = width * height;
     const grid = { x: 0, y: 0, step: 1, width, height, total, zone: new Uint8Array(total).fill(1) };
     const white = new Uint8Array(total * 4).fill(255);
-    const sprite = { width, height, originX: 0, originY: 0, rgba: white, core: { x: 0, y: 0 } };
-    const block = [place(sprite as never, { x: 0, y: 0 }, 1, 1, 0)];
+    const sprite = testMaterial({ width, height, originX: 0, originY: 0, rgba: white });
+    const block = [place(sprite, { x: 0, y: 0 }, 1, 1, 0)];
     for (const offset of [0, 1, 2, 3]) {
       const current = new Uint8Array(total * 4);
       const opaque = new Float32Array(total);
@@ -352,13 +411,13 @@ describe('BlackFill WASM vs TS exact parity', () => {
     }
     const grid = { x: -6, y: -6, step: .25, width, height, zone, total: n };
     const size = 8;
-    const sprite = (rgba: Uint8Array) => ({ width: size, height: size, originX: -4, originY: -4, rgba, core: { x: 0, y: 0 } });
+    const sprite = (rgba: Uint8Array) => testMaterial({ width: size, height: size, originX: -4, originY: -4, rgba });
     const white = new Uint8Array(size*size*4);
     for (let i = 0; i < white.length; i+=4) {
       white[i] = white[i+1] = white[i+2] = i % 20 === 0 ? 253 : 255;
       white[i+3] = [80,127,160,220,244][(i/4)%5];
     }
-    const upper = Array.from({length:16},(_,i)=>place(sprite(white) as never,
+    const upper = Array.from({length:16},(_,i)=>place(sprite(white),
       {x:0,y:0}, .65, .65, i%2 ? .03 : -.03));
     let random = 0x12345678;
     const byte = () => { random = (Math.imul(random,1664525)+1013904223)>>>0; return random>>>24; };
@@ -375,7 +434,7 @@ describe('BlackFill WASM vs TS exact parity', () => {
           rgba[i] = byte(); rgba[i+1] = byte(); rgba[i+2] = byte();
           rgba[i+3] = [0,1,24,127,244,254,255,byte()][(i/4+trial)%8];
         }
-        const lower = place(sprite(rgba) as never, {x:trial===31 ? -5.5 : (trial%5-2)*.08,y:0},
+        const lower = place(sprite(rgba), {x:trial===31 ? -5.5 : (trial%5-2)*.08,y:0},
           trial%3===0 ? .20 : .27, .25, trial*.07);
         const stack = [lower,...upper];
         const fullCells = new Uint8Array(n), reusedCells = new Uint8Array(n), nextProof = new Uint8Array(n);
@@ -406,14 +465,14 @@ describe('BlackFill WASM vs TS exact parity', () => {
       coloured[k + 2] = x < 4 ? 0 : 113;
       coloured[k + 3] = alphaLevels[y];
     }
-    const sprite = (rgba: Uint8Array) => ({ width: size, height: size, originX: -4, originY: -4, rgba, core: { x: 0, y: 0 } });
+    const sprite = (rgba: Uint8Array) => testMaterial({ width: size, height: size, originX: -4, originY: -4, rgba });
     const grid = { x: -8, y: -8, step: 0.25, width: 64, height: 64, zone: new Uint8Array(64 * 64).fill(1), total: 4096 };
-    const blackPose = place(sprite(black) as never, { x: -0.2, y: 0.4 }, 0.9, 0.85, 0.2);
-    const mirror = place(sprite(black) as never, { x: 0.4, y: -0.1 }, -0.78, 0.92, -0.31);
-    const colourPose = place(sprite(coloured) as never, { x: 0, y: 0 }, 0.8, 0.85, 0.1);
+    const blackPose = place(sprite(black), { x: -0.2, y: 0.4 }, 0.9, 0.85, 0.2);
+    const mirror = place(sprite(black), { x: 0.4, y: -0.1 }, -0.78, 0.92, -0.31);
+    const colourPose = place(sprite(coloured), { x: 0, y: 0 }, 0.8, 0.85, 0.1);
     const opaque = new Uint8Array(size * size * 4);
     for (let i = 3; i < opaque.length; i += 4) opaque[i] = 255;
-    const opaquePose = place(sprite(opaque) as never, { x: 0.3, y: 0.4 }, 0.7, 0.7, -0.1);
+    const opaquePose = place(sprite(opaque), { x: 0.3, y: 0.4 }, 0.7, 0.7, -0.1);
     const stacks = [[blackPose], [colourPose, blackPose], [blackPose, mirror, colourPose], [colourPose, opaquePose, mirror]];
     for (const stack of stacks) {
       for (const initialAlpha of [0, 127, 255]) {
@@ -426,6 +485,38 @@ describe('BlackFill WASM vs TS exact parity', () => {
         wasm.composite(stack, grid, native);
         expect(native).toEqual(ts);
       }
+    }
+  });
+
+  it('respects setBlackFillWasmEnabled(false) across sink/connected/eval helpers and reuses released grid slots', async () => {
+    const wasm = (await ensureBlackFillWasm(false))!;
+    expect(wasm).not.toBeNull();
+    expect(wasm.supportsSolidProof()).toBe(true);
+
+    const gridA = { x: 0, y: 0, step: 1, width: 4, height: 4, zone: new Uint8Array(16).fill(1), total: 16 };
+    const gridB = { x: 0, y: 0, step: 1, width: 4, height: 4, zone: new Uint8Array(16).fill(1), total: 16 };
+    const idA = wasm.ensureGrid(gridA, gridA);
+    wasm.releaseGrid(gridA);
+    const idB = wasm.ensureGrid(gridB, gridB);
+    expect(idB).toBe(idA);
+    wasm.releaseGrid(gridB);
+
+    const zone = new Uint8Array(16).fill(1);
+    const sink = new Uint8Array(16);
+    sink[5] = 1;
+    expect(buildSinkMaskWasm(zone, null, 4, 4)).not.toBeNull();
+    expect(findSinkRectsWasm(4, 4, 0, 0, 1, zone, sink, null, 0)).not.toBeNull();
+    expect(splitConnectedMaskWasm(4, 4, sink)).toEqual([[5]]);
+
+    setBlackFillWasmEnabled(false);
+    try {
+      expect(getBlackFillWasmSync()).toBeNull();
+      expect(buildSinkMaskWasm(zone, null, 4, 4)).toBeNull();
+      expect(findSinkRectsWasm(4, 4, 0, 0, 1, zone, sink, null, 0)).toBeNull();
+      expect(splitConnectedMaskWasm(4, 4, sink)).toBeNull();
+      expect(evalBlockUnderCurWasm([], gridA, new Uint8Array(64), new Float32Array(16), null, 24, 0)).toBeUndefined();
+    } finally {
+      setBlackFillWasmEnabled(true);
     }
   });
 

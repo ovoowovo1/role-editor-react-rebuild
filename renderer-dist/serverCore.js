@@ -1,13 +1,12 @@
 import express from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, VALID_SCORE_METRICS as SCORE_METRIC_NAMES } from './protocol.js';
+export { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION };
 export const DEFAULT_BODY_LIMIT = '25mb';
-export const MAX_RENDER_DIMENSION = 4096;
 export const MAX_BATCH_ITEMS = 500;
 export const MAX_ABLATION_MODES = 32;
 export const DEFAULT_MAX_QUEUE_DEPTH = 32;
-export const RENDERER_NAME = 'role-editor-react-rebuild';
-export const RENDERER_VERSION = 'v1';
 export const RENDERER_BACKEND = 'node-express-playwright-chromium';
 export class QueueFullError extends Error {
     status = 503;
@@ -40,9 +39,6 @@ export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH) {
         }
     };
 }
-function errorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
 function isObject(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -61,10 +57,11 @@ export function validateRenderRoleRequest(body) {
     const request = requireObject(body, 'Request body');
     if (!Object.prototype.hasOwnProperty.call(request, 'payload'))
         throw new Error('payload is required.');
+    const width = numberOrDefault(request.width, 128);
     return {
         ...request,
-        width: numberOrDefault(request.width, 128),
-        height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
+        width,
+        height: numberOrDefault(request.height, width),
         background: request.background ?? 'transparent'
     };
 }
@@ -97,15 +94,7 @@ export function validateBatchRequest(body) {
 }
 const FORBIDDEN_MODE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_SCORE_METRICS = 32;
-const VALID_SCORE_METRICS = new Set([
-    'full_role_rgba_mse_alpha_weighted',
-    'full_role_alpha_iou',
-    'full_role_alpha_mae',
-    'foreground_crop_rgb_l1',
-    'bbox_center_error',
-    'bbox_size_error',
-    'fake_part_score'
-]);
+const VALID_SCORE_METRICS = new Set(SCORE_METRIC_NAMES);
 export function validateScoreRequest(body) {
     const request = requireObject(body, 'Request body');
     if (typeof request.targetPngBase64 !== 'string' || !request.targetPngBase64) {
@@ -155,11 +144,12 @@ export function validateAblationRequest(body) {
         }
         return mode;
     });
+    const width = numberOrDefault(request.width, 128);
     return {
         ...request,
         modes,
-        width: numberOrDefault(request.width, 128),
-        height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
+        width,
+        height: numberOrDefault(request.height, width),
         background: request.background ?? 'transparent'
     };
 }
@@ -184,16 +174,17 @@ function sendError(response, status, error) {
         return;
     response.status(status).json({ ok: false, error: errorMessage(error) });
 }
+const SKIPPED = Symbol('skipped');
 async function handleJson(response, queue, action) {
     try {
         const result = await queue.enqueue({
             run: async () => {
                 if (response.destroyed || response.writableEnded)
-                    return undefined;
+                    return SKIPPED;
                 return action();
             }
         });
-        if (response.headersSent || response.writableEnded || response.destroyed)
+        if (result === SKIPPED || response.headersSent || response.writableEnded || response.destroyed)
             return;
         response.json(result);
     }
@@ -207,53 +198,26 @@ export function createRendererApp(options) {
     const queue = options.queue ?? createTaskQueue();
     const app = express();
     app.use(express.json({ limit: bodyLimit }));
+    const registerPostRoute = (routePath, method, validate) => {
+        app.post(routePath, (request, response) => {
+            let payload;
+            try {
+                payload = validate(request.body);
+            }
+            catch (error) {
+                sendError(response, 400, error);
+                return;
+            }
+            void handleJson(response, queue, () => renderer.call(method, payload));
+        });
+    };
     app.get('/health', (_request, response) => {
         void handleJson(response, queue, () => healthPayload(renderer, commit));
     });
-    app.post('/render-role', (request, response) => {
-        let payload;
-        try {
-            payload = validateRenderRoleRequest(request.body);
-        }
-        catch (error) {
-            sendError(response, 400, error);
-            return;
-        }
-        void handleJson(response, queue, () => renderer.call('renderRole', payload));
-    });
-    app.post('/render-role-batch', (request, response) => {
-        let payload;
-        try {
-            payload = validateBatchRequest(request.body);
-        }
-        catch (error) {
-            sendError(response, 400, error);
-            return;
-        }
-        void handleJson(response, queue, () => renderer.call('renderRoleBatch', payload));
-    });
-    app.post('/score-role', (request, response) => {
-        let payload;
-        try {
-            payload = validateScoreRequest(request.body);
-        }
-        catch (error) {
-            sendError(response, 400, error);
-            return;
-        }
-        void handleJson(response, queue, () => renderer.call('scoreRole', payload));
-    });
-    app.post('/render-ablation', (request, response) => {
-        let payload;
-        try {
-            payload = validateAblationRequest(request.body);
-        }
-        catch (error) {
-            sendError(response, 400, error);
-            return;
-        }
-        void handleJson(response, queue, () => renderer.call('renderAblation', payload));
-    });
+    registerPostRoute('/render-role', 'renderRole', validateRenderRoleRequest);
+    registerPostRoute('/render-role-batch', 'renderRoleBatch', validateBatchRequest);
+    registerPostRoute('/score-role', 'scoreRole', validateScoreRequest);
+    registerPostRoute('/render-ablation', 'renderAblation', validateAblationRequest);
     if (staticDir && existsSync(staticDir)) {
         app.use(express.static(staticDir));
         const rendererPage = path.join(staticDir, 'batch-render.html');

@@ -9,7 +9,7 @@ import {
   type AlphaSampler,
   type SpriteHitShape
 } from './atlasAlphaMap';
-import { directDisplayTransformInRoot } from './sceneGeometry';
+import { directDisplayTransformInRoot, transformLocalBounds } from './sceneGeometry';
 import type { DecoDisplayRecord } from './types';
 
 const FALLBACK_HALF_EXTENT = 8;
@@ -205,22 +205,9 @@ export function createHeadOccluder(
   if (Math.abs(det) <= DET_EPSILON) return null;
 
   const { localMinX, localMinY, localMaxX, localMaxY } = localBounds;
-  const x0 = a * localMinX + c * localMinY + tx;
-  const y0 = b * localMinX + d * localMinY + ty;
-  const x1 = a * localMaxX + c * localMinY + tx;
-  const y1 = b * localMaxX + d * localMinY + ty;
-  const x2 = a * localMinX + c * localMaxY + tx;
-  const y2 = b * localMinX + d * localMaxY + ty;
-  const x3 = a * localMaxX + c * localMaxY + tx;
-  const y3 = b * localMaxX + d * localMaxY + ty;
-
-  const minX = Math.min(x0, x1, x2, x3);
-  const minY = Math.min(y0, y1, y2, y3);
-  const maxX = Math.max(x0, x1, x2, x3);
-  const maxY = Math.max(y0, y1, y2, y3);
-  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
-    return null;
-  }
+  const worldBounds = transformLocalBounds(localMinX, localMinY, localMaxX, localMaxY, a, b, c, d, tx, ty);
+  if (!worldBounds) return null;
+  const { minX, minY, maxX, maxY } = worldBounds;
 
   return {
     containsOpaquePoint(x: number, y: number, alphaSampler?: AlphaSampler): boolean {
@@ -292,22 +279,9 @@ export function createDecorationHitEntry(
   }
 
   const { localMinX, localMinY, localMaxX, localMaxY } = localBounds;
-  const x0 = a * localMinX + c * localMinY + patch.x;
-  const y0 = b * localMinX + d * localMinY + patch.y;
-  const x1 = a * localMaxX + c * localMinY + patch.x;
-  const y1 = b * localMaxX + d * localMinY + patch.y;
-  const x2 = a * localMinX + c * localMaxY + patch.x;
-  const y2 = b * localMinX + d * localMaxY + patch.y;
-  const x3 = a * localMaxX + c * localMaxY + patch.x;
-  const y3 = b * localMaxX + d * localMaxY + patch.y;
-
-  const minX = Math.min(x0, x1, x2, x3);
-  const minY = Math.min(y0, y1, y2, y3);
-  const maxX = Math.max(x0, x1, x2, x3);
-  const maxY = Math.max(y0, y1, y2, y3);
-  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
-    return null;
-  }
+  const worldBounds = transformLocalBounds(localMinX, localMinY, localMaxX, localMaxY, a, b, c, d, patch.x, patch.y);
+  if (!worldBounds) return null;
+  const { minX, minY, maxX, maxY } = worldBounds;
 
   return {
     id: deco.id,

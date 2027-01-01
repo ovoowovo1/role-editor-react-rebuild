@@ -1,6 +1,6 @@
 import { positionPreview, syncRemoteDrags } from './remoteDrag';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Container } from 'pixi.js';
+import { Container, type Graphics, Sprite } from 'pixi.js';
 import { editDecorationArray } from '../../lib/editor/decorationEdits';
 import { hitTestDecorationAt } from './decorationHitIndex';
 import { HEAD_LAYER_ID } from '../../constants/layers';
@@ -450,7 +450,7 @@ describe('stage scene synchronization', () => {
     syncDecorationDisplayRecords(scene, role);
     const image = new Container();
     scene.referenceImageDisplays = new Map([
-      ['ref', { container: image, sprite: {} as never, displayKey: 'blob:ref' }]
+      ['ref', { container: image, sprite: new Sprite(), displayKey: 'blob:ref' }]
     ]);
     syncDisguiseChildOrder(scene, role, ['b', 'b', 'gone']);
 
@@ -474,7 +474,7 @@ describe('stage scene synchronization', () => {
     syncDecorationDisplayRecords(scene, role);
     const reference = new Container();
     scene.referenceImageDisplays = new Map([
-      ['ref', { container: reference, sprite: {} as never, displayKey: 'blob:ref' }]
+      ['ref', { container: reference, sprite: new Sprite(), displayKey: 'blob:ref' }]
     ]);
     const head = '__head_layer__';
     const original = ['reference-image:ref', 'a', 'b', head, 'c', 'd'];
@@ -562,7 +562,7 @@ describe('stage scene synchronization', () => {
     const image = new Container();
     scene.referenceImageDisplays.set('ref', {
       container: image,
-      sprite: {} as never,
+      sprite: new Sprite(),
       displayKey: 'blob:ref'
     });
     syncDisguiseChildOrder(scene, role, ['b', 'reference-image:ref', '__head_layer__', 'a']);
@@ -579,8 +579,9 @@ describe('stage scene synchronization', () => {
 
   it('keeps marqueeSelectionGraphic attached above overlays when syncing disguise child order', () => {
     const scene = makeScene();
-    const marquee = new Container();
-    scene.marqueeSelectionGraphic = marquee as never;
+    // Only display order matters here. Graphics would initialize a DOM-backed texture.
+    const marquee = new Container() as Graphics;
+    scene.marqueeSelectionGraphic = marquee;
     const role = makeRoleDocument({ decorations: [makeDecorationLayer('a')] });
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role);
@@ -597,7 +598,7 @@ describe('stage scene synchronization', () => {
     refContainer.eventMode = 'static';
     refContainer.cursor = 'pointer';
     scene.referenceImageDisplays = new Map([
-      ['ref-1', { container: refContainer, sprite: {} as never, displayKey: 'blob:1' }]
+      ['ref-1', { container: refContainer, sprite: new Sprite(), displayKey: 'blob:1' }]
     ]);
 
     setDecorationInteractionEnabled(scene, true, new Set(['ref-1']));

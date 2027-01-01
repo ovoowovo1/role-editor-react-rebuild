@@ -1,5 +1,5 @@
 import type { PartOption } from '../../../types/role';
-import type { AutoCreateTwroleSettings } from './contracts';
+import { dualHashBytes, dualHashString, type AutoCreateTwroleSettings } from './contracts';
 import type { AutoCreateImage, SourceTile, TargetImageData, Vec3 } from './internalTypes';
 import {
   clamp255,
@@ -144,27 +144,13 @@ export function sourceSignatureForTiles(sources: readonly SourceTile[]): string 
     gafFrameOneDisplayListSignature(source.option)
   ].join(':')).join('|')}`;
   // Keep checkpoints compact while hashing every display-list field above.
-  let hashA = 0x811c9dc5;
-  let hashB = 0x9e3779b9;
-  for (let index = 0; index < payload.length; index += 1) {
-    const code = payload.charCodeAt(index);
-    hashA = Math.imul(hashA ^ code, 0x01000193);
-    hashB = Math.imul(hashB ^ code, 0x85ebca6b);
-  }
-  return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:${payload.length}:${(hashA >>> 0).toString(16)}:${(hashB >>> 0).toString(16)}`;
+  return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:${payload.length}:${dualHashString(payload)}`;
 }
 
 export function targetSignatureForImage(
   target: Pick<TargetImageData, 'width' | 'height' | 'straight'>
 ): string {
-  let hashA = 0x811c9dc5;
-  let hashB = 0x9e3779b9;
-  for (let index = 0; index < target.straight.length; index += 1) {
-    const value = target.straight[index];
-    hashA = Math.imul(hashA ^ value, 0x01000193);
-    hashB = Math.imul(hashB ^ value, 0x85ebca6b);
-  }
-  return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:target:${target.width}x${target.height}:${(hashA >>> 0).toString(16)}:${(hashB >>> 0).toString(16)}`;
+  return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:target:${target.width}x${target.height}:${dualHashBytes(target.straight)}`;
 }
 
 export interface SourceVisualSize {

@@ -4,6 +4,10 @@ export const MSG_SYNC = 0;
 export const MSG_AWARENESS = 1;
 export const MSG_CONTROL = 2;
 export const MSG_LIVE = 3;
+export const LIVE_BATCH = 4;
+export const QUEUED_LIVE = 5;
+
+export const MAX_ROOM_PASSWORD_LENGTH = 256;
 
 export type CollabControlMessage =
   | { type: 'auth'; token?: string; password?: string }
@@ -16,6 +20,12 @@ export type CollabControlMessage =
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+
+export function generateRoomId(): string {
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
+  return bytesToBase64Url(bytes);
+}
 
 export function encodePrefixedFrame(type: number, payload: Uint8Array): Uint8Array {
   const frame = new Uint8Array(payload.length + 1);

@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
-import { performance } from 'node:perf_hooks';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { createDefaultRole, partOptions } from '../src/mock/options';
 import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
@@ -8,10 +7,11 @@ import { applyTranslateDelta, captureDecorationTransforms } from '../src/lib/edi
 import { sameRole } from '../src/lib/editor/editorHistoryTypes';
 import { normalizeImportedRole } from '../src/lib/serialization/roleSerializationImport';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
+import { measure, type BenchSummary } from './lib/benchStats';
 
 type ScenarioName = 'patch-create' | 'patch-undo-redo' | 'transform-snapshot' | 'no-op-equality' | 'import-normalization';
 type EditScope = 'all-layers' | 'single-layer';
-type Summary = { median: number; p95: number; min: number; max: number; samples: number[] };
+type Summary = BenchSummary;
 
 interface BenchmarkResult {
   layers: number;
@@ -78,18 +78,6 @@ function fixture(count: number): RoleDocument {
   };
 }
 
-function summarize(samples: number[]): Summary {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const percentile = (rank: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * rank) - 1))];
-  return {
-    median: percentile(0.5),
-    p95: percentile(0.95),
-    min: sorted[0],
-    max: sorted[sorted.length - 1],
-    samples
-  };
-}
-
 function makeScenario(role: RoleDocument, scenario: ScenarioName, selectedIds: string[]) {
   const changed = applyTranslateDelta(role, selectedIds, 1, -1);
   const pool = createHistoryIdPool();
@@ -129,18 +117,11 @@ function runLayerBenchmark(count: number, options: BenchmarkOptions): BenchmarkR
   const result = {} as Record<ScenarioName, Summary>;
   for (const scenario of scenarios) {
     const run = makeScenario(role, scenario, selectedIds);
-    for (let warmup = 0; warmup < options.warmup; warmup += 1) {
-      for (let iteration = 0; iteration < options.iterations; iteration += 1) run();
-    }
-    const samples: number[] = [];
-    for (let round = 0; round < options.runs; round += 1) {
-      for (let iteration = 0; iteration < options.iterations; iteration += 1) {
-        const start = performance.now();
-        run();
-        samples.push(performance.now() - start);
-      }
-    }
-    result[scenario] = summarize(samples);
+    result[scenario] = measure(run, {
+      warmup: options.warmup,
+      runs: options.runs,
+      iterations: options.iterations
+    });
   }
   let commit = 'unknown';
   try {

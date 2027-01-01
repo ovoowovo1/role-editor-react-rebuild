@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
+import { openIdbDatabase } from './idbHelper';
 
 const DB_NAME = 'tw-role-editor-collab-v1';
 const STORE_NAME = 'rooms';
@@ -19,35 +20,19 @@ export function collabCacheCompactCount(appendedBytes: number): number {
 
 function openCollabDb(requireCacheRead: boolean): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    let expired = false;
-    const settle = (db: IDBDatabase | null) => {
-      // An available API that fails to open may conceal durable offline edits.
-      if (!db && requireCacheRead) reject(cacheReadError());
-      else resolve(db);
-    };
-    // A stalled open must release a pending save so the idle retry can run.
-    // No transaction has started yet, so a late handle can be closed safely.
-    const timeout = setTimeout(() => {
-      expired = true;
-      settle(null);
-    }, ROOM_CACHE_OPEN_TIMEOUT_MS);
-    const finish = (db: IDBDatabase | null) => {
-      clearTimeout(timeout);
-      if (expired) db?.close();
-      else settle(db);
-    };
-    try {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        if (expired) request.transaction?.abort();
-        else request.result.createObjectStore(STORE_NAME);
-      };
-      request.onsuccess = () => finish(request.result);
-      request.onerror = () => finish(null);
-    } catch {
-      finish(null);
+  return openIdbDatabase({
+    name: DB_NAME,
+    version: 1,
+    timeoutMs: ROOM_CACHE_OPEN_TIMEOUT_MS,
+    timeoutErrorMessage: 'Cannot read local room cache',
+    openErrorMessage: 'Cannot read local room cache',
+    onUpgrade: (db) => {
+      db.createObjectStore(STORE_NAME);
     }
+  }).catch(() => {
+    // An available API that fails to open may conceal durable offline edits.
+    if (requireCacheRead) throw cacheReadError();
+    return null;
   });
 }
 

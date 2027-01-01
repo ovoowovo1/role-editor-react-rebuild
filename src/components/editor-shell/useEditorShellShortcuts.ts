@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { t } from '../../i18n';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
-import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
+import type { EditorApi } from './types';
 
-type EditorApi = ReturnType<typeof useRoleEditor>;
 type ReferenceApi = {
   selectedImage: ReferenceImageLayer | null;
   removeImage(id: string): void;

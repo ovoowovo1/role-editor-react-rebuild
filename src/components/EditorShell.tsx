@@ -1,7 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t, toggleLocale, useLocale } from '../i18n';
-import { downloadBlob } from '../lib/math';
-import type { PngExportBackground, PngExportMode, PngExportScale } from '../lib/stage/pngExportMath';
 import { LayerList, type LayerListHandle } from './layers/LayerList';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
@@ -9,7 +7,7 @@ import { useGlobalHistory } from '../hooks/useGlobalHistory';
 import { useLayerViewStateStore, useResolvedLayerViewState } from '../hooks/useLayerViewState';
 import { useCollabSession } from '../hooks/useCollabSession';
 import { useRoleEditor } from '../hooks/useRoleEditor';
-import { useRoleFileActions } from '../hooks/useRoleFileActions';
+import { useRoleFileActions, type PngExportRequestOptions } from '../hooks/useRoleFileActions';
 import type { RoleCollabBridge } from '../types/collab';
 import { CollabToolbar } from './collab/CollabToolbar';
 import { EditorSourcePanel, EditorToolsPanel } from './editor-shell/EditorSourcePanel';
@@ -67,7 +65,6 @@ export function EditorShell() {
   const openRecovery = useCallback(() => setRecoveryOpen(true), []);
   const closeRecovery = useCallback(() => setRecoveryOpen(false), []);
   const [exportPngOpen, setExportPngOpen] = useState(false);
-  const [exportingPng, setExportingPng] = useState(false);
   const collab = useCollabSession({
     roleRef: editor.roleRef,
     setRoleDirect: editor.setRoleDirect,
@@ -98,7 +95,12 @@ export function EditorShell() {
     onSuppressNextAutoSolo: layerViewStore.suppressNextAutoSolo,
     setStatus
   });
-  const layerView = useResolvedLayerViewState(editor.role, session.reference.images, layerViewStore);
+  const layerView = useResolvedLayerViewState(
+    editor.role,
+    session.reference.images,
+    layerViewStore,
+    editor.lockResolution
+  );
   const {
     reference,
     clearSelection,
@@ -120,15 +122,19 @@ export function EditorShell() {
   });
   const reorderLayer = layerStack.reorderLayer;
   const {
+    exportingPng,
     handleImport,
     handleMerge,
     handleDownloadTwrole,
-    handleExportJson
+    handleExportJson,
+    handleExportPng: exportRolePng
   } = useRoleFileActions({
     roleRef: editor.roleRef,
     committedRole: collabBridge.committedTransformRole,
     collapsedGroupIds: editor.collapsedGroupIds,
     layerViewState: layerViewStore.state,
+    facingQuarterTurns: shell.facingQuarterTurns,
+    bodyAnimationLabel: shell.bodyAnimationLabel,
     captureFileScope: collab.captureFileScope,
     importRole: session.importRole,
     mergeImportedRole: editor.mergeImportedRole,
@@ -253,33 +259,10 @@ export function EditorShell() {
     setStatus((current) => (current === prevReady ? t('status.ready') : current));
   }, []);
   const handleExportPng = useCallback(
-    async (options: {
-      mode: PngExportMode;
-      scale: PngExportScale;
-      background: PngExportBackground;
-      trimTransparent: boolean;
-    }) => {
-      setExportingPng(true);
-      try {
-        const exportRole = collabBridge.committedTransformRole?.() ?? editor.roleRef.current;
-        const { buildPngExportFilename, renderRolePngBlob } = await import('../lib/stage/rolePngExport');
-        const filename = buildPngExportFilename(options.mode, options.scale);
-        const blob = await renderRolePngBlob(exportRole, {
-          ...options,
-          facingQuarterTurns: shell.facingQuarterTurns,
-          bodyAnimationLabel: shell.bodyAnimationLabel
-        });
-        downloadBlob(blob, filename);
-        setStatus(t('status.exportedPng', { name: filename }));
-        setExportPngOpen(false);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setStatus(t('status.exportPngFailed', { message }));
-      } finally {
-        setExportingPng(false);
-      }
+    async (options: PngExportRequestOptions) => {
+      await exportRolePng(options, () => setExportPngOpen(false));
     },
-    [collabBridge, editor.roleRef, shell.bodyAnimationLabel, shell.facingQuarterTurns]
+    [exportRolePng]
   );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
   const collabSlot = useMemo(

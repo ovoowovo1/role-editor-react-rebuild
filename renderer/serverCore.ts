@@ -1,31 +1,34 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import {
+  errorMessage,
+  MAX_RENDER_DIMENSION,
+  RENDERER_NAME,
+  RENDERER_VERSION,
+  VALID_SCORE_METRICS as SCORE_METRIC_NAMES,
+  type EvaluateMethod,
+  type RendererInfo
+} from './protocol.js';
+
+export {
+  errorMessage,
+  MAX_RENDER_DIMENSION,
+  RENDERER_NAME,
+  RENDERER_VERSION,
+  type EvaluateMethod,
+  type RendererInfo
+};
 
 export const DEFAULT_BODY_LIMIT = '25mb';
-export const MAX_RENDER_DIMENSION = 4096;
 export const MAX_BATCH_ITEMS = 500;
 export const MAX_ABLATION_MODES = 32;
 export const DEFAULT_MAX_QUEUE_DEPTH = 32;
-export const RENDERER_NAME = 'role-editor-react-rebuild';
-export const RENDERER_VERSION = 'v1';
 export const RENDERER_BACKEND = 'node-express-playwright-chromium';
 
-export type EvaluateMethod = 'renderRole' | 'renderRoleBatch' | 'scoreRole' | 'renderAblation' | 'getRendererInfo';
-
-export interface RendererInfo {
-  ok: true;
-  renderer: string;
-  version: string;
-  pixiReady: boolean;
-  assetsReady: boolean;
-  assetManifestHash: string;
-  canvasSize: { width: number; height: number };
-  renderMode: string;
-}
-
 export interface RendererClient {
-  call<T>(method: EvaluateMethod, payload?: unknown): Promise<T>;
+  call(method: 'getRendererInfo'): Promise<RendererInfo>;
+  call(method: EvaluateMethod, payload?: unknown): Promise<unknown>;
 }
 
 export interface QueuedTask<T> {
@@ -69,10 +72,6 @@ export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH): TaskQueue
   };
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -91,10 +90,11 @@ function numberOrDefault(value: unknown, fallback: number): number {
 export function validateRenderRoleRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
   if (!Object.prototype.hasOwnProperty.call(request, 'payload')) throw new Error('payload is required.');
+  const width = numberOrDefault(request.width, 128);
   return {
     ...request,
-    width: numberOrDefault(request.width, 128),
-    height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
+    width,
+    height: numberOrDefault(request.height, width),
     background: request.background ?? 'transparent'
   };
 }
@@ -128,15 +128,7 @@ export function validateBatchRequest(body: unknown): Record<string, unknown> {
 
 const FORBIDDEN_MODE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_SCORE_METRICS = 32;
-const VALID_SCORE_METRICS = new Set([
-  'full_role_rgba_mse_alpha_weighted',
-  'full_role_alpha_iou',
-  'full_role_alpha_mae',
-  'foreground_crop_rgb_l1',
-  'bbox_center_error',
-  'bbox_size_error',
-  'fake_part_score'
-]);
+const VALID_SCORE_METRICS = new Set<string>(SCORE_METRIC_NAMES);
 
 export function validateScoreRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
@@ -184,17 +176,18 @@ export function validateAblationRequest(body: unknown): Record<string, unknown> 
     }
     return mode;
   });
+  const width = numberOrDefault(request.width, 128);
   return {
     ...request,
     modes,
-    width: numberOrDefault(request.width, 128),
-    height: numberOrDefault(request.height, numberOrDefault(request.width, 128)),
+    width,
+    height: numberOrDefault(request.height, width),
     background: request.background ?? 'transparent'
   };
 }
 
 export async function healthPayload(renderer: RendererClient, commit: string): Promise<Record<string, unknown>> {
-  const info = await renderer.call<RendererInfo>('getRendererInfo');
+  const info = await renderer.call('getRendererInfo');
   return {
     ok: true,
     renderer: RENDERER_NAME,
@@ -215,19 +208,21 @@ function sendError(response: Response, status: number, error: unknown): void {
   response.status(status).json({ ok: false, error: errorMessage(error) });
 }
 
+const SKIPPED = Symbol('skipped');
+
 async function handleJson<T>(
   response: Response,
   queue: TaskQueue,
   action: () => Promise<T>
 ): Promise<void> {
   try {
-    const result = await queue.enqueue({
-      run: async () => {
-        if (response.destroyed || response.writableEnded) return undefined as unknown as T;
+    const result = await queue.enqueue<T | typeof SKIPPED>({
+      run: async (): Promise<T | typeof SKIPPED> => {
+        if (response.destroyed || response.writableEnded) return SKIPPED;
         return action();
       }
     });
-    if (response.headersSent || response.writableEnded || response.destroyed) return;
+    if (result === SKIPPED || response.headersSent || response.writableEnded || response.destroyed) return;
     response.json(result);
   } catch (error) {
     const status = error instanceof QueueFullError ? error.status : 500;
@@ -249,53 +244,31 @@ export function createRendererApp(options: CreateRendererAppOptions): express.Ex
   const app = express();
   app.use(express.json({ limit: bodyLimit }));
 
+  const registerPostRoute = (
+    routePath: string,
+    method: EvaluateMethod,
+    validate: (body: unknown) => Record<string, unknown>
+  ): void => {
+    app.post(routePath, (request: Request, response: Response) => {
+      let payload: Record<string, unknown>;
+      try {
+        payload = validate(request.body);
+      } catch (error) {
+        sendError(response, 400, error);
+        return;
+      }
+      void handleJson(response, queue, () => renderer.call(method, payload));
+    });
+  };
+
   app.get('/health', (_request, response) => {
     void handleJson(response, queue, () => healthPayload(renderer, commit));
   });
 
-  app.post('/render-role', (request: Request, response: Response) => {
-    let payload: Record<string, unknown>;
-    try {
-      payload = validateRenderRoleRequest(request.body);
-    } catch (error) {
-      sendError(response, 400, error);
-      return;
-    }
-    void handleJson(response, queue, () => renderer.call('renderRole', payload));
-  });
-
-  app.post('/render-role-batch', (request: Request, response: Response) => {
-    let payload: Record<string, unknown>;
-    try {
-      payload = validateBatchRequest(request.body);
-    } catch (error) {
-      sendError(response, 400, error);
-      return;
-    }
-    void handleJson(response, queue, () => renderer.call('renderRoleBatch', payload));
-  });
-
-  app.post('/score-role', (request: Request, response: Response) => {
-    let payload: Record<string, unknown>;
-    try {
-      payload = validateScoreRequest(request.body);
-    } catch (error) {
-      sendError(response, 400, error);
-      return;
-    }
-    void handleJson(response, queue, () => renderer.call('scoreRole', payload));
-  });
-
-  app.post('/render-ablation', (request: Request, response: Response) => {
-    let payload: Record<string, unknown>;
-    try {
-      payload = validateAblationRequest(request.body);
-    } catch (error) {
-      sendError(response, 400, error);
-      return;
-    }
-    void handleJson(response, queue, () => renderer.call('renderAblation', payload));
-  });
+  registerPostRoute('/render-role', 'renderRole', validateRenderRoleRequest);
+  registerPostRoute('/render-role-batch', 'renderRoleBatch', validateBatchRequest);
+  registerPostRoute('/score-role', 'scoreRole', validateScoreRequest);
+  registerPostRoute('/render-ablation', 'renderAblation', validateAblationRequest);
 
   if (staticDir && existsSync(staticDir)) {
     app.use(express.static(staticDir));

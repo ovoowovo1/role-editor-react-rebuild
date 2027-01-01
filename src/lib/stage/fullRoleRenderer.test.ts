@@ -56,7 +56,7 @@ vi.mock('../runtime/actorClip', () => ({
     leftHand = { clip: new mocked.StubDisplay(), setFrame() {} };
   }
 }));
-vi.mock('../runtime/gafMovieClip', () => ({ createActorGafClip: () => new mocked.StubDisplay() }));
+vi.mock('../runtime/gafMovieClip', () => ({ createGafClip: () => new mocked.StubDisplay() }));
 vi.mock('../runtime/gafRuntimeManifest', () => ({ actorRuntimeManifest: {} }));
 vi.mock('./decorationVisual', () => ({ createDecorationVisual: () => new mocked.StubDisplay() }));
 vi.mock('../../mock/options', () => ({ getBodyPartOption: () => undefined }));

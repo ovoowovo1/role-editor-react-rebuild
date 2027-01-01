@@ -4,19 +4,13 @@ import {
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
-import { bytesToBase64, bytesToBase64Url } from './collabFrameProtocol';
+import { bytesToBase64, generateRoomId } from './collabFrameProtocol';
 import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
 import { replaceYDocFromRole } from './roleYjsSchema';
 
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
 
 const textEncoder = new TextEncoder();
-
-function generateLocalRoomId(): string {
-  const bytes = new Uint8Array(9);
-  crypto.getRandomValues(bytes);
-  return bytesToBase64Url(bytes);
-}
 
 export function getCollabApiBase(): string {
   const configured = import.meta.env.VITE_COLLAB_API_BASE || import.meta.env.VITE_COLOR_BLOCK_API_BASE;
@@ -54,7 +48,7 @@ export async function createCollabRoomOnServer(
   const password = options.password?.trim() || undefined;
 
   if (options.transportMode === 'local') {
-    const roomId = generateLocalRoomId();
+    const roomId = generateRoomId();
     const passwordHash = password ? await sha256Hex(`${roomId}:${password}`) : null;
     // Do not advertise a room that cannot load its initial document.
     if (!(await saveCollabRoomState(roomId, initialState))) throw new Error('Cannot save local room data');

@@ -1,6 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react';
 import { Application, Texture } from 'pixi.js';
 import { stageRendererResolution } from '../../lib/stage/characterStageHelpers';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
 import type { StageSceneState } from './types';
 
 interface StageRender {
@@ -38,6 +39,7 @@ export function requestStageRender(app: Application | null | undefined, beforeRe
     pendingStageRenders.delete(app);
     if (isPixiAppUsable(app)) {
       if (pending.beforeRender) for (const callback of pending.beforeRender) callback();
+      if (import.meta.env.DEV) getDevTestHooks()?.onStageRender?.();
       app.render();
     }
   });
@@ -54,6 +56,7 @@ export function ensureRenderWhenTexturesLoad(
   for (const url of new Set(urls)) {
     if (!url) continue;
     const baseTexture = Texture.from(url).baseTexture;
+    if (import.meta.env.DEV) getDevTestHooks()?.onStageTextureObserved?.(url, baseTexture);
     if (baseTexture.valid) continue;
     let fired = false;
     const onReady = () => {

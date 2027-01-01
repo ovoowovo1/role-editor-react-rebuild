@@ -4,6 +4,7 @@ import type { DecorationLayer } from '../../types/role';
 import { clamp } from '../../lib/math';
 import {
   decorationDisplayKey,
+  replaceContainerChildrenChunked,
   selectionControllerPosition
 } from '../../lib/stage/characterStageHelpers';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
@@ -54,12 +55,7 @@ function replaceControllerVisualOrder(root: Container, visuals: Container[]): vo
   ) {
     return;
   }
-
-  root.removeChildren();
-  const chunkSize = 1000;
-  for (let index = 0; index < visuals.length; index += chunkSize) {
-    root.addChild(...visuals.slice(index, index + chunkSize));
-  }
+  replaceContainerChildrenChunked(root, visuals);
 }
 
 function sameControllerVisualMembers(

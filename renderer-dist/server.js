@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRendererApp, DEFAULT_BODY_LIMIT } from './serverCore.js';
+import { createRendererApp, DEFAULT_BODY_LIMIT, errorMessage } from './serverCore.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
@@ -26,9 +26,6 @@ function getCommit() {
 function defaultAppUrl() {
     const appHost = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
     return process.env.RENDERER_APP_URL ?? `http://${appHost}:${PORT}/batch-render`;
-}
-function errorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
 }
 function withTimeout(promise, timeoutMs, label) {
     let timer = null;

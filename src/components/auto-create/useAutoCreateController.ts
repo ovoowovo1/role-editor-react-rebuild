@@ -11,19 +11,15 @@ import {
 import { canRunAutoCreateTwroleWorker, runAutoCreateTwroleInWorker } from '../../lib/conversion/autoCreateTwroleWorkerClient';
 import { settingsForScope, type InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { insertDecorationBatchIntoRole } from '../../lib/editor/editorImportMerge';
-import { createTwroleBlobWithThumb } from '../../lib/serialization/legacyTwroleExport';
 import {
   preloadAutoCreateMseChartCanvas,
   shouldRecordMseProgress
 } from './AutoCreateMseChart';
 import {
-  buildSourceTitleItems,
   downloadBlob,
   isAutoCreateEmptyTargetError,
   isAutoCreateNoPlacementAreaError,
   isImageFile,
-  optionTitle,
-  sortTitles,
   toSafeInteger,
   withAutoCreateLogEvery,
   withAutoCreateProcessPreview
@@ -32,12 +28,8 @@ import {
   autoCreateRunReducer,
   INITIAL_AUTO_CREATE_RUN_STATE
 } from './autoCreateRunState';
-import {
-  AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE,
-  renderAutoCreateWorkspacePreview,
-  shouldRenderAutoCreateWorkspacePreview,
-  WorkspacePreviewRequestGate
-} from './autoCreateWorkspacePreview';
+import { useAutoCreateSourceFilter } from './useAutoCreateSourceFilter';
+import { useAutoCreateWorkspacePreview } from './useAutoCreateWorkspacePreview';
 
 export type AutoCreateNumericSettingKey = 'tiles' | 'tileBudget' | 'logEvery';
 
@@ -47,6 +39,12 @@ interface UseAutoCreateControllerOptions {
   insertDraftSettings: InsertDraftSettings;
   onInsert(decorations: DecorationLayer[], groupName: string): number;
   onStatus(message: string): void;
+}
+
+function preloadChartIfNeeded(progress: AutoCreateTwroleProgress): void {
+  if (shouldRecordMseProgress(progress)) {
+    preloadAutoCreateMseChartCanvas();
+  }
 }
 
 export function useAutoCreateController({
@@ -73,93 +71,40 @@ export function useAutoCreateController({
     workspacePreviewWarning
   } = runState;
   const workerAvailable = useMemo(() => canRunAutoCreateTwroleWorker(), []);
-  const [sourceTitleSearch, setSourceTitleSearch] = useState('');
-  const [excludedSourceTitles, setExcludedSourceTitles] = useState<string[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const roleRef = useCommittedRef(role);
   const onStatusRef = useCommittedRef(onStatus);
-  const workspacePreviewGateRef = useRef<WorkspacePreviewRequestGate | null>(null);
-  workspacePreviewGateRef.current ??= new WorkspacePreviewRequestGate();
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       abortRef.current?.abort();
-      if (targetPreviewUrl) URL.revokeObjectURL(targetPreviewUrl);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!targetPreviewUrl) return;
+    return () => {
+      URL.revokeObjectURL(targetPreviewUrl);
     };
   }, [targetPreviewUrl]);
 
-  useEffect(() => {
-    const gate = workspacePreviewGateRef.current!;
-    const requestRevision = gate.begin();
-    dispatchRun({ type: 'reset-workspace-preview' });
-    if (!shouldRenderAutoCreateWorkspacePreview(result, running)) {
-      return () => {
-        if (gate.isCurrent(requestRevision)) gate.invalidate();
-      };
-    }
+  useAutoCreateWorkspacePreview({
+    result,
+    running,
+    roleRef,
+    onStatusRef,
+    dispatchRun
+  });
 
-    const startMark = `${AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE.startPrefix}${requestRevision}`;
-    const endMark = `${AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE.endPrefix}${requestRevision}`;
-    const previewPerformance = globalThis.performance;
-    const canMeasurePreview = typeof previewPerformance?.mark === 'function'
-      && typeof previewPerformance?.measure === 'function';
-    if (canMeasurePreview) previewPerformance.mark(startMark);
+  const resetGeneratedOutput = useCallback(() => {
+    dispatchRun({ type: 'reset-output' });
+  }, []);
 
-    void renderAutoCreateWorkspacePreview({ role: roleRef.current, result })
-      .then((preview) => {
-        if (!gate.isCurrent(requestRevision)) return;
-        dispatchRun({ type: 'set-workspace-preview-url', url: preview.dataUrl });
-      })
-      .catch((previewError: unknown) => {
-        if (!gate.isCurrent(requestRevision)) return;
-        const detail = previewError instanceof Error ? previewError.message : String(previewError);
-        const message = t('autoCreate.warning.previewRenderFailed', { message: detail });
-        // Worker pixels are only a loading placeholder. Once the canonical
-        // Pixi render has failed, do not keep showing a preview that may differ
-        // from what insertion would display in the workspace.
-        dispatchRun({ type: 'set-workspace-preview-warning', warning: message });
-        onStatusRef.current(message);
-      })
-      .finally(() => {
-        if (!canMeasurePreview) return;
-        try {
-          previewPerformance.mark(endMark);
-          previewPerformance.measure(AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE.measure, startMark, endMark);
-        } catch {
-          // Diagnostics must never change preview behavior if entries were
-          // externally cleared while the asynchronous render was in flight.
-        }
-      });
-
-    return () => {
-      if (gate.isCurrent(requestRevision)) gate.invalidate();
-    };
-  }, [result, running]);
-
-  const sourceTitleItems = useMemo(() => buildSourceTitleItems(decoOptions), [decoOptions]);
-  const availableTitleSet = useMemo(() => new Set(sourceTitleItems.map((item) => item.title)), [sourceTitleItems]);
-
-  useEffect(() => {
-    setExcludedSourceTitles((current) => {
-      const next = current.filter((title) => availableTitleSet.has(title));
-      return next.length === current.length ? current : next;
-    });
-  }, [availableTitleSet]);
-
-  const excludedTitleSet = useMemo(() => new Set(excludedSourceTitles), [excludedSourceTitles]);
-
-  const filteredDecoOptions = useMemo(() => {
-    if (excludedTitleSet.size === 0) return decoOptions;
-    return decoOptions.filter((option) => !excludedTitleSet.has(optionTitle(option)));
-  }, [decoOptions, excludedTitleSet]);
-
-  const visibleSourceTitleItems = useMemo(() => {
-    const query = sourceTitleSearch.trim().toLocaleLowerCase();
-    if (!query) return sourceTitleItems;
-    return sourceTitleItems.filter((item) => item.title.toLocaleLowerCase().includes(query));
-  }, [sourceTitleItems, sourceTitleSearch]);
-
-  const usedTitleCount = Math.max(0, sourceTitleItems.length - excludedTitleSet.size);
+  const sourceFilter = useAutoCreateSourceFilter(decoOptions, resetGeneratedOutput);
+  const { filteredDecoOptions } = sourceFilter;
 
   const progressPercent = useMemo(() => {
     if (!progress || progress.total <= 0) return 0;
@@ -170,15 +115,9 @@ export function useAutoCreateController({
   const savePreviewDuringProcess = settings.exportEvery > 0;
 
   const recordProgress = useCallback((nextProgress: AutoCreateTwroleProgress) => {
-    if (shouldRecordMseProgress(nextProgress)) {
-      preloadAutoCreateMseChartCanvas();
-    }
+    preloadChartIfNeeded(nextProgress);
     dispatchRun({ type: 'record-progress', progress: nextProgress });
   }, []);
-
-  const resetGeneratedOutput = () => {
-    dispatchRun({ type: 'reset-output' });
-  };
 
   const acceptFile = (incoming: File | null | undefined) => {
     if (!incoming) return;
@@ -187,7 +126,6 @@ export function useAutoCreateController({
       return;
     }
 
-    if (targetPreviewUrl) URL.revokeObjectURL(targetPreviewUrl);
     setTargetPreviewUrl(URL.createObjectURL(incoming));
     setFile(incoming);
     dispatchRun({ type: 'reset-output', clearError: true });
@@ -207,43 +145,12 @@ export function useAutoCreateController({
     setSettings((current) => withAutoCreateProcessPreview(current, checked));
   };
 
-  const toggleSourceTitle = (title: string, useTitle: boolean) => {
-    setExcludedSourceTitles((current) => {
-      const next = new Set(current);
-      if (useTitle) next.delete(title);
-      else next.add(title);
-      return Array.from(next).sort(sortTitles);
-    });
-    resetGeneratedOutput();
-  };
-
-  const useAllSourceTitles = () => {
-    setExcludedSourceTitles([]);
-    resetGeneratedOutput();
-  };
-
-  const useVisibleSourceTitles = () => {
-    const visible = new Set(visibleSourceTitleItems.map((item) => item.title));
-    setExcludedSourceTitles((current) => current.filter((title) => !visible.has(title)));
-    resetGeneratedOutput();
-  };
-
-  const excludeVisibleSourceTitles = () => {
-    if (visibleSourceTitleItems.length === 0) return;
-    setExcludedSourceTitles((current) => {
-      const next = new Set(current);
-      for (const item of visibleSourceTitleItems) next.add(item.title);
-      return Array.from(next).sort(sortTitles);
-    });
-    resetGeneratedOutput();
-  };
-
   const convert = async () => {
     if (!file || running || filteredDecoOptions.length === 0) return;
     if (!workerAvailable) {
       const message = t('autoCreate.error.workerUnavailable');
       dispatchRun({ type: 'set-error', message });
-      onStatus(t('status.autoCreateFailed', { message }));
+      onStatusRef.current(t('status.autoCreateFailed', { message }));
       return;
     }
     abortRef.current?.abort();
@@ -279,28 +186,27 @@ export function useAutoCreateController({
         signal: controller.signal,
         onProgress: recordProgress,
         onCheckpoint: (nextCheckpoint) => {
-          if (shouldRecordMseProgress(nextCheckpoint.progress)) {
-            preloadAutoCreateMseChartCanvas();
-          }
+          if (!mountedRef.current) return;
+          preloadChartIfNeeded(nextCheckpoint.progress);
           dispatchRun({ type: 'checkpoint', checkpoint: nextCheckpoint });
         }
       });
+      if (!mountedRef.current) return;
       dispatchRun({ type: 'complete-run', result: next });
-      onStatus(t('status.autoCreateConverted', { count: next.decorations.length }));
+      onStatusRef.current(t('status.autoCreateConverted', { count: next.decorations.length }));
     } catch (err) {
+      if (!mountedRef.current) return;
       if (isAutoCreateTwroleStoppedError(err)) {
-        if (shouldRecordMseProgress(err.checkpoint.progress)) {
-          preloadAutoCreateMseChartCanvas();
-        }
+        preloadChartIfNeeded(err.checkpoint.progress);
         dispatchRun({
           type: 'stopped-run',
           result: err.result,
           checkpoint: err.checkpoint
         });
-        onStatus(t('status.autoCreateStopped'));
+        onStatusRef.current(t('status.autoCreateStopped'));
       } else if ((err as DOMException)?.name === 'AbortError') {
         dispatchRun({ type: 'set-error', message: t('autoCreate.error.aborted') });
-        onStatus(t('status.autoCreateStopped'));
+        onStatusRef.current(t('status.autoCreateStopped'));
       } else {
         const message = isAutoCreateEmptyTargetError(err)
           ? t('autoCreate.error.emptyTarget')
@@ -310,11 +216,11 @@ export function useAutoCreateController({
               ? err.message
               : String(err);
         dispatchRun({ type: 'set-error', message });
-        onStatus(t('status.autoCreateFailed', { message }));
+        onStatusRef.current(t('status.autoCreateFailed', { message }));
       }
     } finally {
-      dispatchRun({ type: 'finish-run' });
-      abortRef.current = null;
+      if (mountedRef.current) dispatchRun({ type: 'finish-run' });
+      if (abortRef.current === controller) abortRef.current = null;
     }
   };
 
@@ -343,14 +249,15 @@ export function useAutoCreateController({
   const downloadTwrole = async () => {
     if (!result) return;
     const scopedSettings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.mergeBatch);
-    const merged = insertDecorationBatchIntoRole(role, result.decorations, t('autoCreate.groupName.default'), scopedSettings);
+    const merged = insertDecorationBatchIntoRole(roleRef.current, result.decorations, t('autoCreate.groupName.default'), scopedSettings);
     if (!merged) return;
     const baseName = file?.name.replace(/\.[^.]+$/, '') || 'auto-create';
     try {
+      const { createTwroleBlobWithThumb } = await import('../../lib/serialization/legacyTwroleExport');
       downloadBlob(await createTwroleBlobWithThumb(merged.role), baseName + '.twrole');
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      onStatus(t('status.autoCreateFailed', { message }));
+      onStatusRef.current(t('status.autoCreateFailed', { message }));
     }
   };
 
@@ -369,23 +276,13 @@ export function useAutoCreateController({
     workspacePreviewUrl,
     workspacePreviewWarning,
     workerAvailable,
-    sourceTitleSearch,
-    setSourceTitleSearch,
-    sourceTitleItems,
-    visibleSourceTitleItems,
-    excludedTitleSet,
-    filteredDecoOptions,
-    usedTitleCount,
+    ...sourceFilter,
     progressPercent,
     stageLabel,
     savePreviewDuringProcess,
     acceptFile,
     patchNumber,
     patchSavePreview,
-    toggleSourceTitle,
-    useAllSourceTitles,
-    useVisibleSourceTitles,
-    excludeVisibleSourceTitles,
     convert,
     stop,
     insert,

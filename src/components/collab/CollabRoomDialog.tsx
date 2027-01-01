@@ -8,7 +8,13 @@ import type {
   CreateRoomOptions,
   JoinRoomOptions
 } from '../../types/collab';
-import { COLLAB_PEER_COLORS, buildCollabShareUrl } from '../../hooks/useCollabSession';
+import {
+  CollabActiveRoomView,
+  CollabCreateRoomForm,
+  CollabJoinRoomForm,
+  CollabProfileFields,
+  CollabUnlockView
+} from './CollabRoomViews';
 
 interface CollabRoomDialogProps {
   open: boolean;
@@ -23,24 +29,19 @@ interface CollabRoomDialogProps {
   onLeaveRoom(): void;
 }
 
+const COLLAB_ERROR_KEYS: Record<string, string> = {
+  'Invalid room password': 'collab.errorInvalidPassword',
+  'Room not found': 'collab.errorRoomNotFound',
+  'Invalid room ID': 'collab.errorInvalidRoomId',
+  'Local room not found': 'collab.errorLocalRoomNotFound',
+  'Cannot restore local room data': 'collab.errorCorruptLocalRoom',
+  'Room has no initial document': 'collab.errorNoInitialDocument'
+};
+
 function formatCollabError(message: string | null): string | null {
   if (!message) return null;
-  switch (message) {
-    case 'Invalid room password':
-      return t('collab.errorInvalidPassword');
-    case 'Room not found':
-      return t('collab.errorRoomNotFound');
-    case 'Invalid room ID':
-      return t('collab.errorInvalidRoomId');
-    case 'Local room not found':
-      return t('collab.errorLocalRoomNotFound');
-    case 'Cannot restore local room data':
-      return t('collab.errorCorruptLocalRoom');
-    case 'Room has no initial document':
-      return t('collab.errorNoInitialDocument');
-    default:
-      return message;
-  }
+  const key = COLLAB_ERROR_KEYS[message];
+  return key ? t(key) : message;
 }
 
 export function CollabRoomDialog({
@@ -98,9 +99,7 @@ export function CollabRoomDialog({
         password: createPassword.trim() || undefined,
         transportMode
       });
-      if (roomId) {
-        setCreatePassword('');
-      }
+      if (roomId) setCreatePassword('');
     } finally {
       setBusy(false);
     }
@@ -137,6 +136,11 @@ export function CollabRoomDialog({
     }
   };
 
+  const handleLeaveAndClose = () => {
+    onLeaveRoom();
+    onClose();
+  };
+
   return (
     <Modal
       open={open}
@@ -154,73 +158,24 @@ export function CollabRoomDialog({
     >
       {departureNotice && <p className="collab-hint" role="status" data-testid="collab-departure">{departureNotice}</p>}
       {isAuthRequired ? (
-        <form className="collab-form" onSubmit={handleUnlock} data-testid="collab-password-form">
-          <p className="collab-hint">{t('collab.passwordPromptHint', { roomId: state.roomId ?? '' })}</p>
-          <label className="collab-field">
-            <span>{t('collab.passwordLabel')}</span>
-            <input
-              type="password"
-              value={unlockPassword}
-              ref={initialInput}
-              placeholder={t('collab.passwordPlaceholder')}
-              data-testid="collab-unlock-password-input"
-              onChange={(event) => setUnlockPassword(event.target.value)}
-            />
-          </label>
-          {displayErrorMessage ? (
-            <p className="collab-error" data-testid="collab-error-message">
-              {displayErrorMessage}
-            </p>
-          ) : null}
-          <div className="collab-dialog-actions">
-            <button type="button" className="primary-button subtle" onClick={() => { onLeaveRoom(); onClose(); }}>
-              {t('collab.leave')}
-            </button>
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={busy || !unlockPassword.trim()}
-              data-testid="collab-unlock-submit"
-            >
-              {t('collab.unlockJoin')}
-            </button>
-          </div>
-        </form>
+        <CollabUnlockView
+          roomId={state.roomId ?? ''}
+          unlockPassword={unlockPassword}
+          busy={busy}
+          errorMessage={displayErrorMessage}
+          initialInput={initialInput}
+          onPasswordChange={setUnlockPassword}
+          onSubmit={handleUnlock}
+          onLeave={handleLeaveAndClose}
+        />
       ) : isActiveRoom && state.roomId ? (
-        <div className="collab-form" data-testid="collab-connected-summary">
-          <p className="collab-hint">
-            {state.status === 'reconnecting'
-              ? t('collab.statusReconnecting')
-              : state.status === 'connecting'
-                ? t('collab.connectingHint')
-                : t('collab.shareRoomHint')}
-          </p>
-          <label className="collab-field">
-            <span>{t('collab.roomLinkLabel')}</span>
-            <input
-              type="text"
-              readOnly
-              value={buildCollabShareUrl(state.roomId, state.transportMode)}
-              data-testid="collab-share-url-input"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </label>
-          <div className="collab-dialog-actions">
-            <button type="button" className="primary-button" onClick={onCopyLink}>
-              {t('collab.copyLink')}
-            </button>
-            <button
-              type="button"
-              className="primary-button subtle"
-              onClick={() => {
-                onLeaveRoom();
-                onClose();
-              }}
-            >
-              {t('collab.leave')}
-            </button>
-          </div>
-        </div>
+        <CollabActiveRoomView
+          roomId={state.roomId}
+          status={state.status}
+          transportMode={state.transportMode}
+          onCopyLink={onCopyLink}
+          onLeave={handleLeaveAndClose}
+        />
       ) : (
         <>
           <div className="collab-tabs" role="tablist">
@@ -256,125 +211,34 @@ export function CollabRoomDialog({
             </button>
           </div>
 
-          <div className="collab-profile-row">
-            <label className="collab-field">
-              <span>{t('collab.nicknameLabel')}</span>
-              <input
-                type="text"
-                ref={initialInput}
-                value={nickname}
-                maxLength={24}
-                data-testid="collab-dialog-nickname"
-                onChange={(event) => setNickname(event.target.value)}
-              />
-            </label>
-            <span className="collab-field">{t('collab.colorLabel')}</span>
-            <div className="collab-color-swatches">
-              {COLLAB_PEER_COLORS.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  className={`collab-color-swatch ${color === swatch ? 'active' : ''}`}
-                  style={{ backgroundColor: swatch }}
-                  aria-label={swatch}
-                  aria-pressed={color === swatch}
-                  onClick={() => setColor(swatch)}
-                />
-              ))}
-            </div>
-          </div>
+          <CollabProfileFields
+            nickname={nickname}
+            color={color}
+            initialInput={initialInput}
+            onNicknameChange={setNickname}
+            onColorChange={setColor}
+          />
 
           {tab === 'create' ? (
-            <form
-              id="collab-tabpanel-create"
-              role="tabpanel"
-              aria-labelledby="collab-tab-create"
-              className="collab-form"
+            <CollabCreateRoomForm
+              createPassword={createPassword}
+              transportMode={transportMode}
+              busy={busy}
+              errorMessage={displayErrorMessage}
+              onPasswordChange={setCreatePassword}
+              onTransportModeChange={setTransportMode}
               onSubmit={handleCreate}
-            >
-              <label className="collab-field">
-                <span>{t('collab.optionalPasswordLabel')}</span>
-                <input
-                  type="password"
-                  value={createPassword}
-                  placeholder={t('collab.optionalPasswordPlaceholder')}
-                  data-testid="collab-create-password-input"
-                  onChange={(event) => setCreatePassword(event.target.value)}
-                />
-              </label>
-
-              <label className="collab-checkbox">
-                <input
-                  type="checkbox"
-                  checked={transportMode === 'local'}
-                  data-testid="collab-local-mode-checkbox"
-                  onChange={(event) => setTransportMode(event.target.checked ? 'local' : 'websocket')}
-                />
-                <span>{t('collab.localModeLabel')}</span>
-              </label>
-
-              {displayErrorMessage ? (
-                <p className="collab-error" data-testid="collab-error-message">
-                  {displayErrorMessage}
-                </p>
-              ) : null}
-
-              <div className="collab-dialog-actions">
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={busy}
-                  data-testid="collab-create-submit"
-                >
-                  {t('collab.createSubmit')}
-                </button>
-              </div>
-            </form>
+            />
           ) : (
-            <form
-              id="collab-tabpanel-join"
-              role="tabpanel"
-              aria-labelledby="collab-tab-join"
-              className="collab-form"
+            <CollabJoinRoomForm
+              joinInput={joinInput}
+              joinPassword={joinPassword}
+              busy={busy}
+              errorMessage={displayErrorMessage}
+              onJoinInputChange={setJoinInput}
+              onJoinPasswordChange={setJoinPassword}
               onSubmit={handleJoin}
-            >
-              <label className="collab-field">
-                <span>{t('collab.roomIdOrUrlLabel')}</span>
-                <input
-                  type="text"
-                  required
-                  value={joinInput}
-                  placeholder={t('collab.roomIdOrUrlPlaceholder')}
-                  data-testid="collab-join-input"
-                  onChange={(event) => setJoinInput(event.target.value)}
-                />
-              </label>
-              <label className="collab-field">
-                <span>{t('collab.optionalPasswordLabel')}</span>
-                <input
-                  type="password"
-                  value={joinPassword}
-                  placeholder={t('collab.passwordPlaceholder')}
-                  data-testid="collab-join-password-input"
-                  onChange={(event) => setJoinPassword(event.target.value)}
-                />
-              </label>
-              {displayErrorMessage ? (
-                <p className="collab-error" data-testid="collab-error-message">
-                  {displayErrorMessage}
-                </p>
-              ) : null}
-              <div className="collab-dialog-actions">
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={busy || !joinInput.trim()}
-                  data-testid="collab-join-submit"
-                >
-                  {t('collab.joinSubmit')}
-                </button>
-              </div>
-            </form>
+            />
           )}
         </>
       )}

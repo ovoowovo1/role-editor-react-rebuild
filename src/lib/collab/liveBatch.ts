@@ -1,10 +1,9 @@
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+import { LIVE_BATCH, MSG_LIVE, QUEUED_LIVE } from './collabFrameProtocol';
 
-export const LIVE_BATCH = 4;
-export const QUEUED_LIVE = 5;
+export { LIVE_BATCH, QUEUED_LIVE };
 export const MAX_QUEUED_MOTION_BYTES = 128;
-const LIVE = 3;
 const MAX_BATCH_BYTES = 16_384;
 
 export function packLiveBatch(frames: readonly Uint8Array[]) {
@@ -21,7 +20,7 @@ export function unpackLiveBatch(payload: Uint8Array): Uint8Array[] {
     const frames: Uint8Array[] = [];
     while (decoding.hasContent(decoder)) {
       const frame = decoding.readVarUint8Array(decoder);
-      if (frame[0] !== LIVE || frame.length > MAX_QUEUED_MOTION_BYTES) return [];
+      if (frame[0] !== MSG_LIVE || frame.length > MAX_QUEUED_MOTION_BYTES) return [];
       frames.push(frame);
     }
     return frames;

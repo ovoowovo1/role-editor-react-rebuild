@@ -3,9 +3,11 @@ import { HEAD_LAYER_ID } from '../../../constants/layers';
 import { diffPersistentDecorationArray } from '../../editor/persistentDecorationArray';
 import type { RoleDocument } from '../../../types/role';
 import { generateKeyBetween, generateLayerInsertKey, generateNKeysBetween, tryDenseLayerEdgeBatch } from '../fractionalIndex';
-import { hasPlacementMode } from '../rolePlacementSlots';
+import { indexedPlacements } from '../rolePlacementIndex';
+import { hasCompactPlacementMode, hasPlacementMode } from '../rolePlacementSlots';
+import { yMapItem } from '../yjsInternals';
 import { layerOrderKey } from './read';
-import { getDocOrderRevision, rememberSource } from './roots';
+import { getDocOrderRevision, rawGroupsExcludeLayers, rememberSource } from './roots';
 import { writeDecorationMap, type ReadyWriteContext } from './writeContext';
 
 export function findSameOrderChangedDecorationIndices(
@@ -165,7 +167,7 @@ export function tryApplySimpleLayerDiff(
       if (
         staleLayer(aDecos[i].id) ||
         decoMap.has(aDecos[i].id) ||
-        (placementMode && decoMap._map.get(aDecos[i].id)?.deleted)
+        (placementMode && yMapItem(decoMap, aDecos[i].id)?.deleted)
       ) {
         return null;
       }
@@ -216,4 +218,70 @@ export function tryApplySimpleLayerDiff(
     ctx.commitUpdatedAt();
   }, origin);
   return true;
+}
+
+// A pure deletion needs no new order keys, even when live keys have changed.
+// Prove both snapshot orders are canonical and differ only by unclaimed IDs.
+// Keep the full group writer: it can still have independent changes to apply.
+export function unclaimedDeletionIds(
+  doc: Y.Doc,
+  ctx: ReadyWriteContext,
+  before: RoleDocument,
+  after: RoleDocument
+): string[] | undefined {
+  const placementMode = hasPlacementMode(doc);
+  const compactMode = placementMode && hasCompactPlacementMode(doc);
+  if (ctx.groupMap.keys().next().done || !ctx.source || (placementMode && !compactMode)) return;
+  const b = before.decorations;
+  const a = after.decorations;
+  const bo = before.layerOrder;
+  const ao = after.layerOrder;
+  const count = b.length - a.length;
+  if (count < 1 || count > 64 || !Array.isArray(bo) || !Array.isArray(ao) ||
+      bo.length !== b.length + 1 || ao.length !== a.length + 1) return;
+  const ids: string[] = [];
+  let ai = 0;
+  while (ai < a.length && b[ai] === a[ai]) ai++;
+  const canDelete = (id: string) => id !== HEAD_LAYER_ID && !ctx.staleLayer(id) && ctx.source?.layers.has(id) && ctx.decoMap.has(id);
+  if (count === 1) {
+    const id = b[ai].id;
+    if (!canDelete(id)) return;
+    for (let i = ai; i < a.length; i++) if (b[i + 1] !== a[i]) return;
+    ids.push(id);
+  } else {
+    for (let i = ai; i < b.length; i++) {
+      const layer = b[i];
+      if (layer === a[ai]) {
+        ai++;
+        continue;
+      }
+      if (!canDelete(layer.id)) return;
+      ids.push(layer.id);
+      if (ids.length > count) return;
+    }
+    if (ids.length !== count || ai !== a.length) return;
+  }
+  const removed = count === 1 ? undefined : new Set(ids);
+  if (!rawGroupsExcludeLayers(ctx.groupMap, count === 1 ? ids[0] : ids)) return;
+  if (compactMode) {
+    const activePlacements = indexedPlacements(ctx.decoMap);
+    for (const id of ids) {
+      if (activePlacements.has(id)) return;
+    }
+  }
+  const seen = new Set<string>();
+  let bi = 0;
+  let oi = 0;
+  let headSeen = false;
+  for (const item of bo) {
+    if (seen.has(item)) return;
+    seen.add(item);
+    if (item === HEAD_LAYER_ID) headSeen = true;
+    else if (b[bi++]?.id !== item) return;
+    if (removed ? !removed.has(item) : item !== ids[0]) {
+      if (ao[oi] !== item) return;
+      oi++;
+    }
+  }
+  return headSeen && bi === b.length && oi === ao.length ? ids : undefined;
 }

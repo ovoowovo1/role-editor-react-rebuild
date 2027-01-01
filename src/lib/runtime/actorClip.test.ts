@@ -5,7 +5,7 @@ import { partOptions } from '../../mock/options';
 import { ActorCape, ActorClip } from './actorClip';
 import { loadActorPartPreview } from './actorPartPreview';
 import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';
-import { createActorGafClip, type GafMovieClip } from './gafMovieClip';
+import { createGafClip, type GafMovieClip } from './gafMovieClip';
 import { actorRuntimeManifest } from './gafRuntimeManifest';
 
 function childClipFrames(container: Container): number[] {
@@ -54,7 +54,7 @@ describe('ActorClip runtime cape rendering', () => {
 
   it('keeps actor body nested animations sequence-relative', () => {
     const failedTextures = new Set([gafSources.actorTexture]);
-    const body = createActorGafClip(
+    const body = createGafClip(
       failedTextures,
       'actor01_body',
       actorRuntimeManifest,

@@ -1,3 +1,4 @@
+import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
@@ -76,7 +77,6 @@ export function useExtraPanelController({
   const [toolMode, setToolMode] = useState<ExtraToolMode>('image');
   const [groupName, setGroupName] = useState(DEFAULT_EXTRA_GROUP_NAME);
   const [error, setError] = useState<string | null>(null);
-  const [optionsChangeVersion, setOptionsChangeVersion] = useState(0);
   const imageConversion = useExtraImageConversion({
     decoOptions,
     groupName,
@@ -84,7 +84,7 @@ export function useExtraPanelController({
     onInsert,
     onStatus,
     onError: setError,
-    onOptionsChanged: () => setOptionsChangeVersion((version) => version + 1)
+    onOptionsChanged: () => clearBrushResultRef.current()
   });
   const brushConversion = useExtraBrushConversion({
     decoOptions,
@@ -95,6 +95,7 @@ export function useExtraPanelController({
     onStatus,
     onError: setError
   });
+  const clearBrushResultRef = useCommittedRef(brushConversion.clearBrushResult);
 
   useEffect(() => {
     if (toolMode !== 'brush' && brushFillActive) {
@@ -106,10 +107,6 @@ export function useExtraPanelController({
   }, [brushFillActive, groupName, onBrushFillActiveChange, toolMode]);
 
   useEffect(() => () => onBrushFillActiveChange(false), [onBrushFillActiveChange]);
-
-  useEffect(() => {
-    brushConversion.clearBrushResult();
-  }, [optionsChangeVersion]);
 
   const clearBrushRange = () => {
     onBrushFillClear();

@@ -170,10 +170,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
     ).data;
     const insertedPixels = workspaceRender.imageData.data;
     const hashPixels = async (pixels: Uint8ClampedArray): Promise<string> => {
-      const bytes = new Uint8Array(pixels.buffer.slice(
-        pixels.byteOffset,
-        pixels.byteOffset + pixels.byteLength
-      ));
+      const bytes = new Uint8Array(pixels);
       const digest = await crypto.subtle.digest('SHA-256', bytes);
       return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
     };
@@ -194,10 +191,11 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
 
     const controller = new AbortController();
     const callbackCheckpointSteps: number[] = [];
-    let stoppedCheckpoint: {
+    type StoppedCheckpoint = {
       progress: { message?: string };
       snapshot: { step: number; version: number; totalSteps: number };
-    } | null = null;
+    };
+    let stoppedCheckpoint: StoppedCheckpoint | null = null;
     let errorName = '';
 
     try {
@@ -366,7 +364,8 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
 
     const fresh = await runAutoCreateTwroleInWorker({ targetFile, decoOptions, settings });
     const stopController = new AbortController();
-    let validV4Checkpoint: { snapshot: NonNullable<Parameters<typeof runAutoCreateTwroleInWorker>[0]['resumeSnapshot']> } | null = null;
+    type ResumeCheckpoint = { snapshot: NonNullable<Parameters<typeof runAutoCreateTwroleInWorker>[0]['resumeSnapshot']> };
+    let validV4Checkpoint: ResumeCheckpoint | null = null;
     try {
       await runAutoCreateTwroleInWorker({
         targetFile,
@@ -381,7 +380,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
       });
     } catch (stopped) {
       validV4Checkpoint = validV4Checkpoint
-        ?? (stopped as { checkpoint?: typeof validV4Checkpoint })?.checkpoint
+        ?? (stopped as { checkpoint?: ResumeCheckpoint })?.checkpoint
         ?? null;
     }
     if (!validV4Checkpoint) throw new Error('Could not create a valid v4 checkpoint for resume testing.');
@@ -433,7 +432,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
 
     const missingFinalPruneStepSnapshot = {
       ...validV4Checkpoint.snapshot
-    } as Partial<typeof validV4Checkpoint.snapshot>;
+    } as Partial<ResumeCheckpoint['snapshot']>;
     delete missingFinalPruneStepSnapshot.finalPruneStep;
     const missingFinalPruneStepProgressMessages: string[] = [];
     const fromMissingFinalPruneStep = await runAutoCreateTwroleInWorker({
@@ -650,10 +649,11 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
     }> = [];
     const stoppedProgressMessages: string[] = [];
     let stoppedErrorName = '';
-    let stoppedCheckpoint: {
+    type StoppedCheckpoint = {
       progress: { stage: string; message?: string };
       snapshot: NonNullable<Parameters<typeof runAutoCreateTwroleInWorker>[0]['resumeSnapshot']>;
-    } | null = null;
+    };
+    let stoppedCheckpoint: StoppedCheckpoint | null = null;
 
     try {
       await runAutoCreateTwroleInWorker({
@@ -680,7 +680,7 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
       throw new Error('The final-prune stop run unexpectedly completed.');
     } catch (caught) {
       stoppedErrorName = caught instanceof Error ? caught.name : String(caught);
-      stoppedCheckpoint = (caught as { checkpoint?: typeof stoppedCheckpoint }).checkpoint ?? stoppedCheckpoint;
+      stoppedCheckpoint = (caught as { checkpoint?: StoppedCheckpoint }).checkpoint ?? stoppedCheckpoint;
     }
 
     if (!stoppedCheckpoint) throw new Error('The final-prune stop did not produce a checkpoint.');
@@ -844,7 +844,7 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
       });
       if (!source) throw new Error(`Could not rasterize special GAF option ${code}.`);
       const sourceContext = source.canvas.getContext('2d', { willReadFrequently: true });
-      if (!sourceContext) throw new Error(`Could not read source raster ${code}.`);
+      if (!sourceContext || !('getImageData' in sourceContext)) throw new Error(`Could not read source raster ${code}.`);
       const sourcePixels = sourceContext.getImageData(0, 0, source.thumbW, source.thumbH).data;
 
       const decoration = makeDecorationLayer(`special-${code}`, {

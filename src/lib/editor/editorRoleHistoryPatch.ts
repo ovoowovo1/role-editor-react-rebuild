@@ -1,11 +1,7 @@
 import type {
   DecorationGroup,
   DecorationLayer,
-  HeadLayerTransform,
-  RoleDocument,
-  RoleParts,
-  RolePartFrames,
-  RolePartScales
+  RoleDocument
 } from '../../types/role';
 import { decorationTransformsBetween, editDecorationArrayByIds } from './decorationEdits';
 import { diffPersistentDecorationArray } from './persistentDecorationArray';
@@ -16,11 +12,17 @@ import {
   type RoleHistoryEntry,
   type RoleHistoryPatch
 } from './editorHistoryTypes';
-
-const DECORATION_FIELD_KEYS = [
-  'code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'
-] as const satisfies readonly (keyof Omit<DecorationLayer, 'id' | 'visible'>)[];
-const GROUP_FIELD_KEYS = ['name', 'members', 'visible'] as const;
+import {
+  applyGroupPatchFields,
+  applyHeadLayerPatchValues,
+  diffDecorationNonVisibleFields,
+  diffHeadLayerIntoPatch,
+  diffRoleMetaIntoPatch,
+  GROUP_FIELD_KEYS,
+  pickHistoryValue,
+  setGroupPatchField,
+  type GroupFieldKey
+} from './roleFieldKeys';
 
 export function createHistoryIdPool(): HistoryIdPool {
   return { ids: [], indexById: new Map() };
@@ -57,6 +59,43 @@ export function createEmptyRoleHistoryPatch(idPool: HistoryIdPool = createHistor
     headLayer: {},
     decorations: { fields: [], presence: [], visibility: null, order: null },
     groups: { fields: [], presence: [], order: null }
+  };
+}
+
+export function createDecorationDiffCollector(idPool: HistoryIdPool, patch: RoleHistoryPatch) {
+  const visibilityIndices: number[] = [];
+  const visibilityBefore: number[] = [];
+  const visibilityAfter: number[] = [];
+
+  return {
+    recordPair(beforeLayer: DecorationLayer, afterLayer: DecorationLayer): boolean {
+      let changed = false;
+      if (beforeLayer.visible !== afterLayer.visible) {
+        visibilityIndices.push(internHistoryId(idPool, beforeLayer.id));
+        visibilityBefore.push(beforeLayer.visible ? 1 : 0);
+        visibilityAfter.push(afterLayer.visible ? 1 : 0);
+        changed = true;
+      }
+      const fieldDiff = diffDecorationNonVisibleFields(beforeLayer, afterLayer);
+      if (fieldDiff) {
+        patch.decorations.fields.push({
+          index: internHistoryId(idPool, beforeLayer.id),
+          before: fieldDiff.before,
+          after: fieldDiff.after
+        });
+        changed = true;
+      }
+      return changed;
+    },
+    flushVisibility(): void {
+      if (visibilityIndices.length) {
+        patch.decorations.visibility = {
+          indices: Uint32Array.from(visibilityIndices),
+          before: Uint8Array.from(visibilityBefore),
+          after: Uint8Array.from(visibilityAfter)
+        };
+      }
+    }
   };
 }
 
@@ -176,48 +215,20 @@ function membersEqual(a: DecorationGroup['members'], b: DecorationGroup['members
   return a.every((member, index) => member.type === b[index].type && member.id === b[index].id);
 }
 
-function groupFieldEqual(group: DecorationGroup, other: DecorationGroup, key: (typeof GROUP_FIELD_KEYS)[number]): boolean {
+function groupFieldEqual(group: DecorationGroup, other: DecorationGroup, key: GroupFieldKey): boolean {
   if (key === 'members') return membersEqual(group.members, other.members);
   return group[key] === other[key];
 }
 
-function copyGroupField(group: DecorationGroup, key: (typeof GROUP_FIELD_KEYS)[number]): unknown {
-  if (key === 'members') return group.members.map((member) => ({ ...member }));
-  return group[key];
-}
-
-function copyDecorationFields(
-  layer: DecorationLayer,
-  keys: readonly (typeof DECORATION_FIELD_KEYS)[number][]
-): Partial<Omit<DecorationLayer, 'id' | 'visible'>> {
-  const result: Partial<Omit<DecorationLayer, 'id' | 'visible'>> = {};
-  for (const key of keys) {
-    (result as Record<string, unknown>)[key] = layer[key];
-  }
-  return result;
-}
-
 function copyGroupFields(
   group: DecorationGroup,
-  keys: readonly (typeof GROUP_FIELD_KEYS)[number][]
+  keys: readonly GroupFieldKey[]
 ): Partial<Omit<DecorationGroup, 'id'>> {
   const result: Partial<Omit<DecorationGroup, 'id'>> = {};
   for (const key of keys) {
-    (result as Record<string, unknown>)[key] = copyGroupField(group, key);
+    setGroupPatchField(result, group, key);
   }
   return result;
-}
-
-function rolePartsEqual(a: RoleParts, b: RoleParts): boolean {
-  return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
-}
-
-function rolePartFramesEqual(a: RolePartFrames, b: RolePartFrames): boolean {
-  return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
-}
-
-function rolePartScalesEqual(a: RolePartScales, b: RolePartScales): boolean {
-  return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
 }
 
 function hasHeadLayerChanges(headLayer: RoleHistoryPatch['headLayer']): boolean {
@@ -251,25 +262,9 @@ export function createRoleHistoryPatch(
   after: RoleDocument,
   idPool: HistoryIdPool = createHistoryIdPool()
 ): RoleHistoryPatch | null {
-  const patch: RoleHistoryPatch = {
-    idPool,
-    headLayer: {},
-    decorations: { fields: [], presence: [], visibility: null, order: null },
-    groups: { fields: [], presence: [], order: null }
-  };
+  const patch = createEmptyRoleHistoryPatch(idPool);
 
-  if (before.schemaVersion !== after.schemaVersion) patch.schemaVersion = { before: before.schemaVersion, after: after.schemaVersion };
-  if (before.name !== after.name) patch.name = { before: before.name, after: after.name };
-  if (before.camp !== after.camp) patch.camp = { before: before.camp, after: after.camp };
-  if (before.gender !== after.gender) patch.gender = { before: before.gender, after: after.gender };
-  if (before.positionRange !== after.positionRange) patch.positionRange = { before: before.positionRange, after: after.positionRange };
-  if (!rolePartsEqual(before.parts, after.parts)) patch.parts = { before: { ...before.parts }, after: { ...after.parts } };
-  if (!rolePartFramesEqual(before.partFrames, after.partFrames)) {
-    patch.partFrames = { before: { ...before.partFrames }, after: { ...after.partFrames } };
-  }
-  if (!rolePartScalesEqual(before.partScales, after.partScales)) {
-    patch.partScales = { before: { ...before.partScales }, after: { ...after.partScales } };
-  }
+  diffRoleMetaIntoPatch(before, after, patch);
   if (!sameStringOrder(before.layerOrder, after.layerOrder)) {
     patch.layerOrder = {
       before: Uint32Array.from(before.layerOrder ?? [], (id) => internHistoryId(idPool, id)),
@@ -277,31 +272,11 @@ export function createRoleHistoryPatch(
     };
   }
 
-  const headLayerKeys: (keyof HeadLayerTransform)[] = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'];
-  for (const key of headLayerKeys) {
-    if (before.headLayer[key] !== after.headLayer[key]) {
-      patch.headLayer[key] = { before: before.headLayer[key], after: after.headLayer[key] } as never;
-    }
-  }
+  diffHeadLayerIntoPatch(before.headLayer, after.headLayer, patch);
 
-  const visibilityIndices: number[] = [];
-  const visibilityBefore: number[] = [];
-  const visibilityAfter: number[] = [];
+  const decoDiffs = createDecorationDiffCollector(idPool, patch);
   patch.decorations.order = diffDecorationHistoryCollection(before.decorations, after.decorations, idPool, (beforeLayer, afterLayer) => {
-    if (beforeLayer.visible !== afterLayer.visible) {
-      visibilityIndices.push(internHistoryId(idPool, beforeLayer.id));
-      visibilityBefore.push(beforeLayer.visible ? 1 : 0);
-      visibilityAfter.push(afterLayer.visible ? 1 : 0);
-    }
-
-    const changedKeys = DECORATION_FIELD_KEYS.filter((key) => beforeLayer[key] !== afterLayer[key]);
-    if (changedKeys.length) {
-      patch.decorations.fields.push({
-        index: internHistoryId(idPool, beforeLayer.id),
-        before: copyDecorationFields(beforeLayer, changedKeys),
-        after: copyDecorationFields(afterLayer, changedKeys)
-      });
-    }
+    decoDiffs.recordPair(beforeLayer, afterLayer);
   }, (beforeLayer, afterLayer, index) => {
     patch.decorations.presence.push({
       index,
@@ -309,14 +284,7 @@ export function createRoleHistoryPatch(
       after: afterLayer ? cloneLayer(afterLayer) : null
     });
   });
-
-  if (visibilityIndices.length) {
-    patch.decorations.visibility = {
-      indices: Uint32Array.from(visibilityIndices),
-      before: Uint8Array.from(visibilityBefore),
-      after: Uint8Array.from(visibilityAfter)
-    };
-  }
+  decoDiffs.flushVisibility();
 
   patch.groups.order = diffHistoryCollection(before.groups ?? EMPTY_GROUPS, after.groups ?? EMPTY_GROUPS, idPool, (beforeGroup, afterGroup) => {
     const changedKeys = GROUP_FIELD_KEYS.filter((key) => !groupFieldEqual(beforeGroup, afterGroup, key));
@@ -362,9 +330,7 @@ export function makeRoleHistoryEntry(
 
 type HistoryDirection = 'before' | 'after';
 
-function historyValue<T>(change: HistoryValueChange<T>, direction: HistoryDirection): T {
-  return direction === 'before' ? change.before : change.after;
-}
+const historyValue = pickHistoryValue;
 
 function applyDecorationFields(
   layer: DecorationLayer,
@@ -373,22 +339,7 @@ function applyDecorationFields(
   return { ...layer, ...fields };
 }
 
-function applyGroupFields(
-  group: DecorationGroup,
-  fields: Partial<Omit<DecorationGroup, 'id'>>
-): DecorationGroup {
-  const next = { ...group };
-  for (const key of GROUP_FIELD_KEYS) {
-    if (!(key in fields)) continue;
-    const value = fields[key];
-    if (key === 'members') {
-      next.members = (value as DecorationGroup['members']).map((member) => ({ ...member }));
-    } else if (key === 'name' || key === 'visible') {
-      next[key] = value as never;
-    }
-  }
-  return next;
-}
+const applyGroupFields = applyGroupPatchFields;
 
 function orderedByHistoryIds<T extends { id: string }>(
   values: Map<string, T>,
@@ -471,12 +422,7 @@ export function applyRoleHistoryPatch(
   }
 
   if (hasHeadLayerChanges(patch.headLayer)) {
-    const headLayer = { ...role.headLayer };
-    for (const key of Object.keys(patch.headLayer) as (keyof HeadLayerTransform)[]) {
-      const change = patch.headLayer[key];
-      if (change) (headLayer as Record<string, unknown>)[key] = historyValue(change as HistoryValueChange<unknown>, direction);
-    }
-    next.headLayer = headLayer;
+    next.headLayer = applyHeadLayerPatchValues(role.headLayer, patch.headLayer, direction);
   }
 
   const decorations = patch.decorations;

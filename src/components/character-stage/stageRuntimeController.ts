@@ -1,13 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Application } from 'pixi.js';
 import type { BrushFillMask } from '../../lib/conversion/brushFillToDeco';
-import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
-import type {
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode
-} from '../../types/pinOutline';
-import type { DragPreview, CollabCursorPoint } from '../../types/collab';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { beginReferenceImageDrag } from './dragInteractions';
@@ -18,84 +12,81 @@ import type {
   BrushFillState,
   DragState,
   PinOutlineDragState,
-  PinOutlineSecondaryOverlay,
   PinOutlineStageState,
-  PinOutlineVisualTheme,
+  StageBrushFillConfig,
   StageCallbacks,
+  StageCollabConfig,
+  StageInteractionOptions,
+  StageLocksConfig,
+  StagePinOutlineConfig,
+  StagePlaybackConfig,
   StageRuntimeRefs,
   StageSceneBuildConfig,
-  StageSceneState
+  StageSceneState,
+  StageSelectionHandlers
 } from './types';
 
 const EMPTY_LOCKED_IDS: ReadonlySet<string> = new Set();
+const EMPTY_BRUSH_FILL_MASK: BrushFillMask = { points: [] };
 
-interface StageRuntimeControllerOptions {
+export interface StageRuntimeControllerOptions {
   role: RoleDocument;
   selectedIds: string[];
   selectedReferenceImageId: string | null;
-  stageScale: number;
-  facingQuarterTurns: number;
-  bodyAnimationLabel: string;
-  brushFillActive: boolean;
-  brushFillBrushSize: number;
-  brushFillMask: BrushFillMask;
-  pinOutlineMode: PinOutlineInteractionMode;
-  pinOutlineDraft: PinOutlineDraft;
-  pinOutlineTheme?: PinOutlineVisualTheme;
-  pinOutlineSecondaryOverlay?: PinOutlineSecondaryOverlay | null;
-  pinOutlineConstrainPolygon?: readonly Vec2[] | null;
-  pinOutlineOutOfBoundsPinIds?: ReadonlySet<string>;
-  pinOutlineOutOfBoundsEdgePinIds?: ReadonlySet<string>;
-  headGlowAlwaysOn: boolean;
-  stageDecoClickSelect?: boolean;
-  lockedLayerIds?: ReadonlySet<string>;
-  lockedReferenceImageIds?: ReadonlySet<string>;
   referenceImages: ReferenceImageLayer[];
   layerOrder: string[];
-  onCommitDrag(selectionIds: readonly string[], dx: number, dy: number): void;
-  onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
-  onSelectDecoration?(id: string, additive: boolean): void;
-  onSelectMultipleDecorations?(ids: string[]): void;
-  onClearSelection(): void;
-  onBrushFillMaskChange?(mask: BrushFillMask): void;
-  onPinOutlineDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
-  onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
-  onCollabCursorMove?(point: CollabCursorPoint | null): void;
+  stageScale: number;
+  facingQuarterTurns: number;
+  playback: Pick<StagePlaybackConfig, 'bodyAnimationLabel'>;
+  options?: StageInteractionOptions;
+  locks?: StageLocksConfig;
+  brushFill?: StageBrushFillConfig;
+  pinOutline?: StagePinOutlineConfig;
+  collab?: Pick<StageCollabConfig, 'onDragPreview' | 'onCursorMove'>;
+  handlers: StageSelectionHandlers;
 }
 
 export function useStageRuntimeController({
   role,
   selectedIds,
   selectedReferenceImageId,
-  stageScale,
-  facingQuarterTurns,
-  bodyAnimationLabel,
-  brushFillActive,
-  brushFillBrushSize,
-  brushFillMask,
-  pinOutlineMode,
-  pinOutlineDraft,
-  pinOutlineTheme = 'outline',
-  pinOutlineSecondaryOverlay = null,
-  pinOutlineConstrainPolygon = null,
-  pinOutlineOutOfBoundsPinIds,
-  pinOutlineOutOfBoundsEdgePinIds,
-  headGlowAlwaysOn,
-  stageDecoClickSelect = true,
-  lockedLayerIds = EMPTY_LOCKED_IDS,
-  lockedReferenceImageIds = EMPTY_LOCKED_IDS,
   referenceImages,
   layerOrder,
-  onCommitDrag,
-  onCommitReferenceImageDrag,
-  onSelectDecoration,
-  onSelectMultipleDecorations,
-  onClearSelection,
-  onBrushFillMaskChange,
-  onPinOutlineDraftChange,
-  onCollabDragPreview,
-  onCollabCursorMove
+  stageScale,
+  facingQuarterTurns,
+  playback,
+  options,
+  locks,
+  brushFill,
+  pinOutline,
+  collab,
+  handlers
 }: StageRuntimeControllerOptions) {
+  const bodyAnimationLabel = playback.bodyAnimationLabel;
+  const headGlowAlwaysOn = options?.headGlowAlwaysOn ?? false;
+  const stageDecoClickSelect = options?.stageDecoClickSelect ?? true;
+  const lockedLayerIds = locks?.lockedLayerIds ?? EMPTY_LOCKED_IDS;
+  const lockedReferenceImageIds = locks?.lockedReferenceImageIds ?? EMPTY_LOCKED_IDS;
+  const brushFillActive = brushFill?.active ?? false;
+  const brushFillBrushSize = brushFill?.brushSize ?? 18;
+  const brushFillMask = brushFill?.mask ?? EMPTY_BRUSH_FILL_MASK;
+  const pinOutlineMode = pinOutline?.mode ?? 'off';
+  const pinOutlineDraft = pinOutline?.draft ?? EMPTY_PIN_OUTLINE_DRAFT;
+  const pinOutlineTheme = pinOutline?.theme ?? 'outline';
+  const pinOutlineSecondaryOverlay = pinOutline?.secondaryOverlay ?? null;
+  const pinOutlineConstrainPolygon = pinOutline?.constrainPolygon ?? null;
+  const pinOutlineOutOfBoundsPinIds = pinOutline?.outOfBoundsPinIds;
+  const pinOutlineOutOfBoundsEdgePinIds = pinOutline?.outOfBoundsEdgePinIds;
+  const onCommitDrag = handlers.onCommitDrag;
+  const onCommitReferenceImageDrag = handlers.onCommitReferenceImageDrag;
+  const onSelectDecoration = handlers.onSelectDecoration;
+  const onSelectMultipleDecorations = handlers.onSelectMultipleDecorations;
+  const onClearSelection = handlers.onClearSelection;
+  const onBrushFillMaskChange = brushFill?.onMaskChange;
+  const onPinOutlineDraftChange = pinOutline?.onDraftChange;
+  const onCollabDragPreview = collab?.onDragPreview;
+  const onCollabCursorMove = collab?.onCursorMove;
+
   const appRef = useRef<Application | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const brushDrawRef = useRef<BrushDrawState | null>(null);
@@ -148,29 +139,39 @@ export function useStageRuntimeController({
     bodyAnimationLabel
   });
 
-  // Keep imperative Pixi handlers on committed React state. A layout effect
-  // runs before pointer input can resume and avoids exposing aborted renders.
+  // Keep imperative Pixi handlers on committed React state, split by update cadence.
   useLayoutEffect(() => {
     roleRef.current = role;
     selectedIdsRef.current = selectedIds;
     selectedReferenceImageIdRef.current = selectedReferenceImageId;
+    referenceImagesRef.current = referenceImages;
+    layerOrderRef.current = layerOrder;
+    canvasViewRef.current = (appRef.current?.view as HTMLCanvasElement | undefined) ?? null;
+  }, [layerOrder, referenceImages, role, selectedIds, selectedReferenceImageId]);
+
+  useLayoutEffect(() => {
     headGlowAlwaysOnRef.current = headGlowAlwaysOn;
     stageDecoClickSelectRef.current = stageDecoClickSelect;
     lockedLayerIdsRef.current = lockedLayerIds;
     lockedReferenceImageIdsRef.current = lockedReferenceImageIds;
-    referenceImagesRef.current = referenceImages;
-    layerOrderRef.current = layerOrder;
-    callbacksRef.current = {
-      onCommitDrag,
-      onCommitReferenceImageDrag,
-      onSelectDecoration,
-      onSelectMultipleDecorations,
-      onClearSelection,
-      onBrushFillMaskChange,
-      onPinOutlineDraftChange,
-      onCollabDragPreview,
-      onCollabCursorMove
+    stageScaleRef.current = stageScale;
+    facingQuarterTurnsRef.current = facingQuarterTurns;
+    sceneBuildConfigRef.current = {
+      stageScale,
+      facingQuarterTurns,
+      bodyAnimationLabel
     };
+  }, [
+    bodyAnimationLabel,
+    facingQuarterTurns,
+    headGlowAlwaysOn,
+    lockedLayerIds,
+    lockedReferenceImageIds,
+    stageDecoClickSelect,
+    stageScale
+  ]);
+
+  useLayoutEffect(() => {
     brushFillRef.current = {
       active: brushFillActive,
       brushSize: brushFillBrushSize,
@@ -192,46 +193,41 @@ export function useStageRuntimeController({
     if (pinOutlineMode === 'off') {
       pinOutlineDragRef.current = null;
     }
-    stageScaleRef.current = stageScale;
-    facingQuarterTurnsRef.current = facingQuarterTurns;
-    canvasViewRef.current = (appRef.current?.view as HTMLCanvasElement | undefined) ?? null;
-    sceneBuildConfigRef.current = {
-      stageScale,
-      facingQuarterTurns,
-      bodyAnimationLabel
-    };
   }, [
-    bodyAnimationLabel,
     brushFillActive,
     brushFillBrushSize,
     brushFillMask,
-    pinOutlineMode,
-    pinOutlineDraft,
-    pinOutlineTheme,
-    pinOutlineSecondaryOverlay,
     pinOutlineConstrainPolygon,
-    pinOutlineOutOfBoundsPinIds,
+    pinOutlineDraft,
+    pinOutlineMode,
     pinOutlineOutOfBoundsEdgePinIds,
-    headGlowAlwaysOn,
-    stageDecoClickSelect,
-    lockedLayerIds,
-    lockedReferenceImageIds,
-    onCollabDragPreview,
-    onCollabCursorMove,
-    onCommitReferenceImageDrag,
-    facingQuarterTurns,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineSecondaryOverlay,
+    pinOutlineTheme
+  ]);
+
+  useLayoutEffect(() => {
+    callbacksRef.current = {
+      onCommitDrag,
+      onCommitReferenceImageDrag,
+      onSelectDecoration,
+      onSelectMultipleDecorations,
+      onClearSelection,
+      onBrushFillMaskChange,
+      onPinOutlineDraftChange,
+      onCollabDragPreview,
+      onCollabCursorMove
+    };
+  }, [
     onBrushFillMaskChange,
-    onPinOutlineDraftChange,
     onClearSelection,
+    onCollabCursorMove,
+    onCollabDragPreview,
     onCommitDrag,
+    onCommitReferenceImageDrag,
+    onPinOutlineDraftChange,
     onSelectDecoration,
-    onSelectMultipleDecorations,
-    role,
-    referenceImages,
-    selectedIds,
-    selectedReferenceImageId,
-    stageScale,
-    layerOrder
+    onSelectMultipleDecorations
   ]);
 
   // A keyboard activation can toggle click-selection while the pointer is
@@ -287,19 +283,6 @@ export function useStageRuntimeController({
 
   return {
     appRef,
-    dragRef,
-    brushDrawRef,
-    pinOutlineDragRef,
-    pinOutlineRef,
-    stageScaleRef,
-    referenceImagesRef,
-    layerOrderRef,
-    sceneRef,
-    roleRef,
-    selectedIdsRef,
-    selectedReferenceImageIdRef,
-    headGlowAlwaysOnRef,
-    brushFillRef,
     stageBuildGenerationRef,
     stageTeardownRef,
     lastPlaybackResetRef,

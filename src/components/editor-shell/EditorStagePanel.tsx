@@ -1,25 +1,19 @@
 import { Suspense, lazy, memo, useCallback, useMemo } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
-import { getActiveDumpIndex, getDumpDrafts } from '../../types/blackAreaFill';
-import { replaceDecorationGroupBatchIntoRole } from '../../lib/editor/editorImportMerge';
-import { settingsForScope } from '../../lib/editor/editorInsertSettings';
+import {
+  applyBlackAreaFillPreviewToRole,
+  buildBlackAreaFillStageOverlay
+} from '../../lib/editor/blackAreaFillPreviewRole';
 import { reconcileReferenceImageLayerOrder } from '../../lib/editor/referenceImageModel';
 import { layerIdsForRole } from '../../lib/editor/layerOrdering';
-import type { DragPreview, CollabCursorPoint, RemotePeerPresence } from '../../types/collab';
+import type { DragPreview, CollabCursorPoint, PeerMotionSource, RemotePeerPresence } from '../../types/collab';
 import { applySoloVisibilityToRole, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
-import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { useLocale } from '../../i18n';
 import { EditControls } from '../EditControls';
-import type { useEditorShellUiState } from './useEditorShellUiState';
-import type { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
+import type { EditorApi, ReferenceState, ShellState } from './types';
 
 const CharacterStage = lazy(async () => import('../CharacterStage').then((module) => ({ default: module.CharacterStage })));
-
-type EditorApi = ReturnType<typeof useRoleEditor>;
-type ShellState = ReturnType<typeof useEditorShellUiState>;
-type ReferenceState = ReturnType<typeof useReferenceImageLayers>;
 
 interface EditorStagePanelProps {
   editor: EditorApi;
@@ -28,72 +22,32 @@ interface EditorStagePanelProps {
   layerView?: ResolvedLayerViewState;
   onClearSelection(): void;
   onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
-  motion?: import('../../types/collab').PeerMotionSource;
+  motion?: PeerMotionSource;
   remotePeers?: readonly RemotePeerPresence[];
   onCollabDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
   onCollabCursorMove?(point: CollabCursorPoint | null): void;
 }
 
-export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, reference, layerView, onClearSelection, onCommitReferenceImageDrag, motion, remotePeers, onCollabDragPreview, onCollabCursorMove }: EditorStagePanelProps) {
+export const EditorStagePanel = memo(function EditorStagePanel({
+  editor,
+  shell,
+  reference,
+  layerView,
+  onClearSelection,
+  onCommitReferenceImageDrag,
+  motion,
+  remotePeers,
+  onCollabDragPreview,
+  onCollabCursorMove
+}: EditorStagePanelProps) {
   useLocale();
   const blackFillActive = shell.blackAreaFillMode !== 'off';
-  const dumpDrafts = useMemo(
-    () => getDumpDrafts(shell.blackAreaFillDraft),
-    [shell.blackAreaFillDraft]
+  const overlayConfig = useMemo(
+    () => buildBlackAreaFillStageOverlay(blackFillActive, shell.blackAreaFillDraft),
+    [blackFillActive, shell.blackAreaFillDraft]
   );
-  const activeDumpIndex = getActiveDumpIndex(shell.blackAreaFillDraft);
-  const multiContainment = useMemo(
-    () => (blackFillActive
-      ? validateDumpsInsideTarget(shell.blackAreaFillDraft.target, dumpDrafts)
-      : null),
-    [blackFillActive, dumpDrafts, shell.blackAreaFillDraft.target]
-  );
-  const activeDumpContainment = multiContainment?.dumpResults[activeDumpIndex];
   const activePinMode = blackFillActive ? shell.blackAreaFillMode : shell.pinOutlineMode;
   const activePinDraft = blackFillActive ? shell.blackAreaFillActiveZoneDraft : shell.pinOutlineDraft;
-  const editingDumpZone = blackFillActive && shell.blackAreaFillDraft.activeZone === 'dump';
-  const activePinTheme = blackFillActive
-    ? (editingDumpZone ? 'blackDump' : 'blackTarget')
-    : 'outline';
-  const secondaryOverlay = useMemo(() => {
-    if (!blackFillActive || !multiContainment) return null;
-    if (editingDumpZone) {
-      const otherDumps = dumpDrafts
-        .map((d, i) => ({ d, i }))
-        .filter(({ d, i }) => i !== activeDumpIndex && d.pins.length > 0)
-        .map(({ d, i }) => ({
-          draft: d,
-          theme: 'blackDump' as const,
-          outOfBoundsPinIds: multiContainment.dumpResults[i]?.outOfBoundsPinIds,
-          outOfBoundsEdgePinIds: multiContainment.dumpResults[i]?.outOfBoundsEdgePinIds
-        }));
-      return {
-        draft: shell.blackAreaFillDraft.target,
-        theme: 'blackTarget' as const,
-        extraOverlays: otherDumps
-      };
-    }
-    const nonEmptyDumps = dumpDrafts
-      .map((d, i) => ({ d, i }))
-      .filter(({ d }) => d.pins.length > 0)
-      .map(({ d, i }) => ({
-        draft: d,
-        theme: 'blackDump' as const,
-        outOfBoundsPinIds: multiContainment.dumpResults[i]?.outOfBoundsPinIds,
-        outOfBoundsEdgePinIds: multiContainment.dumpResults[i]?.outOfBoundsEdgePinIds
-      }));
-    if (nonEmptyDumps.length === 0) return null;
-    const [first, ...rest] = nonEmptyDumps;
-    return {
-      ...first,
-      extraOverlays: rest
-    };
-  }, [activeDumpIndex, blackFillActive, dumpDrafts, editingDumpZone, multiContainment, shell.blackAreaFillDraft.target]);
-  const pinOutlineConstrainPolygon = editingDumpZone
-    ? (multiContainment?.targetClosed ? multiContainment.targetPolygon : [])
-    : null;
-  const pinOutlineOutOfBoundsPinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsPinIds : undefined;
-  const pinOutlineOutOfBoundsEdgePinIds = editingDumpZone ? activeDumpContainment?.outOfBoundsEdgePinIds : undefined;
   const activePinChange = blackFillActive ? shell.updateBlackAreaFillActiveZoneDraft : shell.setPinOutlineDraft;
 
   const isSoloActive = layerView?.isSoloActive ?? false;
@@ -109,17 +63,21 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
       : editor.role),
     [editor.role, effectiveSoloLayerIds, forcedVisibleSoloLayerIds, isSoloActive]
   );
-  const stageRole = useMemo(() => {
-    const preview = shell.blackAreaFillPreview;
-    if (!preview || preview.decorations.length === 0) return soloStageRole;
-    const settings=editor.insertDraftSettings;
-    return replaceDecorationGroupBatchIntoRole(soloStageRole,preview.hideGroupId,preview.decorations,'',
-      settingsForScope(settings,settings.scopes.mergeBatch))?.role ?? soloStageRole;
-  }, [soloStageRole, editor.insertDraftSettings, shell.blackAreaFillPreview]);
-  const stageOrder=useMemo(()=>stageRole===soloStageRole?reference.layerOrder:
-    reconcileReferenceImageLayerOrder(reference.layerOrder,layerIdsForRole(stageRole).reverse(),
-      new Set(reference.images.map(image=>image.id))),
-    [stageRole,soloStageRole,reference.layerOrder,reference.images]);
+  const stageRole = useMemo(
+    () => applyBlackAreaFillPreviewToRole(soloStageRole, shell.blackAreaFillPreview, editor.insertDraftSettings),
+    [soloStageRole, editor.insertDraftSettings, shell.blackAreaFillPreview]
+  );
+  const stageOrder = useMemo(
+    () => stageRole === soloStageRole
+      ? reference.layerOrder
+      : reconcileReferenceImageLayerOrder(
+          reference.layerOrder,
+          layerIdsForRole(stageRole).reverse(),
+          new Set(reference.images.map((image) => image.id))
+        ),
+    [stageRole, soloStageRole, reference.layerOrder, reference.images]
+  );
+
   const lockedLayerIds = layerView?.effectiveLockedLayerIds;
   const lockedReferenceImageIds = layerView?.activeLockedReferenceImageIds;
   const selectedDecoOnlyIds = useMemo(
@@ -146,6 +104,149 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
     [reference.updateImage, selectedRefImageId, selectedReferenceImageLocked]
   );
 
+  const stagePlayback = useMemo(() => ({
+    bodyAnimationLabel: shell.bodyAnimationLabel,
+    bodyAnimationPlaying: shell.bodyAnimationPlaying,
+    bodyAnimationRestartKey: shell.bodyAnimationRestartKey
+  }), [shell.bodyAnimationLabel, shell.bodyAnimationPlaying, shell.bodyAnimationRestartKey]);
+
+  const stageOptions = useMemo(() => ({
+    headGlowAlwaysOn: shell.headGlowAlwaysOn,
+    stageDecoClickSelect: shell.stageDecoClickSelect
+  }), [shell.headGlowAlwaysOn, shell.stageDecoClickSelect]);
+
+  const stageLocks = useMemo(() => ({
+    lockedLayerIds,
+    lockedReferenceImageIds
+  }), [lockedLayerIds, lockedReferenceImageIds]);
+
+  const stageBrushFill = useMemo(() => ({
+    active: shell.brushFillActive,
+    brushSize: shell.brushFillBrushSize,
+    mask: shell.brushFillMask,
+    onMaskChange: shell.setBrushFillMask
+  }), [shell.brushFillActive, shell.brushFillBrushSize, shell.brushFillMask, shell.setBrushFillMask]);
+
+  const stagePinOutline = useMemo(() => ({
+    mode: activePinMode,
+    draft: activePinDraft,
+    theme: overlayConfig.theme,
+    secondaryOverlay: overlayConfig.secondaryOverlay,
+    constrainPolygon: overlayConfig.constrainPolygon,
+    outOfBoundsPinIds: overlayConfig.outOfBoundsPinIds,
+    outOfBoundsEdgePinIds: overlayConfig.outOfBoundsEdgePinIds,
+    onDraftChange: activePinChange
+  }), [activePinChange, activePinDraft, activePinMode, overlayConfig]);
+
+  const stageCollab = useMemo(() => ({
+    motion,
+    remotePeers,
+    onDragPreview: onCollabDragPreview,
+    onCursorMove: onCollabCursorMove
+  }), [motion, onCollabCursorMove, onCollabDragPreview, remotePeers]);
+
+  const stageHandlers = useMemo(() => ({
+    onCommitDrag: editor.commitDrag,
+    onCommitReferenceImageDrag,
+    onSelectDecoration: editor.selectDecoration,
+    onSelectMultipleDecorations: editor.selectMultipleDecorations,
+    onClearSelection
+  }), [editor.commitDrag, editor.selectDecoration, editor.selectMultipleDecorations, onClearSelection, onCommitReferenceImageDrag]);
+
+  const editPlayback = useMemo(() => ({
+    bodyAnimationLabel: shell.bodyAnimationLabel,
+    bodyAnimationPlaying: shell.bodyAnimationPlaying,
+    playbackToolVisible: shell.playbackToolVisible,
+    onOpenWeaponAnimation: handleOpenWeaponAnimation,
+    onStartWeaponAnimation: handleStartWeaponAnimation,
+    onStopWeaponAnimation: handleStopWeaponAnimation,
+    onRestartWeaponAnimation: shell.restartBodyAnimation,
+    onTogglePlaybackTool: shell.togglePlaybackToolVisible
+  }), [
+    handleOpenWeaponAnimation,
+    handleStartWeaponAnimation,
+    handleStopWeaponAnimation,
+    shell.bodyAnimationLabel,
+    shell.bodyAnimationPlaying,
+    shell.playbackToolVisible,
+    shell.restartBodyAnimation,
+    shell.togglePlaybackToolVisible
+  ]);
+
+  const editStageOptions = useMemo(() => ({
+    headGlowAlwaysOn: shell.headGlowAlwaysOn,
+    stageDecoClickSelect: shell.stageDecoClickSelect,
+    facingQuarterTurns: shell.facingQuarterTurns,
+    stageScale: editor.stageScale,
+    stageMinScale: editor.stageMinScale,
+    stageMaxScale: editor.stageMaxScale,
+    onFaceRotate: shell.rotateFacing,
+    onToggleHeadGlowAlwaysOn: shell.toggleHeadGlowAlwaysOn,
+    onToggleStageDecoClickSelect: shell.toggleStageDecoClickSelect,
+    onStageScaleChange: editor.setStageScale
+  }), [
+    editor.setStageScale,
+    editor.stageMaxScale,
+    editor.stageMinScale,
+    editor.stageScale,
+    shell.facingQuarterTurns,
+    shell.headGlowAlwaysOn,
+    shell.rotateFacing,
+    shell.stageDecoClickSelect,
+    shell.toggleHeadGlowAlwaysOn,
+    shell.toggleStageDecoClickSelect
+  ]);
+
+  const editLimits = useMemo(() => ({
+    positionRange: editor.role.positionRange ?? DEFAULT_POSITION_RANGE,
+    selectionScaleMin: editor.selectionScaleMin,
+    selectionScaleMax: editor.selectionScaleMax,
+    selectionRatioMin: editor.selectionRatioMin,
+    selectionRatioMax: editor.selectionRatioMax
+  }), [
+    editor.role.positionRange,
+    editor.selectionRatioMax,
+    editor.selectionRatioMin,
+    editor.selectionScaleMax,
+    editor.selectionScaleMin
+  ]);
+
+  const editTransformHandlers = useMemo(() => ({
+    onBeginTransient: editor.beginTransient,
+    onCommitTransient: editor.commitTransient,
+    onCancelTransient: editor.selectedDecorations.length ? editor.cancelTransient : undefined,
+    onCancelSelection: onClearSelection,
+    onTransformChange: editor.updateSelectedTransform
+  }), [
+    editor.beginTransient,
+    editor.cancelTransient,
+    editor.commitTransient,
+    editor.selectedDecorations.length,
+    editor.updateSelectedTransform,
+    onClearSelection
+  ]);
+
+  const editMirrorActions = useMemo(() => ({
+    onFlip: editor.flipSelected,
+    onMirrorCopyHorizontal: editor.mirrorCopyHorizontalSelected,
+    onMirrorCopyVertical: editor.mirrorCopyVerticalSelected,
+    onCenterMirrorCopyHorizontal: editor.centerMirrorCopyHorizontalSelected,
+    onCenterMirrorCopyVertical: editor.centerMirrorCopyVerticalSelected
+  }), [
+    editor.centerMirrorCopyHorizontalSelected,
+    editor.centerMirrorCopyVerticalSelected,
+    editor.flipSelected,
+    editor.mirrorCopyHorizontalSelected,
+    editor.mirrorCopyVerticalSelected
+  ]);
+
+  const editReferenceImageHandlers = useMemo(() => ({
+    onBeginTransform: reference.beginTransform,
+    onCommitTransform: reference.commitTransform,
+    onCancelTransform: reference.cancelTransform,
+    onTransformChange: handleReferenceImageTransformChange
+  }), [handleReferenceImageTransformChange, reference.beginTransform, reference.cancelTransform, reference.commitTransform]);
+
   return (
     <section className="edit-block">
       <Suspense fallback={<div className="stage-panel" />}>
@@ -153,38 +254,17 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
           role={stageRole}
           selectedIds={editor.selectedDecorationIds}
           selectedReferenceImageId={reference.selectedId}
-          bodyAnimationLabel={shell.bodyAnimationLabel}
-          bodyAnimationPlaying={shell.bodyAnimationPlaying}
-          bodyAnimationRestartKey={shell.bodyAnimationRestartKey}
-          stageScale={editor.stageScale}
-          facingQuarterTurns={shell.facingQuarterTurns}
-          onCommitDrag={editor.commitDrag}
           referenceImages={reference.images}
           layerOrder={stageOrder}
-          onCommitReferenceImageDrag={onCommitReferenceImageDrag}
-          onSelectDecoration={editor.selectDecoration}
-          onSelectMultipleDecorations={editor.selectMultipleDecorations}
-          onClearSelection={onClearSelection}
-          brushFillActive={shell.brushFillActive}
-          brushFillBrushSize={shell.brushFillBrushSize}
-          brushFillMask={shell.brushFillMask}
-          pinOutlineMode={activePinMode}
-          pinOutlineDraft={activePinDraft}
-          pinOutlineTheme={activePinTheme}
-          pinOutlineSecondaryOverlay={secondaryOverlay}
-          pinOutlineConstrainPolygon={pinOutlineConstrainPolygon}
-          pinOutlineOutOfBoundsPinIds={pinOutlineOutOfBoundsPinIds}
-          pinOutlineOutOfBoundsEdgePinIds={pinOutlineOutOfBoundsEdgePinIds}
-          headGlowAlwaysOn={shell.headGlowAlwaysOn}
-          stageDecoClickSelect={shell.stageDecoClickSelect}
-          lockedLayerIds={lockedLayerIds}
-          lockedReferenceImageIds={lockedReferenceImageIds}
-          onBrushFillMaskChange={shell.setBrushFillMask}
-          onPinOutlineDraftChange={activePinChange}
-          motion={motion}
-          remotePeers={remotePeers}
-          onCollabDragPreview={onCollabDragPreview}
-          onCollabCursorMove={onCollabCursorMove}
+          stageScale={editor.stageScale}
+          facingQuarterTurns={shell.facingQuarterTurns}
+          playback={stagePlayback}
+          options={stageOptions}
+          locks={stageLocks}
+          brushFill={stageBrushFill}
+          pinOutline={stagePinOutline}
+          collab={stageCollab}
+          handlers={stageHandlers}
         />
       </Suspense>
       <EditControls
@@ -193,45 +273,14 @@ export const EditorStagePanel = memo(function EditorStagePanel({ editor, shell, 
         selectionLocked={allSelectedRoleLocked}
         referenceImageLocked={selectedReferenceImageLocked}
         faceAlwaysEnabled
-        bodyAnimationLabel={shell.bodyAnimationLabel}
-        bodyAnimationPlaying={shell.bodyAnimationPlaying}
-        playbackToolVisible={shell.playbackToolVisible}
-        headGlowAlwaysOn={shell.headGlowAlwaysOn}
-        stageDecoClickSelect={shell.stageDecoClickSelect}
-        facingQuarterTurns={shell.facingQuarterTurns}
         editValues={editor.editValues}
         referenceImage={reference.selectedImage}
-        stageScale={editor.stageScale}
-        positionRange={editor.role.positionRange ?? DEFAULT_POSITION_RANGE}
-        stageMinScale={editor.stageMinScale}
-        stageMaxScale={editor.stageMaxScale}
-        selectionScaleMin={editor.selectionScaleMin}
-        selectionScaleMax={editor.selectionScaleMax}
-        selectionRatioMin={editor.selectionRatioMin}
-        selectionRatioMax={editor.selectionRatioMax}
-        onBeginTransient={editor.beginTransient}
-        onCommitTransient={editor.commitTransient}
-        onCancelTransient={editor.selectedDecorations.length ? editor.cancelTransient : undefined}
-        onCancelSelection={onClearSelection}
-        onTransformChange={editor.updateSelectedTransform}
-        onFlip={editor.flipSelected}
-        onMirrorCopyHorizontal={editor.mirrorCopyHorizontalSelected}
-        onMirrorCopyVertical={editor.mirrorCopyVerticalSelected}
-        onCenterMirrorCopyHorizontal={editor.centerMirrorCopyHorizontalSelected}
-        onCenterMirrorCopyVertical={editor.centerMirrorCopyVerticalSelected}
-        onFaceRotate={shell.rotateFacing}
-        onOpenWeaponAnimation={handleOpenWeaponAnimation}
-        onStartWeaponAnimation={handleStartWeaponAnimation}
-        onStopWeaponAnimation={handleStopWeaponAnimation}
-        onRestartWeaponAnimation={shell.restartBodyAnimation}
-        onTogglePlaybackTool={shell.togglePlaybackToolVisible}
-        onToggleHeadGlowAlwaysOn={shell.toggleHeadGlowAlwaysOn}
-        onToggleStageDecoClickSelect={shell.toggleStageDecoClickSelect}
-        onStageScaleChange={editor.setStageScale}
-        onReferenceImageBeginTransform={reference.beginTransform}
-        onReferenceImageCommitTransform={reference.commitTransform}
-        onReferenceImageCancelTransform={reference.cancelTransform}
-        onReferenceImageTransformChange={handleReferenceImageTransformChange}
+        playback={editPlayback}
+        stageOptions={editStageOptions}
+        limits={editLimits}
+        transformHandlers={editTransformHandlers}
+        mirrorActions={editMirrorActions}
+        referenceImageHandlers={editReferenceImageHandlers}
       />
     </section>
   );

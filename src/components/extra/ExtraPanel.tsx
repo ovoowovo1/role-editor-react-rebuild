@@ -3,15 +3,13 @@ import { t } from '../../i18n';
 import { preloadAutoCreateMseChartCanvas } from '../auto-create/AutoCreateMseChart';
 import { AutoCreateTwrolePanelContent } from '../auto-create/AutoCreateTwrolePanel';
 import {
-  BrushFillPanel,
   ExtraActionBar,
-  ExtraConversionSettings,
-  ExtraModeSwitch,
   ExtraProgressView,
   ExtraStatsView,
-  ExtraWarnings,
-  ImageImportPanel
-} from './ExtraPanelParts';
+  ExtraWarnings
+} from './ExtraActionStatus';
+import { ExtraConversionSettings } from './ExtraConversionSettings';
+import { BrushFillPanel, ExtraModeSwitch, ImageImportPanel } from './ExtraModePanels';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
 import { BlackAreaFillPanel } from './BlackAreaFillPanel';
@@ -200,11 +198,11 @@ export function ExtraPanel({
             </div>
           </div>
         ) : entry === 'referenceImage' ? (
-          <div id="extra-panel-reference-image" role="tabpanel" aria-label={t('extra.entry.referenceImage')}>
+          <div id="extra-panel-reference-image" role="region" aria-label={t('extra.entry.referenceImage')}>
             <ReferenceImagePanel onAddReferenceImage={onAddReferenceImage ?? (async () => undefined)} />
           </div>
         ) : entry === 'pinOutline' ? (
-          <div id="extra-panel-pin-outline" role="tabpanel" aria-label={t('extra.entry.pinOutline')}>
+          <div id="extra-panel-pin-outline" role="region" aria-label={t('extra.entry.pinOutline')}>
             <PinOutlinePanel
               decoOptions={decoOptions}
               role={role}
@@ -224,7 +222,7 @@ export function ExtraPanel({
             />
           </div>
         ) : entry === 'blackAreaFill' ? (
-          <div id="extra-panel-black-area-fill" role="tabpanel" aria-label={t('extra.entry.blackAreaFill')}>
+          <div id="extra-panel-black-area-fill" role="region" aria-label={t('extra.entry.blackAreaFill')}>
             <BlackAreaFillPanel
               insertDraftSettings={insertDraftSettings}
               decoOptions={decoOptions}
@@ -237,9 +235,9 @@ export function ExtraPanel({
               onActiveZoneChange={(zone) => onBlackAreaFillActiveZoneChange?.(zone)}
               onDeleteSelectedPin={() => onBlackAreaFillDeleteSelected?.()}
               onClearZone={(zone) => onBlackAreaFillClearZone?.(zone)}
-              onAddDumpZone={() => onBlackAreaFillAddDumpZone?.()}
-              onSelectDumpZone={(index) => onBlackAreaFillSelectDumpZone?.(index)}
-              onRemoveDumpZone={(index) => onBlackAreaFillRemoveDumpZone?.(index)}
+              onAddDumpZone={onBlackAreaFillAddDumpZone}
+              onSelectDumpZone={onBlackAreaFillSelectDumpZone}
+              onRemoveDumpZone={onBlackAreaFillRemoveDumpZone}
               onClearAll={() => onBlackAreaFillClearAll?.()}
               onLastGroupIdChange={(id) => onBlackAreaFillLastGroupIdChange?.(id)}
               onPreviewChange={(preview) => onBlackAreaFillPreviewChange?.(preview)}
@@ -251,7 +249,7 @@ export function ExtraPanel({
             />
           </div>
         ) : (
-          <div id="extra-panel-image-to-twrole" role="tabpanel" aria-label={t('extra.entry.imageToTwrole')}>
+          <div id="extra-panel-image-to-twrole" role="region" aria-label={t('extra.entry.imageToTwrole')}>
             <div className="extra-section extra-section-first extra-tool-tabs">
               <div className="extra-segmented extra-tool-tab-list" role="tablist" aria-label={t('extra.method.label')}>
                 {toolTabs.map((tab) => (

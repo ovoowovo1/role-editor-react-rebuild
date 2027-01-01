@@ -106,10 +106,10 @@ export function exportWasmExperienceState(
 export function restoreWasmEngineState(
   wasm: AutoCreateWasmExports,
   ptr: number,
-  sources: readonly SourceTile[],
+  sources: readonly Pick<SourceTile, 'code'>[],
   restoredExperience: RestoredExperienceState,
   restoredTiles: readonly TileRecord[],
-  snapshot: AutoCreateTwroleSnapshot
+  snapshot: Pick<AutoCreateTwroleSnapshot, 'accepted' | 'rejected' | 'pruned' | 'replaced' | 'rngState' | 'rngSpareNormal'>
 ): boolean {
   const count = restoredTiles.length;
   const sourceIds = new Uint32Array(count);
@@ -161,6 +161,8 @@ export function restoreWasmEngineState(
     if (nSources > 0) {
       const sc = new Int32Array(wasm.memory.buffer, srcCountsPtr, nSources * 2);
       const sf = new Float64Array(wasm.memory.buffer, srcFloatsPtr, nSources * 2);
+      sc.fill(0);
+      sf.fill(0);
       for (let i = 0; i < nSources; i += 1) {
         const st = restoredExperience.source_stats[sources[i].code];
         if (st) {

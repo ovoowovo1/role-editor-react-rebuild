@@ -97,76 +97,55 @@ pub fn find_sink_rects(
     }
     let c = angle.cos();
     let s = angle.sin();
-    let mut pts_u = Vec::<f64>::new();
-    let mut pts_v = Vec::<f64>::new();
-    let mut gap_u = Vec::<f64>::new();
-    let mut gap_v = Vec::<f64>::new();
+    let mut count = 0;
     let mut v_min = f64::INFINITY;
     let mut v_max = f64::NEG_INFINITY;
-
-    for y in 0..height {
-        let wy = gy0 + (y as f64 + 0.5) * step;
-        let row = y * width;
-        for x in 0..width {
-            let i = row + x;
-            if sink[i] != 0 {
+    let projected = |mask: &[u8], gaps: bool, visit: &mut dyn FnMut(f64, f64)| {
+        for y in 0..height {
+            let wy = gy0 + (y as f64 + 0.5) * step;
+            for x in 0..width {
+                let i = y * width + x;
+                let selected = if gaps { sink[i] == 0 && mask[i] == 1 } else { sink[i] != 0 };
+                if !selected {
+                    continue;
+                }
                 let wx = gx0 + (x as f64 + 0.5) * step;
-                let u = wx * c + wy * s;
-                let v = wy * c - wx * s;
-                pts_u.push(u);
-                pts_v.push(v);
-                if v < v_min {
-                    v_min = v;
-                }
-                if v > v_max {
-                    v_max = v;
-                }
-            } else {
-                let is_gap = match cells {
-                    Some(cs) => cs[i] == 1,
-                    None => zone[i] == 1,
-                };
-                if is_gap {
-                    let wx = gx0 + (x as f64 + 0.5) * step;
-                    gap_u.push(wx * c + wy * s);
-                    gap_v.push(wy * c - wx * s);
-                }
+                visit(wx * c + wy * s, wy * c - wx * s);
             }
         }
-    }
-
-    if pts_u.len() < 2 {
+    };
+    projected(sink, false, &mut |_, v| {
+        count += 1;
+        v_min = v_min.min(v);
+        v_max = v_max.max(v);
+    });
+    if count < 2 {
         return 0;
     }
     let bins = ((v_max - v_min) / (step * 1.4)).floor().max(1.0).min(48.0) as usize;
     let dv = step.max((v_max - v_min) / bins as f64);
-    let mut u_lo = vec![f64::INFINITY; bins];
-    let mut u_hi = vec![f64::NEG_INFINITY; bins];
-    let mut cnt = vec![0u32; bins];
-    let mut red_behind = vec![0u32; bins];
+    let mut u_lo = [f64::INFINITY; 48];
+    let mut u_hi = [f64::NEG_INFINITY; 48];
+    let mut cnt = [0u32; 48];
+    let mut red_behind = [0u32; 48];
 
-    for i in 0..pts_u.len() {
-        let raw_b = ((pts_v[i] - v_min) / dv).floor() as isize;
-        let b = raw_b.max(0).min(bins as isize - 1) as usize;
-        let u = pts_u[i];
-        if u < u_lo[b] {
-            u_lo[b] = u;
-        }
-        if u > u_hi[b] {
-            u_hi[b] = u;
-        }
+    projected(sink, false, &mut |u, v| {
+        let b = (((v - v_min) / dv).floor() as usize).min(bins - 1);
+        u_lo[b] = u_lo[b].min(u);
+        u_hi[b] = u_hi[b].max(u);
         cnt[b] += 1;
-    }
+    });
 
-    for i in 0..gap_u.len() {
-        let b = ((gap_v[i] - v_min) / dv).floor() as isize;
+    // Gap classification requires the final minimum of each sink bin.
+    projected(cells.unwrap_or(zone), true, &mut |u, v| {
+        let b = ((v - v_min) / dv).floor() as isize;
         if b >= 0 && (b as usize) < bins {
-            let bi = b as usize;
-            if cnt[bi] != 0 && gap_u[i] < u_lo[bi] {
-                red_behind[bi] += 1;
+            let i = b as usize;
+            if cnt[i] != 0 && u < u_lo[i] {
+                red_behind[i] += 1;
             }
         }
-    }
+    });
 
     let mut best_area: Option<SinkRect> = None;
     let mut best_wide: Option<SinkRect> = None;
@@ -244,12 +223,17 @@ pub fn find_sink_rects(
     written
 }
 
-const LEAK_MIN_ALPHA: u32 = 24;
-const LEAK_BRIGHTNESS_PAD: u32 = 8;
+use crate::validator::{
+    LEAK_BRIGHTNESS_PAD as VAL_LEAK_BRIGHTNESS_PAD, LEAK_CHROMA_PAD,
+    LEAK_MIN_ALPHA as VAL_LEAK_MIN_ALPHA, WHITE_CHROMA_MIN,
+};
+
+const LEAK_MIN_ALPHA: u32 = VAL_LEAK_MIN_ALPHA as u32;
+const LEAK_BRIGHTNESS_PAD: u32 = VAL_LEAK_BRIGHTNESS_PAD as u32;
 
 /// Merge `cur_rgba OVER blk_rgba` across the grid, computing `coveredRatio` and `leakRatio`,
 /// and optionally writing `out_mask`. Returns 1 on success, 0 if rejected (null).
-pub fn eval_block_merge(
+fn eval_block_merge(
     zone: &[u8],
     total: u32,
     cur_rgba: &[u8],
@@ -263,8 +247,8 @@ pub fn eval_block_merge(
     if n == 0 || cur_rgba.len() < n * 4 || blk_rgba.len() < n * 4 || out_ratios.len() < 2 {
         return 0;
     }
-    let white_chroma = threshold.max(8);
-    let leak_chroma = white_chroma + 4;
+    let white_chroma = threshold.max(WHITE_CHROMA_MIN as u32);
+    let leak_chroma = white_chroma + LEAK_CHROMA_PAD as u32;
     let check_cyan = max_outside_cyan > 0.0;
     let cyan_limit = max_outside_cyan * 255.0;
     let mut covered: u32 = 0;
@@ -428,7 +412,7 @@ pub fn split_connected_mask(
     comp_count
 }
 
-use crate::compositor::{for_each_footprint_xy, GridData, PoseData, SpriteData};
+use crate::compositor::{composite_pixel, for_each_footprint_xy, GridData, PoseData, SpriteData};
 
 /// Full `evalBlockUnderCur` in Rust:
 /// 1. Composites `blk_poses` into `blk_rgba` (skipping pixels where `opaque_above[i] == 1.0`).
@@ -464,21 +448,7 @@ pub fn eval_block_under_cur(
             continue;
         };
         for_each_footprint_xy::<false, 1, _>(p, m, grid, Some(opaque_above), |i, _x, _y, src| {
-            let off = i * 4;
-            let a = src[3] / 255.0;
-            let behind = (blk_rgba[off + 3] as f64) / 255.0 * (1.0 - a);
-            let alpha = a + behind;
-            if alpha > 0.0 {
-                let inv_alpha = 1.0 / alpha;
-                let r = ((src[0] * a + (blk_rgba[off] as f64) * behind) * inv_alpha + 0.5).floor();
-                let gr = ((src[1] * a + (blk_rgba[off + 1] as f64) * behind) * inv_alpha + 0.5).floor();
-                let b = ((src[2] * a + (blk_rgba[off + 2] as f64) * behind) * inv_alpha + 0.5).floor();
-                blk_rgba[off] = r.clamp(0.0, 255.0) as u8;
-                blk_rgba[off + 1] = gr.clamp(0.0, 255.0) as u8;
-                blk_rgba[off + 2] = b.clamp(0.0, 255.0) as u8;
-                let va = (255.0 * alpha + 0.5).floor();
-                blk_rgba[off + 3] = va.clamp(0.0, 255.0) as u8;
-            }
+            composite_pixel(blk_rgba, i * 4, src);
         });
     }
 

@@ -88,8 +88,6 @@ export const en: Record<string, string> = {
   'edit.posY': 'Pos Y',
 
   // EditControls stage
-  'edit.selectedCount': '{count} selected',
-  'edit.noLayer': 'No layer selected',
   'edit.stageMinus': '− Stage',
   'edit.stagePlus': '+ Stage',
 
@@ -127,13 +125,11 @@ export const en: Record<string, string> = {
   'tabs.cape': 'Cape',
   'tabs.colorBlock': 'Color Block',
   'tabs.extra': 'Extra Features',
-  'tabs.autoCreate': 'AutoCreate',
 
   // ChoiceGrid
   'choices.choices': '{tab} choices',
   'choices.assetCountGaf': '{count} GAF symbols',
   'choices.assetCountMock': '{count} mock assets',
-  'choices.gaf': 'GAF',
 
   // ColorBlockGrid
   'colorBlock.choices': 'Color Block choices',
@@ -214,13 +210,9 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.blackThreshold': 'Black Threshold',
   'extra.blackAreaFill.targetCoverage': 'Target Coverage',
   'extra.blackAreaFill.preferredLayerCount': 'Preferred layers',
-  'extra.blackAreaFill.visibleGaps': 'Visible gaps',
-  'extra.blackAreaFill.gapCount': 'Gaps: {count}',
   'extra.blackAreaFill.budgetHint': 'Visible gaps take priority. Complex shapes may need more layers.',
   'extra.blackAreaFill.strictLimit': 'Use preferred layers as a hard limit',
   'extra.blackAreaFill.limitHint': 'Only fill layers count toward the limit.',
-  'extra.blackAreaFill.exactHint': 'Exact mode keeps filling fine gaps without a layer budget.',
-  'extra.blackAreaFill.warning.invalidStack': 'Fill failed the spill and color check. No layers applied.',
   'extra.blackAreaFill.syncStagePreview': 'Sync live preview on stage',
   'extra.blackAreaFill.advancedSummary': 'Advanced (Limit / Live Preview / Group Name)',
   'extra.blackAreaFill.generate': 'Start Fill V5',
@@ -271,8 +263,6 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.statCoverage': 'Black Coverage',
   'extra.blackAreaFill.statOutsideSpill': 'Outside Spill',
   'extra.blackAreaFill.statNonBlackLeak': 'Fill material leaks',
-  'extra.blackAreaFill.warning.noMaterials': 'No usable decorations with black pixels were found for this camp.',
-  'extra.blackAreaFill.warning.zonesDisjoint': 'The Black Target and Non-Black Dump zones do not touch; make them adjacent or slightly overlapping.',
   'extra.blackAreaFill.warning.dumpOutsideTarget': 'The Non-Black Dump zone (orange) must stay strictly inside the Black Target (blue). Move highlighted red pins/edges back inside.',
   'extra.blackAreaFill.warning.partialCoverage': 'Coverage is below target ({coverage}%).',
   'status.blackAreaFillGenerated': 'Inserted {count} black-fill layers ({coverage}% coverage).',
@@ -354,7 +344,6 @@ export const en: Record<string, string> = {
   'extra.maxSize': 'Resolution',
   'extra.alpha': 'Alpha',
   'extra.gap': 'Gap',
-  'extra.overlap': 'Overlap',
   'extra.scale': 'Scale',
   'extra.ratio': 'Ratio',
   'extra.maxLayers': 'Max layers',
@@ -402,8 +391,6 @@ export const en: Record<string, string> = {
   'extra.brush.groupName': 'Brush Fill',
 
   // AutoCreate panel
-  'autoCreate.title': 'AutoCreate',
-  'autoCreate.sourceCount': '{count} deco assets',
   'autoCreate.drop': 'Drop target image',
   'autoCreate.chooseImage': 'Choose target image',
   'autoCreate.replace': 'Replace',
@@ -466,7 +453,6 @@ export const en: Record<string, string> = {
   'layers.hintGroups': '{count} group{plural} · drag header to move group',
   'layers.hintNoGroups': 'Head is a singleton layer · Ctrl / Cmd click for multi-select',
   'layers.clearSelection': 'Click empty area to clear selection',
-  'layers.addDeco': 'Add a Deco to create more layers',
   'layers.soloActiveCount': 'Solo active ({count})',
   'layers.clearAllSolo': 'Clear all solo',
   'layers.lockedCount': 'Locked ({count})',
@@ -500,15 +486,12 @@ export const en: Record<string, string> = {
   'layer.headShow': 'Show Head layer',
   'layer.headHide': 'Hide Head layer',
   'layer.headCantDelete': 'Head cannot be deleted or duplicated',
-  'layer.headName': 'Head',
-  'layer.headSubtitle': 'head · singleton',
   'layer.groupDrag': 'Drag group as one block',
   'layer.groupExpand': 'Expand group',
   'layer.groupCollapse': 'Collapse group',
   'layer.groupName': 'Group name',
   'layer.groupLayers': '{count} layer{plural}',
   'layer.rename': 'Rename group',
-  'layer.edit': 'Edit',
   'layer.groupShow': 'Show group',
   'layer.groupHide': 'Hide group',
   'layer.ungroup': 'Ungroup',
@@ -547,8 +530,6 @@ export const en: Record<string, string> = {
   'weapon.noSequences': 'No actor body sequences found.',
 
   // CharacterStage
-  'stage.help': 'Drag selected Deco on canvas',
-  'stage.brushHelp': 'Draw brush range on canvas',
 
   // AssetPreview
   'asset.missingTexture': 'Atlas PNG missing or failed to load',
@@ -633,5 +614,25 @@ export const en: Record<string, string> = {
   'exportPng.cancel': 'Cancel',
   'exportPng.submit': 'Export PNG',
   'exportPng.exporting': 'Exporting...',
-  'exportPng.layersCount': '{count} layers'
+  'exportPng.layersCount': '{count} layers',
+
+  // Black area fill advanced tuning
+  'extra.blackAreaFill.gapPatchRounds': 'Gap Patch Max Rounds',
+  'extra.blackAreaFill.gapPatchRoundsHint': 'Higher values patch tighter edge seams with more small layers (default 6, recommended 1-30).',
+  'extra.blackAreaFill.gapPatchRoundsWarn': ' ⚠️ Above recommended limit; may run noticeably slower.',
+  'extra.blackAreaFill.gapPatchSamples': 'Gap Patch Samples / Round',
+  'extra.blackAreaFill.gapPatchSamplesHint': 'Edge candidate poses sampled each round (default 120, recommended 20-600).',
+  'extra.blackAreaFill.gapPatchSamplesWarn': ' ⚠️ Above recommended limit; may run noticeably slower.',
+  'extra.blackAreaFill.gapPatchMaterials': 'Gap Patch Materials',
+  'extra.blackAreaFill.gapPatchMaterialsHint': 'Number of top small materials used to patch gaps (default 10, recommended 1-30).',
+  'extra.blackAreaFill.gapPatchMaterialsWarn': ' ⚠️ Above recommended limit; capped automatically at pool size.',
+  'extra.blackAreaFill.beamWidth': 'Beam Search Width',
+  'extra.blackAreaFill.beamWidthHint': 'Skeleton candidates kept per layer; higher improves early layout (default 4, recommended 1-8).',
+  'extra.blackAreaFill.beamWidthWarn': ' ⚠️ Above recommended limit; search cost grows sharply!',
+  'extra.blackAreaFill.beamCandidates': 'Beam Candidates / Layer',
+  'extra.blackAreaFill.beamCandidatesHint': 'Angle/position candidates kept per rank() step (default 4, recommended 1-8).',
+  'extra.blackAreaFill.beamCandidatesWarn': ' ⚠️ Above recommended limit; search cost grows sharply!',
+  'extra.blackAreaFill.refineResolution': 'Refine Grid Resolution',
+  'extra.blackAreaFill.refineResolutionHint': 'Higher resolution fits edges more tightly (default 180, recommended 120-300).',
+  'extra.blackAreaFill.refineResolutionWarn': ' ⚠️ Above recommended limit; memory and runtime increase sharply!'
 };

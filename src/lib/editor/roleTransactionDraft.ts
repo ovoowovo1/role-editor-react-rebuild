@@ -2,7 +2,6 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type {
   DecorationGroup,
   DecorationLayer,
-  HeadLayerTransform,
   RoleDocument
 } from '../../types/role';
 import {
@@ -22,6 +21,7 @@ import type {
 } from './editorHistoryTypes';
 import { applyBaseRoleAppearanceUpdate, type BaseRoleAppearanceUpdate } from './editorRoleCommands';
 import {
+  createDecorationDiffCollector,
   createEmptyRoleHistoryPatch,
   createHistoryIdPool,
   createRoleHistoryPatch,
@@ -32,28 +32,14 @@ import { touch } from './editorRoleUtils';
 import { patchDecorationForSelectionDrag as applySelectionDragPatch } from './editorSelectionCommands';
 import { applyDecorationTransformTarget, applyTranslateDelta } from './editorTransformUtils';
 import { applyTransformUpdate } from './editorTransformUpdates';
+import {
+  diffHeadLayerIntoPatch,
+  diffRoleMetaIntoPatch,
+  setGroupPatchField,
+  type GroupFieldKey
+} from './roleFieldKeys';
 
-const DECORATION_NON_VISIBLE_KEYS = [
-  'code',
-  'assetId',
-  'name',
-  'x',
-  'y',
-  'scaleX',
-  'scaleY',
-  'rotation',
-  'opacity'
-] as const satisfies readonly (keyof Omit<DecorationLayer, 'id' | 'visible'>)[];
-
-const HEAD_LAYER_KEYS = [
-  'x',
-  'y',
-  'scaleX',
-  'scaleY',
-  'rotation',
-  'visible',
-  'opacity'
-] as const satisfies readonly (keyof HeadLayerTransform)[];
+const DRAFT_GROUP_FIELD_KEYS: readonly GroupFieldKey[] = ['name', 'visible'];
 
 export interface RoleDraftCommit {
   before: RoleDocument;
@@ -88,22 +74,9 @@ export interface RoleTransactionDraft {
   ): boolean;
   setDecorationsVisibility(ids: readonly string[], visible: boolean): boolean;
   toggleDecorationVisibility(id: string): boolean;
-  patchHeadLayer(fields: Partial<HeadLayerTransform>): boolean;
   patchBaseAppearance(update: BaseRoleAppearanceUpdate): boolean;
   patchGroupFields(groupId: string, fields: Partial<Pick<DecorationGroup, 'name' | 'visible'>>): boolean;
-  replaceWithDiff(nextRole: RoleDocument): boolean;
   finalize(): RoleDraftCommit | null;
-}
-
-function sameParts(a: RoleDocument['parts'], b: RoleDocument['parts']): boolean {
-  return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
-}
-
-function samePartNumbers(
-  a: RoleDocument['partFrames'] | RoleDocument['partScales'],
-  b: RoleDocument['partFrames'] | RoleDocument['partScales']
-): boolean {
-  return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
 }
 
 export function createRoleTransactionDraft(
@@ -241,23 +214,6 @@ export function createRoleTransactionDraft(
       return true;
     },
 
-    patchHeadLayer(fields) {
-      let changed = false;
-      for (const key of Object.keys(fields) as (keyof HeadLayerTransform)[]) {
-        if (current.headLayer[key] !== fields[key]) {
-          changed = true;
-          break;
-        }
-      }
-      if (!changed) return false;
-      current = touch({
-        ...current,
-        headLayer: { ...current.headLayer, ...fields }
-      });
-      touchedHead = true;
-      return true;
-    },
-
     patchBaseAppearance(update) {
       const next = applyBaseRoleAppearanceUpdate(current, update);
       if (next === current) return false;
@@ -285,13 +241,6 @@ export function createRoleTransactionDraft(
       return true;
     },
 
-    replaceWithDiff(nextRole) {
-      if (nextRole === current) return false;
-      current = nextRole;
-      usedDiffFallback = true;
-      return true;
-    },
-
     finalize() {
       if (current === base) return null;
       if (usedDiffFallback) {
@@ -308,58 +257,17 @@ export function createRoleTransactionDraft(
       const patch = createEmptyRoleHistoryPatch(idPool);
       let hasChanges = false;
 
-      if (touchedMeta) {
-        if (base.schemaVersion !== current.schemaVersion) {
-          patch.schemaVersion = { before: base.schemaVersion, after: current.schemaVersion };
-          hasChanges = true;
-        }
-        if (base.name !== current.name) {
-          patch.name = { before: base.name, after: current.name };
-          hasChanges = true;
-        }
-        if (base.camp !== current.camp) {
-          patch.camp = { before: base.camp, after: current.camp };
-          hasChanges = true;
-        }
-        if (base.gender !== current.gender) {
-          patch.gender = { before: base.gender, after: current.gender };
-          hasChanges = true;
-        }
-        if (base.positionRange !== current.positionRange) {
-          patch.positionRange = { before: base.positionRange, after: current.positionRange };
-          hasChanges = true;
-        }
-        if (!sameParts(base.parts, current.parts)) {
-          patch.parts = { before: { ...base.parts }, after: { ...current.parts } };
-          hasChanges = true;
-        }
-        if (!samePartNumbers(base.partFrames, current.partFrames)) {
-          patch.partFrames = { before: { ...base.partFrames }, after: { ...current.partFrames } };
-          hasChanges = true;
-        }
-        if (!samePartNumbers(base.partScales, current.partScales)) {
-          patch.partScales = { before: { ...base.partScales }, after: { ...current.partScales } };
-          hasChanges = true;
-        }
+      if (touchedMeta && diffRoleMetaIntoPatch(base, current, patch)) {
+        hasChanges = true;
       }
 
-      if (touchedHead) {
-        for (const key of HEAD_LAYER_KEYS) {
-          if (base.headLayer[key] !== current.headLayer[key]) {
-            patch.headLayer[key] = {
-              before: base.headLayer[key],
-              after: current.headLayer[key]
-            } as never;
-            hasChanges = true;
-          }
-        }
+      if (touchedHead && diffHeadLayerIntoPatch(base.headLayer, current.headLayer, patch)) {
+        hasChanges = true;
       }
 
       if (touchedDecorationIds.size > 0) {
         const currentIndex = layerIndex(current.decorations);
-        const visibilityIndices: number[] = [];
-        const visibilityBefore: number[] = [];
-        const visibilityAfter: number[] = [];
+        const decoDiffs = createDecorationDiffCollector(idPool, patch);
 
         for (const id of touchedDecorationIds) {
           const beforePos = baseIndex.get(id);
@@ -369,40 +277,12 @@ export function createRoleTransactionDraft(
           const afterLayer = current.decorations[afterPos];
           if (beforeLayer === afterLayer) continue;
 
-          if (beforeLayer.visible !== afterLayer.visible) {
-            visibilityIndices.push(internHistoryId(idPool, id));
-            visibilityBefore.push(beforeLayer.visible ? 1 : 0);
-            visibilityAfter.push(afterLayer.visible ? 1 : 0);
-            hasChanges = true;
-          }
-
-          let beforeFields: Partial<Omit<DecorationLayer, 'id' | 'visible'>> | undefined;
-          let afterFields: Partial<Omit<DecorationLayer, 'id' | 'visible'>> | undefined;
-          for (const key of DECORATION_NON_VISIBLE_KEYS) {
-            if (beforeLayer[key] !== afterLayer[key]) {
-              beforeFields ??= {};
-              afterFields ??= {};
-              (beforeFields as Record<string, unknown>)[key] = beforeLayer[key];
-              (afterFields as Record<string, unknown>)[key] = afterLayer[key];
-            }
-          }
-          if (beforeFields && afterFields) {
-            patch.decorations.fields.push({
-              index: internHistoryId(idPool, id),
-              before: beforeFields,
-              after: afterFields
-            });
+          if (decoDiffs.recordPair(beforeLayer, afterLayer)) {
             hasChanges = true;
           }
         }
 
-        if (visibilityIndices.length > 0) {
-          patch.decorations.visibility = {
-            indices: Uint32Array.from(visibilityIndices),
-            before: Uint8Array.from(visibilityBefore),
-            after: Uint8Array.from(visibilityAfter)
-          };
-        }
+        decoDiffs.flushVisibility();
       }
 
       if (touchedGroupIds.size > 0) {
@@ -418,15 +298,12 @@ export function createRoleTransactionDraft(
           const beforeFields: Partial<Omit<DecorationGroup, 'id'>> = {};
           const afterFields: Partial<Omit<DecorationGroup, 'id'>> = {};
           let groupChanged = false;
-          if (beforeGroup.name !== afterGroup.name) {
-            beforeFields.name = beforeGroup.name;
-            afterFields.name = afterGroup.name;
-            groupChanged = true;
-          }
-          if (beforeGroup.visible !== afterGroup.visible) {
-            beforeFields.visible = beforeGroup.visible;
-            afterFields.visible = afterGroup.visible;
-            groupChanged = true;
+          for (const key of DRAFT_GROUP_FIELD_KEYS) {
+            if (beforeGroup[key] !== afterGroup[key]) {
+              setGroupPatchField(beforeFields, beforeGroup, key);
+              setGroupPatchField(afterFields, afterGroup, key);
+              groupChanged = true;
+            }
           }
           if (groupChanged) {
             patch.groups.fields.push({

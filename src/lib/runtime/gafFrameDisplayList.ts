@@ -7,6 +7,12 @@ import type {
   GafTimeline
 } from '../../types/gafRuntime';
 import { gafFrameInstances } from './gafFrameInstances';
+import {
+  elementPivotMatrix,
+  finiteOr,
+  resolveGafTimeline,
+  timelineRenderOrder
+} from './gafTimelineUtils';
 
 const IDENTITY_MATRIX: GafMatrixSerialized = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 const TYPE_TEXTURE = 'texture';
@@ -47,10 +53,6 @@ export interface ResolveGafFrameOneDisplayListOptions {
   maxDepth?: number;
 }
 
-function finiteOr(value: number, fallback: number): number {
-  return Number.isFinite(value) ? value : fallback;
-}
-
 /** Returns the affine transform which applies `right`, followed by `left`. */
 export function multiplyGafMatrices(left: GafMatrixSerialized, right: GafMatrixSerialized): GafMatrixSerialized {
   return {
@@ -81,30 +83,8 @@ function textureInstanceMatrix(instance: GafFrameInstanceSerialized, timelineSca
   return matrix;
 }
 
-function elementPivotMatrix(element: GafElementSerialized): GafMatrixSerialized {
-  const scaleX = Number.isFinite(element.scaleX) && Math.abs(element.scaleX) > 1e-8 ? element.scaleX : 1;
-  const scaleY = Number.isFinite(element.scaleY) && Math.abs(element.scaleY) > 1e-8 ? element.scaleY : 1;
-  return {
-    a: 1 / scaleX,
-    b: 0,
-    c: 0,
-    d: 1 / scaleY,
-    tx: -finiteOr(element.pivotX, 0) / scaleX,
-    ty: -finiteOr(element.pivotY, 0) / scaleY
-  };
-}
-
-function resolveTimeline(manifest: GafRuntimeManifest, linkageOrId: string): GafTimeline | null {
-  const linkedId = manifest.timelinesByLinkage[linkageOrId];
-  if (linkedId != null && linkedId !== '') return manifest.timelinesById[linkedId] ?? null;
-  return manifest.timelinesById[linkageOrId] ?? null;
-}
-
-function sortedFrameOneInstances(manifest: GafRuntimeManifest, timeline: GafTimeline): GafFrameInstanceSerialized[] {
-  return gafFrameInstances(manifest, timeline, '1')
-    .map((instance, sourceOrder) => ({ instance, sourceOrder }))
-    .sort((left, right) => left.instance.zIndex - right.instance.zIndex || left.sourceOrder - right.sourceOrder)
-    .map(({ instance }) => instance);
+function sortedFrameOneInstances(manifest: GafRuntimeManifest, timeline: GafTimeline): readonly GafFrameInstanceSerialized[] {
+  return timelineRenderOrder(gafFrameInstances(manifest, timeline, '1'));
 }
 
 /**
@@ -121,7 +101,7 @@ export function resolveGafFrameOneDisplayList(
   linkageOrId: string,
   options: ResolveGafFrameOneDisplayListOptions = {}
 ): GafTextureDisplayItem[] {
-  const rootTimeline = resolveTimeline(manifest, linkageOrId);
+  const rootTimeline = resolveGafTimeline(manifest, linkageOrId);
   if (!rootTimeline) return [];
 
   const requestedScale = options.timelineScale ?? manifest.timelineScale ?? 1;

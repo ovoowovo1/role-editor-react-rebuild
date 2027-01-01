@@ -2,6 +2,8 @@ import {
   COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE,
   placementRoomId, supportsPlacementRoom
 } from '../src/lib/collab/placementRoomProtocol';
+import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../src/lib/collab/compactTransformProtocol';
+import { compactRelay } from '../src/lib/collab/compactTransformRelay';
 import { QUEUED_LIVE, isQueueableMotion } from '../src/lib/collab/liveBatch';
 import { createLiveMotionRelay } from '../worker/src/liveMotionRelay';
 import http from 'node:http';
@@ -33,6 +35,7 @@ interface PeerState {
   ws: WsSocket;
   authed: boolean;
   liveBatch?: boolean;
+  compactTransform?: boolean;
   clientClocks: Map<number, number>;
 }
 
@@ -47,8 +50,11 @@ interface RoomRecord {
 export interface CollabTestServerHandle {
   port: number;
   setAcceptingWs(accept: boolean): void;
+  setRoomAcceptingWs(roomId: string, accept: boolean): void;
   dropAllSockets(): void;
+  dropRoomSockets(roomId: string): void;
   revokeAllTokens(): void;
+  revokeRoomTokens(roomId: string): void;
   close(): Promise<void>;
 }
 
@@ -60,7 +66,9 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
       const text = Buffer.concat(chunks).toString('utf8').trim();
       if (!text) return resolve({});
       try {
-        resolve(JSON.parse(text) as Record<string, unknown>);
+        const body: unknown = JSON.parse(text);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Expected JSON object');
+        resolve({ ...body });
       } catch (err) {
         reject(err);
       }
@@ -82,7 +90,25 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
 
 export async function startCollabTestServer(port = 8787): Promise<CollabTestServerHandle> {
   const rooms = new Map<string, RoomRecord>();
+  const rejectedRooms = new Set<string>();
   let acceptingWs = true;
+
+  const setRoomAcceptingWs = (roomId: string, accept: boolean) => {
+    if (accept) rejectedRooms.delete(roomId);
+    else rejectedRooms.add(roomId);
+  };
+
+  const dropRoomSockets = (roomId: string) => {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    for (const peer of Array.from(room.peers)) {
+      peer.ws.terminate();
+    }
+  };
+
+  const revokeRoomTokens = (roomId: string) => {
+    rooms.get(roomId)?.tokens.clear();
+  };
 
   const getOrCreateRoom = (roomId: string): RoomRecord => {
     let room = rooms.get(roomId);
@@ -99,10 +125,11 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     return room;
   };
 
-  const broadcastToOthers = (room: RoomRecord, sender: PeerState, frame: Uint8Array) => {
+  const broadcastToOthers = (room: RoomRecord, sender: PeerState, frame: Uint8Array, legacy?: () => Uint8Array) => {
+    let fallback: Uint8Array | undefined;
     for (const peer of room.peers) {
       if (peer === sender || !peer.authed || peer.ws.readyState !== WsSocket.OPEN) continue;
-      peer.ws.send(frame);
+      peer.ws.send(!peer.compactTransform && legacy ? (fallback ??= legacy()) : frame);
     }
   };
 
@@ -153,6 +180,46 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     const pathname = url.pathname;
 
+    if (pathname === '/__test__/health' && req.method === 'GET') {
+      writeJson(res, 200, { ok: true, rooms: rooms.size });
+      return;
+    }
+
+    const roomFaultMatch = /^\/__test__\/rooms\/([^/]+)\/(accepting|drop-sockets|revoke-tokens)$/.exec(pathname);
+    if (roomFaultMatch && req.method === 'POST') {
+      const [, rawRoomId, action] = roomFaultMatch;
+      const roomId = decodeURIComponent(rawRoomId);
+      if (action === 'accepting') {
+        const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
+        setRoomAcceptingWs(roomId, body.accept !== false);
+      } else if (action === 'drop-sockets') {
+        dropRoomSockets(roomId);
+      } else if (action === 'revoke-tokens') {
+        revokeRoomTokens(roomId);
+      }
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/__test__/accepting' && req.method === 'POST') {
+      const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
+      acceptingWs = body.accept !== false;
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+    if (pathname === '/__test__/drop-sockets' && req.method === 'POST') {
+      for (const room of rooms.values()) {
+        for (const peer of Array.from(room.peers)) peer.ws.terminate();
+      }
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+    if (pathname === '/__test__/revoke-tokens' && req.method === 'POST') {
+      for (const room of rooms.values()) room.tokens.clear();
+      writeJson(res, 200, { ok: true });
+      return;
+    }
+
     if (pathname === '/api/collab/rooms' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
@@ -198,7 +265,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
           writeJson(res, 401, { error: 'Invalid room password' });
           return;
         }
-        const body = await readJsonBody(req).catch(() => ({}));
+        const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
         const password = typeof body.password === 'string' ? body.password.trim() : '';
         const ok = !room.passwordHash || !room.passwordSalt
           ? true
@@ -222,7 +289,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
     const match = /^\/api\/collab\/rooms\/([^/]+)\/ws$/.exec(url.pathname);
-    if (!match || !isPlacementRoomId(match[1]) || !acceptingWs) {
+    if (!match || !isPlacementRoomId(match[1]) || !acceptingWs || rejectedRooms.has(match[1])) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
       return;
@@ -232,7 +299,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       socket.end('HTTP/1.1 426 Upgrade Required\r\n\r\n');
       return;
     }
-    const capability = { placementProtocol: COMPACT_PLACEMENT_PROTOCOL };
+    const capability = { compactTransform: true, placementProtocol: COMPACT_PLACEMENT_PROTOCOL } as const;
     wss.handleUpgrade(req, socket, head, (ws) => {
       const room = getOrCreateRoom(roomId);
       const hasPassword = Boolean(room.passwordHash);
@@ -258,6 +325,10 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
 
         if (frameType === MSG_CONTROL) {
           const control = decodeControlFrame(payload);
+          if (control?.type === 'compact-transform-ready' && peer.authed) {
+            peer.compactTransform = true;
+            return;
+          }
           if (control?.type === 'live-batch-ready' && peer.authed) {
             peer.liveBatch = true;
             return;
@@ -285,10 +356,23 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
 
         if (frameType === MSG_LIVE || frameType === QUEUED_LIVE) {
-          if (bytes.length > 1048576) return;
+          if (bytes.length > LIVE_MOTION_LIMIT) return;
           try {
-            const id = decoding.readVarUint(decoding.createDecoder(payload));
+            const decoder = decoding.createDecoder(payload);
+            const id = decoding.readVarUint(decoder);
             if (!peer.clientClocks.has(id)) return;
+            if (frameType === MSG_LIVE) {
+              const start = decoder.pos;
+              decoding.readVarUint(decoder);
+              if (isCompactTransformFlags(decoding.readUint8(decoder))) {
+                if (!peer.compactTransform) return;
+                const legacy = compactRelay(bytes, start + 1);
+                if (!legacy) return;
+                roomRelay(room).discard(peer);
+                broadcastToOthers(room, peer, bytes, legacy);
+                return;
+              }
+            }
             if (frameType === QUEUED_LIVE) {
               if (!peer.liveBatch || !isQueueableMotion(bytes)) return;
               const frame = bytes.slice();
@@ -363,6 +447,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     setAcceptingWs(accept: boolean) {
       acceptingWs = accept;
     },
+    setRoomAcceptingWs,
     dropAllSockets() {
       for (const room of rooms.values()) {
         for (const peer of Array.from(room.peers)) {
@@ -370,13 +455,16 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
       }
     },
+    dropRoomSockets,
     revokeAllTokens() {
       for (const room of rooms.values()) {
         room.tokens.clear();
       }
     },
+    revokeRoomTokens,
     async close() {
       acceptingWs = false;
+      rejectedRooms.clear();
       for (const room of rooms.values()) {
         for (const peer of Array.from(room.peers)) {
           peer.ws.terminate();

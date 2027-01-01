@@ -15,6 +15,7 @@ import {
   toggleSoloGroup as toggleSoloGroupState,
   toggleSoloLayer as toggleSoloLayerState,
   unlockAllLayers as unlockAllLayersState,
+  type EffectiveLockResolution,
   type LayerViewState,
   type ResolvedLayerViewState
 } from '../lib/editor/layerViewState';
@@ -166,14 +167,14 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
 }
 
 export function findAutoSoloAddedLayerIds(
-  previousDecoIds: ReadonlySet<string>,
-  currentDecoIds: ReadonlySet<string>,
+  previousDecoIds: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+  currentDecoIds: ReadonlySet<string> | ReadonlyMap<string, unknown>,
   wasSoloActive: boolean,
   resolved: ResolvedLayerViewState
 ): string[] {
   if (!wasSoloActive || !resolved.isSoloActive) return [];
   const addedIds: string[] = [];
-  for (const id of currentDecoIds) {
+  for (const id of currentDecoIds.keys()) {
     if (!previousDecoIds.has(id) && !resolved.effectiveSoloLayerIds.has(id)) {
       addedIds.push(id);
     }
@@ -184,15 +185,16 @@ export function findAutoSoloAddedLayerIds(
 export function useResolvedLayerViewState(
   role: RoleDocument,
   referenceImages: readonly Pick<ReferenceImageLayer, 'id'>[],
-  store: LayerViewStateStore
+  store: LayerViewStateStore,
+  precomputedLocks?: EffectiveLockResolution
 ): ResolvedLayerViewState {
   // layerIndex(role.decorations) preserves referential identity across point/transform edits,
   // avoiding redundant O(N) scans during 60fps drag or slider interactions on 3000+ layers.
   const decoIndex = layerIndex(role.decorations);
   const resolved = useMemo(
-    () => resolveLayerViewState(role, store.state, referenceImages),
+    () => resolveLayerViewState(role, store.state, referenceImages, precomputedLocks),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
-    [decoIndex, referenceImages, role.groups, store.state]
+    [decoIndex, precomputedLocks, referenceImages, role.groups, store.state]
   );
 
   const previousDecoIndexRef = useRef<ReadonlyMap<string, number>>(decoIndex);
@@ -207,16 +209,16 @@ export function useResolvedLayerViewState(
     if (store.consumeResetFlag()) return;
     if (!wasSoloActive || !resolved.isSoloActive || prevIndex === decoIndex) return;
 
-    const addedIds: string[] = [];
-    for (const id of decoIndex.keys()) {
-      if (!prevIndex.has(id) && !resolved.effectiveSoloLayerIds.has(id)) {
-        addedIds.push(id);
-      }
-    }
+    const addedIds = findAutoSoloAddedLayerIds(
+      prevIndex,
+      decoIndex,
+      wasSoloActive,
+      resolved
+    );
     if (addedIds.length > 0) {
       store.addSoloLayers(addedIds);
     }
-  }, [decoIndex, resolved.effectiveSoloLayerIds, resolved.isSoloActive, store]);
+  }, [decoIndex, resolved, store]);
 
   return resolved;
 }

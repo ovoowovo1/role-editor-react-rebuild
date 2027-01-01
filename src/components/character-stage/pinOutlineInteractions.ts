@@ -2,10 +2,10 @@ import type { FederatedPointerEvent } from 'pixi.js';
 import type { PinOutlineDraft, PinPoint } from '../../types/pinOutline';
 import { createId, round } from '../../lib/math';
 import {
-  defaultCurveControlPoint,
   distancePointToSegmentSquared,
   getEdgeConfig,
   pointInPolygon,
+  resolveCurveControlPoint,
   samplePinOutlineBoundary
 } from '../../lib/conversion/pinOutlineGeometry';
 import { clampPointInsidePolygon } from '../../lib/conversion/blackAreaFillGeometry';
@@ -111,12 +111,9 @@ function hitTestPinOutlineScreenSpace(
     for (let i = 0; i < edgeCount; i += 1) {
       const a = pins[i];
       const b = pins[(i + 1) % pins.length];
-      const cfg = getEdgeConfig(draft, a.id);
-      if (cfg.mode !== 'curve') continue;
-      const fallback = defaultCurveControlPoint(a, b);
-      const cx = Number.isFinite(cfg.controlX) ? (cfg.controlX as number) : fallback.x;
-      const cy = Number.isFinite(cfg.controlY) ? (cfg.controlY as number) : fallback.y;
-      const gPt = toGlobalScreenPoint(scene, { x: cx, y: cy });
+      const ctrl = resolveCurveControlPoint(draft, a, b);
+      if (!ctrl) continue;
+      const gPt = toGlobalScreenPoint(scene, ctrl);
       const distSq = (global.x - gPt.x) ** 2 + (global.y - gPt.y) ** 2;
       if (distSq <= bestDistSq) {
         bestDistSq = distSq;
@@ -224,6 +221,33 @@ export function updatePinOutlineHover(
   return true;
 }
 
+function startPinOutlineDrag(
+  refs: StageRuntimeRefs,
+  scene: StageSceneState,
+  kind: 'pin' | 'control',
+  pinId: string,
+  draft: PinOutlineDraft,
+  scale: number,
+  turns: number,
+  isNewPin?: boolean
+): boolean {
+  const pinState = refs.pinOutlineRef!.current;
+  if (refs.pinOutlineDragRef) {
+    refs.pinOutlineDragRef.current = {
+      kind,
+      pinId,
+      draft,
+      moved: false,
+      ...(isNewPin ? { isNewPin: true } : {})
+    };
+  }
+  pinState.draft = draft;
+  pinState.hoveredTarget = { kind, pinId };
+  setStageCursor(refs, 'grabbing');
+  drawPinOutlineOverlay(scene, pinState, scale, turns);
+  return true;
+}
+
 export function beginPinOutlinePointerDown(
   event: Pick<FederatedPointerEvent, 'button' | 'shiftKey'>,
   global: StagePointerPosition,
@@ -245,19 +269,7 @@ export function beginPinOutlinePointerDown(
       ...draft,
       selectedEdgePinId: hit.target.pinId
     };
-    if (refs.pinOutlineDragRef) {
-      refs.pinOutlineDragRef.current = {
-        kind: 'control',
-        pinId: hit.target.pinId,
-        draft: nextDraft,
-        moved: false
-      };
-    }
-    pinState.draft = nextDraft;
-    pinState.hoveredTarget = hit.target;
-    setStageCursor(refs, 'grabbing');
-    drawPinOutlineOverlay(currentScene, pinState, scale, turns);
-    return true;
+    return startPinOutlineDrag(refs, currentScene, 'control', hit.target.pinId, nextDraft, scale, turns);
   }
 
   // 2. Hit existing pin -> right-click deletes, left-click selects & starts dragging immediately.
@@ -275,19 +287,7 @@ export function beginPinOutlinePointerDown(
       selectedPinId: hit.target.pinId,
       selectedEdgePinId: hit.target.pinId
     };
-    if (refs.pinOutlineDragRef) {
-      refs.pinOutlineDragRef.current = {
-        kind: 'pin',
-        pinId: hit.target.pinId,
-        draft: nextDraft,
-        moved: false
-      };
-    }
-    pinState.draft = nextDraft;
-    pinState.hoveredTarget = hit.target;
-    setStageCursor(refs, 'grabbing');
-    drawPinOutlineOverlay(currentScene, pinState, scale, turns);
-    return true;
+    return startPinOutlineDrag(refs, currentScene, 'pin', hit.target.pinId, nextDraft, scale, turns);
   }
 
   if (event.button === 2) {
@@ -304,26 +304,8 @@ export function beginPinOutlinePointerDown(
         insX = clamped.x;
         insY = clamped.y;
       }
-      const inserted = insertPinOnEdge(
-        draft,
-        hit.edgeIndex,
-        insX,
-        insY
-      );
-      if (refs.pinOutlineDragRef) {
-        refs.pinOutlineDragRef.current = {
-          kind: 'pin',
-          pinId: inserted.newPinId,
-          draft: inserted.draft,
-          moved: false,
-          isNewPin: true
-        };
-      }
-      pinState.draft = inserted.draft;
-      pinState.hoveredTarget = { kind: 'pin', pinId: inserted.newPinId };
-      setStageCursor(refs, 'grabbing');
-      drawPinOutlineOverlay(currentScene, pinState, scale, turns);
-      return true;
+      const inserted = insertPinOnEdge(draft, hit.edgeIndex, insX, insY);
+      return startPinOutlineDrag(refs, currentScene, 'pin', inserted.newPinId, inserted.draft, scale, turns, true);
     }
     const nextDraft: PinOutlineDraft = {
       ...draft,
@@ -357,20 +339,7 @@ export function beginPinOutlinePointerDown(
     selectedPinId: newPin.id,
     selectedEdgePinId: draft.pins.length >= 1 ? draft.pins[draft.pins.length - 1].id : newPin.id
   };
-  if (refs.pinOutlineDragRef) {
-    refs.pinOutlineDragRef.current = {
-      kind: 'pin',
-      pinId: newPin.id,
-      draft: nextDraft,
-      moved: false,
-      isNewPin: true
-    };
-  }
-  pinState.draft = nextDraft;
-  pinState.hoveredTarget = { kind: 'pin', pinId: newPin.id };
-  setStageCursor(refs, 'grabbing');
-  drawPinOutlineOverlay(currentScene, pinState, scale, turns);
-  return true;
+  return startPinOutlineDrag(refs, currentScene, 'pin', newPin.id, nextDraft, scale, turns, true);
 }
 
 export function updatePinOutlinePointerMove(
@@ -429,7 +398,7 @@ export function commitPinOutlinePointerUp(refs: StageRuntimeRefs): boolean {
   refs.pinOutlineDragRef!.current = null;
   const pinState = refs.pinOutlineRef?.current;
   if (pinState) {
-    setStageCursor(refs, pinState.mode === 'add' ? 'grab' : 'grab');
+    setStageCursor(refs, 'grab');
   }
   refs.callbacksRef.current.onPinOutlineDraftChange?.(drag.draft, {
     recordHistory: Boolean(drag.moved || drag.isNewPin)

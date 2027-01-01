@@ -11,7 +11,7 @@ import type {
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';
-import type { DragPreview, CollabCursorPoint } from '../../types/collab';
+import type { DragPreview, CollabCursorPoint, PeerMotionSource, RemotePeerPresence } from '../../types/collab';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import type { DecorationHitIndex } from './decorationHitIndex';
@@ -199,6 +199,55 @@ export interface StageSceneState {
   decorationHitIndex?: DecorationHitIndex | null;
   lastDisguiseChildOrder: Container[];
   updatePosition(): void;
+}
+
+export interface StagePlaybackConfig {
+  bodyAnimationLabel: string;
+  bodyAnimationPlaying: boolean;
+  bodyAnimationRestartKey: number;
+}
+
+export interface StageBrushFillConfig {
+  active?: boolean;
+  brushSize?: number;
+  mask?: BrushFillMask;
+  onMaskChange?(mask: BrushFillMask): void;
+}
+
+export interface StagePinOutlineConfig {
+  mode?: PinOutlineInteractionMode;
+  draft?: PinOutlineDraft;
+  theme?: PinOutlineVisualTheme;
+  secondaryOverlay?: PinOutlineSecondaryOverlay | null;
+  constrainPolygon?: readonly Vec2[] | null;
+  outOfBoundsPinIds?: ReadonlySet<string>;
+  outOfBoundsEdgePinIds?: ReadonlySet<string>;
+  onDraftChange?(draft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
+}
+
+export interface StageCollabConfig {
+  motion?: PeerMotionSource;
+  remotePeers?: readonly RemotePeerPresence[];
+  onDragPreview?(preview: DragPreview | null, cursor?: CollabCursorPoint | null): void;
+  onCursorMove?(point: CollabCursorPoint | null): void;
+}
+
+export interface StageLocksConfig {
+  lockedLayerIds?: ReadonlySet<string>;
+  lockedReferenceImageIds?: ReadonlySet<string>;
+}
+
+export interface StageInteractionOptions {
+  headGlowAlwaysOn?: boolean;
+  stageDecoClickSelect?: boolean;
+}
+
+export interface StageSelectionHandlers {
+  onCommitDrag(selectionIds: readonly string[], dx: number, dy: number): void;
+  onCommitReferenceImageDrag(id: string, dx: number, dy: number): void;
+  onSelectDecoration?(id: string, additive: boolean): void;
+  onSelectMultipleDecorations?(ids: string[]): void;
+  onClearSelection(): void;
 }
 
 export interface StageRuntimeRefs {

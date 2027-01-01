@@ -88,8 +88,6 @@ export const zhTW: Record<string, string> = {
   'edit.posY': 'Y 位置',
 
   // EditControls stage
-  'edit.selectedCount': '已選取 {count} 個',
-  'edit.noLayer': '未選取圖層',
   'edit.stageMinus': '− 縮小',
   'edit.stagePlus': '+ 放大',
 
@@ -127,13 +125,11 @@ export const zhTW: Record<string, string> = {
   'tabs.cape': '披風',
   'tabs.colorBlock': '色塊',
   'tabs.extra': '額外功能',
-  'tabs.autoCreate': '自動生成',
 
   // ChoiceGrid
   'choices.choices': '{tab} 選項',
   'choices.assetCountGaf': '{count} 個 GAF 素材',
   'choices.assetCountMock': '{count} 個模擬素材',
-  'choices.gaf': 'GAF',
 
   // ColorBlockGrid
   'colorBlock.choices': '色塊選項',
@@ -214,13 +210,9 @@ export const zhTW: Record<string, string> = {
   'extra.blackAreaFill.blackThreshold': '黑色門檻',
   'extra.blackAreaFill.targetCoverage': '目標覆蓋率',
   'extra.blackAreaFill.preferredLayerCount': '參考張數',
-  'extra.blackAreaFill.visibleGaps': '可見缺口',
-  'extra.blackAreaFill.gapCount': '缺口 {count}',
   'extra.blackAreaFill.budgetHint': '優先補齊可見缺口，必要時可超過參考張數。',
   'extra.blackAreaFill.strictLimit': '以參考張數為上限',
   'extra.blackAreaFill.limitHint': '只會套用上限以內的填黑圖層，底層不計。',
-  'extra.blackAreaFill.exactHint': '精確模式會繼續修補細縫，不受參考張數限制。',
-  'extra.blackAreaFill.warning.invalidStack': '填黑結果未通過外溢與雜色檢查，未套用圖層。',
   'extra.blackAreaFill.syncStagePreview': '同步顯示於中央畫布',
   'extra.blackAreaFill.advancedSummary': '進階設定（張數上限／同步預覽／群組名稱）',
   'extra.blackAreaFill.generate': '開始填黑 V5',
@@ -271,8 +263,6 @@ export const zhTW: Record<string, string> = {
   'extra.blackAreaFill.statCoverage': '黑區覆蓋率',
   'extra.blackAreaFill.statOutsideSpill': '外部溢出',
   'extra.blackAreaFill.statNonBlackLeak': '素材雜色率（點數）',
-  'extra.blackAreaFill.warning.noMaterials': '目前陣營沒有可用的含黑像素素材。',
-  'extra.blackAreaFill.warning.zonesDisjoint': '黑色目標區與非黑集中區不相鄰，無法放置首張 deco；請讓兩區邊緣相貼或稍微重疊。',
   'extra.blackAreaFill.warning.dumpOutsideTarget': '非黑集中區（橘）必須完全落在黑色目標區（藍）內部，請將標紅的點／邊移回藍色區域內。',
   'extra.blackAreaFill.warning.partialCoverage': '目前覆蓋率 {coverage}%，尚未達到目標。',
   'status.blackAreaFillGenerated': '已生成並插入 {count} 張填黑圖層（覆蓋率 {coverage}%）。',
@@ -354,7 +344,6 @@ export const zhTW: Record<string, string> = {
   'extra.maxSize': '解析度',
   'extra.alpha': '透明門檻',
   'extra.gap': '間距',
-  'extra.overlap': '重疊',
   'extra.scale': 'Scale 縮放',
   'extra.ratio': 'Ratio 比例',
   'extra.maxLayers': '最大圖層數',
@@ -402,8 +391,6 @@ export const zhTW: Record<string, string> = {
   'extra.brush.groupName': '筆刷填滿',
 
   // AutoCreate panel
-  'autoCreate.title': 'AutoCreate 自動生成',
-  'autoCreate.sourceCount': '{count} 個裝飾素材',
   'autoCreate.drop': '拖放目標圖片',
   'autoCreate.chooseImage': '選擇目標圖片',
   'autoCreate.replace': '更換',
@@ -466,7 +453,6 @@ export const zhTW: Record<string, string> = {
   'layers.hintGroups': '{count} 個群組 · 拖曳標題列來移動群組',
   'layers.hintNoGroups': '頭部為單例圖層 · Ctrl / Cmd 點擊可多選',
   'layers.clearSelection': '點擊空白區域以清除選取',
-  'layers.addDeco': '新增裝飾以建立更多圖層',
   'layers.soloActiveCount': '獨顯中（{count}）',
   'layers.clearAllSolo': '取消全部獨顯',
   'layers.lockedCount': '已鎖定（{count}）',
@@ -500,15 +486,12 @@ export const zhTW: Record<string, string> = {
   'layer.headShow': '顯示頭部圖層',
   'layer.headHide': '隱藏頭部圖層',
   'layer.headCantDelete': '頭部不可刪除或複製',
-  'layer.headName': '頭部',
-  'layer.headSubtitle': 'head · 單例',
   'layer.groupDrag': '拖曳群組為一個區塊',
   'layer.groupExpand': '展開群組',
   'layer.groupCollapse': '收合群組',
   'layer.groupName': '群組名稱',
   'layer.groupLayers': '{count} 個圖層',
   'layer.rename': '重新命名群組',
-  'layer.edit': '編輯',
   'layer.groupShow': '顯示群組',
   'layer.groupHide': '隱藏群組',
   'layer.ungroup': '解散群組',
@@ -547,8 +530,6 @@ export const zhTW: Record<string, string> = {
   'weapon.noSequences': '找不到角色身體動畫序列。',
 
   // CharacterStage
-  'stage.help': '在畫布上拖曳已選取的裝飾',
-  'stage.brushHelp': '在畫布上繪製筆刷範圍',
 
   // AssetPreview
   'asset.missingTexture': 'Atlas PNG 遺失或載入失敗',
@@ -633,5 +614,25 @@ export const zhTW: Record<string, string> = {
   'exportPng.cancel': '取消',
   'exportPng.submit': '匯出 PNG',
   'exportPng.exporting': '匯出中…',
-  'exportPng.layersCount': '{count} 個圖層'
+  'exportPng.layersCount': '{count} 個圖層',
+
+  // Black area fill advanced tuning
+  'extra.blackAreaFill.gapPatchRounds': '缺口補丁最大輪數',
+  'extra.blackAreaFill.gapPatchRoundsHint': '越高越能在邊緣細縫補入更多小圖層（預設 6，建議 1~30）。',
+  'extra.blackAreaFill.gapPatchRoundsWarn': ' ⚠️ 已超過建議上限，可能會明顯變慢。',
+  'extra.blackAreaFill.gapPatchSamples': '缺口補丁每輪採樣數',
+  'extra.blackAreaFill.gapPatchSamplesHint': '每輪產生的貼邊候選姿態數量（預設 120，建議 20~600）。',
+  'extra.blackAreaFill.gapPatchSamplesWarn': ' ⚠️ 已超過建議上限，可能會明顯變慢。',
+  'extra.blackAreaFill.gapPatchMaterials': '缺口補丁素材數',
+  'extra.blackAreaFill.gapPatchMaterialsHint': '從素材池取前幾個小素材來補洞（預設 10，建議 1~30）。',
+  'extra.blackAreaFill.gapPatchMaterialsWarn': ' ⚠️ 已超過建議上限，超過素材池總數時會自動取全部。',
+  'extra.blackAreaFill.beamWidth': 'Beam 搜尋寬度',
+  'extra.blackAreaFill.beamWidthHint': '每層保留多少個骨架候選，越大前期佈局越好（預設 4，建議 1~8）。',
+  'extra.blackAreaFill.beamWidthWarn': ' ⚠️ 已超過建議上限，搜尋量將大幅暴增！',
+  'extra.blackAreaFill.beamCandidates': '每輪候選上限',
+  'extra.blackAreaFill.beamCandidatesHint': '每層 rank() 保留多少個角度/位置候選（預設 4，建議 1~8）。',
+  'extra.blackAreaFill.beamCandidatesWarn': ' ⚠️ 已超過建議上限，搜尋量將大幅暴增！',
+  'extra.blackAreaFill.refineResolution': '精修網格解析度',
+  'extra.blackAreaFill.refineResolutionHint': '越高邊緣貼合越精細（預設 180，建議 120~300）。',
+  'extra.blackAreaFill.refineResolutionWarn': ' ⚠️ 已超過建議上限，記憶體與計算時間將大幅增加！'
 };

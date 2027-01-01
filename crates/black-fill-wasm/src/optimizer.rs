@@ -280,6 +280,47 @@ pub fn commit_layer(opt: &mut OptState, p: &PoseData, sprites: &[SpriteData], g:
     paint_layer(&mut opt.above, p, &sprites[p.sprite_id], g, true);
 }
 
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn for_each_base_neighbor(
+    anchor: &FullPose,
+    geom: &crate::geometry::SpriteGeom,
+    cx: f64,
+    cy: f64,
+    step: f64,
+    anchor_rad: f64,
+    f: f64,
+    sign: f64,
+    mut visit: impl FnMut(FullPose),
+) {
+    visit(transformed(anchor, geom, 0.0, 0.0, f * sign, 1.0));
+    visit(transformed(anchor, geom, 0.0, 0.0, 0.0, 1.0 + f * sign));
+    visit(place(
+        anchor.sprite_id,
+        geom.core_x,
+        geom.core_y,
+        cx,
+        cy,
+        anchor.sx * (1.0 + f * sign),
+        anchor.sy,
+        anchor_rad,
+    ));
+    visit(place(
+        anchor.sprite_id,
+        geom.core_x,
+        geom.core_y,
+        cx,
+        cy,
+        anchor.sx,
+        anchor.sy * (1.0 + f * sign),
+        anchor_rad,
+    ));
+    for d in [-1.0_f64, 0.0_f64, 1.0_f64] {
+        visit(transformed(anchor, geom, step * sign, step * d, 0.0, 1.0));
+    }
+    visit(transformed(anchor, geom, 0.0, step * sign, 0.0, 1.0));
+}
+
 pub fn search_layout_layer(
     opt: &mut OptState,
     initial: FullPose,
@@ -316,24 +357,9 @@ pub fn search_layout_layer(
         let step = (geom.area * (anchor.sx * anchor.sy).abs()).sqrt() * f;
         let anchor_rad = anchor.deg * core::f64::consts::PI / 180.0;
         for sign in [-1.0_f64, 1.0_f64] {
-            try_pose(transformed(&anchor, geom, 0.0, 0.0, f * sign, 1.0), &mut best, &mut score, &mut hull);
-            try_pose(transformed(&anchor, geom, 0.0, 0.0, 0.0, 1.0 + f * sign), &mut best, &mut score, &mut hull);
-            try_pose(
-                place(anchor.sprite_id, geom.core_x, geom.core_y, cx, cy, anchor.sx * (1.0 + f * sign), anchor.sy, anchor_rad),
-                &mut best,
-                &mut score,
-                &mut hull,
-            );
-            try_pose(
-                place(anchor.sprite_id, geom.core_x, geom.core_y, cx, cy, anchor.sx, anchor.sy * (1.0 + f * sign), anchor_rad),
-                &mut best,
-                &mut score,
-                &mut hull,
-            );
-            for d in [-1.0_f64, 0.0_f64, 1.0_f64] {
-                try_pose(transformed(&anchor, geom, step * sign, step * d, 0.0, 1.0), &mut best, &mut score, &mut hull);
-            }
-            try_pose(transformed(&anchor, geom, 0.0, step * sign, 0.0, 1.0), &mut best, &mut score, &mut hull);
+            for_each_base_neighbor(&anchor, geom, cx, cy, step, anchor_rad, f, sign, |q| {
+                try_pose(q, &mut best, &mut score, &mut hull);
+            });
             if penalty > 65.0 {
                 for dx in [-1.0_f64, 1.0_f64] {
                     try_pose(
@@ -460,9 +486,9 @@ pub fn repack_find_worst(
     g: &GridData,
     threshold: f64,
     penalty: f64,
-) -> isize {
+) -> (isize, f64) {
     if poses.is_empty() {
-        return -1;
+        return (-1, f64::INFINITY);
     }
     prepare_sweep(opt, poses, sprites, g);
     let mut least = f64::INFINITY;
@@ -476,7 +502,7 @@ pub fn repack_find_worst(
         }
         commit_layer(opt, &poses[i], sprites, g);
     }
-    remove
+    (remove, least)
 }
 
 pub fn grow_stroke(
@@ -527,24 +553,9 @@ pub fn grow_stroke(
         let step = f * (geom.area * (anchor.sx * anchor.sy).abs()).sqrt();
         let anchor_rad = anchor.deg * core::f64::consts::PI / 180.0;
         for sign in [-1.0_f64, 1.0_f64] {
-            offer(transformed(&anchor, geom, 0.0, 0.0, sign * f, 1.0), &mut best, &mut score, &mut hull);
-            offer(transformed(&anchor, geom, 0.0, 0.0, 0.0, 1.0 + sign * f), &mut best, &mut score, &mut hull);
-            offer(
-                place(anchor.sprite_id, geom.core_x, geom.core_y, cx, cy, anchor.sx * (1.0 + sign * f), anchor.sy, anchor_rad),
-                &mut best,
-                &mut score,
-                &mut hull,
-            );
-            offer(
-                place(anchor.sprite_id, geom.core_x, geom.core_y, cx, cy, anchor.sx, anchor.sy * (1.0 + sign * f), anchor_rad),
-                &mut best,
-                &mut score,
-                &mut hull,
-            );
-            for d in [-1.0_f64, 0.0_f64, 1.0_f64] {
-                offer(transformed(&anchor, geom, step * sign, step * d, 0.0, 1.0), &mut best, &mut score, &mut hull);
-            }
-            offer(transformed(&anchor, geom, 0.0, step * sign, 0.0, 1.0), &mut best, &mut score, &mut hull);
+            for_each_base_neighbor(&anchor, geom, cx, cy, step, anchor_rad, f, sign, |q| {
+                offer(q, &mut best, &mut score, &mut hull);
+            });
             offer(transformed(&anchor, geom, step * sign * 0.5, 0.0, 0.0, 1.0 + f), &mut best, &mut score, &mut hull);
             offer(transformed(&anchor, geom, 0.0, step * sign * 0.5, 0.0, 1.0 + f), &mut best, &mut score, &mut hull);
         }

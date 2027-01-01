@@ -6,25 +6,20 @@ import {
   importRoleFile,
   makeEditorSmokeRole,
   nonHeadDecoCodes,
+  pointerDrag as sharedPointerDrag,
   readLegacyPayload,
   visibleLayerIds,
   watchPageErrors,
   writeRoleFixture
 } from './editorSmoke.helpers';
 
-async function pointerDrag(
+function pointerDrag(
   page: import('@playwright/test').Page,
   source: import('@playwright/test').Locator,
   target: import('@playwright/test').Locator,
   targetVerticalRatio = 0.5
 ): Promise<void> {
-  const sourceBox = await source.boundingBox();
-  const targetBox = await target.boundingBox();
-  if (!sourceBox || !targetBox) throw new Error('Expected both drag source and target to be visible.');
-
-  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height * targetVerticalRatio, { steps: 4 });
+  return sharedPointerDrag(page, source, target, targetVerticalRatio, { steps: 4, release: false });
 }
 
 test('groups, ungroups, undoes, and redoes selected layers', async ({ page }, testInfo) => {

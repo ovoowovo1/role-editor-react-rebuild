@@ -1,6 +1,63 @@
 import type { TransformValues } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 
+export interface EditPlaybackControlsConfig {
+  bodyAnimationLabel: string;
+  bodyAnimationPlaying: boolean;
+  playbackToolVisible: boolean;
+  onOpenWeaponAnimation(): void;
+  onStartWeaponAnimation(): void;
+  onStopWeaponAnimation(): void;
+  onRestartWeaponAnimation(): void;
+  onTogglePlaybackTool(): void;
+}
+
+export interface EditStageOptionsConfig {
+  headGlowAlwaysOn: boolean;
+  stageDecoClickSelect: boolean;
+  facingQuarterTurns: number;
+  stageScale: number;
+  stageMinScale: number;
+  stageMaxScale: number;
+  onFaceRotate(): void;
+  onToggleHeadGlowAlwaysOn(): void;
+  onToggleStageDecoClickSelect(): void;
+  onStageScaleChange(scale: number): void;
+}
+
+export interface EditTransformLimits {
+  positionRange: number;
+  /** Deco scale slider range (head deco uses 1..2 in the original). */
+  selectionScaleMin: number;
+  selectionScaleMax: number;
+  /** Deco ratio slider range (head deco uses 1..2 in the original). */
+  selectionRatioMin: number;
+  selectionRatioMax: number;
+}
+
+export interface EditTransformHandlers {
+  onBeginTransient(preview?: boolean): void;
+  onCommitTransient(): void;
+  onCancelTransient?(): void;
+  onCancelSelection(): void;
+  onTransformChange(patch: Partial<TransformValues>, commit?: boolean): void;
+}
+
+export interface EditMirrorActions {
+  onFlip(): void;
+  onMirrorCopyHorizontal(): void;
+  onMirrorCopyVertical(): void;
+  onCenterMirrorCopyHorizontal(): void;
+  onCenterMirrorCopyVertical(): void;
+}
+
+export interface EditReferenceImageHandlers {
+  onBeginTransform?(): void;
+  onCommitTransform?(): void;
+  onCancelTransform?(): void;
+  onTransformChange?(patch: { x?: number; y?: number; scale?: number; opacity?: number }, commit?: boolean): void;
+}
+
 export interface EditControlsProps {
   disabled: boolean;
   transformDisabled?: boolean;
@@ -9,45 +66,12 @@ export interface EditControlsProps {
   faceAlwaysEnabled?: boolean;
   editValues: TransformValues;
   referenceImage?: ReferenceImageLayer | null;
-  bodyAnimationLabel: string;
-  bodyAnimationPlaying: boolean;
-  playbackToolVisible: boolean;
-  headGlowAlwaysOn: boolean;
-  stageDecoClickSelect: boolean;
-  facingQuarterTurns: number;
-  stageScale: number;
-  positionRange: number;
-  stageMinScale: number;
-  stageMaxScale: number;
-  /** Deco scale slider range (head deco uses 1..2 in the original). */
-  selectionScaleMin: number;
-  selectionScaleMax: number;
-  /** Deco ratio slider range (head deco uses 1..2 in the original). */
-  selectionRatioMin: number;
-  selectionRatioMax: number;
-  onBeginTransient(preview?: boolean): void;
-  onCommitTransient(): void;
-  onCancelTransient?(): void;
-  onCancelSelection(): void;
-  onTransformChange(patch: Partial<TransformValues>, commit?: boolean): void;
-  onFlip(): void;
-  onMirrorCopyHorizontal(): void;
-  onMirrorCopyVertical(): void;
-  onCenterMirrorCopyHorizontal(): void;
-  onCenterMirrorCopyVertical(): void;
-  onFaceRotate(): void;
-  onOpenWeaponAnimation(): void;
-  onStartWeaponAnimation(): void;
-  onStopWeaponAnimation(): void;
-  onRestartWeaponAnimation(): void;
-  onTogglePlaybackTool(): void;
-  onToggleHeadGlowAlwaysOn(): void;
-  onToggleStageDecoClickSelect(): void;
-  onStageScaleChange(scale: number): void;
-  onReferenceImageBeginTransform?(): void;
-  onReferenceImageCommitTransform?(): void;
-  onReferenceImageCancelTransform?(): void;
-  onReferenceImageTransformChange?(patch: { x?: number; y?: number; scale?: number; opacity?: number }, commit?: boolean): void;
+  playback: EditPlaybackControlsConfig;
+  stageOptions: EditStageOptionsConfig;
+  limits: EditTransformLimits;
+  transformHandlers: EditTransformHandlers;
+  mirrorActions: EditMirrorActions;
+  referenceImageHandlers?: EditReferenceImageHandlers;
 }
 
 export interface RangeControlProps {

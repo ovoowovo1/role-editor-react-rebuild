@@ -1,3 +1,4 @@
+import { redistribute } from './layoutOptimizer';
 import {patchFit} from './patchFit';
 import {contributions} from './rebuildRim';
 import {rimGaps,rimPoses} from './rimSearch';
@@ -133,13 +134,36 @@ describe('V3 lossless reduction',()=>{
   it('can finish real material analysis and stop or discard a verified exact-mode preview',async()=>{
     const pool=await materials(request,tick);
     expect(pool.length).toBeGreaterThan(1);
-    let ready=false;
-    const preview=await solveBlackFill(request,{onProgress:p=>{if(p.best)ready=true;},stop:()=>ready});
-    expect(preview?.spillSamples).toBe(0);
-    expect(preview).not.toHaveProperty('mask');
-    const abort=new AbortController();
-    expect(await solveBlackFill(request,{signal:abort.signal,onProgress:p=>{if(p.best)abort.abort();}})).toBeNull();
-  });
+    const wasm = (await ensureBlackFillWasm())!;
+    const registered = vi.spyOn(wasm, 'ensureGrid');
+    const released = vi.spyOn(wasm, 'releaseGrid');
+    const checkReleased = () => {
+      const keys = new Set(released.mock.calls.map(([key]) => key));
+      expect(registered.mock.calls.length).toBeGreaterThan(0);
+      expect(registered.mock.calls.every(([key]) => keys.has(key))).toBe(true);
+      registered.mockClear();
+      released.mockClear();
+    };
+    try {
+      let ready = false;
+      const preview = await solveBlackFill(request, { onProgress: p => { if (p.best) ready = true; }, stop: () => ready });
+      expect(preview?.spillSamples).toBe(0);
+      expect(preview).not.toHaveProperty('mask');
+      checkReleased();
+      const abort = new AbortController();
+      expect(await solveBlackFill(request, {
+        signal: abort.signal, onProgress: p => { if (p.best) abort.abort(); }
+      })).toBeNull();
+      checkReleased();
+      await expect(solveBlackFill(request, {
+        onVerified: () => { throw Error('preview failed'); }
+      })).rejects.toThrow('preview failed');
+      checkReleased();
+    } finally {
+      registered.mockRestore();
+      released.mockRestore();
+    }
+  }, 30000);
 
   it('finds edges that a coarse grid misses and rejects moving their only covering stroke',async()=>{
     const check=await validator(shape,request,tick);
@@ -370,4 +394,54 @@ it('adapts the live Royal unlimited working window to pocket share, leaving caps
   expect(initialBlackWorkingBudget(royal, largePocket, { graphOnly: true })).toBe(40);
   expect(initialBlackWorkingBudget(royal, largePocket, { variant: 'v3' })).toBe(40);
   expect(initialBlackWorkingBudget(royal, largePocket, { disableModel: true })).toBe(40);
+});
+
+it('publishes the final search result and allows an active repair to improve it', async () => {
+  const check = await validator(shape, request, tick);
+  const result = (await check([tile(0)]))!.result;
+  const workers: FakeWorker[] = [];
+  class FakeWorker {
+    constructor() { workers.push(this); }
+    terminate = vi.fn();
+    postMessage = vi.fn();
+    onmessage = vi.fn();
+  }
+  vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('navigator', { hardwareConcurrency: 2 });
+  try {
+    const preview = vi.fn();
+    const session = startBlackFillV2(request, preview, vi.fn());
+    const initial = { ...result, coveredRatio: 0.65 };
+    const final = { ...result, coveredRatio: 0.7 };
+    const repaired = { ...result, coveredRatio: 0.8 };
+    workers[0].onmessage({ data: {
+      type: 'progress', progress: { phase: 'verify', best: initial, pass: 1, layouts: 1, elapsedMs: 1 }
+    } });
+    workers[0].onmessage({ data: { type: 'done', result: final } });
+    expect(preview.mock.lastCall?.[0].best).toBe(final);
+    expect(workers[1].terminate).not.toHaveBeenCalled();
+    workers[1].onmessage({ data: { type: 'done', result: repaired } });
+    expect(preview.mock.lastCall?.[0].best).toBe(repaired);
+    expect(session.stopAndApply()).toBe(repaired);
+    expect(workers.every(w => w.terminate.mock.calls.length === 1)).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the cost of the worst layer and skips empty redistribution dictionaries', async () => {
+  const wasm = (await ensureBlackFillWasm())!;
+  const stack = [tile(0), tile(5)];
+  const grid = wasm.optPrepareSweep(shape, stack);
+  const costs: number[] = [];
+  for (let i = stack.length - 1; i >= 0; i--) {
+    wasm.optSetLayer(grid, i, 32, 65, 0);
+    costs[i] = wasm.optEvalPose(grid, stack[i]);
+    wasm.optCommitLayer(grid, stack[i]);
+  }
+  const cost = Math.min(...costs);
+  expect(wasm.optRepackFindWorst(shape, stack, 32, 65)).toEqual({ index: costs.lastIndexOf(cost), cost });
+  const inspect = vi.fn();
+  expect(await redistribute([stack[0]], [], shape, 32, 1, tick, inspect)).toEqual([stack[0]]);
+  expect(inspect).not.toHaveBeenCalled();
 });

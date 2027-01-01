@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import { findOptionByCode, optionById, partOptions } from '../mock/options';
@@ -141,14 +141,26 @@ export function useRoleDecorationCommands({
     commitSelectedDeletion(unlockedIds);
   }, [commitSelectedDeletion, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
 
-  return {
-    ...transformCommands,
-    ...dragCommands,
-    choosePart,
-    updatePartById,
-    setSelectedVisible,
-    toggleDecorationVisibility,
-    deleteDecoration,
-    deleteSelected
-  };
+  return useMemo(
+    () => ({
+      ...transformCommands,
+      ...dragCommands,
+      choosePart,
+      updatePartById,
+      setSelectedVisible,
+      toggleDecorationVisibility,
+      deleteDecoration,
+      deleteSelected
+    }),
+    [
+      choosePart,
+      deleteDecoration,
+      deleteSelected,
+      dragCommands,
+      setSelectedVisible,
+      toggleDecorationVisibility,
+      transformCommands,
+      updatePartById
+    ]
+  );
 }

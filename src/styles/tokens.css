@@ -9,40 +9,63 @@
     --text-md: 0.875rem;
     --text-lg: 1rem;
 
-    /* Spacing scale (rem) */
-    --space-1: 0.25rem;
-    --space-2: 0.5rem;
-    --space-3: 0.75rem;
-    --space-4: 1rem;
-    --space-5: 1.25rem;
+    /* Semantic text tokens */
+    --text-white: #fff;
+    --text-primary: #eef9ff;
+    --text-bright: #e8fbff;
+    --text-soft: #d8f8ff;
+    --text-accent-soft: #bcefff;
+    --text-muted: #a8dce8;
+    --text-slate: #cbd5e1;
+    --text-slate-bright: #f8fafc;
+    --text-hint: rgba(232, 252, 255, 0.78);
 
-    /* Project tokens */
+    /* Semantic accent & status tokens */
+    --cyan: #35d0ff;
+    --cyan-dark: #00627d;
+    --accent-sky: #38bdf8;
+    --accent-sky-bright: #8ee8ff;
+    --accent-aqua: #40dcf3;
+    --accent-mint: #9cffb2;
+    --accent-orange: #f97316;
+    --accent-orange-soft: #fb923c;
+    --warning-soft: #fde68a;
+    --danger-soft: #f87171;
+
+    /* Surface & border tokens */
+    --surface-slate: #0f172a;
+    --surface-glass-xs: rgba(255, 255, 255, 0.06);
+    --surface-glass-sm: rgba(255, 255, 255, 0.08);
+    --surface-glass-md: rgba(255, 255, 255, 0.1);
+    --surface-glass-lg: rgba(255, 255, 255, 0.12);
+    --border-muted: rgba(218, 247, 255, 0.16);
+    --border-strong: rgba(218, 247, 255, 0.5);
+    --border-glass-sm: rgba(255, 255, 255, 0.14);
+    --border-glass-md: rgba(255, 255, 255, 0.18);
+    --border-glass-lg: rgba(255, 255, 255, 0.22);
+    --border-glass-strong: rgba(255, 255, 255, 0.24);
+    --border-slate: rgba(148, 163, 184, 0.35);
+    --overlay-dark-xs: rgba(0, 0, 0, 0.12);
+    --overlay-dark-md: rgba(0, 0, 0, 0.35);
+    --overlay-dark-lg: rgba(0, 0, 0, 0.42);
+    --focus-ring: rgba(93, 220, 255, 0.42);
+
+    /* Scrollbar, radius & shadow */
+    --scrollbar-thumb: rgba(255, 255, 255, 0.65);
+    --scrollbar-track: rgba(0, 0, 0, 0.18);
+    --radius-sm: 7px;
+    --radius-md: 11px;
+    --radius-lg: 15px;
+    --shadow-panel: 0 14px 38px rgba(0, 0, 0, 0.24);
+
+    /* Base root defaults */
     color-scheme: dark;
-    color: #eef9ff;
+    color: var(--text-primary);
     background: #06101a;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    --panel: rgba(236, 238, 239, 0.26);
-    --panel-strong: rgba(236, 238, 239, 0.38);
-    --line: rgba(232, 251, 255, 0.74);
-    --cyan: #35d0ff;
-    --cyan-dark: #00627d;
-    --danger: #ff7b7b;
-    --scrollbar-thumb: rgba(255, 255, 255, 0.65);
-    --scrollbar-track: rgba(0, 0, 0, 0.18);
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-    --surface-1: rgba(3, 22, 33, 0.9);
-    --surface-2: rgba(8, 43, 57, 0.78);
-    --surface-3: rgba(255, 255, 255, 0.075);
-    --border-muted: rgba(218, 247, 255, 0.16);
-    --border-strong: rgba(218, 247, 255, 0.5);
-    --text-muted: #a8dce8;
-    --focus-ring: rgba(93, 220, 255, 0.42);
-    --radius-sm: 7px;
-    --radius-md: 11px;
-    --radius-lg: 15px;
-    --shadow-panel: 0 14px 38px rgba(0, 0, 0, 0.24);
   }
 }

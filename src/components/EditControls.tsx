@@ -15,43 +15,12 @@ export const EditControls = memo(function EditControls({
   faceAlwaysEnabled = false,
   editValues,
   referenceImage = null,
-  bodyAnimationLabel,
-  bodyAnimationPlaying,
-  playbackToolVisible,
-  headGlowAlwaysOn,
-  stageDecoClickSelect,
-  facingQuarterTurns,
-  stageScale,
-  positionRange,
-  stageMinScale,
-  stageMaxScale,
-  selectionScaleMin,
-  selectionScaleMax,
-  selectionRatioMin,
-  selectionRatioMax,
-  onBeginTransient,
-  onCommitTransient,
-  onCancelTransient,
-  onCancelSelection,
-  onTransformChange,
-  onFlip,
-  onMirrorCopyHorizontal,
-  onMirrorCopyVertical,
-  onCenterMirrorCopyHorizontal,
-  onCenterMirrorCopyVertical,
-  onFaceRotate,
-  onOpenWeaponAnimation,
-  onStartWeaponAnimation,
-  onStopWeaponAnimation,
-  onRestartWeaponAnimation,
-  onTogglePlaybackTool,
-  onToggleHeadGlowAlwaysOn,
-  onToggleStageDecoClickSelect,
-  onStageScaleChange,
-  onReferenceImageBeginTransform,
-  onReferenceImageCommitTransform,
-  onReferenceImageCancelTransform,
-  onReferenceImageTransformChange
+  playback,
+  stageOptions,
+  limits,
+  transformHandlers,
+  mirrorActions,
+  referenceImageHandlers
 }: EditControlsProps) {
   useLocale();
   const imageSelected = Boolean(referenceImage);
@@ -65,55 +34,55 @@ export const EditControls = memo(function EditControls({
         disabled={roleDisabled}
         selectionDisabled={disabled && !imageSelected}
         faceDisabled={faceDisabled}
-        bodyAnimationLabel={bodyAnimationLabel}
-        bodyAnimationPlaying={bodyAnimationPlaying}
-        playbackToolVisible={playbackToolVisible}
-        headGlowAlwaysOn={headGlowAlwaysOn}
-        stageDecoClickSelect={stageDecoClickSelect}
-        facingQuarterTurns={facingQuarterTurns}
-        stageScale={stageScale}
-        stageMinScale={stageMinScale}
-        stageMaxScale={stageMaxScale}
-        onCancelSelection={onCancelSelection}
-        onFlip={onFlip}
-        onMirrorCopyHorizontal={onMirrorCopyHorizontal}
-        onMirrorCopyVertical={onMirrorCopyVertical}
-        onCenterMirrorCopyHorizontal={onCenterMirrorCopyHorizontal}
-        onCenterMirrorCopyVertical={onCenterMirrorCopyVertical}
-        onFaceRotate={onFaceRotate}
-        onOpenWeaponAnimation={onOpenWeaponAnimation}
-        onStartWeaponAnimation={onStartWeaponAnimation}
-        onStopWeaponAnimation={onStopWeaponAnimation}
-        onRestartWeaponAnimation={onRestartWeaponAnimation}
-        onTogglePlaybackTool={onTogglePlaybackTool}
-        onToggleHeadGlowAlwaysOn={onToggleHeadGlowAlwaysOn}
-        onToggleStageDecoClickSelect={onToggleStageDecoClickSelect}
-        onStageScaleChange={onStageScaleChange}
+        bodyAnimationLabel={playback.bodyAnimationLabel}
+        bodyAnimationPlaying={playback.bodyAnimationPlaying}
+        playbackToolVisible={playback.playbackToolVisible}
+        headGlowAlwaysOn={stageOptions.headGlowAlwaysOn}
+        stageDecoClickSelect={stageOptions.stageDecoClickSelect}
+        facingQuarterTurns={stageOptions.facingQuarterTurns}
+        stageScale={stageOptions.stageScale}
+        stageMinScale={stageOptions.stageMinScale}
+        stageMaxScale={stageOptions.stageMaxScale}
+        onCancelSelection={transformHandlers.onCancelSelection}
+        onFlip={mirrorActions.onFlip}
+        onMirrorCopyHorizontal={mirrorActions.onMirrorCopyHorizontal}
+        onMirrorCopyVertical={mirrorActions.onMirrorCopyVertical}
+        onCenterMirrorCopyHorizontal={mirrorActions.onCenterMirrorCopyHorizontal}
+        onCenterMirrorCopyVertical={mirrorActions.onCenterMirrorCopyVertical}
+        onFaceRotate={stageOptions.onFaceRotate}
+        onOpenWeaponAnimation={playback.onOpenWeaponAnimation}
+        onStartWeaponAnimation={playback.onStartWeaponAnimation}
+        onStopWeaponAnimation={playback.onStopWeaponAnimation}
+        onRestartWeaponAnimation={playback.onRestartWeaponAnimation}
+        onTogglePlaybackTool={playback.onTogglePlaybackTool}
+        onToggleHeadGlowAlwaysOn={stageOptions.onToggleHeadGlowAlwaysOn}
+        onToggleStageDecoClickSelect={stageOptions.onToggleStageDecoClickSelect}
+        onStageScaleChange={stageOptions.onStageScaleChange}
       />
 
       {referenceImage ? (
         <ReferenceImageControls
           image={referenceImage}
-          positionRange={positionRange}
+          positionRange={limits.positionRange}
           disabled={referenceImageLocked}
-          onBegin={onReferenceImageBeginTransform ?? NOOP}
-          onCommit={onReferenceImageCommitTransform ?? NOOP}
-          onCancel={onReferenceImageCancelTransform}
-          onChange={onReferenceImageTransformChange ?? NOOP}
+          onBegin={referenceImageHandlers?.onBeginTransform ?? NOOP}
+          onCommit={referenceImageHandlers?.onCommitTransform ?? NOOP}
+          onCancel={referenceImageHandlers?.onCancelTransform}
+          onChange={referenceImageHandlers?.onTransformChange ?? NOOP}
         />
       ) : (
         <TransformRangePanel
           disabled={transformDisabled}
           editValues={editValues}
-          positionRange={positionRange}
-          selectionScaleMin={selectionScaleMin}
-          selectionScaleMax={selectionScaleMax}
-          selectionRatioMin={selectionRatioMin}
-          selectionRatioMax={selectionRatioMax}
-          onBeginTransient={onBeginTransient}
-          onCommitTransient={onCommitTransient}
-          onCancelTransient={onCancelTransient}
-          onTransformChange={onTransformChange}
+          positionRange={limits.positionRange}
+          selectionScaleMin={limits.selectionScaleMin}
+          selectionScaleMax={limits.selectionScaleMax}
+          selectionRatioMin={limits.selectionRatioMin}
+          selectionRatioMax={limits.selectionRatioMax}
+          onBeginTransient={transformHandlers.onBeginTransient}
+          onCommitTransient={transformHandlers.onCommitTransient}
+          onCancelTransient={transformHandlers.onCancelTransient}
+          onTransformChange={transformHandlers.onTransformChange}
         />
       )}
     </section>

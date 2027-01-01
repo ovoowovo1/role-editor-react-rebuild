@@ -7,12 +7,11 @@ import type {
   DragPreview,
   RemotePeerPresence
 } from '../../types/collab';
-import { encodePrefixedFrame, MSG_AWARENESS } from './collabFrameProtocol';
-import { isQueueableMotion, QUEUED_LIVE } from './liveBatch';
+import { encodePrefixedFrame, MSG_AWARENESS, QUEUED_LIVE } from './collabFrameProtocol';
+import { isQueueableMotion } from './liveBatch';
 import { encodeCompact } from './compactTransform';
 import { decodeMotion, encodeMotion, type Motion } from './livePresence';
-
-const PRESENCE_THROTTLE_MS = 33;
+import { PresenceThrottle } from './presenceThrottle';
 
 type LocalDragPreview = DragPreview & { inspector?: true };
 
@@ -99,15 +98,13 @@ export class CollabPresenceController {
   private pendingDrag?: LocalDragPreview;
   private batchMotion: { hasMotion: boolean; dragging: boolean } | null = null;
   private sequence = 0;
-  private congested = false;
+  private readonly throttle = new PresenceThrottle();
   private motions = new Map<number, Motion>();
   private peers: RemotePeerPresence[] = [];
   private dragOrder = 0;
   private remoteDrags = new Map<number, { preview: DragPreview; order: number }>();
   private pendingDragCursor: CollabCursorPoint | null | undefined;
   private pendingCursor: CollabCursorPoint | null | undefined = undefined;
-  private lastPresenceSend = -Infinity;
-  private presenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     doc: Y.Doc,
@@ -259,12 +256,11 @@ export class CollabPresenceController {
   }
 
   resetPresence(): void {
-    if (this.presenceTimer) clearTimeout(this.presenceTimer);
-    this.presenceTimer = null;
+    this.throttle.reset();
     this.pendingDrag = undefined;
     this.pendingCursor = this.pendingDragCursor = undefined;
     this.cursor = this.dragPreview = null;
-    this.supportsLive = this.live = this.congested = this.supportsLiveBatch = this.supportsCompactTransform = false;
+    this.supportsLive = this.live = this.supportsLiveBatch = this.supportsCompactTransform = false;
     const peers = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
     awarenessProtocol.removeAwarenessStates(this.awareness, peers, this.remoteOrigin);
     // A fresh WebSocket cannot receive frames from the closed socket. Peers
@@ -281,8 +277,7 @@ export class CollabPresenceController {
   }
 
   destroy(): void {
-    if (this.presenceTimer) clearTimeout(this.presenceTimer);
-    this.presenceTimer = null;
+    this.throttle.clearTimer();
     if (this.bridge.isAuthed()) {
       awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], 'leave');
     }
@@ -406,10 +401,9 @@ export class CollabPresenceController {
     this.pendingDrag = preview;
     this.pendingDragCursor = cursor;
     if (cursor !== undefined) {
-      if (this.presenceTimer) clearTimeout(this.presenceTimer);
-      this.presenceTimer = null;
+      this.throttle.clearTimer();
       const continuing = this.dragPreview?.dragId === preview.dragId;
-      if (continuing && performance.now() - this.lastPresenceSend < PRESENCE_THROTTLE_MS) {
+      if (continuing && this.throttle.isWithinWindow()) {
         this.armPresenceTimer();
         return;
       }
@@ -454,16 +448,15 @@ export class CollabPresenceController {
   }
 
   private schedulePresence(): void {
-    if (this.presenceTimer || this.bridge.isDestroyed()) return;
+    if (this.throttle.isArmed || this.bridge.isDestroyed()) return;
     const cursor =
       this.pendingDragCursor === undefined ? this.pendingCursor : this.pendingDragCursor;
     const drag = this.pendingDrag;
     if (cursor === undefined && !drag) return;
     const start = !!drag && drag.dragId !== this.dragPreview?.dragId;
-    const queued = this.bridge.bufferedAmount();
-    this.congested = this.congested ? queued >= 16384 : queued > 65536;
+    const congested = this.throttle.updateCongestion(this.bridge.bufferedAmount());
     const replacesInspector = drag?.inspector && this.dragPreview?.inspector;
-    if (this.congested && (!start || replacesInspector)) {
+    if (congested && (!start || replacesInspector)) {
       this.armPresenceTimer();
       return;
     }
@@ -476,15 +469,12 @@ export class CollabPresenceController {
     const visibilityChanged = cursor !== undefined && Boolean(cursor) !== Boolean(this.cursor);
     if (cursor !== undefined) this.cursor = cursor;
     if (drag) this.dragPreview = drag;
-    this.lastPresenceSend = performance.now();
+    this.throttle.markSent();
     this.sendMotion(start, !start && !visibilityChanged);
     this.armPresenceTimer();
   }
 
   private armPresenceTimer(): void {
-    this.presenceTimer = setTimeout(() => {
-      this.presenceTimer = null;
-      this.schedulePresence();
-    }, PRESENCE_THROTTLE_MS);
+    this.throttle.arm(() => this.schedulePresence());
   }
 }

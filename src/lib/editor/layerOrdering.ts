@@ -5,7 +5,7 @@ import {
   HEAD_ROW_ID,
   ITEM_ROW_PREFIX
 } from '../../constants/layers';
-import type { DecorationLayer, RoleDocument } from '../../types/role';
+import type { DecorationGroupMember, DecorationLayer, RoleDocument } from '../../types/role';
 import { descendantLayerIdsForGroup } from './groupTree';
 import { clamp } from '../math';
 
@@ -13,6 +13,76 @@ export type LayerDragTarget =
   | { kind: 'head' }
   | { kind: 'group'; id: string }
   | { kind: 'item'; id: string };
+
+export function moveOrderedBlock(
+  order: readonly string[],
+  movingIds: readonly string[],
+  overIds: readonly string[],
+  placement?: 'before' | 'after',
+  forceBefore = false
+): string[] | null {
+  const movingSet = new Set(movingIds);
+  const moving = order.filter((id) => movingSet.has(id));
+  if (!moving.length) return null;
+
+  const overSet = new Set(overIds.filter((id) => !movingSet.has(id)));
+  let sourceStart = -1;
+  let targetStart = -1;
+  let firstRemainingTarget = -1;
+  let lastRemainingTarget = -1;
+  const remaining: string[] = [];
+
+  for (let index = 0; index < order.length; index += 1) {
+    const id = order[index];
+    if (movingSet.has(id)) {
+      if (sourceStart < 0) sourceStart = index;
+      continue;
+    }
+    if (overSet.has(id)) {
+      if (targetStart < 0) {
+        targetStart = index;
+        firstRemainingTarget = remaining.length;
+      }
+      lastRemainingTarget = remaining.length;
+    }
+    remaining.push(id);
+  }
+  if (sourceStart < 0 || targetStart < 0 || firstRemainingTarget < 0) return null;
+
+  const targetIndex = forceBefore
+    ? firstRemainingTarget
+    : placement === 'before'
+      ? firstRemainingTarget
+      : placement === 'after'
+        ? lastRemainingTarget + 1
+        : sourceStart < targetStart
+          ? lastRemainingTarget + 1
+          : firstRemainingTarget;
+
+  return [
+    ...remaining.slice(0, targetIndex),
+    ...moving,
+    ...remaining.slice(targetIndex)
+  ];
+}
+
+export function insertMembersAtAnchor(
+  members: readonly DecorationGroupMember[],
+  movingMembers: readonly DecorationGroupMember[],
+  anchorId?: string,
+  anchorGroupId?: string,
+  placement?: 'before' | 'after'
+): DecorationGroupMember[] {
+  const anchorIndex = anchorGroupId
+    ? members.findIndex((member) => member.type === 'group' && member.id === anchorGroupId)
+    : anchorId
+      ? members.findIndex((member) => member.type === 'layer' && member.id === anchorId)
+      : -1;
+  const insertIndex = anchorIndex >= 0
+    ? anchorIndex + (placement === 'after' ? 1 : 0)
+    : 0;
+  return [...members.slice(0, insertIndex), ...movingMembers, ...members.slice(insertIndex)];
+}
 
 export function parseLayerDragTarget(rawId: string): LayerDragTarget {
   if (rawId === HEAD_ROW_ID) return { kind: 'head' };

@@ -33,7 +33,8 @@ vi.mock('./pixiVisuals', () => ({
   createDisguiseEntryDisplay: vi.fn(() => new Container())
 }));
 
-import { Container, Rectangle } from 'pixi.js';
+import { Container, Rectangle, Sprite } from 'pixi.js';
+import { makeRoleDocument } from '../../test/roleFixtures';
 import { buildDecorationHitIndex } from './decorationHitIndex';
 import { beginDecorationDrag } from './dragInteractions';
 import { createStagePointerHandlers } from './stageInteractions';
@@ -299,7 +300,6 @@ describe('stage pointer interactions', () => {
     const onSelectDecoration = vi.fn();
     refs.callbacksRef.current.onSelectDecoration = onSelectDecoration;
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const hitContainer = new Container();
     hitContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const deco = {
@@ -316,13 +316,13 @@ describe('stage pointer interactions', () => {
       opacity: 1
     };
     const decoDisplays = new Map([['deco-a', { container: hitContainer, displayKey: 'k', transformKey: 't' }]]);
-    refs.roleRef.current = { decorations: [deco] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [deco] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationHitIndex: buildDecorationHitIndex([deco], decoDisplays)
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};
@@ -349,7 +349,6 @@ describe('stage pointer interactions', () => {
     refs.callbacksRef.current.onSelectDecoration = onSelectDecoration;
     refs.selectedIdsRef.current = ['deco-a'];
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const hitContainer = new Container();
     hitContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const decoB = {
@@ -366,13 +365,13 @@ describe('stage pointer interactions', () => {
       opacity: 1
     };
     const decoDisplays = new Map([['deco-b', { container: hitContainer, displayKey: 'k', transformKey: 't' }]]);
-    refs.roleRef.current = { decorations: [decoB] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [decoB] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationHitIndex: buildDecorationHitIndex([decoB], decoDisplays)
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};
@@ -400,7 +399,6 @@ describe('stage pointer interactions', () => {
     const onSelectMultipleDecorations = vi.fn();
     refs.callbacksRef.current.onSelectMultipleDecorations = onSelectMultipleDecorations;
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const hitContainerA = new Container();
     hitContainerA.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const hitContainerB = new Container();
@@ -435,21 +433,21 @@ describe('stage pointer interactions', () => {
       ['deco-a', { container: hitContainerA, displayKey: 'k1', transformKey: 't1' }],
       ['deco-b', { container: hitContainerB, displayKey: 'k2', transformKey: 't2' }]
     ]);
-    refs.roleRef.current = { decorations: [decoB, decoA] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [decoB, decoA] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationsById: new Map([['deco-a', decoA], ['deco-b', decoB]]),
       decorationHitIndex: buildDecorationHitIndex([decoB, decoA], decoDisplays),
-      headLayerClip: { visible: false },
-      headLayerSelectionOverlay: { visible: false },
-      headLayerSelectionVisual: { position: { copyFrom: vi.fn() }, scale: { copyFrom: vi.fn() } },
-      selectionDragController: { visible: false, position: { set: vi.fn() }, filters: null },
+      headLayerClip: Object.assign(new Container(), { visible: false }),
+      headLayerSelectionOverlay: Object.assign(new Container(), { visible: false }),
+      headLayerSelectionVisual: new Container(),
+      selectionDragController: Object.assign(new Container(), { visible: false }),
       selectionDragVisualsById: new Map(),
       selectionDragVisualDisplayKeysById: new Map(),
       selectionDragControllerVisuals: new Container()
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};
@@ -468,7 +466,6 @@ describe('stage pointer interactions', () => {
     refs.selectedIdsRef.current = ['deco-a'];
 
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const containerA = new Container();
     containerA.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const containerB = new Container();
@@ -485,14 +482,14 @@ describe('stage pointer interactions', () => {
       ['deco-a', { container: containerA, displayKey: 'k1', transformKey: 't1' }],
       ['deco-b', { container: containerB, displayKey: 'k2', transformKey: 't2' }]
     ]);
-    refs.roleRef.current = { decorations: [decoB, decoA] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [decoB, decoA] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationsById: new Map([['deco-a', decoA], ['deco-b', decoB]]),
       decorationHitIndex: buildDecorationHitIndex([decoB, decoA], decoDisplays)
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};
@@ -512,7 +509,6 @@ describe('stage pointer interactions', () => {
     refs.selectedReferenceImageIdRef.current = null;
 
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const refContainer = new Container();
     const decoContainer = new Container();
     decoContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
@@ -521,15 +517,15 @@ describe('stage pointer interactions', () => {
       x: 30, y: 30, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
     };
     const decoDisplays = new Map([['deco-a', { container: decoContainer, displayKey: 'k1', transformKey: 't1' }]]);
-    refs.roleRef.current = { decorations: [deco] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [deco] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationsById: new Map([['deco-a', deco]]),
-      referenceImageDisplays: new Map([['ref-1', { container: refContainer, sprite: {} as never, displayKey: 'img' }]]),
+      referenceImageDisplays: new Map([['ref-1', { container: refContainer, sprite: new Sprite(), displayKey: 'img' }]]),
       decorationHitIndex: buildDecorationHitIndex([deco], decoDisplays)
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};
@@ -556,7 +552,6 @@ describe('stage pointer interactions', () => {
     refs.selectedIdsRef.current = ['deco-selected'];
 
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const containerSelected = new Container();
     containerSelected.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const containerOther = new Container();
@@ -575,7 +570,7 @@ describe('stage pointer interactions', () => {
     ]);
     const hoverOverlay = new Container();
     hoverOverlay.visible = false;
-    refs.roleRef.current = { decorations: [decoOther, decoSelected] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [decoOther, decoSelected] });
     const scene = {
       disguiseRoot,
       decorationInteractionEnabled: true,
@@ -632,7 +627,6 @@ describe('stage pointer interactions', () => {
     refs.selectedIdsRef.current = ['deco-top'];
 
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const containerTop = new Container();
     containerTop.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const containerBottom = new Container();
@@ -651,7 +645,7 @@ describe('stage pointer interactions', () => {
     ]);
     const hoverOverlay = new Container();
     hoverOverlay.visible = false;
-    refs.roleRef.current = { decorations: [decoTop, decoBottom] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [decoTop, decoBottom] });
     const scene = {
       disguiseRoot,
       decorationInteractionEnabled: true,
@@ -693,7 +687,6 @@ describe('stage pointer interactions', () => {
     const refs = makeRuntimeRefs();
     refs.stageDecoClickSelectRef = { current: false };
     const disguiseRoot = new Container();
-    disguiseRoot.toLocal = (pt) => pt as never;
     const hitContainer = new Container();
     hitContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const deco = {
@@ -701,13 +694,13 @@ describe('stage pointer interactions', () => {
       x: 50, y: 50, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
     };
     const decoDisplays = new Map([['deco-a', { container: hitContainer, displayKey: 'k', transformKey: 't' }]]);
-    refs.roleRef.current = { decorations: [deco] } as never;
+    refs.roleRef.current = makeRoleDocument({ decorations: [deco] });
     refs.sceneRef.current = {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
       decorationHitIndex: buildDecorationHitIndex([deco], decoDisplays)
-    } as never;
+    } as StageSceneState;
 
     const handlers = createStagePointerHandlers(refs);
     const stage = {};

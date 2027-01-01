@@ -1,9 +1,19 @@
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
+import { captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
 import { applyTransformDraft, createTransformDraft, nextTransformPreview, type TransformDraft } from '../lib/editor/transformPreviewDraft';
 import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import type { DragPreview, PeerMotionSource, RoleCollabBridge } from '../types/collab';
 import type { RoleDocument } from '../types/role';
+
+interface ActiveCollabTransform {
+  cancelled?: boolean;
+  preview: DragPreview | null;
+  before: DecorationTransformTarget[];
+  sourceRole: RoleDocument;
+  discardedIds?: Set<string>;
+  draft: TransformDraft;
+}
 
 export function useCollabHistoryBridge(
   bridgeRef: MutableRefObject<RoleCollabBridge | null>,
@@ -12,14 +22,7 @@ export function useCollabHistoryBridge(
   setRoleDirect: (role: RoleDocument) => void
 ) {
   const transformSequence = useRef(0);
-  const activeTransform = useRef<{
-    cancelled?: boolean;
-    preview: DragPreview | null;
-    before: DecorationTransformTarget[];
-    sourceRole: RoleDocument;
-    discardedIds?: Set<string>;
-    draft: TransformDraft;
-  } | null>(null);
+  const activeTransform = useRef<ActiveCollabTransform | null>(null);
 
   const sendTransformDraft = useCallback((transforms: readonly DecorationTransformTarget[]) => {
     const session = activeTransform.current;
@@ -59,6 +62,54 @@ export function useCollabHistoryBridge(
     return changed;
   }, [engineRef, motion, setRoleDirect]);
 
+  const hasActiveTransform = useCallback(() => Boolean(activeTransform.current), []);
+
+  const resetTransformPreview = useCallback(() => {
+    activeTransform.current = null;
+    motion.localTransformIds = undefined;
+  }, [motion]);
+
+  const clearTransformPreviewPacket = useCallback(() => {
+    if (activeTransform.current) activeTransform.current.preview = null;
+  }, []);
+
+  const rebaseTransformPreview = useCallback((nextRole: RoleDocument, replaced?: boolean) => {
+    const session = activeTransform.current;
+    if (session && (replaced || session.cancelled)) {
+      // Consume the pending release without applying an old draft to
+      // matching layer IDs in a different document.
+      session.cancelled = true;
+      session.preview = null;
+      session.draft = new Map();
+      motion.localTransformIds = undefined;
+      engineRef.current?.setLocalTransformPreview(null);
+      setRoleDirect(nextRole);
+      return;
+    }
+    if (!session) {
+      setRoleDirect(nextRole);
+      return;
+    }
+    const targetIds = session.before.map(item => item.id);
+    const retained = engineRef.current?.retainDecorationIds(session.sourceRole, targetIds) ?? [];
+    const baseline = captureDecorationTransforms(nextRole, retained);
+    if (baseline.length !== targetIds.length) {
+      const remaining = new Set(baseline.map(item => item.id));
+      session.discardedIds ??= new Set();
+      const discarded = session.discardedIds;
+      for (const id of targetIds) if (!remaining.has(id)) discarded.add(id);
+      session.draft = new Map([...session.draft].filter(([id]) => remaining.has(id)));
+      if (!remaining.size) session.cancelled = true;
+    }
+    const previous = session.preview;
+    const baselineChanges = createTransformDraft(session.before, baseline);
+    if (previous?.items.some(item => baselineChanges.has(item.id))) session.preview = null;
+    session.before.splice(0, session.before.length, ...baseline);
+    const local = applyTransformDraft(nextRole, session.draft);
+    setRoleDirect(local);
+    if (previous) sendTransformDraft(captureDecorationTransforms(local, [...session.draft.keys()]));
+  }, [engineRef, motion, sendTransformDraft, setRoleDirect]);
+
   // Bind the imperative bridge for useRoleHistoryController & useEditorSessionController
   useLayoutEffect(() => {
     bridgeRef.current = {
@@ -96,5 +147,11 @@ export function useCollabHistoryBridge(
     };
   }, [bridgeRef, engineRef, finishTransformPreview, sendTransformDraft]);
 
-  return { activeTransform, sendTransformDraft, finishTransformPreview };
+  return {
+    hasActiveTransform,
+    resetTransformPreview,
+    clearTransformPreviewPacket,
+    rebaseTransformPreview,
+    finishTransformPreview
+  };
 }

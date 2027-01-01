@@ -1,6 +1,5 @@
 import type { CollabCursorPoint } from '../../types/collab';
 import type { FederatedPointerEvent } from 'pixi.js';
-import type { RoleDocument } from '../../types/role';
 import {
   appendBrushFillPoint,
   beginBrushFillDraw,
@@ -17,7 +16,6 @@ import {
   commitDecorationDrag,
   updateDecorationDrag
 } from './dragInteractions';
-import { createHeadOccluder, hitTestDecorationAt } from './decorationHitIndex';
 import {
   beginMarqueeSelection,
   commitMarqueeSelection,
@@ -25,15 +23,14 @@ import {
   updateMarqueeSelection,
   type MarqueeSelectionState
 } from './marqueeInteractions';
-import { ensureDecorationHitIndex } from './sceneSync';
-import { clearStageDecorationHover, syncHoverHighlight } from './selectionControllerSync';
+import { clearStageDecorationHover } from './selectionControllerSync';
+import { applyStageHoverMove, hitTestStageDecoration } from './stageHoverSync';
+import { createStagePointerScheduler } from './stagePointerScheduler';
 import type { StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
 
 export { beginDecorationDrag } from './dragInteractions';
 
 const CLICK_MOVE_TOLERANCE_SQUARED = 4 ** 2;
-const HIT_TOLERANCE_SCREEN_PX = 4.5;
-const SELECTED_GLOW_PAD_SCREEN_PX = 4;
 
 function pointerPosition(event: FederatedPointerEvent): StagePointerPosition {
   return { x: event.global.x, y: event.global.y };
@@ -53,41 +50,6 @@ function isUnselectedReferenceImageTarget(
   return false;
 }
 
-const selectedIdsSetCache = new WeakMap<readonly string[], ReadonlySet<string>>();
-function getSelectedIdsSet(selectedIds: readonly string[]): ReadonlySet<string> {
-  let cached = selectedIdsSetCache.get(selectedIds);
-  if (!cached) {
-    cached = new Set(selectedIds);
-    selectedIdsSetCache.set(selectedIds, cached);
-  }
-  return cached;
-}
-
-function hitTestStageDecoration(
-  scene: StageSceneState,
-  role: RoleDocument,
-  global: StagePointerPosition,
-  selectedIds?: readonly string[],
-  excludedIds?: ReadonlySet<string>
-): string | null {
-  const local = scene.disguiseRoot.toLocal(global);
-  const wt = scene.disguiseRoot.worldTransform;
-  const disguiseScale = wt ? Math.hypot(wt.a, wt.b) : 1;
-  const toleranceRadius = disguiseScale > 1e-6
-    ? HIT_TOLERANCE_SCREEN_PX / disguiseScale
-    : HIT_TOLERANCE_SCREEN_PX;
-  const selectedBoundsPadding = disguiseScale > 1e-6
-    ? SELECTED_GLOW_PAD_SCREEN_PX / disguiseScale
-    : SELECTED_GLOW_PAD_SCREEN_PX;
-  const headOccluder = createHeadOccluder(scene.headLayerClip, scene.disguiseRoot);
-  return hitTestDecorationAt(
-    ensureDecorationHitIndex(scene, role),
-    local.x,
-    local.y,
-    { toleranceRadius, headOccluder, selectedIds, selectedBoundsPadding, excludedIds }
-  );
-}
-
 export function createStagePointerHandlers(
   refs: StageRuntimeRefs,
   onRenderRequest?: () => void,
@@ -97,6 +59,8 @@ export function createStagePointerHandlers(
   // The toolbar can reflow while dragging. Freeze the screen-to-role
   // transform at pointer-down so a canvas resize adds no pointer motion.
   let dragFromClient: ((client: StagePointerPosition) => StagePointerPosition) | null = null;
+  let marquee: MarqueeSelectionState | null = null;
+
   const movePosition = (event: FederatedPointerEvent): StagePointerPosition => {
     const scene = refs.sceneRef.current;
     const drag = refs.dragRef.current;
@@ -106,15 +70,6 @@ export function createStagePointerHandlers(
     }
     return scene.disguiseRoot.toLocal(event.global);
   };
-  let pendingDragCursor: CollabCursorPoint | null | undefined;
-  let pendingMove: StagePointerPosition | null = null;
-  let moveRafId = 0;
-  let pendingHover: StagePointerPosition | null = null;
-  let hoverRafId = 0;
-  let pendingSelectRafId = 0;
-  let pendingSelectQueue: Array<{ id: string; additive: boolean }> = [];
-  let selectionBeforeQueue: string[] | null = null;
-  let marquee: MarqueeSelectionState | null = null;
 
   const pointerMovedFromDown = (event: FederatedPointerEvent): boolean => {
     if (!pointerDown) return false;
@@ -126,65 +81,6 @@ export function createStagePointerHandlers(
   const hasActivePointerOperation = (): boolean => Boolean(
     refs.brushDrawRef.current || refs.pinOutlineDragRef?.current || refs.dragRef.current || marquee
   );
-
-  const cancelScheduledHover = () => {
-    if (hoverRafId) cancelAnimationFrame(hoverRafId);
-    hoverRafId = 0;
-    pendingHover = null;
-  };
-
-  const clearHover = () => {
-    cancelScheduledHover();
-    if (clearStageDecorationHover(refs.sceneRef.current, refs.canvasViewRef?.current)) {
-      onRenderRequest?.();
-    }
-  };
-
-  const applyHoverMove = (position: StagePointerPosition): void => {
-    if (hasActivePointerOperation()) return;
-    const scene = refs.sceneRef.current;
-    if (!scene || !scene.decorationInteractionEnabled) return;
-    if (refs.stageDecoClickSelectRef?.current === false) {
-      clearHover();
-      return;
-    }
-
-    const hitId = hitTestStageDecoration(
-      scene,
-      refs.roleRef.current,
-      position,
-      refs.selectedIdsRef.current,
-      refs.lockedLayerIdsRef?.current
-    );
-    const canvas = refs.canvasViewRef?.current;
-    if (canvas) {
-      canvas.style.cursor = hitId ? 'pointer' : '';
-    }
-
-    const hoverDeco = hitId && !getSelectedIdsSet(refs.selectedIdsRef.current).has(hitId)
-      ? (scene.decorationsById?.get(hitId) ??
-        refs.roleRef.current.decorations.find((deco) => deco.id === hitId) ??
-        null)
-      : null;
-    const nextHoverId = hoverDeco?.id ?? null;
-    if (nextHoverId !== (scene.hoverHighlightDecoId ?? null)) {
-      const point = hoverDeco && scene.remoteDragPositions?.get(hoverDeco.id);
-      syncHoverHighlight(scene, hoverDeco && point ? { ...hoverDeco, ...point, ...scene.remoteTransformPositions?.get(hoverDeco.id) } : hoverDeco);
-      onRenderRequest?.();
-    }
-  };
-
-  const scheduleHoverUpdate = (event: FederatedPointerEvent): void => {
-    pendingHover = pointerPosition(event);
-    if (!hoverRafId) {
-      hoverRafId = requestAnimationFrame(() => {
-        hoverRafId = 0;
-        const position = pendingHover;
-        pendingHover = null;
-        if (position) applyHoverMove(position);
-      });
-    }
-  };
 
   const applyPointerMove = (position: StagePointerPosition, cursor?: CollabCursorPoint | null): boolean => {
     if (marquee) {
@@ -204,71 +100,25 @@ export function createStagePointerHandlers(
     return updated;
   };
 
-  const cancelScheduledMove = () => {
-    if (moveRafId) cancelAnimationFrame(moveRafId);
-    moveRafId = 0;
-    pendingMove = null;
-    pendingDragCursor = undefined;
-  };
+  const scheduler = createStagePointerScheduler(refs, {
+    onApplyMove: applyPointerMove,
+    onApplyHover: (position) => {
+      if (hasActivePointerOperation()) return;
+      applyStageHoverMove(position, refs, clearHover, onRenderRequest);
+    }
+  });
 
-  const flushScheduledMove = (latestPosition?: StagePointerPosition): boolean => {
-    if (latestPosition) pendingMove = latestPosition;
-    if (moveRafId) cancelAnimationFrame(moveRafId);
-    moveRafId = 0;
-
-    const position = pendingMove;
-    pendingMove = null;
-    pendingDragCursor = undefined;
-    return position ? applyPointerMove(position) : false;
-  };
+  function clearHover(): void {
+    scheduler.cancelHover();
+    if (clearStageDecorationHover(refs.sceneRef.current, refs.canvasViewRef?.current)) {
+      onRenderRequest?.();
+    }
+  }
 
   const schedulePointerMove = (event: FederatedPointerEvent, cursor?: CollabCursorPoint): boolean => {
     if (!hasActivePointerOperation()) return false;
-    pendingMove = movePosition(event);
-    pendingDragCursor = cursor;
-    if (!moveRafId) {
-      moveRafId = requestAnimationFrame(() => {
-        moveRafId = 0;
-        const position = pendingMove;
-        pendingMove = null;
-        const latestCursor = pendingDragCursor;
-        pendingDragCursor = undefined;
-        if (position) applyPointerMove(position, latestCursor);
-      });
-    }
+    scheduler.scheduleMove(movePosition(event), cursor);
     return true;
-  };
-
-  const cancelScheduledSelect = () => {
-    if (pendingSelectRafId) cancelAnimationFrame(pendingSelectRafId);
-    pendingSelectRafId = 0;
-    pendingSelectQueue = [];
-    if (selectionBeforeQueue !== null) {
-      refs.selectedIdsRef.current = selectionBeforeQueue;
-      selectionBeforeQueue = null;
-    }
-  };
-
-  const scheduleSelectDecoration = (id: string, additive: boolean, previousSelection: string[]) => {
-    if (pendingSelectQueue.length === 0 && selectionBeforeQueue === null) {
-      selectionBeforeQueue = previousSelection;
-    }
-    if (!additive) {
-      pendingSelectQueue = [{ id, additive: false }];
-    } else {
-      pendingSelectQueue.push({ id, additive: true });
-    }
-    if (!pendingSelectRafId) {
-      pendingSelectRafId = requestAnimationFrame(() => {
-        pendingSelectRafId = 0;
-        const queued = pendingSelectQueue;
-        pendingSelectQueue = [];
-        selectionBeforeQueue = null;
-        for (const item of queued) {
-          refs.callbacksRef.current.onSelectDecoration?.(item.id, item.additive);
-        }
-      });
-    }
   };
 
   // The active drag owns its initiating pointer until release or cancel.
@@ -331,7 +181,7 @@ export function createStagePointerHandlers(
         pointerDown.emptyStageTarget = false;
         return;
       }
-      cancelScheduledSelect();
+      scheduler.cancelSelect();
       marquee = beginMarqueeSelection(local.x, local.y, additive);
       return;
     }
@@ -359,7 +209,7 @@ export function createStagePointerHandlers(
         ? currentSelected.filter((id) => id !== hitId)
         : [...currentSelected, hitId];
       refs.selectedIdsRef.current = nextSelected;
-      scheduleSelectDecoration(hitId, true, currentSelected);
+      scheduler.scheduleSelect(hitId, true, currentSelected);
       if (nextSelected.includes(hitId)) {
         const dragIds = unlockedForDrag(nextSelected);
         if (dragIds.length) {
@@ -383,7 +233,7 @@ export function createStagePointerHandlers(
 
     refs.selectedIdsRef.current = [hitId];
     beginDecorationDrag(hitId, pointerPosition(event), scene.disguiseRoot, refs, [hitId]);
-    scheduleSelectDecoration(hitId, false, currentSelected);
+    scheduler.scheduleSelect(hitId, false, currentSelected);
   };
 
   const hasCombinedDragPresence = () => {
@@ -418,20 +268,20 @@ export function createStagePointerHandlers(
           onRenderRequest?.();
         }
       } else if (refs.sceneRef.current?.decorationInteractionEnabled) {
-        scheduleHoverUpdate(event);
+        scheduler.scheduleHover(pointerPosition(event));
       }
     }
   };
 
   const finishPointerOperation = (event: FederatedPointerEvent): boolean => {
     if (hasActivePointerOperation()) {
-      flushScheduledMove(movePosition(event));
+      scheduler.flushMove(movePosition(event));
     }
     dragFromClient = null;
     const activeMarquee = marquee;
     marquee = null;
     if (commitMarqueeSelection(activeMarquee, refs)) {
-      cancelScheduledSelect();
+      scheduler.cancelSelect();
       onRenderRequest?.();
       return true;
     }
@@ -465,7 +315,7 @@ export function createStagePointerHandlers(
     if (finishPointerOperation(event)) return;
 
     if (shouldClearSelection) {
-      cancelScheduledSelect();
+      scheduler.cancelSelect();
       refs.selectedIdsRef.current = [];
       refs.callbacksRef.current.onClearSelection();
     }
@@ -482,7 +332,7 @@ export function createStagePointerHandlers(
     if (!drag) return false;
     pointerDown = null;
     dragFromClient = null;
-    cancelScheduledMove();
+    scheduler.cancelMove();
     commitDecorationDrag(refs, true);
     onRenderRequest?.();
     return true;
@@ -492,7 +342,7 @@ export function createStagePointerHandlers(
     if (!marquee) return false;
     marquee = null;
     pointerDown = null;
-    cancelScheduledMove();
+    scheduler.cancelMove();
     drawMarqueeSelectionBox(refs, null);
     onRenderRequest?.();
     return true;
@@ -515,18 +365,18 @@ export function createStagePointerHandlers(
 
   const handlePointerLeave = () => {
     clearHover();
-    pendingDragCursor = undefined;
+    scheduler.clearPendingDragCursor();
     refs.callbacksRef.current.onCollabCursorMove?.(null);
   };
 
   const dispose = () => {
     refs.callbacksRef.current.onCollabDragPreview?.(null);
     pointerDown = null;
+    dragFromClient = null;
     marquee = null;
     drawMarqueeSelectionBox(refs, null);
     clearHover();
-    cancelScheduledSelect();
-    cancelScheduledMove();
+    scheduler.dispose();
   };
 
   return {

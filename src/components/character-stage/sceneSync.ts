@@ -8,6 +8,7 @@ import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import {
   decorationDisplayKey,
   decorationTransformKey,
+  replaceContainerChildrenChunked,
   sameChildOrder
 } from '../../lib/stage/characterStageHelpers';
 import {
@@ -87,14 +88,6 @@ function tryInsertSingleChild(root: Container, wanted: readonly Container[]): bo
   }
   root.addChildAt(wanted[insertAt], insertAt);
   return true;
-}
-
-function replaceDisguiseChildren(root: Container, children: Container[]): void {
-  root.removeChildren();
-  const chunkSize = 1000;
-  for (let index = 0; index < children.length; index += chunkSize) {
-    root.addChild(...children.slice(index, index + chunkSize));
-  }
 }
 
 function decorationIdsMatchLookup(scene: StageSceneState, role: RoleDocument): boolean {
@@ -202,7 +195,7 @@ export function syncDisguiseChildOrder(
   });
   if (sameChildOrder(scene.lastDisguiseChildOrder, fullOrder)) return;
   if (!tryMoveSingleChild(scene.disguiseRoot, fullOrder) && !tryInsertSingleChild(scene.disguiseRoot, fullOrder)) {
-    replaceDisguiseChildren(scene.disguiseRoot, fullOrder);
+    replaceContainerChildrenChunked(scene.disguiseRoot, fullOrder);
   }
   scene.lastDisguiseChildOrder = fullOrder;
   scene.decorationHitIndex = null;
@@ -401,10 +394,24 @@ export function syncDecorationDisplayRecords(
   }
   if (!keepHitIndex || membershipChanged || pending.size) scene.decorationHitIndex = null;
   if (scene.hoverHighlightDecoId) {
-    const hovered = decorationsById.get(scene.hoverHighlightDecoId) ?? null;
-    syncHoverHighlight(scene, hovered);
+    syncHoverHighlight(scene, resolveHoveredDecoration(scene, scene.hoverHighlightDecoId));
   }
   scene.displaySync = { decorations: role.decorations, pending };
+}
+
+export function resolveHoveredDecoration(
+  scene: StageSceneState,
+  id: string,
+  fallbackDecorations?: readonly DecorationLayer[]
+): DecorationLayer | null {
+  const hoverDeco =
+    scene.decorationsById?.get(id) ??
+    fallbackDecorations?.find((deco) => deco.id === id) ??
+    null;
+  if (!hoverDeco) return null;
+  const point = scene.remoteDragPositions?.get(id);
+  const transform = scene.remoteTransformPositions?.get(id);
+  return point || transform ? { ...hoverDeco, ...point, ...transform } : hoverDeco;
 }
 
 export function syncReferenceImages(

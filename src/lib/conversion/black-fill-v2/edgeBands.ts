@@ -71,7 +71,7 @@ export function findLongRims(pool:Material[],white:boolean,threshold:number){
   }).sort((a,b)=>b.score-a.score);
 }
 
-export function polygonSides(shape:Shape){
+export function polygonSides(shape:Shape,wrap=false){
   const poly=shape.polygon;
   const list:{a:Point;angle:number;len:number}[]=[];
   for(let i=0;i<poly.length;i++){
@@ -80,6 +80,14 @@ export function polygonSides(shape:Shape){
     const prev=list[list.length-1];
     if(prev && Math.cos(prev.angle-angle)>1-1e-10)prev.len+=len;
     else if(len>0)list.push({a,angle,len});
+  }
+  if(wrap && list.length>=2){
+    const first=list[0],last=list[list.length-1];
+    if(Math.cos(last.angle-first.angle)>1-1e-10){
+      first.a=last.a;
+      first.len+=last.len;
+      list.pop();
+    }
   }
   return list;
 }

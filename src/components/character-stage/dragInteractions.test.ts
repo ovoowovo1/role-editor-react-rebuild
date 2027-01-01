@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Container } from 'pixi.js';
+import { Container, type Filter } from 'pixi.js';
+import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import { LIVE_MULTI_DRAG_ITEM_LIMIT } from '../../constants/stage';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
@@ -30,7 +31,7 @@ vi.mock('./stageOverlayVisuals', () => ({ createLargeMultiDragPreview: mocks.cre
 
 function makeRefs(scene: StageSceneState, visual: Container): StageRuntimeRefs {
   return {
-    roleRef: { current: { decorations: [], layerOrder: [HEAD_LAYER_ID] } } as never,
+    roleRef: { current: makeRoleDocument({ decorations: [], layerOrder: [HEAD_LAYER_ID] }) },
     selectedIdsRef: { current: ['deco-a'] },
     selectedReferenceImageIdRef: { current: null },
     callbacksRef: {
@@ -39,7 +40,7 @@ function makeRefs(scene: StageSceneState, visual: Container): StageRuntimeRefs {
         onClearSelection: vi.fn()
       }
     },
-    brushFillRef: { current: { active: false } } as never,
+    brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
     sceneRef: { current: scene },
     dragRef: {
       current: {
@@ -104,7 +105,7 @@ function makeMultiDragRefs(): { refs: StageRuntimeRefs; scene: StageSceneState; 
         onClearSelection: vi.fn()
       }
     },
-    brushFillRef: { current: { active: false } } as never,
+    brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
     sceneRef: { current: scene },
     dragRef: { current: null },
     brushDrawRef: { current: null }
@@ -124,7 +125,7 @@ function makeReferenceImageRefs(selectedId: string | null): StageRuntimeRefs {
     referenceImageDisplays: new Map([['ref-a', { container: image }]])
   } as unknown as StageSceneState;
   return {
-    roleRef: { current: { decorations: [], positionRange: 100 } } as never,
+    roleRef: { current: makeRoleDocument({ decorations: [], positionRange: 100 }) },
     selectedIdsRef: { current: [] },
     selectedReferenceImageIdRef: { current: selectedId },
     callbacksRef: {
@@ -133,7 +134,7 @@ function makeReferenceImageRefs(selectedId: string | null): StageRuntimeRefs {
         onClearSelection: vi.fn()
       }
     },
-    brushFillRef: { current: { active: false } } as never,
+    brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
     sceneRef: { current: scene },
     dragRef: { current: null },
     brushDrawRef: { current: null }
@@ -190,8 +191,9 @@ describe('decoration drag commit', () => {
       disguiseRoot: new Container()
     } as unknown as StageSceneState;
     scene.selectionDragController.position.set(24, 16);
-    const filter = { kind: 'selection-glow' };
-    scene.selectionDragController.filters = [filter as never];
+    // A real filter would compile a shader in this DOM-free test.
+    const filter = { enabled: true } as Filter;
+    scene.selectionDragController.filters = [filter];
 
     const visual = new Container();
     visual.position.set(24, 16);
@@ -288,7 +290,7 @@ describe('reference image drag selection guard', () => {
     const { refs, scene } = makeMultiDragRefs();
     const lockedRefs = new Set(['ref-locked']);
     refs.lockedReferenceImageIdsRef = { current: lockedRefs };
-    refs.pinOutlineRef = { current: { mode: 'edit' } } as never;
+    refs.pinOutlineRef = { current: { mode: 'edit', draft: EMPTY_PIN_OUTLINE_DRAFT } };
     beginDecorationDrag('a', { x: 0, y: 0 }, scene.disguiseRoot, refs);
     mocks.setDecorationInteractionEnabled.mockClear();
 

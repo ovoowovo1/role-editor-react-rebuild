@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { DEFERRED_VISIBILITY, UNGROUP_INTENTS, isRootExitField } from '../ungroupIntent';
+import { yTypeItem } from '../yjsInternals';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../../types/role';
 import { rememberDecorationTransforms } from '../../editor/decorationEdits';
@@ -225,12 +226,12 @@ export function createRoleProjection(doc: Y.Doc) {
       if (Object.is(type, doc.share.get(UNGROUP_INTENTS))) {
         for (const entity of deferredVisibility) {
           const i = positions.get(entity);
-          if (i !== undefined && !entity._item?.deleted) pending.add(i);
+          if (i !== undefined && !yTypeItem(entity)?.deleted) pending.add(i);
           else deferredVisibility.delete(entity);
         }
       }
       if (type instanceof Y.Map && keys.has(DEFERRED_VISIBILITY)) {
-        if (type.has(DEFERRED_VISIBILITY) && !type._item?.deleted) deferredVisibility.add(type);
+        if (type.has(DEFERRED_VISIBILITY) && !yTypeItem(type)?.deleted) deferredVisibility.add(type);
         else deferredVisibility.delete(type);
       }
       if ((changedEntries && current && Object.is(type, decorations)) || newEntries.has(type)) continue;
@@ -307,6 +308,35 @@ export function createRoleProjection(doc: Y.Doc) {
     });
   }
 
+  function cachedLayerReader(
+    sourceItems: readonly DecorationLayer[],
+    readLayer: typeof readDecoration,
+    checkPending: boolean
+  ): typeof readDecoration {
+    return (id, entry) => {
+      const i = positions.get(entry);
+      if (i !== undefined && (!checkPending || !pending.has(i)) && sourceItems[i]?.id === id) {
+        return sourceItems[i];
+      }
+      return readLayer(id, entry);
+    };
+  }
+
+  function applyPendingGroupFields(currentGroups: RoleDocument['groups']): RoleDocument['groups'] {
+    if (!pendingGroupFields.size || !currentGroups) return currentGroups;
+    const nextGroups = currentGroups.slice();
+    for (const i of pendingGroupFields) {
+      const group = nextGroups[i];
+      const entry = groups.get(group.id);
+      nextGroups[i] = {
+        ...group,
+        name: asString(entry?.get('name'), group.id),
+        visible: asBoolean(entry?.get('visible'), true)
+      };
+    }
+    return nextGroups;
+  }
+
   function read(): RoleDocument {
     const readLayer = createDecorationReader(doc);
     if (!current) {
@@ -320,11 +350,12 @@ export function createRoleProjection(doc: Y.Doc) {
         layers: { decorations: readPendingLayers(retained.decorations, readLayer), layerOrder: retained.layerOrder },
         sources: getSnapshotSource(doc, retained)?.layers
       } : undefined;
-      current = projectRoleDocument(doc, retained ? ((id, entry) => {
-        const i = positions.get(entry);
-        if (i !== undefined && !pending.has(i) && retained.decorations[i].id === id) return retained.decorations[i];
-        return readLayer(id, entry);
-      }) : readLayer, timestamp => { overlayTime = timestamp; }, retainedLayers);
+      current = projectRoleDocument(
+        doc,
+        retained ? cachedLayerReader(retained.decorations, readLayer, true) : readLayer,
+        timestamp => { overlayTime = timestamp; },
+        retainedLayers
+      );
       previous = undefined;
       layerOrderDirty = false;
       layersSourceDirty = false;
@@ -352,14 +383,10 @@ export function createRoleProjection(doc: Y.Doc) {
         source = undefined;
         layersSourceDirty = false;
       }
-      const oldItems = items;
       ({ decorations: items, layerOrder } = readOrderedLayers(
-        decorations, meta.get('headLayer') as Y.Map<unknown> | undefined,
-        (id, entry) => {
-          const i = positions.get(entry);
-          return i !== undefined && oldItems[i].id === id && !pending.has(i)
-            ? oldItems[i] : readLayer(id, entry);
-        }
+        decorations,
+        meta.get('headLayer') as Y.Map<unknown> | undefined,
+        cachedLayerReader(items, readLayer, true)
       ));
       indexLayers(items);
       layerOrderDirty = false;
@@ -367,10 +394,13 @@ export function createRoleProjection(doc: Y.Doc) {
       items = readPendingLayers(items, readLayer);
       if (pendingStructIds.size) {
         const applied = applyIncrementalLayerMutations(
-          { ...current, decorations: items }, meta, decorations, pendingStructIds, positions, (id, entry) => {
-            const i = positions.get(entry);
-            return i !== undefined && items[i]?.id === id ? items[i] : readLayer(id, entry);
-          });
+          { ...current, decorations: items },
+          meta,
+          decorations,
+          pendingStructIds,
+          positions,
+          cachedLayerReader(items, readLayer, false)
+        );
         pendingStructIds.clear();
         if (!applied) {
           layerOrderDirty = true;
@@ -385,19 +415,7 @@ export function createRoleProjection(doc: Y.Doc) {
     pending.clear();
     onlyTransforms = true;
 
-    let projectedGroups = current.groups;
-    if (pendingGroupFields.size && projectedGroups) {
-      projectedGroups = projectedGroups.slice();
-      for (const i of pendingGroupFields) {
-        const group = projectedGroups[i];
-        const entry = groups.get(group.id);
-        projectedGroups[i] = {
-          ...group,
-          name: asString(entry?.get('name'), group.id),
-          visible: asBoolean(entry?.get('visible'), true)
-        };
-      }
-    }
+    const projectedGroups = applyPendingGroupFields(current.groups);
     pendingGroupFields.clear();
     current = { ...current, decorations: items, layerOrder, groups: projectedGroups, updatedAt: readUpdatedAt(meta, overlayTime) };
     return rememberSource(doc, meta, current, source, true);

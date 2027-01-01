@@ -1,4 +1,6 @@
-import { bytesToBase64Url } from '../../src/lib/collab/collabFrameProtocol';
+import { bytesToBase64Url, generateRoomId } from '../../src/lib/collab/collabFrameProtocol';
+
+export { generateRoomId };
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{6,32}$/;
 const PBKDF2_ITERATIONS = 100_000;
@@ -6,12 +8,6 @@ const encoder = new TextEncoder();
 
 export function isValidRoomId(roomId: string): boolean {
   return ROOM_ID_PATTERN.test(roomId);
-}
-
-export function generateRoomId(): string {
-  const bytes = new Uint8Array(9);
-  crypto.getRandomValues(bytes);
-  return bytesToBase64Url(bytes);
 }
 
 export function generateSecureToken(): string {

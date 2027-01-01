@@ -18,6 +18,7 @@ import { localOrderUpdates } from './orderKeys';
 import { conflictingMemberships } from './read';
 import { memberKey, parseMemberKey } from './roots';
 import type { ReadyWriteContext } from './writeContext';
+import { yMapItem } from '../yjsInternals';
 
 export function sameMembers(a: readonly DecorationGroupMember[], b: readonly DecorationGroupMember[]): boolean {
   if (a === b) return true;
@@ -87,12 +88,12 @@ export function prepareMembershipWrite(
     const group = parent !== null && groupMap.get(parent);
     const members = group instanceof Y.Map && group.get('members');
     if (!(members instanceof Y.Map)) return;
-    const edge = members._map.get(key);
+    const edge = yMapItem(members, key);
     return edge && !edge.deleted ? edge : undefined;
   }
   let recreatedMembers: Map<string, Y.Map<unknown>> | undefined;
   function rememberRecreatedMember(map: Y.Map<Y.Map<unknown>>, member: DecorationGroupMember, entry: Y.Map<unknown>) {
-    if (trackPlacements && map._map.get(member.id)?.deleted) {
+    if (trackPlacements && yMapItem(map, member.id)?.deleted) {
       recreatedMembers ??= new Map();
       recreatedMembers.set(memberKey(member), entry);
     }

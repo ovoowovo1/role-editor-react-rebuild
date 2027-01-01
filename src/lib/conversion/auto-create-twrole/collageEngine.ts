@@ -98,6 +98,7 @@ export class ColorLearningCollage {
   private canvasRevision = 0;
   private diagnosticCandidatePixels = 0;
 
+  readonly kind = 'ts' as const;
   accepted = 0;
   rejected = 0;
   pruned = 0;
@@ -192,11 +193,12 @@ export class ColorLearningCollage {
     target: Pick<TargetImageData, 'width' | 'height' | 'sourceWidth' | 'sourceHeight'>,
     targetSignature: string,
     warnings: string[],
-    signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>
+    signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>,
+    precomputedTiles?: AutoCreateTwroleSnapshot['tiles']
   ): AutoCreateTwroleSnapshot {
     const rngSnap = this.rng.snapshot();
     return buildCollageSnapshot({
-      tiles: serializeActiveSnapshotTiles(this.tiles),
+      tiles: precomputedTiles ?? serializeActiveSnapshotTiles(this.tiles),
       sources: this.sources,
       settings: this.settings,
       rngState: rngSnap.state,
@@ -228,6 +230,40 @@ export class ColorLearningCollage {
 
   exportResultTiles(): { decorations: DecorationLayer[]; legacy: AutoCreateTwroleLegacyDecoEntry[] } {
     return exportCollageResultTiles(this.tiles);
+  }
+
+  exportCheckpointTiles(): {
+    decorations: DecorationLayer[];
+    legacy: AutoCreateTwroleLegacyDecoEntry[];
+    snapshotTiles: AutoCreateTwroleSnapshot['tiles'];
+  } {
+    const { decorations, legacy } = exportCollageResultTiles(this.tiles);
+    return {
+      decorations,
+      legacy,
+      snapshotTiles: serializeActiveSnapshotTiles(this.tiles)
+    };
+  }
+
+  runStep(step: number, totalSteps: number): boolean {
+    let didWork = false;
+    const active = this.activeCount();
+    if (this.settings.tileBudget > 0 && active >= this.settings.tileBudget) {
+      if (step % 2 === 0) didWork = this.tryReplaceOnce(step, totalSteps);
+      if (!didWork) didWork = this.tryPruneOnce();
+    } else {
+      didWork = this.tryAdd(step, totalSteps);
+      if (step % Math.max(1, Math.round(this.settings.removeEvery)) === 0 && this.activeCount() > 0) {
+        this.tryPrune(this.settings.pruneRounds);
+      }
+      if (step % Math.max(1, Math.round(this.settings.replaceEvery)) === 0 && this.activeCount() > 0) {
+        this.tryReplaceOnce(step, totalSteps);
+      }
+    }
+    if (step % Math.max(250, Math.round(this.settings.fullErrorRecomputeEvery)) === 0) {
+      this.recomputeErrors();
+    }
+    return didWork;
   }
 
   saveMemory(): void {

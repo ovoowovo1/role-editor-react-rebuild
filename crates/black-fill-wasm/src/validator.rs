@@ -1,18 +1,105 @@
-#[cfg(feature = "white-solid-proof")]
-use crate::compositor::composite_stack_with_proof;
-use crate::compositor::{composite_stack, for_each_footprint_xy, GridData, PoseData, SpriteData};
+use crate::compositor::{
+    composite_stack, composite_stack_with_proof, for_each_footprint_xy, GridData, PoseData,
+    SpriteData,
+};
 
 const MAX_LEAK: f64 = 0.0002;
 const MAX_PATCH: f64 = 0.04;
 const BLACK_CHROMA_LIMIT: i32 = 8;
 const LEAK_CHROMA_LIMIT: i32 = 12;
-const LEAK_BRIGHTNESS_PAD: i32 = 8;
-const LEAK_MIN_ALPHA: u8 = 24;
+pub(crate) const WHITE_CHROMA_MIN: i32 = 8;
+pub(crate) const LEAK_CHROMA_PAD: i32 = 4;
+pub(crate) const LEAK_BRIGHTNESS_PAD: i32 = 8;
+pub(crate) const LEAK_MIN_ALPHA: u8 = 24;
 
 const BLACK: u8 = 1;
 const EXPOSED: u8 = 2;
 const LEAK: u8 = 4;
 const VISIBLE: u8 = 8;
+
+#[derive(Default)]
+pub struct ValidateScratch {
+    pub pixels: Vec<u8>,
+    pub patches: Vec<u8>,
+    pub queue: Vec<usize>,
+    pub vertical: Vec<usize>,
+    pub proof_skip: Vec<f32>,
+}
+
+#[derive(Default)]
+pub struct RedundancyScratch {
+    pub solid_count: Vec<u16>,
+    pub sole_solid_owner: Vec<i32>,
+    pub semi_remain: Vec<f32>,
+    pub semi_count: Vec<u16>,
+    pub sole_semi_owner: Vec<i32>,
+    pub highest_color: Vec<i32>,
+    pub solid_above_color: Vec<u16>,
+    pub sole_mask_owner: Vec<i32>,
+}
+
+#[inline(always)]
+fn backdrop_loss_term(bg: &[f32], k: usize, a: u8, thresh_f: f64) -> f64 {
+    let bg0 = bg[k] as f64;
+    let bg1 = bg[k + 1] as f64;
+    let bg2 = bg[k + 2] as f64;
+    let hi = bg0.max(bg1).max(bg2);
+    let lo = bg0.min(bg1).min(bg2);
+    let strength = (hi - thresh_f).max(hi - lo) / 255.0;
+    let rem = (strength * (1.0 - (a as f64) / 255.0)).max(0.0);
+    rem * rem
+}
+
+fn largest_leak_area(
+    patches: &mut [u8],
+    width: usize,
+    height: usize,
+    step: f64,
+    queue: &mut Vec<usize>,
+) -> f64 {
+    let n = patches.len();
+    let w = width as isize;
+    let h = height as isize;
+    let mut max_area = 0.0_f64;
+    for i in 0..n {
+        if patches[i] == 0 {
+            continue;
+        }
+        queue.clear();
+        queue.push(i);
+        patches[i] = 0;
+        let mut k = 0;
+        while k < queue.len() {
+            let idx = queue[k];
+            k += 1;
+            let y = (idx / width) as isize;
+            let x = (idx % width) as isize;
+            for dy in -1..=1 {
+                let ny = y + dy;
+                if ny < 0 || ny >= h {
+                    continue;
+                }
+                let row = (ny as usize) * width;
+                for dx in -1..=1 {
+                    let nx = x + dx;
+                    if nx < 0 || nx >= w {
+                        continue;
+                    }
+                    let p = row + (nx as usize);
+                    if patches[p] != 0 {
+                        patches[p] = 0;
+                        queue.push(p);
+                    }
+                }
+            }
+        }
+        let area = (queue.len() as f64) * step * step;
+        if area > max_area {
+            max_area = area;
+        }
+    }
+    max_area
+}
 
 #[inline(always)]
 fn visible_flags(
@@ -70,25 +157,25 @@ pub fn validate_stack(
     sprites: &[SpriteData],
     g: &GridData,
     threshold: i32,
-    pixels: &mut Vec<u8>,
-    patches: &mut Vec<u8>,
-    queue: &mut Vec<usize>,
+    scratch: &mut ValidateScratch,
     out_mask: &mut [u8],
     out_metrics: &mut [f64; 8],
 ) -> i32 {
     let n = g.zone.len();
-    pixels.resize(n * 4, 0);
-    pixels.fill(0);
-    composite_stack(poses, sprites, g, pixels);
+    scratch.pixels.resize(n * 4, 0);
+    scratch.pixels.fill(0);
+    composite_stack(poses, sprites, g, &mut scratch.pixels);
 
-    patches.resize(n, 0);
-    patches.fill(0);
+    scratch.patches.resize(n, 0);
+    scratch.patches.fill(0);
     out_mask.fill(0);
+
+    let pixels = &scratch.pixels[..n * 4];
+    let patches = &mut scratch.patches[..n];
 
     let mut covered: usize = 0;
     let mut leak_samples: usize = 0;
     let spill_samples: usize = 0;
-    let mut largest_leak_area: f64 = 0.0;
 
     for i in 0..n {
         let j = i * 4;
@@ -121,47 +208,11 @@ pub fn validate_stack(
         }
     }
 
-    if leak_samples > 0 {
-        let w = g.width as isize;
-        let h = g.height as isize;
-        for i in 0..n {
-            if patches[i] == 0 {
-                continue;
-            }
-            queue.clear();
-            queue.push(i);
-            patches[i] = 0;
-            let mut k = 0;
-            while k < queue.len() {
-                let idx = queue[k];
-                k += 1;
-                let y = (idx / g.width) as isize;
-                let x = (idx % g.width) as isize;
-                for dy in -1..=1 {
-                    let ny = y + dy;
-                    if ny < 0 || ny >= h {
-                        continue;
-                    }
-                    let row = (ny as usize) * g.width;
-                    for dx in -1..=1 {
-                        let nx = x + dx;
-                        if nx < 0 || nx >= w {
-                            continue;
-                        }
-                        let p = row + (nx as usize);
-                        if patches[p] != 0 {
-                            patches[p] = 0;
-                            queue.push(p);
-                        }
-                    }
-                }
-            }
-            let area = (queue.len() as f64) * g.step * g.step;
-            if area > largest_leak_area {
-                largest_leak_area = area;
-            }
-        }
-    }
+    let largest_leak_area = if leak_samples > 0 {
+        largest_leak_area(patches, g.width, g.height, g.step, &mut scratch.queue)
+    } else {
+        0.0
+    };
 
     let covered_ratio = (covered as f64) / g.total;
     let leak_ratio = (leak_samples as f64) / g.total;
@@ -195,14 +246,7 @@ pub fn validate_stack(
             exposed_samples += 1;
         }
         if let Some(bg_buf) = bg {
-            let bg0 = bg_buf[k] as f64;
-            let bg1 = bg_buf[k + 1] as f64;
-            let bg2 = bg_buf[k + 2] as f64;
-            let hi = bg0.max(bg1).max(bg2);
-            let lo = bg0.min(bg1).min(bg2);
-            let strength = (hi - thresh_f).max(hi - lo) / 255.0;
-            let rem = (strength * (1.0 - (a as f64) / 255.0)).max(0.0);
-            background_loss += rem * rem;
+            background_loss += backdrop_loss_term(bg_buf, k, a, thresh_f);
         }
     }
 
@@ -225,23 +269,24 @@ pub fn validate_white_stack(
     g: &GridData,
     threshold: i32,
     concentrate_cyan: i32,
-    pixels: &mut Vec<u8>,
-    patches: &mut Vec<u8>,
-    queue: &mut Vec<usize>,
+    scratch: &mut ValidateScratch,
     out_mask: &mut [u8],
     out_cells: &mut [u8],
     out_metrics: &mut [f64; 7],
 ) -> i32 {
     let n = g.zone.len();
-    pixels.resize(n * 4, 0);
-    pixels.fill(0);
-    composite_stack(poses, sprites, g, pixels);
+    scratch.pixels.resize(n * 4, 0);
+    scratch.pixels.fill(0);
+    composite_stack(poses, sprites, g, &mut scratch.pixels);
 
-    patches.resize(n, 0);
-    patches.fill(0);
+    scratch.patches.resize(n, 0);
+    scratch.patches.fill(0);
 
-    let white_chroma = threshold.max(8);
-    let leak_chroma = white_chroma + 4;
+    let pixels = &scratch.pixels[..n * 4];
+    let patches = &mut scratch.patches[..n];
+
+    let white_chroma = threshold.max(WHITE_CHROMA_MIN);
+    let leak_chroma = white_chroma + LEAK_CHROMA_PAD;
     // concentrate_cyan: 0 = off, 1 = tolerance-linked default (max(28, round(threshold * 2.25)) = 36 at 16),
     // >= 2 = explicit premultiplied byte cap (e.g. fallback on extreme tiny dumps).
     let max_outside_cyan: i32 = if concentrate_cyan <= 0 {
@@ -254,7 +299,6 @@ pub fn validate_white_stack(
     let mut covered: usize = 0;
     let mut leak_samples: usize = 0;
     let mut exposed_samples: usize = 0;
-    let mut largest_leak_area: f64 = 0.0;
 
     for i in 0..n {
         let j = i * 4;
@@ -321,52 +365,20 @@ pub fn validate_white_stack(
         return 0;
     }
 
-    if leak_samples > 0 {
-        let w = g.width as isize;
-        let h = g.height as isize;
-        for i in 0..n {
-            if patches[i] == 0 {
-                continue;
-            }
-            queue.clear();
-            queue.push(i);
-            patches[i] = 0;
-            let mut k = 0;
-            while k < queue.len() {
-                let idx = queue[k];
-                k += 1;
-                let y = (idx / g.width) as isize;
-                let x = (idx % g.width) as isize;
-                for dy in -1..=1 {
-                    let ny = y + dy;
-                    if ny < 0 || ny >= h {
-                        continue;
-                    }
-                    let row = (ny as usize) * g.width;
-                    for dx in -1..=1 {
-                        let nx = x + dx;
-                        if nx < 0 || nx >= w {
-                            continue;
-                        }
-                        let p = row + (nx as usize);
-                        if patches[p] != 0 {
-                            patches[p] = 0;
-                            queue.push(p);
-                        }
-                    }
-                }
-            }
-            let area = (queue.len() as f64) * g.step * g.step;
-            if area > largest_leak_area {
-                largest_leak_area = area;
-            }
-        }
-    }
+    let largest_leak_area = if leak_samples > 0 {
+        largest_leak_area(patches, g.width, g.height, g.step, &mut scratch.queue)
+    } else {
+        0.0
+    };
 
     let width = g.width;
     let mut longest: usize = 0;
     let mut horizontal: usize = 0;
-    let mut vertical = vec![0usize; width];
+    if scratch.vertical.len() < width {
+        scratch.vertical.resize(width, 0);
+    }
+    let vertical = &mut scratch.vertical[..width];
+    vertical.fill(0);
     for i in 0..n {
         let col = i % width;
         if out_cells[i] == 4 {
@@ -397,6 +409,7 @@ pub fn validate_white_stack(
 /// Evaluate a single 8x precision tile end-to-end inside WASM:
 /// composite -> zone 0/1/2/3 classification -> leak/cyan/backdrop/loss -> lossless early exit.
 /// Returns: 0 = ok, 1 = outside, 2 = color (cyan), 3 = noGain (lossless violation).
+#[allow(clippy::too_many_arguments)]
 pub fn eval_precision_tile(
     poses: &[PoseData],
     sprites: &[SpriteData],
@@ -406,36 +419,43 @@ pub fn eval_precision_tile(
     cyan_limit: i32,
     lock_coverage: bool,
     prior_cells: Option<&[u8]>,
-    pixels: &mut Vec<u8>,
+    scratch: &mut ValidateScratch,
     out_cells: &mut [u8],
     out_leak_indices: &mut [u32],
     out_metrics: &mut [f64; 6],
-    #[cfg(feature = "white-solid-proof")] prior_proof: Option<&[u8]>,
-    #[cfg(feature = "white-solid-proof")] out_proof: Option<&mut [u8]>,
+    prior_proof: Option<&[u8]>,
+    out_proof: Option<&mut [u8]>,
 ) -> i32 {
     let n = g.zone.len();
-    if pixels.len() < n * 4 {
-        pixels.resize(n * 4, 0);
+    if scratch.pixels.len() < n * 4 {
+        scratch.pixels.resize(n * 4, 0);
     }
-    let px = &mut pixels[..n * 4];
+    let px = &mut scratch.pixels[..n * 4];
     px.fill(0);
-    #[cfg(feature = "white-solid-proof")]
-    let reuse = if white && prior_cells.is_some() && out_proof.is_some() { prior_proof } else { None };
-    #[cfg(feature = "white-solid-proof")]
+    let reuse = if white && prior_cells.is_some() && out_proof.is_some() {
+        prior_proof
+    } else {
+        None
+    };
     if let Some(proof) = out_proof {
         let white_limit = if cyan_limit > 0 { threshold.min(cyan_limit) } else { threshold };
         let white_floor = (255 - white_limit.clamp(0, 255)) as u8;
-        composite_stack_with_proof(poses, sprites, g, px, reuse, proof, white_floor);
+        composite_stack_with_proof(
+            poses,
+            sprites,
+            g,
+            px,
+            reuse,
+            proof,
+            white_floor,
+            &mut scratch.proof_skip,
+        );
     } else if !poses.is_empty() {
         composite_stack(poses, sprites, g, px);
     }
-    #[cfg(not(feature = "white-solid-proof"))]
-    if !poses.is_empty() {
-        composite_stack(poses, sprites, g, px);
-    }
 
-    let white_chroma = threshold.max(8);
-    let leak_white_chroma = white_chroma + 4;
+    let white_chroma = threshold.max(WHITE_CHROMA_MIN);
+    let leak_white_chroma = white_chroma + LEAK_CHROMA_PAD;
     let bg_opt = if !white && g.has_backdrop {
         Some(g.backdrop_rgba.as_slice())
     } else {
@@ -455,7 +475,6 @@ pub fn eval_precision_tile(
         let k = i * 4;
         let a = px[k + 3];
         let z = g.zone[i];
-        #[cfg(feature = "white-solid-proof")]
         if reuse.is_some_and(|proof| proof[i] != 0) {
             let cell = prior_cells.unwrap()[i];
             // The unchanged upper stack proves the pixel satisfies every
@@ -549,14 +568,7 @@ pub fn eval_precision_tile(
             }
         }
         if let Some(bg) = bg_opt {
-            let b0 = bg[k] as f64;
-            let b1 = bg[k + 1] as f64;
-            let b2 = bg[k + 2] as f64;
-            let high = b0.max(b1).max(b2);
-            let low = b0.min(b1).min(b2);
-            let strength = (high - thr_f).max(high - low) / 255.0;
-            let term = strength * (1.0 - (a as f64) / 255.0);
-            loss += term * term;
+            loss += backdrop_loss_term(bg, k, a, thr_f);
         }
         if flags != 0 {
             visible += 1;
@@ -602,14 +614,7 @@ pub fn accumulate_tile_redundancy(
     g: &GridData,
     white: bool,
     threshold: i32,
-    solid_count_buf: &mut Vec<u16>,
-    sole_solid_owner_buf: &mut Vec<i32>,
-    semi_remain_buf: &mut Vec<f32>,
-    semi_count_buf: &mut Vec<u16>,
-    sole_semi_owner_buf: &mut Vec<i32>,
-    highest_color_buf: &mut Vec<i32>,
-    solid_above_color_buf: &mut Vec<u16>,
-    sole_mask_owner_buf: &mut Vec<i32>,
+    scratch: &mut RedundancyScratch,
     out_sole_solid: &mut [u32],
     out_sole_mask: &mut [u32],
 ) {
@@ -617,37 +622,37 @@ pub fn accumulate_tile_redundancy(
         return;
     }
     let n = g.zone.len();
-    let white_chroma = threshold.max(8);
+    let white_chroma = threshold.max(WHITE_CHROMA_MIN);
     let thr_f = threshold as f64;
     let white_chroma_f = white_chroma as f64;
     let black_chroma_f = BLACK_CHROMA_LIMIT as f64;
     const SOLID_REMAIN_LIMIT: f32 = 10.0 / 255.0;
 
-    if solid_count_buf.len() < n {
-        solid_count_buf.resize(n, 0);
+    if scratch.solid_count.len() < n {
+        scratch.solid_count.resize(n, 0);
     }
-    if sole_solid_owner_buf.len() < n {
-        sole_solid_owner_buf.resize(n, -1);
+    if scratch.sole_solid_owner.len() < n {
+        scratch.sole_solid_owner.resize(n, -1);
     }
-    if semi_remain_buf.len() < n {
-        semi_remain_buf.resize(n, 1.0);
+    if scratch.semi_remain.len() < n {
+        scratch.semi_remain.resize(n, 1.0);
     }
-    if semi_count_buf.len() < n {
-        semi_count_buf.resize(n, 0);
+    if scratch.semi_count.len() < n {
+        scratch.semi_count.resize(n, 0);
     }
-    if sole_semi_owner_buf.len() < n {
-        sole_semi_owner_buf.resize(n, -1);
+    if scratch.sole_semi_owner.len() < n {
+        scratch.sole_semi_owner.resize(n, -1);
     }
-    if highest_color_buf.len() < n {
-        highest_color_buf.resize(n, -1);
+    if scratch.highest_color.len() < n {
+        scratch.highest_color.resize(n, -1);
     }
 
-    let solid_count = &mut solid_count_buf[..n];
-    let sole_solid_owner = &mut sole_solid_owner_buf[..n];
-    let semi_remain = &mut semi_remain_buf[..n];
-    let semi_count = &mut semi_count_buf[..n];
-    let sole_semi_owner = &mut sole_semi_owner_buf[..n];
-    let highest_color = &mut highest_color_buf[..n];
+    let solid_count = &mut scratch.solid_count[..n];
+    let sole_solid_owner = &mut scratch.sole_solid_owner[..n];
+    let semi_remain = &mut scratch.semi_remain[..n];
+    let semi_count = &mut scratch.semi_count[..n];
+    let sole_semi_owner = &mut scratch.sole_semi_owner[..n];
+    let highest_color = &mut scratch.highest_color[..n];
 
     solid_count.fill(0);
     sole_solid_owner.fill(-1);
@@ -707,24 +712,24 @@ pub fn accumulate_tile_redundancy(
     }
 
     if any_color {
-        if solid_above_color_buf.len() < n {
-            solid_above_color_buf.resize(n, 0);
+        if scratch.solid_above_color.len() < n {
+            scratch.solid_above_color.resize(n, 0);
         }
-        if sole_mask_owner_buf.len() < n {
-            sole_mask_owner_buf.resize(n, -1);
+        if scratch.sole_mask_owner.len() < n {
+            scratch.sole_mask_owner.resize(n, -1);
         }
-        solid_above_color_buf[..n].fill(0);
-        sole_mask_owner_buf[..n].fill(-1);
+        scratch.solid_above_color[..n].fill(0);
+        scratch.sole_mask_owner[..n].fill(-1);
     }
 
     if any_color || any_multi_semi {
         let solid_above_color = if any_color {
-            &mut solid_above_color_buf[..n]
+            &mut scratch.solid_above_color[..n]
         } else {
             &mut []
         };
         let sole_mask_owner = if any_color {
-            &mut sole_mask_owner_buf[..n]
+            &mut scratch.sole_mask_owner[..n]
         } else {
             &mut []
         };

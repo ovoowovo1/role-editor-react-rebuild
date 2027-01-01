@@ -6,19 +6,56 @@ mod variant_cache;
 use core::slice;
 use crate::collage::{CollageEngine, EngineSettings, MemStat};
 
+use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
+
+fn buffer_layout(bytes: usize) -> Layout {
+    Layout::from_size_align(bytes.max(1), 8).expect("invalid WASM buffer size")
+}
+
+// JS owns a live handle returned by the matching engine constructor.
+unsafe fn engine_mut<'a>(ptr: *mut CollageEngine) -> &'a mut CollageEngine {
+    assert!(ptr.is_aligned());
+    ptr.as_mut().expect("null engine")
+}
+
+unsafe fn engine_ref<'a>(ptr: *const CollageEngine) -> &'a CollageEngine {
+    assert!(ptr.is_aligned());
+    ptr.as_ref().expect("null engine")
+}
+
 #[no_mangle]
 pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
-    let mut buf = Vec::<u8>::with_capacity(bytes);
-    let ptr = buf.as_mut_ptr();
-    core::mem::forget(buf);
+    let layout = buffer_layout(bytes);
+    let ptr = unsafe { alloc_zeroed(layout) };
+    if ptr.is_null() {
+        handle_alloc_error(layout);
+    }
     ptr
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, bytes: usize) {
-    if !ptr.is_null() && bytes > 0 {
-        drop(Vec::from_raw_parts(ptr, 0, bytes));
+    if !ptr.is_null() {
+        dealloc(ptr, buffer_layout(bytes));
     }
+}
+
+// The caller owns the live allocation for the full borrow. Empty arrays
+// may cross the JS boundary as null. Reject invalid non-empty views.
+unsafe fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+    if len == 0 {
+        return &[];
+    }
+    assert!(!ptr.is_null() && ptr.is_aligned());
+    slice::from_raw_parts(ptr, len)
+}
+
+unsafe fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
+    if len == 0 {
+        return &mut [];
+    }
+    assert!(!ptr.is_null() && ptr.is_aligned());
+    slice::from_raw_parts_mut(ptr, len)
 }
 
 #[no_mangle]
@@ -32,10 +69,10 @@ pub unsafe extern "C" fn engine_create(
     f64_settings_ptr: *const f64,
 ) -> *mut CollageEngine {
     let n_pixels = (width * height) as usize;
-    let target_straight = slice::from_raw_parts(target_straight_ptr, n_pixels * 4).to_vec();
-    let mask = slice::from_raw_parts(mask_ptr, n_pixels).to_vec();
-    let placement_mask = slice::from_raw_parts(placement_mask_ptr, n_pixels).to_vec();
-    let s = slice::from_raw_parts(f64_settings_ptr, 27);
+    let target_straight = slice_from_raw(target_straight_ptr, n_pixels * 4).to_vec();
+    let mask = slice_from_raw(mask_ptr, n_pixels).to_vec();
+    let placement_mask = slice_from_raw(placement_mask_ptr, n_pixels).to_vec();
+    let s = slice_from_raw(f64_settings_ptr, 27);
 
     let settings = EngineSettings {
         tile_budget: s[0] as i32,
@@ -102,9 +139,9 @@ pub unsafe extern "C" fn engine_add_source(
     alpha_ratio: f64,
     straight_rgba_ptr: *const u8,
 ) {
-    let engine = &mut *ptr;
+    let engine = engine_mut(ptr);
     let len = (thumb_w * thumb_h * 4) as usize;
-    let straight_rgba = slice::from_raw_parts(straight_rgba_ptr, len);
+    let straight_rgba = slice_from_raw(straight_rgba_ptr, len);
     engine.add_source(
         thumb_w,
         thumb_h,
@@ -120,12 +157,12 @@ pub unsafe extern "C" fn engine_add_source(
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_finalize_init(ptr: *mut CollageEngine) {
-    (&mut *ptr).finalize_init();
+    engine_mut(ptr).finalize_init();
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_step(ptr: *mut CollageEngine, step: i32, total_steps: i32) -> u32 {
-    if (&mut *ptr).run_step(step, total_steps) {
+    if engine_mut(ptr).run_step(step, total_steps) {
         1
     } else {
         0
@@ -134,7 +171,7 @@ pub unsafe extern "C" fn engine_step(ptr: *mut CollageEngine, step: i32, total_s
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_final_prune_step(ptr: *mut CollageEngine) -> u32 {
-    if (&mut *ptr).try_prune_once() {
+    if engine_mut(ptr).try_prune_once() {
         1
     } else {
         0
@@ -143,18 +180,18 @@ pub unsafe extern "C" fn engine_final_prune_step(ptr: *mut CollageEngine) -> u32
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_recompute_errors(ptr: *mut CollageEngine) {
-    (&mut *ptr).recompute_errors();
+    engine_mut(ptr).recompute_errors();
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_current_mse(ptr: *mut CollageEngine) -> f64 {
-    (&*ptr).current_mse()
+    engine_ref(ptr).current_mse()
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_stats(ptr: *mut CollageEngine, out_ptr: *mut u32) {
-    let e = &*ptr;
-    let out = slice::from_raw_parts_mut(out_ptr, 5);
+    let e = engine_ref(ptr);
+    let out = slice_from_raw_mut(out_ptr, 5);
     out[0] = e.active_tile_count;
     out[1] = e.accepted;
     out[2] = e.rejected;
@@ -164,8 +201,8 @@ pub unsafe extern "C" fn engine_stats(ptr: *mut CollageEngine, out_ptr: *mut u32
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_diag_counters(ptr: *mut CollageEngine, out_ptr: *mut f64) {
-    let e = &*ptr;
-    let out = slice::from_raw_parts_mut(out_ptr, 12);
+    let e = engine_ref(ptr);
+    let out = slice_from_raw_mut(out_ptr, 12);
     out[0] = e.diag.candidates_proposed as f64;
     out[1] = e.diag.candidates_evaluated as f64;
     out[2] = e.diag.candidate_pixels_evaluated as f64;
@@ -182,8 +219,8 @@ pub unsafe extern "C" fn engine_diag_counters(ptr: *mut CollageEngine, out_ptr: 
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_write_preview_rgba(ptr: *mut CollageEngine, out_ptr: *mut u8) {
-    let e = &*ptr;
-    let out = slice::from_raw_parts_mut(out_ptr, e.canvas.len());
+    let e = engine_ref(ptr);
+    let out = slice_from_raw_mut(out_ptr, e.canvas.len());
     for i in (0..e.canvas.len()).step_by(4) {
         let a = e.canvas[i + 3];
         if a > 1.0e-6 {
@@ -203,7 +240,7 @@ pub unsafe extern "C" fn engine_write_preview_rgba(ptr: *mut CollageEngine, out_
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_export_tile_count(ptr: *mut CollageEngine) -> u32 {
-    (&*ptr).active_tile_count
+    engine_ref(ptr).active_tile_count
 }
 
 #[no_mangle]
@@ -212,10 +249,10 @@ pub unsafe extern "C" fn engine_export_tiles(
     out_source_ids: *mut u32,
     out_f64_params: *mut f64,
 ) {
-    let e = &*ptr;
+    let e = engine_ref(ptr);
     let count = e.active_tile_count as usize;
-    let ids = slice::from_raw_parts_mut(out_source_ids, count);
-    let params = slice::from_raw_parts_mut(out_f64_params, count * 6);
+    let ids = slice_from_raw_mut(out_source_ids, count);
+    let params = slice_from_raw_mut(out_f64_params, count * 6);
     let mut k = 0usize;
     for t in &e.tiles {
         if !t.active {
@@ -235,22 +272,22 @@ pub unsafe extern "C" fn engine_export_tiles(
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_rng_state(ptr: *mut CollageEngine) -> u32 {
-    (&*ptr).rng.state
+    engine_ref(ptr).rng.state
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_rng_has_spare(ptr: *mut CollageEngine) -> u32 {
-    if (&*ptr).rng.spare_normal.is_some() { 1 } else { 0 }
+    if engine_ref(ptr).rng.spare_normal.is_some() { 1 } else { 0 }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_rng_spare(ptr: *mut CollageEngine) -> f64 {
-    (&*ptr).rng.spare_normal.unwrap_or(0.0)
+    engine_ref(ptr).rng.spare_normal.unwrap_or(0.0)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_set_rng(ptr: *mut CollageEngine, state: u32, has_spare: u32, spare: f64) {
-    let e = &mut *ptr;
+    let e = engine_mut(ptr);
     e.rng.state = if state == 0 { 0x9e37_79b9 } else { state };
     e.rng.spare_normal = if has_spare != 0 { Some(spare) } else { None };
 }
@@ -261,10 +298,10 @@ pub unsafe extern "C" fn engine_export_source_stats(
     out_counts_ptr: *mut i32,
     out_floats_ptr: *mut f64,
 ) {
-    let e = &*ptr;
+    let e = engine_ref(ptr);
     let stats = e.memory.source_stats_slice();
-    let counts = slice::from_raw_parts_mut(out_counts_ptr, stats.len() * 2);
-    let floats = slice::from_raw_parts_mut(out_floats_ptr, stats.len() * 2);
+    let counts = slice_from_raw_mut(out_counts_ptr, stats.len() * 2);
+    let floats = slice_from_raw_mut(out_floats_ptr, stats.len() * 2);
     for (i, s) in stats.iter().enumerate() {
         counts[i * 2] = s.trials;
         counts[i * 2 + 1] = s.accepted;
@@ -275,7 +312,7 @@ pub unsafe extern "C" fn engine_export_source_stats(
 
 #[no_mangle]
 pub unsafe extern "C" fn engine_color_stat_count(ptr: *mut CollageEngine) -> u32 {
-    (&*ptr).memory.color_stats_len() as u32
+    engine_ref(ptr).memory.color_stats_len() as u32
 }
 
 #[no_mangle]
@@ -285,11 +322,11 @@ pub unsafe extern "C" fn engine_export_color_stats(
     out_counts_ptr: *mut i32,
     out_floats_ptr: *mut f64,
 ) {
-    let e = &*ptr;
+    let e = engine_ref(ptr);
     let n = e.memory.color_stats_len();
-    let keys = slice::from_raw_parts_mut(out_keys_ptr, n);
-    let counts = slice::from_raw_parts_mut(out_counts_ptr, n * 2);
-    let floats = slice::from_raw_parts_mut(out_floats_ptr, n * 2);
+    let keys = slice_from_raw_mut(out_keys_ptr, n);
+    let counts = slice_from_raw_mut(out_counts_ptr, n * 2);
+    let floats = slice_from_raw_mut(out_floats_ptr, n * 2);
     for (i, (k, s)) in e.memory.color_stats_iter().enumerate() {
         keys[i] = k;
         counts[i * 2] = s.trials;
@@ -310,10 +347,10 @@ pub unsafe extern "C" fn engine_restore_memory(
     color_counts_ptr: *const i32,
     color_floats_ptr: *const f64,
 ) {
-    let e = &mut *ptr;
+    let e = engine_mut(ptr);
     let ns = n_sources as usize;
-    let src_counts = slice::from_raw_parts(src_counts_ptr, ns * 2);
-    let src_floats = slice::from_raw_parts(src_floats_ptr, ns * 2);
+    let src_counts = slice_from_raw(src_counts_ptr, ns * 2);
+    let src_floats = slice_from_raw(src_floats_ptr, ns * 2);
     let mut src_stats = Vec::with_capacity(ns);
     for i in 0..ns {
         src_stats.push(MemStat {
@@ -325,9 +362,9 @@ pub unsafe extern "C" fn engine_restore_memory(
     }
 
     let nc = n_color as usize;
-    let c_keys = slice::from_raw_parts(color_keys_ptr, nc);
-    let c_counts = slice::from_raw_parts(color_counts_ptr, nc * 2);
-    let c_floats = slice::from_raw_parts(color_floats_ptr, nc * 2);
+    let c_keys = slice_from_raw(color_keys_ptr, nc);
+    let c_counts = slice_from_raw(color_counts_ptr, nc * 2);
+    let c_floats = slice_from_raw(color_floats_ptr, nc * 2);
     let mut color_stats = Vec::with_capacity(nc);
     for i in 0..nc {
         color_stats.push((
@@ -355,10 +392,10 @@ pub unsafe extern "C" fn engine_restore_tiles(
     pruned: u32,
     replaced: u32,
 ) -> u32 {
-    let e = &mut *ptr;
+    let e = engine_mut(ptr);
     let n = count as usize;
-    let source_ids = slice::from_raw_parts(source_ids_ptr, n);
-    let params = slice::from_raw_parts(params_ptr, n * 6);
+    let source_ids = slice_from_raw(source_ids_ptr, n);
+    let params = slice_from_raw(params_ptr, n * 6);
     if e.restore_tiles(source_ids, params, accepted, rejected, pruned, replaced) {
         1
     } else {

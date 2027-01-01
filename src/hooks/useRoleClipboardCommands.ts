@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
@@ -69,13 +69,26 @@ export function useRoleClipboardCommands({
     commitRole(nextRole, copied.map((item) => item.id));
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
-  return {
-    clipboardCount: localClipboard.length,
-    copySelected,
-    pasteClipboard,
-    mirrorCopyHorizontalSelected,
-    mirrorCopyVerticalSelected,
-    centerMirrorCopyHorizontalSelected,
-    centerMirrorCopyVerticalSelected
-  };
+  const clipboardCount = localClipboard.length;
+
+  return useMemo(
+    () => ({
+      clipboardCount,
+      copySelected,
+      pasteClipboard,
+      mirrorCopyHorizontalSelected,
+      mirrorCopyVerticalSelected,
+      centerMirrorCopyHorizontalSelected,
+      centerMirrorCopyVerticalSelected
+    }),
+    [
+      centerMirrorCopyHorizontalSelected,
+      centerMirrorCopyVerticalSelected,
+      clipboardCount,
+      copySelected,
+      mirrorCopyHorizontalSelected,
+      mirrorCopyVerticalSelected,
+      pasteClipboard
+    ]
+  );
 }

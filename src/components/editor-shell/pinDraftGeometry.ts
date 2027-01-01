@@ -1,4 +1,4 @@
-import { getDumpDrafts, type BlackAreaFillDraft } from '../../types/blackAreaFill';
+import { getActiveDumpIndex, getDumpDrafts, withDumpDrafts, type BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 
 export function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean {
@@ -50,4 +50,16 @@ export function removeSelectedPinFromDraft(draft: PinOutlineDraft): PinOutlineDr
     selectedPinId: pins[pins.length - 1]?.id ?? null,
     selectedEdgePinId: draft.selectedEdgePinId === targetId ? (pins[0]?.id ?? null) : draft.selectedEdgePinId
   };
+}
+
+export function updateActiveZoneDraft(
+  draft: BlackAreaFillDraft,
+  next: PinOutlineDraft,
+  zone = draft.activeZone
+): BlackAreaFillDraft {
+  if (zone === 'target') return { ...draft, target: next };
+  const dumps = getDumpDrafts(draft).slice();
+  const index = getActiveDumpIndex(draft);
+  dumps[index] = next;
+  return withDumpDrafts(draft, dumps, index);
 }

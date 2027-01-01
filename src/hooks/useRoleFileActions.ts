@@ -1,15 +1,25 @@
-import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createRoleFileQueue } from './roleFileQueue';
 import { t } from '../i18n';
 import { downloadBlob } from '../lib/math';
 import type { LayerViewState } from '../lib/editor/layerViewState';
+import type { PngExportBackground, PngExportMode, PngExportScale } from '../lib/stage/pngExportMath';
 import type { RoleDocument, SerializedLayerViewState } from '../types/role';
+
+export interface PngExportRequestOptions {
+  mode: PngExportMode;
+  scale: PngExportScale;
+  background: PngExportBackground;
+  trimTransparent: boolean;
+}
 
 interface UseRoleFileActionsOptions {
   roleRef: MutableRefObject<RoleDocument>;
   committedRole?(): RoleDocument | undefined;
   collapsedGroupIds?: ReadonlySet<string>;
   layerViewState?: LayerViewState;
+  facingQuarterTurns?: number;
+  bodyAnimationLabel?: string;
   captureFileScope(): () => boolean;
   importRole(
     role: RoleDocument,
@@ -25,11 +35,14 @@ export function useRoleFileActions({
   committedRole,
   collapsedGroupIds,
   layerViewState,
+  facingQuarterTurns = 0,
+  bodyAnimationLabel = '',
   captureFileScope,
   importRole,
   mergeImportedRole,
   setStatus
 }: UseRoleFileActionsOptions) {
+  const [exportingPng, setExportingPng] = useState(false);
   const queueRef = useRef<ReturnType<typeof createRoleFileQueue> | null>(null);
   const commands = useRef({ importRole, mergeImportedRole });
   useLayoutEffect(() => {
@@ -104,10 +117,39 @@ export function useRoleFileActions({
     }
   }, [collapsedGroupIds, committedRole, layerViewState, roleRef, setStatus]);
 
+  const handleExportPng = useCallback(
+    async (options: PngExportRequestOptions, onSuccess?: () => void): Promise<boolean> => {
+      setExportingPng(true);
+      try {
+        const exportRole = committedRole?.() ?? roleRef.current;
+        const { buildPngExportFilename, renderRolePngBlob } = await import('../lib/stage/rolePngExport');
+        const filename = buildPngExportFilename(options.mode, options.scale);
+        const blob = await renderRolePngBlob(exportRole, {
+          ...options,
+          facingQuarterTurns,
+          bodyAnimationLabel
+        });
+        downloadBlob(blob, filename);
+        setStatus(t('status.exportedPng', { name: filename }));
+        onSuccess?.();
+        return true;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setStatus(t('status.exportPngFailed', { message }));
+        return false;
+      } finally {
+        setExportingPng(false);
+      }
+    },
+    [bodyAnimationLabel, committedRole, facingQuarterTurns, roleRef, setStatus]
+  );
+
   return {
+    exportingPng,
     handleImport,
     handleMerge,
     handleDownloadTwrole,
-    handleExportJson
+    handleExportJson,
+    handleExportPng
   };
 }

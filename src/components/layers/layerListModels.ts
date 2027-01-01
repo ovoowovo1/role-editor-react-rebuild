@@ -5,21 +5,54 @@ import { createGroupTreeIndex, directParentGroup } from '../../lib/editor/groupT
 import { createAdaptiveGroupParentLookup } from './layerDragGroupQueries';
 import { normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../../lib/editor/layerOrdering';
 
-export interface LayerRowModel {
+interface LayerRowBase {
   key: string;
   rowId: string;
-  type: 'item' | 'group' | 'head' | 'reference-image' | 'spacer';
-  deco?: Pick<DecorationLayer, 'id' | 'assetId' | 'visible'>;
-  group?: DecorationGroup;
-  index?: number;
-  grouped?: boolean;
   depth: number;
   selected: boolean;
-  collapsed?: boolean;
-  itemCount?: number;
-  descendantIds?: readonly string[];
-  referenceImage?: Pick<ReferenceImageLayer, 'id' | 'src' | 'name' | 'visible'>;
 }
+
+export interface LayerItemRowModel extends LayerRowBase {
+  type: 'item';
+  deco: Pick<DecorationLayer, 'id' | 'assetId' | 'visible'>;
+  index: number;
+  grouped: boolean;
+  group?: DecorationGroup;
+}
+
+export interface LayerHeadRowModel extends LayerRowBase {
+  type: 'head';
+  index: number;
+  grouped: boolean;
+  group?: DecorationGroup;
+}
+
+export interface LayerGroupRowModel extends LayerRowBase {
+  type: 'group';
+  group: DecorationGroup;
+  grouped: boolean;
+  collapsed: boolean;
+  itemCount: number;
+  descendantIds: readonly string[];
+}
+
+export interface LayerReferenceImageRowModel extends LayerRowBase {
+  type: 'reference-image';
+  referenceImage: Pick<ReferenceImageLayer, 'id' | 'src' | 'name' | 'visible'>;
+  grouped?: false;
+}
+
+export interface LayerSpacerRowModel extends LayerRowBase {
+  type: 'spacer';
+  grouped?: false;
+}
+
+export type LayerRowModel =
+  | LayerItemRowModel
+  | LayerHeadRowModel
+  | LayerGroupRowModel
+  | LayerReferenceImageRowModel
+  | LayerSpacerRowModel;
 
 export interface LayerSelectionState {
   selectedIds: ReadonlySet<string>;
@@ -244,11 +277,12 @@ export function projectLayerRows(input: LayerRowInput, previous?: LayerRowSnapsh
 
   let rows = previous.rows;
   for (let i = 0; i < rows.length; i++) {
-    const id = rows[i].deco?.id;
-    const next = id === undefined ? undefined : changes.get(id);
+    const row = rows[i];
+    if (row.type !== 'item') continue;
+    const next = changes.get(row.deco.id);
     if (next === undefined) continue;
     if (rows === previous.rows) rows = rows.slice();
-    rows[i] = { ...rows[i], deco: next };
+    rows[i] = { ...row, deco: next };
   }
   return { input, rows };
 }

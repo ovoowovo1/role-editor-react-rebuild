@@ -5,8 +5,14 @@ import { fileURLToPath } from 'node:url';
 import {
   createRendererApp,
   DEFAULT_BODY_LIMIT,
+  errorMessage,
   type EvaluateMethod
 } from './serverCore.js';
+import type { TwroleBrowserRenderer } from './protocol.js';
+
+type RendererWindow = Window & {
+  __TWROLE_RENDER_TO_DATA_URL__?: TwroleBrowserRenderer;
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,10 +39,6 @@ function getCommit(): string {
 function defaultAppUrl(): string {
   const appHost = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
   return process.env.RENDERER_APP_URL ?? `http://${appHost}:${PORT}/batch-render`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
@@ -104,11 +106,11 @@ class BrowserRenderer {
       outcome = await withTimeout(
         page.evaluate(
           async ({ methodName, arg }) => {
-            const renderer = (window as any).__TWROLE_RENDER_TO_DATA_URL__;
+            const renderer = (window as RendererWindow).__TWROLE_RENDER_TO_DATA_URL__;
             if (!renderer?.ready) {
               return { ok: false as const, message: 'Browser renderer is not ready.', retryable: true };
             }
-            const fn = renderer[methodName as keyof typeof renderer];
+            const fn = renderer[methodName];
             if (typeof fn !== 'function') {
               return { ok: false as const, message: `Renderer method ${methodName} is not available.`, retryable: false };
             }
@@ -178,7 +180,7 @@ class BrowserRenderer {
       await page.goto(defaultAppUrl(), { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForFunction(
         () =>
-          (window as any).__TWROLE_RENDER_TO_DATA_URL__?.ready === true ||
+          (window as RendererWindow).__TWROLE_RENDER_TO_DATA_URL__?.ready === true ||
           document.body.dataset.twroleBatchRenderer === 'error',
         null,
         { timeout: 60_000 }

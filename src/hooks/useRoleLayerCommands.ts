@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import type { RoleDocument } from '../types/role';
@@ -116,8 +116,11 @@ export function useRoleLayerCommands({
     [commitRolePreservingSelection, lockedLayerIdsRef, roleRef, selectedDecorationIds]
   );
 
-  return {
-    reorderDecorations,
-    moveSelectedToBoundary
-  };
+  return useMemo(
+    () => ({
+      reorderDecorations,
+      moveSelectedToBoundary
+    }),
+    [moveSelectedToBoundary, reorderDecorations]
+  );
 }

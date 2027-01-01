@@ -11,6 +11,7 @@ import {
   type UIEvent as ReactUIEvent
 } from 'react';
 import { t, useLocale } from '../../i18n';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { RemotePeerPresence } from '../../types/collab';
@@ -23,13 +24,12 @@ import {
   applyLayerSelection,
   projectLayerRows,
   type LayerRowSnapshot,
-  collapsedAncestorGroupIdsForLayer,
   createLayerSelectionState,
-  mergeReferenceImageRows,
-  orderedSelectionTargetsForScroll
+  mergeReferenceImageRows
 } from './layerListModels';
 import { SelectLayerDialog } from './SelectLayerDialog';
 import { useLayerListDrag } from './useLayerListDrag';
+import { useLayerListScrollToSelected } from './useLayerListScrollToSelected';
 import { sameDecorationListInput, sameDecorationRow, sameReferenceImageRow, useStableLayerListInput } from './useStableLayerListInput';
 import {
   VIRTUAL_DRAG_OVERSCAN_ROWS,
@@ -149,6 +149,7 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
   const onToggleLockGroup = layerViewActions?.toggleLockGroup;
   const onToggleLockReferenceImage = layerViewActions?.toggleLockReferenceImage;
   const onUnlockAllLayers = layerViewActions?.unlockAllLayers;
+  if (import.meta.env.DEV) getDevTestHooks()?.onLayerListRender?.();
   const [selectItemsOpen, setSelectItemsOpen] = useState(false);
   const closeSelectItems = useCallback(() => setSelectItemsOpen(false), []);
   const [viewportWindow, setViewportWindow] = useState<VirtualWindow>(() => ({
@@ -294,66 +295,23 @@ export const LayerList = memo(forwardRef<LayerListHandle, LayerListProps>(functi
     updateSize();
   }, [updateWindow]);
 
-  const cycleCursorRef = useRef<{ key: string; nextIndex: number }>({ key: '', nextIndex: 0 });
-  const pendingScrollRowIdRef = useRef<string | null>(null);
+  const scrollToSelected = useLayerListScrollToSelected({
+    scrollRef,
+    decorations,
+    roleLayerOrder,
+    groups,
+    collapsedGroupIds,
+    selectedIds,
+    selectedReferenceImageId,
+    rowIndexById,
+    offsets,
+    heights,
+    totalHeight,
+    updateWindow,
+    onToggleGroupCollapsed
+  });
 
-  const scrollRowToCenter = useCallback((rowId: string): boolean => {
-    const scrollEl = scrollRef.current;
-    const rowIndex = rowIndexById.get(rowId);
-    if (!scrollEl || rowIndex === undefined) return false;
-    const rowTop = offsets[rowIndex] ?? 0;
-    const rowHeight = heights[rowIndex] ?? 0;
-    const viewportHeight = scrollEl.clientHeight;
-    const maxScrollTop = Math.max(0, totalHeight - viewportHeight);
-    const centeredTop = rowTop - Math.max(0, (viewportHeight - rowHeight) / 2);
-    const nextScrollTop = Math.min(maxScrollTop, Math.max(0, centeredTop));
-    scrollEl.scrollTop = nextScrollTop;
-    updateWindow(nextScrollTop, viewportHeight);
-    return true;
-  }, [heights, offsets, rowIndexById, totalHeight, updateWindow]);
-
-  useLayoutEffect(() => {
-    const pendingRowId = pendingScrollRowIdRef.current;
-    if (!pendingRowId) return;
-    if (scrollRowToCenter(pendingRowId)) {
-      pendingScrollRowIdRef.current = null;
-    }
-  }, [scrollRowToCenter]);
-
-  useImperativeHandle(ref, () => ({
-    scrollToSelected() {
-      const targets = orderedSelectionTargetsForScroll({
-        decorations,
-        roleLayerOrder,
-        selectedIds,
-        selectedReferenceImageId
-      });
-      if (!targets.length) return;
-
-      const key = targets.map((entry) => entry.targetId).join('\0');
-      const index = cycleCursorRef.current.key === key ? cycleCursorRef.current.nextIndex : 0;
-      const target = targets[index];
-      cycleCursorRef.current = {
-        key,
-        nextIndex: (index + 1) % targets.length
-      };
-
-      const collapsedIds = target.targetId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX)
-        ? []
-        : collapsedAncestorGroupIdsForLayer(groups, target.targetId, collapsedGroupIds);
-
-      if (collapsedIds.length > 0) {
-        pendingScrollRowIdRef.current = target.rowId;
-        for (const groupId of collapsedIds) {
-          onToggleGroupCollapsed(groupId);
-        }
-        return;
-      }
-
-      pendingScrollRowIdRef.current = null;
-      scrollRowToCenter(target.rowId);
-    }
-  }), [collapsedGroupIds, decorations, groups, onToggleGroupCollapsed, roleLayerOrder, scrollRowToCenter, selectedIds, selectedReferenceImageId]);
+  useImperativeHandle(ref, () => ({ scrollToSelected }), [scrollToSelected]);
 
   useLayoutEffect(() => {
     const scrollEl = scrollRef.current;

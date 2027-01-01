@@ -15,30 +15,33 @@ import {
   type RendererClient
 } from './serverCore';
 
+import { RENDERER_BROWSER_MODE, RENDERER_NAME, RENDERER_VERSION, type RendererInfo } from './protocol';
+
 interface RendererCall {
   method: EvaluateMethod;
   payload: unknown;
 }
 
 function fakeRenderer(calls: RendererCall[] = []): RendererClient {
-  return {
-    async call(method, payload) {
-      calls.push({ method, payload });
-      if (method === 'getRendererInfo') {
-        return {
-          ok: true,
-          renderer: 'fake',
-          version: 'test',
-          pixiReady: true,
-          assetsReady: true,
-          assetManifestHash: 'hash',
-          canvasSize: { width: 128, height: 128 },
-          renderMode: 'test'
-        };
-      }
-      return { ok: true, method, payload };
+  function call(method: 'getRendererInfo'): Promise<RendererInfo>;
+  function call(method: EvaluateMethod, payload?: unknown): Promise<unknown>;
+  async function call(method: EvaluateMethod, payload?: unknown): Promise<RendererInfo | (RendererCall & { ok: true })> {
+    calls.push({ method, payload });
+    if (method === 'getRendererInfo') {
+      return {
+        ok: true,
+        renderer: RENDERER_NAME,
+        version: RENDERER_VERSION,
+        pixiReady: true,
+        assetsReady: true,
+        assetManifestHash: 'hash',
+        canvasSize: { width: 128, height: 128 },
+        renderMode: RENDERER_BROWSER_MODE
+      } satisfies RendererInfo;
     }
-  };
+    return { ok: true, method, payload };
+  }
+  return { call };
 }
 
 async function withServer<T>(app: express.Express, run: (baseUrl: string) => Promise<T>): Promise<T> {

@@ -77,15 +77,15 @@ describe('layer list row models', () => {
     const roleLayerOrder = ['missing', 'a', HEAD_LAYER_ID, 'a', HEAD_LAYER_ID, 'a'];
     const rows = buildLayerRowModels({ decorations, groups: [], roleLayerOrder });
 
-    expect(rows.map(row => [row.type, row.rowId, row.index])).toEqual([
+    expect(rows.map((row) => [row.type, row.rowId, row.type === 'item' || row.type === 'head' ? row.index : undefined])).toEqual([
       ['item', 'item:a', 0],
       ['head', HEAD_ROW_ID, 1],
       ['item', 'item:a', 2],
       ['item', 'item:b', 3]
     ]);
-    expect(rows[0].deco).toBe(first);
-    expect(rows[2].deco).toBe(second);
-    expect(rows[3].deco).toBe(unmatched);
+    expect(rows[0].type === 'item' ? rows[0].deco : undefined).toBe(first);
+    expect(rows[2].type === 'item' ? rows[2].deco : undefined).toBe(second);
+    expect(rows[3].type === 'item' ? rows[3].deco : undefined).toBe(unmatched);
   });
 
   it('renders nested groups and grouped head members in layer order', () => {
@@ -104,7 +104,7 @@ describe('layer list row models', () => {
       roleLayerOrder: ['a', HEAD_LAYER_ID, 'b']
     });
 
-    expect(rows.map((row) => `${row.type}:${row.group?.id ?? row.rowId}:${row.depth}`)).toEqual([
+    expect(rows.map((row) => `${row.type}:${'group' in row && row.group ? row.group.id : row.rowId}:${row.depth}`)).toEqual([
       'group:parent:0',
       'item:parent:1',
       'group:child:1',
@@ -114,7 +114,7 @@ describe('layer list row models', () => {
     const selection = createLayerSelectionState(['a', HEAD_LAYER_ID, 'b']);
     expect(applyLayerSelection(rows[0], selection).selected).toBe(true);
     expect(applyLayerSelection(rows[2], selection).selected).toBe(true);
-    expect(rows[0].descendantIds).toEqual(['a', HEAD_LAYER_ID, 'b']);
+    expect(rows[0].type === 'group' ? rows[0].descendantIds : undefined).toEqual(['a', HEAD_LAYER_ID, 'b']);
   });
 
   it('hides collapsed group children', () => {
@@ -352,8 +352,9 @@ describe('sparse layer row updates', () => {
     const next = { ...input, decorations };
     const after = projectLayerRows(next, before);
     expect(after.rows).toEqual(buildLayerRowModels(next));
-    expect(after.rows.filter((row, i) => row !== before.rows[i]).map(row => row.deco?.id)).toEqual(['s0', 's1']);
-    expect(before.rows.find(row => row.deco?.id === 's0')?.deco?.visible).toBe(true);
+    expect(after.rows.filter((row, i) => row !== before.rows[i]).map((row) => (row.type === 'item' ? row.deco.id : undefined))).toEqual(['s0', 's1']);
+    const firstRow = before.rows.find((row) => row.type === 'item' && row.deco.id === 's0');
+    expect(firstRow && firstRow.type === 'item' ? firstRow.deco.visible : undefined).toBe(true);
   });
 
   it('keeps collapsed rows stable and rebuilds when the group opens or its order changes', () => {

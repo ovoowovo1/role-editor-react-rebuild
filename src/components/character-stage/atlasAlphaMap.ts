@@ -1,4 +1,5 @@
 import { Container, Sprite, type BaseTexture } from 'pixi.js';
+import { transformLocalBounds } from './sceneGeometry';
 
 export const ALPHA_HIT_THRESHOLD = 16;
 const DET_EPSILON = 1e-12;
@@ -317,26 +318,12 @@ export function computeShapesTightLocalBounds(
     const sx1 = (opaque ? opaque.maxX : shape.frameWidth) - shape.anchorOffsetX;
     const sy1 = (opaque ? opaque.maxY : shape.frameHeight) - shape.anchorOffsetY;
 
-    const x0 = shape.a * sx0 + shape.c * sy0 + shape.tx;
-    const y0 = shape.b * sx0 + shape.d * sy0 + shape.ty;
-    const x1 = shape.a * sx1 + shape.c * sy0 + shape.tx;
-    const y1 = shape.b * sx1 + shape.d * sy0 + shape.ty;
-    const x2 = shape.a * sx0 + shape.c * sy1 + shape.tx;
-    const y2 = shape.b * sx0 + shape.d * sy1 + shape.ty;
-    const x3 = shape.a * sx1 + shape.c * sy1 + shape.tx;
-    const y3 = shape.b * sx1 + shape.d * sy1 + shape.ty;
-
-    const loX = Math.min(x0, x1, x2, x3);
-    const loY = Math.min(y0, y1, y2, y3);
-    const hiX = Math.max(x0, x1, x2, x3);
-    const hiY = Math.max(y0, y1, y2, y3);
-    if (!Number.isFinite(loX) || !Number.isFinite(loY) || !Number.isFinite(hiX) || !Number.isFinite(hiY)) {
-      continue;
-    }
-    if (loX < minX) minX = loX;
-    if (loY < minY) minY = loY;
-    if (hiX > maxX) maxX = hiX;
-    if (hiY > maxY) maxY = hiY;
+    const bounds = transformLocalBounds(sx0, sy0, sx1, sy1, shape.a, shape.b, shape.c, shape.d, shape.tx, shape.ty);
+    if (!bounds) continue;
+    if (bounds.minX < minX) minX = bounds.minX;
+    if (bounds.minY < minY) minY = bounds.minY;
+    if (bounds.maxX > maxX) maxX = bounds.maxX;
+    if (bounds.maxY > maxY) maxY = bounds.maxY;
   }
 
   if (maxX < minX || maxY < minY) return null;

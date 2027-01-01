@@ -3,6 +3,7 @@ import {
   distancePointToSegmentSquared,
   pointInPolygon,
   samplePinOutlineBoundary,
+  type SampledPinBoundary,
   type Vec2
 } from './pinOutlineGeometry';
 
@@ -17,17 +18,11 @@ export interface DumpContainmentResult {
   dumpEdgeErrors: Readonly<Record<string, string>>;
 }
 
-/**
- * Validates that every pin and sampled edge point of the orange dump polygon
- * lies strictly inside the closed blue target polygon.
- */
-export function validateDumpInsideTarget(
-  targetDraft: PinOutlineDraft,
+function validateSampledDumpInsideTarget(
+  targetSampled: SampledPinBoundary,
   dumpDraft: PinOutlineDraft,
-  sampleStep = 0.6
+  dumpSampled: SampledPinBoundary
 ): DumpContainmentResult {
-  const targetSampled = samplePinOutlineBoundary(targetDraft, sampleStep);
-  const dumpSampled = samplePinOutlineBoundary(dumpDraft, sampleStep);
   const targetClosed = targetSampled.isClosed && targetSampled.polygon.length >= 3;
   const dumpClosed = dumpSampled.isClosed && dumpSampled.polygon.length >= 3;
   const targetPolygon = targetClosed ? targetSampled.polygon : [];
@@ -89,6 +84,20 @@ export function validateDumpInsideTarget(
   };
 }
 
+/**
+ * Validates that every pin and sampled edge point of the orange dump polygon
+ * lies strictly inside the closed blue target polygon.
+ */
+export function validateDumpInsideTarget(
+  targetDraft: PinOutlineDraft,
+  dumpDraft: PinOutlineDraft,
+  sampleStep = 0.6
+): DumpContainmentResult {
+  const targetSampled = samplePinOutlineBoundary(targetDraft, sampleStep);
+  const dumpSampled = samplePinOutlineBoundary(dumpDraft, sampleStep);
+  return validateSampledDumpInsideTarget(targetSampled, dumpDraft, dumpSampled);
+}
+
 export interface MultiDumpContainmentResult {
   targetClosed: boolean;
   hasClosedDump: boolean;
@@ -124,14 +133,14 @@ export function validateDumpsInsideTarget(
   let hasDumpEdgeErrors = false;
 
   for (const dumpDraft of effectiveDumps) {
-    const res = validateDumpInsideTarget(targetDraft, dumpDraft, sampleStep);
+    const dumpSampled = samplePinOutlineBoundary(dumpDraft, sampleStep);
+    const res = validateSampledDumpInsideTarget(targetSampled, dumpDraft, dumpSampled);
     dumpResults.push(res);
     if (dumpDraft.pins.length === 0) continue;
     if (!res.dumpClosed) {
       hasUnclosedNonEmptyDump = true;
     } else {
-      const sampledDump = samplePinOutlineBoundary(dumpDraft, sampleStep);
-      closedDumpPolygons.push(sampledDump.polygon);
+      closedDumpPolygons.push(dumpSampled.polygon);
     }
     if (res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0) {
       hasOutOfBoundsDump = true;

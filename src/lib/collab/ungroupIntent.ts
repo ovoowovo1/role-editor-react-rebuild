@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { yArrayStart, yMapItem, yMapRaw, yTypeItem } from './yjsInternals';
 
 export const UNGROUP_INTENTS = 'u';
 export const GROUP_LINEAGE = 'ug';
@@ -7,7 +8,7 @@ export const TRACK_MEMBERSHIP_ORIGIN = Symbol('track membership origin');
 
 export function groupGeneration(item: Y.Item): string {
   const map = item.content.getContent()[0];
-  const lineage = map instanceof Y.Map ? map._map.get(GROUP_LINEAGE)?.content.getContent()[0] : undefined;
+  const lineage = map instanceof Y.Map ? yMapItem(map, GROUP_LINEAGE)?.content.getContent()[0] : undefined;
   return typeof lineage === 'string' ? lineage : `${item.id.client.toString(36)}:${item.id.clock.toString(36)}`;
 }
 
@@ -121,8 +122,9 @@ export function commitUngroupAcks(doc: Y.Doc, entries: readonly UngroupAck[]): v
 const historicalKey = (client: number) => `!h.${client.toString(36)}`;
 
 export function needsRootExit(doc: Y.Doc, entity: Y.Map<unknown>, edge: Y.Item): boolean {
-  if (!entity._item) return false;
-  const id = entity._item.id;
+  const item = yTypeItem(entity);
+  if (!item) return false;
+  const id = item.id;
   const clocksByClient = layerClocksByClient([id]);
   const historic = entity.get(historicalKey(edge.id.client));
   for (const { marker, roster } of liveUngroupIntents(doc)) {
@@ -170,7 +172,7 @@ export function recordHistoricalReplay(entity: Y.Map<unknown>, edge: Y.Item): vo
 
 export function* liveUngroupIntents(doc: Y.Doc): Generator<UngroupIntent> {
   if (!doc.share.has(UNGROUP_INTENTS)) return;
-  for (let node = doc.getArray<string>(UNGROUP_INTENTS)._start; node; node = node.right) {
+  for (let node = yArrayStart(doc.getArray<string>(UNGROUP_INTENTS)); node; node = node.right) {
     if (node.deleted) continue;
     const values = node.content.getContent();
     for (let offset = 0; offset < values.length; offset++) {
@@ -228,10 +230,11 @@ export function stampDeferredGroupMembers(
     if (!(raw instanceof Y.Map)) continue;
     // The earlier implementation probed every restored member in every
     // group. Most unrelated groups contain far fewer historical keys.
-    const keys = raw._map.size < memberCount ? raw._map.keys() : members.keys();
+    const rawMap = yMapRaw(raw);
+    const keys = rawMap.size < memberCount ? rawMap.keys() : members.keys();
     for (const key of keys) {
       if (!key.startsWith('l:') || !members.has(key)) continue;
-      for (let edge = raw._map.get(key); edge; edge = edge.left ?? undefined) {
+      for (let edge = rawMap.get(key); edge; edge = edge.left ?? undefined) {
         if (edge.parentSub !== key) break;
         const { client, clock } = edge.id;
         if (!intents.some(({marker, start}) => marker.client === client && clock >= start && clock < marker.clock)) continue;
@@ -246,7 +249,7 @@ export function stampDeferredGroupMembers(
   }
   // Preserve the original member and anchor order, including Yjs item IDs.
   members.forEach((_value, key) => {
-    const restored = members._map.get(key);
+    const restored = yMapItem(members, key);
     const origins = originsByMember.get(key);
     if (origins?.size && restored && !restored.deleted) {
       group.set(deferredKey(key), [edgeIdentity(restored), ...origins].join('/'));
@@ -260,7 +263,7 @@ export function deferredPromotionIds(group: Y.Map<unknown>, member: string): Y.I
   const generation = group.get(GROUP_LINEAGE);
   if (typeof stamp !== 'string' || typeof generation !== 'string') return [];
   const members = group.get('members');
-  const edge = members instanceof Y.Map ? members._map.get(member) : undefined;
+  const edge = members instanceof Y.Map ? yMapItem(members, member) : undefined;
   if (!edge || edge.deleted) return [];
   const [restored, ...promotions] = stamp.split('/');
   if (restored !== edgeIdentity(edge)) return [];
@@ -289,7 +292,7 @@ export function recordDeferredVisibility(entity: Y.Map<unknown>, generation: str
 export function hasActiveDeferredReveal(entity: Y.Map<unknown>, activeGenerations?: () => ReadonlySet<string>): boolean {
   const doc = entity.doc;
   if (!doc || !entity.has(DEFERRED_VISIBILITY) || entity.get('visible') !== false) return false;
-  const current = entity._map.get('visible');
+  const current = yMapItem(entity, 'visible');
   if (!current || current.deleted) return false;
   if (activeGenerations) {
     // In a batch projection many layers can have old reveal markers. Match

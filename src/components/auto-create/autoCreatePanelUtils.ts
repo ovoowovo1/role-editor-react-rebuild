@@ -1,5 +1,8 @@
 import type { PartOption } from '../../types/role';
 import type { AutoCreateTwroleSettings } from '../../lib/conversion/auto-create-twrole/contracts';
+import { downloadBlob } from '../../lib/math';
+
+export { downloadBlob };
 
 const numberFormat = new Intl.NumberFormat();
 
@@ -34,17 +37,6 @@ export function isAutoCreateNoPlacementAreaError(error: unknown): boolean {
       && typeof error === 'object'
       && (error as { name?: unknown }).name === 'AutoCreateNoPlacementAreaError'
   );
-}
-
-export function downloadBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
 export function toSafeInteger(value: string, fallback: number): number {

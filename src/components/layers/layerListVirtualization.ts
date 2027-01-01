@@ -280,20 +280,23 @@ export function canJoinTargetGroup(
   lockedGroupIds?: ReadonlySet<string>
 ): boolean {
   if (isReferenceImageRowId(activeRowId)) return false;
-  if (!target.row.group || target.row.collapsed || collapsedGroupIds?.has(target.row.group.id)) return false;
-  if (lockedGroupIds?.has(target.row.group.id)) return false;
-  if (target.row.type !== 'group' && !target.row.grouped) return false;
+  const row = target.row;
+  if (row.type === 'reference-image' || row.type === 'spacer') return false;
+  const targetGroup = row.group;
+  if (!targetGroup || (row.type === 'group' && row.collapsed) || collapsedGroupIds?.has(targetGroup.id)) return false;
+  if (lockedGroupIds?.has(targetGroup.id)) return false;
+  if (row.type !== 'group' && !row.grouped) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
-    const targetGroupId = target.row.group.id;
+    const targetGroupId = targetGroup.id;
     return targetGroupId !== activeGroupId && !(queries
       ? queries.isDescendant(activeGroupId, targetGroupId)
       : isGroupDescendant(groups, activeGroupId, targetGroupId));
   }
   const activeLayerId = layerIdFromRowId(activeRowId);
   return Boolean(activeLayerId && !(queries
-    ? queries.containsLayer(target.row.group, activeLayerId)
-    : membersForGroup(target.row.group).some((member) => member.type === 'layer' && member.id === activeLayerId)));
+    ? queries.containsLayer(targetGroup, activeLayerId)
+    : membersForGroup(targetGroup).some((member) => member.type === 'layer' && member.id === activeLayerId)));
 }
 
 export function canJoinGroupId(
@@ -336,7 +339,7 @@ export function dropStateForTarget(
   collapsedGroupIds?: ReadonlySet<string>,
   lockedGroupIds?: ReadonlySet<string>
 ): Pick<LayerDragState, 'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'> {
-  if (target.row.type === 'reference-image') {
+  if (target.row.type === 'reference-image' || target.row.type === 'spacer') {
     const yInRow = virtualY - target.top;
     const height = Math.max(1, target.bottom - target.top);
     return {
@@ -345,7 +348,8 @@ export function dropStateForTarget(
       placement: yInRow < height / 2 ? 'before' : 'after'
     };
   }
-  if (activeRowId && isReferenceImageRowId(activeRowId) && mode === 'pointer' && target.row.group) {
+  const rowGroup = target.row.group;
+  if (activeRowId && isReferenceImageRowId(activeRowId) && mode === 'pointer' && rowGroup) {
     const yInRow = virtualY - target.top;
     const height = Math.max(1, target.bottom - target.top);
     return {
@@ -354,14 +358,14 @@ export function dropStateForTarget(
       placement: yInRow < height / 2 ? 'before' : 'after'
     };
   }
-  if (mode === 'pointer' && target.row.group) {
+  if (mode === 'pointer' && rowGroup) {
     const yInRow = virtualY - target.top;
     const height = Math.max(1, target.bottom - target.top);
     if (target.row.type === 'group' && target.row.grouped && activeRowId) {
       const placement = yInRow < height * 0.25 ? 'before' : yInRow > height * 0.75 ? 'after' : undefined;
       const parent = placement && (queries
-        ? queries.parentGroup(target.row.group.id)
-        : directParentGroup(groups, { type: 'group', id: target.row.group.id }));
+        ? queries.parentGroup(rowGroup.id)
+        : directParentGroup(groups, { type: 'group', id: rowGroup.id }));
       if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries, collapsedGroupIds, lockedGroupIds)) {
         return {
           overRowId: target.rowId,
@@ -377,7 +381,7 @@ export function dropStateForTarget(
       return {
         overRowId: target.rowId,
         intent: 'join-group',
-        joinGroupId: target.row.group.id
+        joinGroupId: rowGroup.id
       };
     }
     if (target.row.type !== 'group' && target.row.grouped && canJoinGroup) {
@@ -385,7 +389,7 @@ export function dropStateForTarget(
         overRowId: target.rowId,
         intent: 'join-group',
         placement: yInRow < height / 2 ? 'before' : 'after',
-        joinGroupId: target.row.group.id
+        joinGroupId: rowGroup.id
       };
     }
     return {

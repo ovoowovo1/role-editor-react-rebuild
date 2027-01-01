@@ -1,21 +1,18 @@
 import { explicitlyDraggedLayerId, explicitlyUngroupedId } from '../../editor/ungroupCommandIntent';
 import {
-  DEFERRED_UNGROUP,
-  deferredPromotionIds,
   GROUP_LINEAGE,
   TRACK_MEMBERSHIP_ORIGIN,
   UNGROUP_INTENTS,
   commitUngroupAcks,
   groupGeneration,
-  latestUngroupAcks,
   liveUngroupIntents,
-  needsRootExit,
   recordRootExit,
   suppressDeferredMember,
   recordUngroupIntent,
   type UngroupAck
 } from '../ungroupIntent';
-import { ORDER_MAINTENANCE_FIELD, ORDER_MAINTENANCE_ITEMS } from '../orderMaintenance';
+import { stampOrderMaintenance } from '../orderMaintenance';
+import { yMapItem, yTypeItem } from '../yjsInternals';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type {
@@ -28,9 +25,8 @@ import { changedDecorationIndices } from '../../editor/decorationEdits';
 import type { RoleHistoryPatch } from '../../editor/editorHistoryTypes';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
 import { MAX_DENSE_MEMBER_BATCH, generateKeyBetween } from '../fractionalIndex';
-import { indexedPlacements } from '../rolePlacementIndex';
 import { markGroupGeneration } from '../rolePlacementOverlay';
-import { hasCompactPlacementMode, hasPlacementMode } from '../rolePlacementSlots';
+import { hasPlacementMode } from '../rolePlacementSlots';
 import { localOrderUpdates, type CompactOrder } from './orderKeys';
 import {
   BODY_PARTS,
@@ -39,12 +35,12 @@ import {
   LOCAL_YJS_ORIGIN,
   ensureHeadLayerMap,
   memberKey,
-  rawGroupsExcludeLayers,
   rememberSource
 } from './roots';
 import {
   findSameOrderChangedDecorationIndices,
-  tryApplySimpleLayerDiff
+  tryApplySimpleLayerDiff,
+  unclaimedDeletionIds
 } from './simpleDiff';
 import {
   beginYDocWriteContext,
@@ -55,6 +51,11 @@ import {
 } from './writeContext';
 import { prepareMembershipWrite, sameMembers, type MembershipWrite } from './membershipWrite';
 import { tryApplyDirectRolePatchToYDoc } from './patchWrite';
+import {
+  collectUngroupAcknowledgements,
+  findDraggedLayerRootExit,
+  retireLatentDeferredClaims
+} from './ungroupDiff';
 
 export { replaceYDocFromRole };
 
@@ -188,24 +189,10 @@ function applyDecorationStructureDiff(
   orderUpdates.forEach((newKey, id) => {
     const entry = id === HEAD_LAYER_ID ? headMap : decoMap.get(id);
     if (!(entry instanceof Y.Map) || entry.get('orderKey') === newKey) return;
-    const old = maintenance.has(id) ? entry._map.get('orderKey') : undefined;
+    const old = maintenance.has(id) ? yMapItem(entry, 'orderKey') : undefined;
     entry.set('orderKey', newKey);
-    const next = old && entry._map.get('orderKey');
-    if (old && next) {
-      const basis = entry.get(ORDER_MAINTENANCE_FIELD);
-      const oldId = old.id.client + ':' + old.id.clock;
-      const start = typeof basis === 'string' && basis.startsWith(oldId + '/') ? basis.slice(oldId.length + 1) : oldId;
-      entry.set(ORDER_MAINTENANCE_FIELD, next.id.client + ':' + next.id.clock + '/' + start);
-      const marker = entry._map.get(ORDER_MAINTENANCE_FIELD);
-      if (marker) {
-        let pairs = transaction.meta.get(ORDER_MAINTENANCE_ITEMS) as Array<readonly [Y.Item, Y.Item]> | undefined;
-        if (!pairs) {
-          pairs = [];
-          transaction.meta.set(ORDER_MAINTENANCE_ITEMS, pairs);
-        }
-        pairs.push([next, marker]);
-      }
-    }
+    const next = old && yMapItem(entry, 'orderKey');
+    if (old && next) stampOrderMaintenance(entry, old, next, transaction);
     ctx.markMutated();
   });
 }
@@ -309,72 +296,6 @@ function applyGroupStructureDiff(
   });
 }
 
-// A pure deletion needs no new order keys, even when live keys have changed.
-// Prove both snapshot orders are canonical and differ only by unclaimed IDs.
-// Keep the full group writer: it can still have independent changes to apply.
-function unclaimedDeletionIds(
-  doc: Y.Doc,
-  ctx: ReadyWriteContext,
-  before: RoleDocument,
-  after: RoleDocument
-): string[] | undefined {
-  const placementMode = hasPlacementMode(doc);
-  const compactMode = placementMode && hasCompactPlacementMode(doc);
-  if (ctx.groupMap.keys().next().done || !ctx.source || (placementMode && !compactMode)) return;
-  const b = before.decorations;
-  const a = after.decorations;
-  const bo = before.layerOrder;
-  const ao = after.layerOrder;
-  const count = b.length - a.length;
-  if (count < 1 || count > 64 || !Array.isArray(bo) || !Array.isArray(ao) ||
-      bo.length !== b.length + 1 || ao.length !== a.length + 1) return;
-  const ids: string[] = [];
-  let ai = 0;
-  while (ai < a.length && b[ai] === a[ai]) ai++;
-  const canDelete = (id: string) => id !== HEAD_LAYER_ID && !ctx.staleLayer(id) && ctx.source?.layers.has(id) && ctx.decoMap.has(id);
-  if (count === 1) {
-    const id = b[ai].id;
-    if (!canDelete(id)) return;
-    for (let i = ai; i < a.length; i++) if (b[i + 1] !== a[i]) return;
-    ids.push(id);
-  } else {
-    for (let i = ai; i < b.length; i++) {
-      const layer = b[i];
-      if (layer === a[ai]) {
-        ai++;
-        continue;
-      }
-      if (!canDelete(layer.id)) return;
-      ids.push(layer.id);
-      if (ids.length > count) return;
-    }
-    if (ids.length !== count || ai !== a.length) return;
-  }
-  const removed = count === 1 ? undefined : new Set(ids);
-  if (!rawGroupsExcludeLayers(ctx.groupMap, count === 1 ? ids[0] : ids)) return;
-  if (compactMode) {
-    const activePlacements = indexedPlacements(ctx.decoMap);
-    for (const id of ids) {
-      if (activePlacements.has(id)) return;
-    }
-  }
-  const seen = new Set<string>();
-  let bi = 0;
-  let oi = 0;
-  let headSeen = false;
-  for (const item of bo) {
-    if (seen.has(item)) return;
-    seen.add(item);
-    if (item === HEAD_LAYER_ID) headSeen = true;
-    else if (b[bi++]?.id !== item) return;
-    if (removed ? !removed.has(item) : item !== ids[0]) {
-      if (ao[oi] !== item) return;
-      oi++;
-    }
-  }
-  return headSeen && bi === b.length && oi === ao.length ? ids : undefined;
-}
-
 export function applyRoleDiffToYDoc(
   doc: Y.Doc,
   before: RoleDocument,
@@ -415,12 +336,14 @@ export function applyRoleDiffToYDoc(
   let acknowledgements: UngroupAck[] = [];
   doc.transact((transaction) => {
     const transactionStart = Y.getState(doc.store, doc.clientID);
-    const target = directLayerUngroup && explicitUngroup !== undefined && !staleGroup(explicitUngroup)
-      ? groupMap.get(explicitUngroup)?._item : undefined;
+    const explicitGroupEntry = directLayerUngroup && explicitUngroup !== undefined && !staleGroup(explicitUngroup)
+      ? groupMap.get(explicitUngroup) : undefined;
+    const target = explicitGroupEntry ? yTypeItem(explicitGroupEntry) : undefined;
     const generation = target ? groupGeneration(target) : undefined;
     const ungroupedMembers = target && explicitMembers ? explicitMembers.flatMap(member => {
       const entity = staleLayer(member.id) ? undefined : decoMap.get(member.id);
-      return entity?._item ? [entity._item.id] : [];
+      const item = entity ? yTypeItem(entity) : null;
+      return item ? [item.id] : [];
     }) : [];
     const start = target ? Y.getState(doc.store, doc.clientID) : 0;
     const headMap = applyMetadataAndHeadDiff(ctx, before, after);
@@ -457,59 +380,8 @@ export function applyRoleDiffToYDoc(
     const beforeDecoById = deletedIds === undefined && before.decorations !== after.decorations
       ? new Map(before.decorations.map(item => [item.id, item] as const))
       : undefined;
-    let rootExit: { id: string; edge: Y.Item; entity: Y.Map<unknown> } | undefined;
-    if (draggedLayer && !hasPlacementMode(doc) && !staleLayer(draggedLayer)) {
-      const entity = decoMap.get(draggedLayer);
-      if (entity?._item && doc.share.has(UNGROUP_INTENTS)) {
-        const key = memberKey({ type: 'layer', id: draggedLayer });
-        const stillGrouped = afterGroups.some(group => validMembers(group).some(member => memberKey(member) === key));
-        if (!stillGrouped) for (const group of beforeGroups) {
-          if (staleGroup(group.id) || !validMembers(group).some(member => memberKey(member) === key)) continue;
-          const map = groupMap.get(group.id)?.get('members');
-          const edge = map instanceof Y.Map ? map._map.get(key) : undefined;
-          if (edge && !edge.deleted && needsRootExit(doc, entity, edge)) {
-            rootExit = { id: draggedLayer, edge, entity };
-            break;
-          }
-        }
-      }
-    }
-    // The logical parent may temporarily display children of a latent group
-    // even if the winning physical promotion was already undone. A real move
-    // away from that parent must also retire the underlying deferred claim.
-    if (!hasPlacementMode(doc) && before.groups !== after.groups && groupMap.size > beforeGroups.length &&
-        doc.share.has(UNGROUP_INTENTS)) {
-      const active = new Set([...liveUngroupIntents(doc)].map(intent => intent.generation));
-      if (active.size) for (const parent of beforeGroups) {
-        if (staleGroup(parent.id)) continue;
-        const next = afterGroupById.get(parent.id);
-        const removed = new Set(validMembers(parent).filter(member => member.type === 'layer')
-          .map(memberKey));
-        if (next) for (const member of validMembers(next)) removed.delete(memberKey(member));
-        if (!removed.size) continue;
-        const rawParent = groupMap.get(parent.id)?.get('members');
-        if (!(rawParent instanceof Y.Map)) continue;
-        for (const key of rawParent.keys()) {
-          if (!key.startsWith('g:')) continue;
-          const hidden = groupMap.get(key.slice(2));
-          const generation = hidden?.get(GROUP_LINEAGE);
-          if (!hidden || hidden.get(DEFERRED_UNGROUP) !== true || typeof generation !== 'string' ||
-              !active.has(generation)) continue;
-          const hiddenMembers = hidden.get('members');
-          if (!(hiddenMembers instanceof Y.Map)) continue;
-          for (const member of removed) {
-            const id = member.slice(2);
-            const entity = decoMap.get(id);
-            if (!entity || staleLayer(id)) continue;
-            const promotions = deferredPromotionIds(hidden, member);
-            if (!promotions.length) continue;
-            for (const promotion of promotions) recordRootExit(doc, entity, { id: promotion });
-            hiddenMembers.delete(member);
-            ctx.markMutated();
-          }
-        }
-      }
-    }
+    const rootExit = findDraggedLayerRootExit(doc, ctx, draggedLayer, beforeGroups, afterGroups, validMembers);
+    retireLatentDeferredClaims(doc, ctx, beforeGroups, afterGroupById, before.groups !== after.groups, validMembers);
     const membership = prepareMembershipWrite(
       doc, ctx, after, headMap, beforeDecoById,
       beforeGroups, afterGroups, beforeGroupById, afterGroupById, validMembers
@@ -525,24 +397,9 @@ export function applyRoleDiffToYDoc(
     // acknowledgement; retain conservative tracking on a later root drop.
     if (explicitUngroup === undefined && !membership.trackPlacements && membership.editingMembership &&
         doc.share.has(UNGROUP_INTENTS)) {
-      const known = new Set<string>();
-      const newLayers: Y.ID[] = [];
-      for (const group of afterGroups) {
-        if (staleGroup(group.id)) continue;
-        const beforeGroup = beforeGroupById.get(group.id);
-        const priorMembers = beforeGroup ? validMembers(beforeGroup) : [];
-        const members = validMembers(group);
-        if (sameMembers(priorMembers, members)) continue;
-        const old = new Set(priorMembers.map(memberKey));
-        for (const member of members) {
-          const key = memberKey(member);
-          if (member.type !== 'layer' || old.has(key) || known.has(key)) continue;
-          known.add(key);
-          const entity = decoMap.get(member.id);
-          if (entity?._item) newLayers.push(entity._item.id);
-        }
-      }
-      acknowledgements = latestUngroupAcks(doc, newLayers, transactionStart);
+      acknowledgements = collectUngroupAcknowledgements(
+        doc, ctx, afterGroups, beforeGroupById, validMembers, transactionStart
+      );
     }
     // Share the lookup tables across transforms, but keep structural changes
     // local to the new snapshot, including a deliberate delete then re-add.

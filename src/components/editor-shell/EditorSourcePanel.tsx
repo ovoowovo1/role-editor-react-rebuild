@@ -2,19 +2,15 @@ import { lazy, memo, Suspense, useCallback } from 'react';
 import { t, useLocale } from '../../i18n';
 import { colorBlockToRole } from '../../mock/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
-import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import type { PartOption } from '../../types/role';
 import { PART_TAB_I18N_KEYS } from '../../constants/tabs';
 import { ChoiceGrid } from '../ChoiceGrid';
 import { ColorBlockGrid } from '../ColorBlockGrid';
-import type { useEditorShellUiState } from './useEditorShellUiState';
+import type { EditorApi, ShellState } from './types';
 
 const ExtraPanel = lazy(() =>
   import('../extra/ExtraPanel').then(({ ExtraPanel }) => ({ default: ExtraPanel }))
 );
-
-type EditorApi = ReturnType<typeof useRoleEditor>;
-type ShellState = ReturnType<typeof useEditorShellUiState>;
 
 interface EditorSourcePanelProps {
   editor: EditorApi;

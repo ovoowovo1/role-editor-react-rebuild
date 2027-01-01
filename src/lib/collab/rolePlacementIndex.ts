@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { hasPlacementSlot, placements, type Placement } from './rolePlacementSlots';
+import { getYjsTransactionCleanups, yTypeItem } from './yjsInternals';
 
 type EntityRoot = Y.Map<Y.Map<unknown>>;
 type Active = Map<string, Placement[]>;
@@ -35,7 +36,7 @@ function observeDocument(doc: Y.Doc): DocumentIndex {
       if (entries) {
         for (const key of keys) if (key !== null) updateActive(type, entries, key);
       } else if (hasPlacementSlot(keys)) {
-        const item = type._item;
+        const item = yTypeItem(type);
         if (!(item?.parent instanceof Y.Map) || item.parentSub === null) continue;
         const cached = index.roots.get(item.parent);
         // Inspect the current map even if this was an outgoing incarnation.
@@ -54,11 +55,11 @@ export function indexedPlacements(root: EntityRoot): ReadonlyMap<string, readonl
   // Synchronous reads inside an active editor transaction or an earlier
   // observer must see in-flight edits, not a stale cached projection. In that
   // exceptional case read directly; the regular observer updates the cache.
-  for (const txn of doc._transactionCleanups) {
+  for (const txn of getYjsTransactionCleanups(doc)) {
     if (index.processed.has(txn)) continue;
     for (const [type, keys] of txn.changed) {
       if (Object.is(type, root) ||
-          (hasPlacementSlot(keys) && Object.is(type._item?.parent, root))) return scanRoot(root);
+          (hasPlacementSlot(keys) && Object.is(yTypeItem(type)?.parent, root))) return scanRoot(root);
     }
   }
   const cached = index.roots.get(root);

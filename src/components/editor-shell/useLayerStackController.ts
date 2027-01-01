@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { HEAD_LAYER_ID, HEAD_ROW_ID } from '../../constants/layers';
+import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
 import {
   createGroupTreeIndex,
@@ -7,15 +7,12 @@ import {
   type GroupTreeIndex
 } from '../../lib/editor/groupTree';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
-import { referenceImageLayerToken } from '../../types/referenceImage';
+import { REFERENCE_IMAGE_LAYER_PREFIX, referenceImageLayerToken } from '../../types/referenceImage';
 import type { DecorationGroup } from '../../types/role';
-import type { useRoleEditor } from '../../hooks/useRoleEditor';
-import type { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
 import { createAdaptiveGroupParentLookup } from '../layers/layerDragGroupQueries';
 import { sameDecorationListInput, sameDecorationRow, useStableLayerListInput } from '../layers/useStableLayerListInput';
+import type { EditorApi, ReferenceState as ReferenceImageApi } from './types';
 
-type EditorApi = ReturnType<typeof useRoleEditor>;
-type ReferenceImageApi = ReturnType<typeof useReferenceImageLayers>;
 type CanonicalPlacement = 'before' | 'after';
 
 export interface LayerStackReorderTarget {
@@ -34,13 +31,9 @@ export interface ResolveLayerStackReorderOptions {
   tree?: GroupTreeIndex;
 }
 
-const REFERENCE_IMAGE_ROW_PREFIX = 'reference-image:';
-const GROUP_ROW_PREFIX = 'group:';
-const ITEM_ROW_PREFIX = 'item:';
-
 export function referenceImageIdFromLayerRow(rowId: string): string | null {
-  return rowId.startsWith(REFERENCE_IMAGE_ROW_PREFIX)
-    ? rowId.slice(REFERENCE_IMAGE_ROW_PREFIX.length)
+  return rowId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX)
+    ? rowId.slice(REFERENCE_IMAGE_LAYER_PREFIX.length)
     : null;
 }
 

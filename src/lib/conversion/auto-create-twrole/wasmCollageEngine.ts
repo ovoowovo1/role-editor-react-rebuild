@@ -132,6 +132,7 @@ export function loadAutoCreateWasmExports(): Promise<AutoCreateWasmExports | nul
 }
 
 export class WasmCollageEngine {
+  readonly kind = 'wasm' as const;
   private ptr: number;
   private statsPtr: number;
   private diagPtr: number;
@@ -201,8 +202,7 @@ export class WasmCollageEngine {
     try {
       for (const source of sources) {
         const straight = source.thumbStraight ?? get2d(source.canvas).getImageData(0, 0, source.thumbW, source.thumbH).data;
-        const srcPtr = wasm.wasm_alloc(straight.length);
-        try {
+        withBuffers(wasm, [straight.length], ([srcPtr]) => {
           new Uint8Array(wasm.memory.buffer, srcPtr, straight.length).set(straight);
           wasm.engine_add_source(
             this.ptr,
@@ -220,9 +220,7 @@ export class WasmCollageEngine {
             source.alphaRatio,
             srcPtr
           );
-        } finally {
-          wasm.wasm_dealloc(srcPtr, straight.length);
-        }
+        });
       }
 
       wasm.engine_finalize_init(this.ptr);
@@ -322,6 +320,70 @@ export class WasmCollageEngine {
     return this.previewUrl;
   }
 
+  private decodeSnapshotTiles(): AutoCreateTwroleSnapshot['tiles'] {
+    const count = this.wasm.engine_export_tile_count(this.ptr);
+    if (count === 0) return [];
+    return readWasmExportedTiles(this.wasm, this.ptr, count, (ids, params) => {
+      const out: AutoCreateTwroleSnapshot['tiles'] = [];
+      for (let i = 0; i < count; i += 1) {
+        const sourceId = ids[i];
+        const source = this.sources[sourceId];
+        const p = i * 6;
+        const centerX = params[p];
+        const centerY = params[p + 1];
+        const sxInternal = params[p + 2];
+        const syInternal = params[p + 3];
+        const rDeg = params[p + 4];
+        const gainMse = params[p + 5];
+        const geom = variantGeometry(source, sxInternal, syInternal, rDeg);
+        const left = Math.round(centerX - geom.width / 2);
+        const top = Math.round(centerY - geom.height / 2);
+        const bbox: BBox = [left, top, left + geom.width, top + geom.height];
+        const draft = buildDecoDraft(
+          source,
+          centerX,
+          centerY,
+          sxInternal,
+          syInternal,
+          rDeg,
+          this.width,
+          this.height
+        );
+        out.push({
+          active: true,
+          sourceId,
+          sxInternal,
+          syInternal,
+          rDeg,
+          centerX,
+          centerY,
+          bbox,
+          decoration: decorationFromDraft(draft),
+          legacy: draft.legacy,
+          gainMse
+        });
+      }
+      return out;
+    });
+  }
+
+  exportCheckpointTiles(): {
+    decorations: DecorationLayer[];
+    legacy: AutoCreateTwroleLegacyDecoEntry[];
+    snapshotTiles: AutoCreateTwroleSnapshot['tiles'];
+  } {
+    const snapshotTiles = this.decodeSnapshotTiles();
+    const decorations: DecorationLayer[] = [];
+    const legacy: AutoCreateTwroleLegacyDecoEntry[] = [];
+    for (let i = snapshotTiles.length - 1; i >= 0; i -= 1) {
+      decorations.push(snapshotTiles[i].decoration);
+    }
+    for (let i = 0; i < snapshotTiles.length; i += 1) {
+      legacy.push(snapshotTiles[i].legacy);
+    }
+    return { decorations, legacy, snapshotTiles };
+  }
+
   exportResultTiles(): { decorations: DecorationLayer[]; legacy: AutoCreateTwroleLegacyDecoEntry[] } {
     const count = this.wasm.engine_export_tile_count(this.ptr);
     if (count === 0) return { decorations: [], legacy: [] };
@@ -377,53 +439,10 @@ export class WasmCollageEngine {
     target: Pick<TargetImageData, 'width' | 'height' | 'sourceWidth' | 'sourceHeight'>,
     targetSignature: string,
     warnings: string[],
-    signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>
+    signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>,
+    precomputedTiles?: AutoCreateTwroleSnapshot['tiles']
   ): AutoCreateTwroleSnapshot {
-    const count = this.wasm.engine_export_tile_count(this.ptr);
-    const tiles: AutoCreateTwroleSnapshot['tiles'] = count > 0
-      ? readWasmExportedTiles(this.wasm, this.ptr, count, (ids, params) => {
-          const out: AutoCreateTwroleSnapshot['tiles'] = [];
-          for (let i = 0; i < count; i += 1) {
-            const sourceId = ids[i];
-            const source = this.sources[sourceId];
-            const p = i * 6;
-            const centerX = params[p];
-            const centerY = params[p + 1];
-            const sxInternal = params[p + 2];
-            const syInternal = params[p + 3];
-            const rDeg = params[p + 4];
-            const gainMse = params[p + 5];
-            const geom = variantGeometry(source, sxInternal, syInternal, rDeg);
-            const left = Math.round(centerX - geom.width / 2);
-            const top = Math.round(centerY - geom.height / 2);
-            const bbox: BBox = [left, top, left + geom.width, top + geom.height];
-            const draft = buildDecoDraft(
-              source,
-              centerX,
-              centerY,
-              sxInternal,
-              syInternal,
-              rDeg,
-              this.width,
-              this.height
-            );
-            out.push({
-              active: true,
-              sourceId,
-              sxInternal,
-              syInternal,
-              rDeg,
-              centerX,
-              centerY,
-              bbox,
-              decoration: decorationFromDraft(draft),
-              legacy: draft.legacy,
-              gainMse
-            });
-          }
-          return out;
-        })
-      : [];
+    const tiles = precomputedTiles ?? this.decodeSnapshotTiles();
 
     const rngState = this.wasm.engine_rng_state(this.ptr) >>> 0;
     const rngSpareNormal = this.wasm.engine_rng_has_spare(this.ptr) !== 0

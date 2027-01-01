@@ -18,17 +18,16 @@ import {
   type RenderMetricName
 } from './lib/stage/renderMetrics';
 import { defaultGafAssetManifest, gafSources } from './mock/gafManifest';
-
-type RenderMode =
-  | 'full'
-  | 'without_head'
-  | 'without_hand'
-  | 'without_foot'
-  | 'without_cape'
-  | 'without_decorations'
-  | 'without_head_layer'
-  | 'only_decorations'
-  | 'only_head';
+import {
+  errorMessage,
+  MAX_RENDER_DIMENSION,
+  RENDERER_BROWSER_MODE,
+  RENDERER_NAME,
+  RENDERER_VERSION,
+  type RenderMode,
+  type RendererInfo,
+  type TwroleBrowserRenderer as SharedBrowserRenderer
+} from '../renderer/protocol';
 
 interface RenderRoleRequest {
   payload: unknown;
@@ -96,26 +95,18 @@ interface RenderAblationResponse {
   partContribution: PartContribution;
 }
 
-interface RendererInfo {
-  ok: true;
-  renderer: 'role-editor-react-rebuild';
-  version: 'v1';
-  pixiReady: boolean;
-  assetsReady: boolean;
-  assetManifestHash: string;
-  canvasSize: { width: number; height: number };
-  renderMode: 'react-pixi-browser-page';
-}
-
-interface TwroleBrowserRenderer {
-  ready: boolean;
-  render(role: unknown, options?: FullRoleRenderOptions): Promise<FullRoleRenderResult>;
-  renderRole(request: RenderRoleRequest): Promise<RenderRoleResponse>;
-  renderRoleBatch(request: RenderBatchRequest): Promise<RenderBatchResponse>;
-  scoreRole(request: ScoreRoleRequest): Promise<ScoreRoleResponse>;
-  renderAblation(request: RenderAblationRequest): Promise<RenderAblationResponse>;
-  getRendererInfo(): RendererInfo;
-}
+type TwroleBrowserRenderer = SharedBrowserRenderer<
+  FullRoleRenderOptions,
+  FullRoleRenderResult,
+  RenderRoleRequest,
+  RenderRoleResponse,
+  RenderBatchRequest,
+  RenderBatchResponse,
+  ScoreRoleRequest,
+  ScoreRoleResponse,
+  RenderAblationRequest,
+  RenderAblationResponse
+>;
 
 declare global {
   interface Window {
@@ -146,10 +137,6 @@ function rendererOptions(request: {
     background: request.background ?? 'transparent',
     debug: request.debug
   };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function renderRole(request: RenderRoleRequest): Promise<RenderRoleResponse> {
@@ -193,8 +180,6 @@ async function renderRoleBatch(request: RenderBatchRequest): Promise<RenderBatch
   return { ok: items.every((item) => item.ok), items };
 }
 
-const MAX_DECODED_TARGET_DIMENSION = 4096;
-
 async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
   const image = new Image();
   image.decoding = 'async';
@@ -206,11 +191,11 @@ async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
     !Number.isFinite(image.naturalHeight) ||
     image.naturalWidth <= 0 ||
     image.naturalHeight <= 0 ||
-    image.naturalWidth > MAX_DECODED_TARGET_DIMENSION ||
-    image.naturalHeight > MAX_DECODED_TARGET_DIMENSION
+    image.naturalWidth > MAX_RENDER_DIMENSION ||
+    image.naturalHeight > MAX_RENDER_DIMENSION
   ) {
     throw new Error(
-      `Target PNG dimensions (${image.naturalWidth}x${image.naturalHeight}) must be between 1 and ${MAX_DECODED_TARGET_DIMENSION}.`
+      `Target PNG dimensions (${image.naturalWidth}x${image.naturalHeight}) must be between 1 and ${MAX_RENDER_DIMENSION}.`
     );
   }
 
@@ -263,6 +248,32 @@ async function renderImageData(
   return { ...rendered, imageData: rendered.imageData };
 }
 
+const PART_ABLATION_MODES: readonly [keyof PartContribution, RenderMode][] = [
+  ['head', 'without_head'],
+  ['hand', 'without_hand'],
+  ['foot', 'without_foot'],
+  ['cape', 'without_cape'],
+  ['deco', 'without_decorations']
+];
+
+async function computePartContribution(
+  capture: ReturnType<typeof createBatchRoleCapture>,
+  full: ImageData,
+  baseOptions: FullRoleRenderOptions,
+  cachedByMode?: ReadonlyMap<RenderMode, ImageData>
+): Promise<PartContribution> {
+  const deltas = {} as Record<keyof PartContribution, number>;
+  for (const [part, mode] of PART_ABLATION_MODES) {
+    const existing = cachedByMode?.get(mode);
+    const imageData = existing ?? (await renderImageData(capture, {
+      ...baseOptions,
+      debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
+    })).imageData;
+    deltas[part] = imageDeltaMagnitude(full, imageData);
+  }
+  return contributionFromAblations(deltas);
+}
+
 async function scoreRole(request: ScoreRoleRequest): Promise<ScoreRoleResponse> {
   const start = performance.now();
   const target = await decodePngBase64ToImageData(request.targetPngBase64);
@@ -272,54 +283,15 @@ async function scoreRole(request: ScoreRoleRequest): Promise<ScoreRoleResponse> 
     throw new Error(`Image size mismatch: target ${target.width}x${target.height} vs requested ${width}x${height}`);
   }
   const capture = createBatchRoleCapture(request.candidate);
-  const candidate = await renderImageData(capture, {
+  const baseOptions = {
     ...rendererOptions({ ...request, width, height }),
     width,
     height
-  });
-  let contribution: PartContribution | undefined;
-
-  if (request.metrics.includes('fake_part_score')) {
-    // The primary candidate is already the full render with these same options.
-    const full = candidate.imageData;
-    const withoutHead = await renderImageData(capture, {
-      width,
-      height,
-      background: request.background ?? 'transparent',
-      debug: mergedDebug(request.debug, ablationOptions('without_head'))
-    });
-    const withoutHand = await renderImageData(capture, {
-      width,
-      height,
-      background: request.background ?? 'transparent',
-      debug: mergedDebug(request.debug, ablationOptions('without_hand'))
-    });
-    const withoutFoot = await renderImageData(capture, {
-      width,
-      height,
-      background: request.background ?? 'transparent',
-      debug: mergedDebug(request.debug, ablationOptions('without_foot'))
-    });
-    const withoutCape = await renderImageData(capture, {
-      width,
-      height,
-      background: request.background ?? 'transparent',
-      debug: mergedDebug(request.debug, ablationOptions('without_cape'))
-    });
-    const withoutDeco = await renderImageData(capture, {
-      width,
-      height,
-      background: request.background ?? 'transparent',
-      debug: mergedDebug(request.debug, ablationOptions('without_decorations'))
-    });
-    contribution = contributionFromAblations({
-      head: imageDeltaMagnitude(full, withoutHead.imageData),
-      hand: imageDeltaMagnitude(full, withoutHand.imageData),
-      foot: imageDeltaMagnitude(full, withoutFoot.imageData),
-      cape: imageDeltaMagnitude(full, withoutCape.imageData),
-      deco: imageDeltaMagnitude(full, withoutDeco.imageData)
-    });
-  }
+  };
+  const candidate = await renderImageData(capture, baseOptions);
+  const contribution = request.metrics.includes('fake_part_score')
+    ? await computePartContribution(capture, candidate.imageData, baseOptions)
+    : undefined;
 
   const metrics = computeRenderMetrics(target, candidate.imageData, request.metrics, contribution);
   return {
@@ -348,23 +320,7 @@ async function renderAblation(request: RenderAblationRequest): Promise<RenderAbl
   }
 
   const full = imageDataByMode.get('full') ?? (await renderImageData(capture, baseOptions)).imageData;
-  const ablated = async (mode: RenderMode) => {
-    const existing = imageDataByMode.get(mode);
-    if (existing) return existing;
-    const rendered = await renderImageData(capture, {
-      ...baseOptions,
-      debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
-    });
-    return rendered.imageData;
-  };
-
-  const partContribution = contributionFromAblations({
-    head: imageDeltaMagnitude(full, await ablated('without_head')),
-    hand: imageDeltaMagnitude(full, await ablated('without_hand')),
-    foot: imageDeltaMagnitude(full, await ablated('without_foot')),
-    cape: imageDeltaMagnitude(full, await ablated('without_cape')),
-    deco: imageDeltaMagnitude(full, await ablated('without_decorations'))
-  });
+  const partContribution = await computePartContribution(capture, full, baseOptions, imageDataByMode);
 
   return { ok: true, renders, partContribution };
 }
@@ -379,16 +335,18 @@ function stableHash(value: unknown): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+const assetManifestHash = stableHash(defaultGafAssetManifest);
+
 function getRendererInfo(): RendererInfo {
   return {
     ok: true,
-    renderer: 'role-editor-react-rebuild',
-    version: 'v1',
+    renderer: RENDERER_NAME,
+    version: RENDERER_VERSION,
     pixiReady: true,
     assetsReady,
-    assetManifestHash: stableHash(defaultGafAssetManifest),
+    assetManifestHash,
     canvasSize: lastCanvasSize,
-    renderMode: 'react-pixi-browser-page'
+    renderMode: RENDERER_BROWSER_MODE
   };
 }
 

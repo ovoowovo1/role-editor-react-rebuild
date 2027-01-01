@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import {
-  beginTransientSession,
-  commandSelectionIdsForRole,
-  selectionIdsForCommand,
   selectionIdsToRestoreForRole,
   type BaseRoleAppearanceUpdate
 } from '../lib/editor/editorRoleCommands';
@@ -11,7 +8,7 @@ import {
   applyBaseGroupVisibilityUpdate,
   type GroupRoleUpdate
 } from '../lib/editor/editorGroupMutations';
-import { applyTransformUpdate } from '../lib/editor/editorTransformUpdates';
+import { useRoleTransientTransaction } from './useRoleTransientTransaction';
 import {
   resolveRoleHistoryRedo,
   resolveRoleHistoryUndo
@@ -32,8 +29,6 @@ import {
 } from '../lib/editor/roleTransactionDraft';
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import {
-  applyDecorationTransformTarget,
-  captureDecorationTransforms,
   removeSelectedDecos
 } from '../lib/editor/editorTransformUtils';
 import type { HistoryIdPool, RoleHistoryEntry, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
@@ -44,7 +39,6 @@ import type { GlobalHistoryController } from './useGlobalHistory';
 export interface UseRoleHistoryControllerOptions {
   globalHistory: GlobalHistoryController;
   collabBridge?: RoleCollabBridge;
-  role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   setRoleDirect(nextRole: RoleDocument): void;
   replaceCollapsedGroupIds(ids?: readonly string[]): void;
@@ -56,20 +50,10 @@ export interface UseRoleHistoryControllerOptions {
   cancelPendingRestore?(): void;
 }
 
-type RoleUpdater = (current: RoleDocument) => RoleDocument;
-
 let globalTxCounter = 0;
 function nextHistoryTxId(): string {
   globalTxCounter += 1;
   return `role-tx-${globalTxCounter}`;
-}
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 export function useRoleHistoryController({
@@ -163,51 +147,16 @@ export function useRoleHistoryController({
     [collabBridge, commitCollabResult, push]
   );
 
-  const flushActiveTransient = useCallback((shouldRestoreSelection = true) => {
-    const tx = activeRoleTxRef.current;
-    activeRoleTxRef.current = null;
-    if (!tx) return;
-
-    const collabActive = Boolean(collabBridge?.isActive());
-    if (tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
-      collabBridge?.finishTransformPreview?.(false);
-      return;
-    }
-
-    if (tx.preview && collabBridge?.finishTransformPreview) {
-      if (!collabActive) {
-        if (collabBridge.finishTransformPreview(false) !== undefined) {
-          return;
-        }
-      } else {
-        const txId = nextHistoryTxId();
-        const committedPreview = collabBridge.finishTransformPreview(true, txId);
-        if (committedPreview !== undefined) {
-          if (committedPreview) {
-            push({
-              domain: 'role-crdt',
-              txId,
-              selectionIds: tx.selectionBefore,
-              inverseSelectionIds: tx.selectionBefore
-            });
-          }
-          if (shouldRestoreSelection) restoreSelection(tx.selectionBefore);
-          return;
-        }
-      }
-    }
-
-    const committed = tx.draft.finalize();
-    if (committed) {
-      const selectionAfter = tx.transformTargetsBefore
-        ? tx.selectionBefore
-        : selectionIdsForCommand(selectedIdsRef.current, tx.selectionBefore);
-      commitDraftResult(committed, tx.selectionBefore, selectionAfter);
-    }
-    if (shouldRestoreSelection) {
-      restoreSelection(selectionIdsForCommand(tx.selectionBefore, selectedIdsRef.current));
-    }
-  }, [activeRoleTxRef, collabBridge, commitDraftResult, push, restoreSelection, selectedIdsRef]);
+  const {
+    beginTransient,
+    applySilentTransformUpdate,
+    flushActiveTransient,
+    cancelTransient,
+    withTransformHistory
+  } = useRoleTransientTransaction({
+    activeRoleTxRef, collabBridge, roleRef, setRoleDirect, stableSelectedIds,
+    selectedIdsRef, restoreSelection, historyIdPoolRef, push, commitDraftResult, nextHistoryTxId
+  });
 
   const publishRoleCommit = useCallback(
     (nextRole: RoleDocument, selectionAfter?: string[]) => {
@@ -229,7 +178,7 @@ export function useRoleHistoryController({
       flushActiveTransient(false);
       const before = roleRef.current;
       const patch = createRoleHistoryPatch(before, nextRole, historyIdPoolRef.current);
-      if (!patch) return;
+      if (!patch) return false;
       const committed: RoleDraftCommit = {
         before,
         after: nextRole,
@@ -237,8 +186,9 @@ export function useRoleHistoryController({
         directYjsEligible: isDirectYjsPatch(patch)
       };
       const selectionBefore = selectionAfter === undefined ? undefined : selectedIdsRef.current;
-      if (!commitDraftResult(committed, selectionBefore, selectionAfter)) return;
+      if (!commitDraftResult(committed, selectionBefore, selectionAfter)) return false;
       publishRoleCommit(nextRole, selectionAfter);
+      return true;
     },
     [flushActiveTransient, commitDraftResult, publishRoleCommit, roleRef, selectedIdsRef]
   );
@@ -269,23 +219,49 @@ export function useRoleHistoryController({
 
   const commitRolePreservingSelection = useCallback(
     (nextRole: RoleDocument) => {
-      commitNextRole(nextRole);
+      return commitNextRole(nextRole);
     },
     [commitNextRole]
   );
 
-  const commitDirectTranslate = useCallback(
-    (ids: readonly string[], dx: number, dy: number, selectionIds: string[]) => {
+  const runDraftTransaction = useCallback(
+    (
+      mutate: (draft: ReturnType<typeof createRoleTransactionDraft>) => boolean,
+      options?: {
+        selectionBefore?: string[];
+        selectionAfter?: string[];
+        publishSelection?: string[];
+        restoreSelectionIds?: string[];
+      }
+    ): boolean => {
       flushActiveTransient(false);
       const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      if (!draft.translateDecorations(ids, dx, dy)) return;
+      if (!mutate(draft)) return false;
       const committed = draft.finalize();
-      if (!committed) return;
-      if (!commitDraftResult(committed, selectionIds, selectionIds)) return;
-      setRoleDirect(committed.after);
-      restoreSelection(selectionIds);
+      if (!committed) return false;
+      if (!commitDraftResult(committed, options?.selectionBefore, options?.selectionAfter)) return false;
+      if (options?.publishSelection !== undefined) {
+        publishRoleCommit(committed.after, options.publishSelection);
+      } else {
+        setRoleDirect(committed.after);
+        if (options?.restoreSelectionIds !== undefined) {
+          restoreSelection(options.restoreSelectionIds);
+        }
+      }
+      return true;
     },
-    [flushActiveTransient, commitDraftResult, restoreSelection, roleRef, setRoleDirect]
+    [commitDraftResult, flushActiveTransient, publishRoleCommit, restoreSelection, roleRef, setRoleDirect]
+  );
+
+  const commitDirectTranslate = useCallback(
+    (ids: readonly string[], dx: number, dy: number, selectionIds: string[]) => {
+      runDraftTransaction((draft) => draft.translateDecorations(ids, dx, dy), {
+        selectionBefore: selectionIds,
+        selectionAfter: selectionIds,
+        restoreSelectionIds: selectionIds
+      });
+    },
+    [runDraftTransaction]
   );
 
   const commitDirectDecorationPatch = useCallback(
@@ -307,113 +283,55 @@ export function useRoleHistoryController({
         return;
       }
 
-      flushActiveTransient(false);
-      const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      if (!draft.patchDecorationForSelectionDrag(id, patch, selectedIds)) return;
-      const committed = draft.finalize();
-      if (!committed) return;
-      if (!commitDraftResult(committed, selectedIds, selectedIds)) return;
-      publishRoleCommit(committed.after, selectedIds);
+      runDraftTransaction((draft) => draft.patchDecorationForSelectionDrag(id, patch, selectedIds), {
+        selectionBefore: selectedIds,
+        selectionAfter: selectedIds,
+        publishSelection: selectedIds
+      });
     },
-    [flushActiveTransient, activeRoleTxRef, commitDraftResult, publishRoleCommit, roleRef, setRoleDirect]
+    [activeRoleTxRef, roleRef, runDraftTransaction, setRoleDirect]
   );
 
   const commitDirectVisibility = useCallback(
     (ids: readonly string[], visible: boolean) => {
-      flushActiveTransient(false);
-      const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      if (!draft.setDecorationsVisibility(ids, visible)) return;
-      const committed = draft.finalize();
-      if (!committed) return;
-      if (!commitDraftResult(committed, selectedIdsRef.current, selectedIdsRef.current)) return;
-      setRoleDirect(committed.after);
+      const sel = selectedIdsRef.current;
+      runDraftTransaction((draft) => draft.setDecorationsVisibility(ids, visible), {
+        selectionBefore: sel,
+        selectionAfter: sel
+      });
     },
-    [flushActiveTransient, commitDraftResult, roleRef, selectedIdsRef, setRoleDirect]
+    [runDraftTransaction, selectedIdsRef]
   );
 
   const commitDirectToggleVisibility = useCallback(
     (id: string) => {
-      flushActiveTransient(false);
-      const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      if (!draft.toggleDecorationVisibility(id)) return;
-      const committed = draft.finalize();
-      if (!committed) return;
-      if (!commitDraftResult(committed, selectedIdsRef.current, selectedIdsRef.current)) return;
-      setRoleDirect(committed.after);
+      const sel = selectedIdsRef.current;
+      runDraftTransaction((draft) => draft.toggleDecorationVisibility(id), {
+        selectionBefore: sel,
+        selectionAfter: sel
+      });
     },
-    [flushActiveTransient, commitDraftResult, roleRef, selectedIdsRef, setRoleDirect]
-  );
-
-  const applySilentTransformUpdate = useCallback(
-    (updater: RoleUpdater) => {
-      let tx = activeRoleTxRef.current;
-      if (tx) {
-        if (!tx.synchronous) {
-          const liveSelection = commandSelectionIdsForRole(roleRef.current, selectedIdsRef.current);
-          if (liveSelection.length > 0 && !sameStringArray(liveSelection, tx.selectionBefore)) {
-            const preview = tx.preview;
-            flushActiveTransient(false);
-            const session = beginTransientSession(roleRef.current, liveSelection, liveSelection);
-            tx = {
-              draft: createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current),
-              selectionBefore: session.selectionIds,
-              preview,
-              startedInCollab: Boolean(collabBridge?.isActive()),
-              transformTargetsBefore: session.transformBefore
-            };
-            activeRoleTxRef.current = tx;
-          }
-        }
-        if (!tx.draft.applyTransformUpdater(updater, tx.selectionBefore)) return;
-        const nextRole = tx.draft.current;
-        setRoleDirect(nextRole);
-        if (tx.preview && tx.transformTargetsBefore) {
-          collabBridge?.previewTransform?.(
-            tx.transformTargetsBefore,
-            captureDecorationTransforms(nextRole, tx.selectionBefore)
-          );
-        }
-        return;
-      }
-      const current = roleRef.current;
-      const nextRole = applyTransformUpdate(current, updater);
-      if (nextRole === current) return;
-      setRoleDirect(nextRole);
-    },
-    [flushActiveTransient, activeRoleTxRef, collabBridge, roleRef, selectedIdsRef, setRoleDirect]
+    [runDraftTransaction, selectedIdsRef]
   );
 
   const updateBaseRoleAppearance = useCallback(
     (update: BaseRoleAppearanceUpdate) => {
-      flushActiveTransient(false);
-      const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      if (!draft.patchBaseAppearance(update)) return;
-      const committed = draft.finalize();
-      if (!committed) return;
-      if (!commitDraftResult(committed, undefined, undefined)) return;
-      setRoleDirect(committed.after);
+      runDraftTransaction((draft) => draft.patchBaseAppearance(update));
     },
-    [flushActiveTransient, commitDraftResult, roleRef, setRoleDirect]
+    [runDraftTransaction]
   );
 
   const updateGroupRole = useCallback(
     (update: GroupRoleUpdate): boolean => {
-      flushActiveTransient(false);
       if (update.type === 'rename') {
-        const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-        if (!draft.patchGroupFields(update.groupId, { name: update.name })) return false;
-        const committed = draft.finalize();
-        if (!committed) return false;
-        if (!commitDraftResult(committed, undefined, undefined)) return false;
-        setRoleDirect(committed.after);
-        return true;
+        return runDraftTransaction((draft) => draft.patchGroupFields(update.groupId, { name: update.name }));
       }
+      flushActiveTransient(false);
       const nextRole = applyBaseGroupVisibilityUpdate(roleRef.current, update.groupId, update.visible);
       if (nextRole === roleRef.current) return false;
-      commitRolePreservingSelection(nextRole);
-      return true;
+      return commitRolePreservingSelection(nextRole);
     },
-    [flushActiveTransient, commitDraftResult, commitRolePreservingSelection, roleRef, setRoleDirect]
+    [commitRolePreservingSelection, flushActiveTransient, roleRef, runDraftTransaction]
   );
 
   const applyUndoEntry = useCallback(
@@ -457,23 +375,6 @@ export function useRoleHistoryController({
   const undo = useCallback(() => navigateHistory('undo'), [navigateHistory]);
   const redo = useCallback(() => navigateHistory('redo'), [navigateHistory]);
 
-  const cancelTransient = useCallback(() => {
-    const tx = activeRoleTxRef.current;
-    activeRoleTxRef.current = null;
-    const collabActive = Boolean(collabBridge?.isActive());
-    if (tx && tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
-      collabBridge?.finishTransformPreview?.(false);
-      return;
-    }
-    if (collabBridge?.finishTransformPreview?.(false) === undefined && tx) {
-      if (tx.transformTargetsBefore) {
-        setRoleDirect(applyDecorationTransformTarget(roleRef.current, tx.transformTargetsBefore));
-      } else {
-        setRoleDirect(tx.draft.base);
-      }
-    }
-  }, [activeRoleTxRef, collabBridge, roleRef, setRoleDirect]);
-
   const importRole = useCallback(
     (nextRole: RoleDocument, collapsedGroupIds?: readonly string[]) => {
       cancelPendingRestore?.();
@@ -493,56 +394,6 @@ export function useRoleHistoryController({
       setRoleDirect(nextRole);
     },
     [cancelPendingRestore, cancelTransient, collabBridge, clear, push, replaceCollapsedGroupIds, selectedIdsRef, setRoleDirect, setSelectedLayerIds]
-  );
-
-  const beginTransient = useCallback(
-    (preview = false) => {
-      if (activeRoleTxRef.current) return;
-      const session = beginTransientSession(roleRef.current, stableSelectedIds, selectedIdsRef.current);
-      activeRoleTxRef.current = {
-        draft: createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current),
-        selectionBefore: session.selectionIds,
-        preview,
-        startedInCollab: Boolean(collabBridge?.isActive()),
-        transformTargetsBefore: session.transformBefore
-      };
-    },
-    [activeRoleTxRef, collabBridge, roleRef, selectedIdsRef, stableSelectedIds]
-  );
-
-  const withTransformHistory = useCallback(
-    (action: () => void, restoreIds = selectedIdsRef.current) => {
-      if (activeRoleTxRef.current) {
-        action();
-        return;
-      }
-      const selectionIds = commandSelectionIdsForRole(roleRef.current, restoreIds, selectedIdsRef.current);
-      const beforeTarget = captureDecorationTransforms(roleRef.current, selectionIds);
-      if (!beforeTarget.length) {
-        action();
-        return;
-      }
-
-      const draft = createRoleTransactionDraft(roleRef.current, historyIdPoolRef.current);
-      activeRoleTxRef.current = {
-        draft,
-        selectionBefore: selectionIds,
-        preview: false,
-        synchronous: true,
-        transformTargetsBefore: beforeTarget
-      };
-      try {
-        action();
-      } finally {
-        activeRoleTxRef.current = null;
-      }
-
-      const committed = draft.finalize();
-      if (!committed) return;
-      commitDraftResult(committed, selectionIds, selectionIds);
-      restoreSelection(selectionIds);
-    },
-    [activeRoleTxRef, commitDraftResult, restoreSelection, roleRef, selectedIdsRef]
   );
 
   return {

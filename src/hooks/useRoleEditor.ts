@@ -89,7 +89,6 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     role,
     selectedLayerIds: commands.selectedLayerIds,
     selectedDecorationIds: commands.rawSelectedDecorationIds,
-    stableSelectedDecorations: commands.stableSelectedDecorations,
     lockedLayerIds: lockResolution.effectiveLockedLayerIds
   });
 
@@ -105,7 +104,6 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     groups: role.groups ?? [],
     collapsedGroupIds,
     canGroupSelected: derived.canGroupSelected,
-    canMergeSelected: derived.canMergeSelected,
     editValues: commands.editValues,
     selectionScaleMin: commands.selectionScaleMin,
     selectionScaleMax: commands.selectionScaleMax,
@@ -121,6 +119,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     beginTransient: commands.beginTransient,
     commitTransient: commands.commitTransient,
     commitRecovery: commands.commitRecovery,
+    lockResolution,
     lockedLayerIds: lockResolution.effectiveLockedLayerIds,
     lockedGroupIds: lockResolution.effectiveLockedGroupIds,
     cancelTransient: commands.cancelTransient,

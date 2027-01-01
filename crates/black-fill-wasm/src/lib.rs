@@ -18,27 +18,20 @@ use crate::optimizer::{
 use crate::stamp::compute_stamp;
 use crate::validator::{
     accumulate_tile_redundancy, eval_precision_tile, validate_stack, validate_white_stack,
+    RedundancyScratch, ValidateScratch,
 };
 
 pub struct BfEngine {
     sprites: Vec<SpriteData>,
-    grids: Vec<GridData>,
+    grids: Vec<Option<GridData>>,
+    free_grid_ids: Vec<usize>,
     opt: OptState,
     poses_scratch: Vec<PoseData>,
-    pixels_scratch: Vec<u8>,
-    patches_scratch: Vec<u8>,
-    queue_scratch: Vec<usize>,
+    val_scratch: ValidateScratch,
     solid_words_scratch: Vec<i32>,
     tint_words_scratch: Vec<i32>,
     precision_cells: Vec<u8>,
-    red_solid_count: Vec<u16>,
-    red_sole_solid_owner: Vec<i32>,
-    red_semi_remain: Vec<f32>,
-    red_semi_count: Vec<u16>,
-    red_sole_semi_owner: Vec<i32>,
-    red_highest_color: Vec<i32>,
-    red_solid_above_color: Vec<u16>,
-    red_sole_mask_owner: Vec<i32>,
+    red_scratch: RedundancyScratch,
 }
 
 impl BfEngine {
@@ -46,39 +39,78 @@ impl BfEngine {
         Self {
             sprites: Vec::new(),
             grids: Vec::new(),
+            free_grid_ids: Vec::new(),
             opt: OptState::new(),
             poses_scratch: Vec::new(),
-            pixels_scratch: Vec::new(),
-            patches_scratch: Vec::new(),
-            queue_scratch: Vec::new(),
+            val_scratch: ValidateScratch::default(),
             solid_words_scratch: Vec::new(),
             tint_words_scratch: Vec::new(),
             precision_cells: Vec::new(),
-            red_solid_count: Vec::new(),
-            red_sole_solid_owner: Vec::new(),
-            red_semi_remain: Vec::new(),
-            red_semi_count: Vec::new(),
-            red_sole_semi_owner: Vec::new(),
-            red_highest_color: Vec::new(),
-            red_solid_above_color: Vec::new(),
-            red_sole_mask_owner: Vec::new(),
+            red_scratch: RedundancyScratch::default(),
         }
     }
 }
 
+#[inline]
+fn get_grid(grids: &[Option<GridData>], id: usize) -> Option<&GridData> {
+    grids.get(id).and_then(|slot| slot.as_ref())
+}
+
+#[inline]
+fn get_grid_mut(grids: &mut [Option<GridData>], id: usize) -> Option<&mut GridData> {
+    grids.get_mut(id).and_then(|slot| slot.as_mut())
+}
+
+use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
+
+fn buffer_layout(bytes: usize) -> Layout {
+    Layout::from_size_align(bytes.max(1), 8).expect("invalid WASM buffer size")
+}
+
+// JS owns a live handle returned by the matching engine constructor.
+unsafe fn engine_mut<'a>(ptr: *mut BfEngine) -> &'a mut BfEngine {
+    assert!(ptr.is_aligned());
+    ptr.as_mut().expect("null engine")
+}
+
+unsafe fn engine_ref<'a>(ptr: *const BfEngine) -> &'a BfEngine {
+    assert!(ptr.is_aligned());
+    ptr.as_ref().expect("null engine")
+}
+
 #[no_mangle]
 pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
-    let mut buf = Vec::<u8>::with_capacity(bytes);
-    let ptr = buf.as_mut_ptr();
-    core::mem::forget(buf);
+    let layout = buffer_layout(bytes);
+    let ptr = unsafe { alloc_zeroed(layout) };
+    if ptr.is_null() {
+        handle_alloc_error(layout);
+    }
     ptr
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, bytes: usize) {
-    if !ptr.is_null() && bytes > 0 {
-        drop(Vec::from_raw_parts(ptr, 0, bytes));
+    if !ptr.is_null() {
+        dealloc(ptr, buffer_layout(bytes));
     }
+}
+
+// The caller owns the live allocation for the full borrow. Empty arrays
+// may cross the JS boundary as null. Reject invalid non-empty views.
+unsafe fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+    if len == 0 {
+        return &[];
+    }
+    assert!(!ptr.is_null() && ptr.is_aligned());
+    slice::from_raw_parts(ptr, len)
+}
+
+unsafe fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
+    if len == 0 {
+        return &mut [];
+    }
+    assert!(!ptr.is_null() && ptr.is_aligned());
+    slice::from_raw_parts_mut(ptr, len)
 }
 
 #[no_mangle]
@@ -102,8 +134,8 @@ pub unsafe extern "C" fn bf_register_sprite(
     origin_y: f64,
     rgba_ptr: *const u8,
 ) -> usize {
-    let eng = &mut *ptr;
-    let rgba = slice::from_raw_parts(rgba_ptr, width * height * 4).to_vec();
+    let eng = engine_mut(ptr);
+    let rgba = slice_from_raw(rgba_ptr, width * height * 4).to_vec();
     let opaque_bounds = compute_opaque_bounds(&rgba, width, height);
     let id = eng.sprites.len();
     eng.sprites.push(SpriteData {
@@ -128,10 +160,10 @@ pub unsafe extern "C" fn bf_register_sprite_geom(
     hull_ptr: *const f64,
     hull_f64_len: usize,
 ) {
-    let eng = &mut *ptr;
+    let eng = engine_mut(ptr);
     let m = &mut eng.sprites[sprite_id];
     let hull = if !hull_ptr.is_null() && hull_f64_len > 0 {
-        slice::from_raw_parts(hull_ptr, hull_f64_len).to_vec()
+        slice_from_raw(hull_ptr, hull_f64_len).to_vec()
     } else {
         Vec::new()
     };
@@ -159,27 +191,26 @@ pub unsafe extern "C" fn bf_register_grid(
     bg_ptr: *const f32,
     has_bg: i32,
 ) -> usize {
-    let eng = &mut *ptr;
+    let eng = engine_mut(ptr);
     let n = width * height;
-    let zone = slice::from_raw_parts(zone_ptr, n).to_vec();
+    let zone = slice_from_raw(zone_ptr, n).to_vec();
     let zone_row_span = compute_zone_row_span(&zone, width, height);
     let distance = if !dist_ptr.is_null() {
-        slice::from_raw_parts(dist_ptr, n).to_vec()
+        slice_from_raw(dist_ptr, n).to_vec()
     } else {
         Vec::new()
     };
     let contrast = if has_contrast != 0 && !contrast_ptr.is_null() {
-        slice::from_raw_parts(contrast_ptr, n).to_vec()
+        slice_from_raw(contrast_ptr, n).to_vec()
     } else {
         Vec::new()
     };
     let backdrop_rgba = if has_bg != 0 && !bg_ptr.is_null() {
-        slice::from_raw_parts(bg_ptr, n * 4).to_vec()
+        slice_from_raw(bg_ptr, n * 4).to_vec()
     } else {
         Vec::new()
     };
-    let id = eng.grids.len();
-    eng.grids.push(GridData {
+    let grid = GridData {
         x: gx,
         y: gy,
         step,
@@ -193,8 +224,28 @@ pub unsafe extern "C" fn bf_register_grid(
         backdrop_rgba,
         has_backdrop: has_bg != 0 && !bg_ptr.is_null(),
         geom: ShapeGeom::empty(),
-    });
-    id
+    };
+    if let Some(id) = eng.free_grid_ids.pop() {
+        eng.grids[id] = Some(grid);
+        id
+    } else {
+        let id = eng.grids.len();
+        eng.grids.push(Some(grid));
+        id
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bf_release_grid(ptr: *mut BfEngine, grid_id: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let eng = engine_mut(ptr);
+    if let Some(slot) = eng.grids.get_mut(grid_id) {
+        if slot.take().is_some() {
+            eng.free_grid_ids.push(grid_id);
+        }
+    }
 }
 
 #[no_mangle]
@@ -207,15 +258,17 @@ pub unsafe extern "C" fn bf_register_shape_geom(
     edges_ptr: *const f64,
     edges_f64_len: usize,
 ) {
-    let eng = &mut *ptr;
-    let g = &mut eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid_mut(&mut eng.grids, grid_id) else {
+        return;
+    };
     let polygon = if !poly_ptr.is_null() && poly_f64_len > 0 {
-        slice::from_raw_parts(poly_ptr, poly_f64_len).to_vec()
+        slice_from_raw(poly_ptr, poly_f64_len).to_vec()
     } else {
         Vec::new()
     };
     let edges = if !edges_ptr.is_null() && edges_f64_len > 0 {
-        slice::from_raw_parts(edges_ptr, edges_f64_len).to_vec()
+        slice_from_raw(edges_ptr, edges_f64_len).to_vec()
     } else {
         Vec::new()
     };
@@ -224,8 +277,11 @@ pub unsafe extern "C" fn bf_register_shape_geom(
 
 #[inline(always)]
 unsafe fn read_poses_into(out: &mut Vec<PoseData>, poses_ptr: *const f64, count: usize) {
-    let raw = slice::from_raw_parts(poses_ptr, count * 7);
     out.clear();
+    if count == 0 || poses_ptr.is_null() {
+        return;
+    }
+    let raw = slice_from_raw(poses_ptr, count * 7);
     if out.capacity() < count {
         out.reserve(count - out.capacity());
     }
@@ -243,6 +299,18 @@ unsafe fn read_poses_into(out: &mut Vec<PoseData>, poses_ptr: *const f64, count:
     }
 }
 
+#[inline(always)]
+unsafe fn write_out_pose(out_pose_ptr: *mut f64, pose: &FullPose) {
+    let out = slice_from_raw_mut(out_pose_ptr, 7);
+    out[0] = pose.x;
+    out[1] = pose.y;
+    out[2] = pose.sx;
+    out[3] = pose.sy;
+    out[4] = pose.deg;
+    out[5] = pose.cos;
+    out[6] = pose.sin;
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn bf_composite(
     ptr: *mut BfEngine,
@@ -251,9 +319,11 @@ pub unsafe extern "C" fn bf_composite(
     pose_count: usize,
     dst_ptr: *mut u8,
 ) {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
-    let dst = slice::from_raw_parts_mut(dst_ptr, g.zone.len() * 4);
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return;
+    };
+    let dst = slice_from_raw_mut(dst_ptr, g.zone.len() * 4);
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
     composite_stack(&eng.poses_scratch, &eng.sprites, g, dst);
 }
@@ -268,19 +338,19 @@ pub unsafe extern "C" fn bf_validate_stack(
     out_mask_ptr: *mut u8,
     out_metrics_ptr: *mut f64,
 ) -> i32 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0;
+    };
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
-    let out_mask = slice::from_raw_parts_mut(out_mask_ptr, g.zone.len());
-    let out_metrics = &mut *(out_metrics_ptr as *mut [f64; 8]);
+    let out_mask = slice_from_raw_mut(out_mask_ptr, g.zone.len());
+    let out_metrics: &mut [f64; 8] = slice_from_raw_mut(out_metrics_ptr, 8).try_into().unwrap();
     validate_stack(
         &eng.poses_scratch,
         &eng.sprites,
         g,
         threshold,
-        &mut eng.pixels_scratch,
-        &mut eng.patches_scratch,
-        &mut eng.queue_scratch,
+        &mut eng.val_scratch,
         out_mask,
         out_metrics,
     )
@@ -298,21 +368,21 @@ pub unsafe extern "C" fn bf_validate_white(
     out_cells_ptr: *mut u8,
     out_metrics_ptr: *mut f64,
 ) -> i32 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0;
+    };
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
-    let out_mask = slice::from_raw_parts_mut(out_mask_ptr, g.zone.len());
-    let out_cells = slice::from_raw_parts_mut(out_cells_ptr, g.zone.len());
-    let out_metrics = &mut *(out_metrics_ptr as *mut [f64; 7]);
+    let out_mask = slice_from_raw_mut(out_mask_ptr, g.zone.len());
+    let out_cells = slice_from_raw_mut(out_cells_ptr, g.zone.len());
+    let out_metrics: &mut [f64; 7] = slice_from_raw_mut(out_metrics_ptr, 7).try_into().unwrap();
     validate_white_stack(
         &eng.poses_scratch,
         &eng.sprites,
         g,
         threshold,
         concentrate_cyan,
-        &mut eng.pixels_scratch,
-        &mut eng.patches_scratch,
-        &mut eng.queue_scratch,
+        &mut eng.val_scratch,
         out_mask,
         out_cells,
         out_metrics,
@@ -326,8 +396,10 @@ pub unsafe extern "C" fn bf_opt_prepare_sweep(
     poses_ptr: *const f64,
     pose_count: usize,
 ) {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return;
+    };
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
     prepare_sweep(&mut eng.opt, &eng.poses_scratch, &eng.sprites, g);
 }
@@ -341,8 +413,10 @@ pub unsafe extern "C" fn bf_opt_set_layer(
     penalty: f64,
     mode: i32,
 ) {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return;
+    };
     set_layer_context(&mut eng.opt, g, layer_idx, threshold, penalty, mode);
 }
 
@@ -358,8 +432,10 @@ pub unsafe extern "C" fn bf_opt_eval_pose(
     cos: f64,
     sin: f64,
 ) -> f64 {
-    let eng = &*ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_ref(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0.0;
+    };
     let p = PoseData {
         sprite_id,
         x,
@@ -384,8 +460,10 @@ pub unsafe extern "C" fn bf_opt_commit_layer(
     cos: f64,
     sin: f64,
 ) {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return;
+    };
     let p = PoseData {
         sprite_id,
         x,
@@ -412,8 +490,10 @@ pub unsafe extern "C" fn bf_opt_search_layout_layer(
     sin: f64,
     out_pose_ptr: *mut f64,
 ) -> f64 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0.0;
+    };
     let initial = FullPose {
         sprite_id,
         x,
@@ -425,14 +505,7 @@ pub unsafe extern "C" fn bf_opt_search_layout_layer(
         sin,
     };
     let (best, score) = search_layout_layer(&mut eng.opt, initial, &eng.sprites, g);
-    let out = slice::from_raw_parts_mut(out_pose_ptr, 7);
-    out[0] = best.x;
-    out[1] = best.y;
-    out[2] = best.sx;
-    out[3] = best.sy;
-    out[4] = best.deg;
-    out[5] = best.cos;
-    out[6] = best.sin;
+    write_out_pose(out_pose_ptr, &best);
     score
 }
 
@@ -450,8 +523,10 @@ pub unsafe extern "C" fn bf_opt_search_contour_layer(
     sin: f64,
     out_pose_ptr: *mut f64,
 ) -> f64 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0.0;
+    };
     let initial = FullPose {
         sprite_id,
         x,
@@ -463,14 +538,7 @@ pub unsafe extern "C" fn bf_opt_search_contour_layer(
         sin,
     };
     let (best, score) = search_contour_layer(&mut eng.opt, initial, &eng.sprites, g);
-    let out = slice::from_raw_parts_mut(out_pose_ptr, 7);
-    out[0] = best.x;
-    out[1] = best.y;
-    out[2] = best.sx;
-    out[3] = best.sy;
-    out[4] = best.deg;
-    out[5] = best.cos;
-    out[6] = best.sin;
+    write_out_pose(out_pose_ptr, &best);
     score
 }
 
@@ -482,11 +550,18 @@ pub unsafe extern "C" fn bf_opt_repack_find_worst(
     pose_count: usize,
     threshold: f64,
     penalty: f64,
+    out_cost: *mut f64,
 ) -> isize {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return -1;
+    };
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
-    repack_find_worst(&mut eng.opt, &eng.poses_scratch, &eng.sprites, g, threshold, penalty)
+    let (index, cost) = repack_find_worst(&mut eng.opt, &eng.poses_scratch, &eng.sprites, g, threshold, penalty);
+    if !out_cost.is_null() {
+        out_cost.write_unaligned(cost);
+    }
+    index
 }
 
 #[no_mangle]
@@ -506,9 +581,11 @@ pub unsafe extern "C" fn bf_opt_grow_stroke(
     threshold: f64,
     out_pose_ptr: *mut f64,
 ) -> f64 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
-    let mask = slice::from_raw_parts(mask_ptr, mask_words_len);
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return f64::NEG_INFINITY;
+    };
+    let mask = slice_from_raw(mask_ptr, mask_words_len);
     let initial = FullPose {
         sprite_id,
         x,
@@ -520,14 +597,7 @@ pub unsafe extern "C" fn bf_opt_grow_stroke(
         sin,
     };
     let (best, score) = grow_stroke(&mut eng.opt, initial, &eng.sprites, g, mask, threshold);
-    let out = slice::from_raw_parts_mut(out_pose_ptr, 7);
-    out[0] = best.x;
-    out[1] = best.y;
-    out[2] = best.sx;
-    out[3] = best.sy;
-    out[4] = best.deg;
-    out[5] = best.cos;
-    out[6] = best.sin;
+    write_out_pose(out_pose_ptr, &best);
     score
 }
 
@@ -538,8 +608,10 @@ pub unsafe extern "C" fn bf_all_contained(
     poses_ptr: *const f64,
     pose_count: usize,
 ) -> i32 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0;
+    };
     read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
     let mut hull = core::mem::take(&mut eng.opt.world_hull_scratch);
     let mut ok = 1;
@@ -583,14 +655,16 @@ pub unsafe extern "C" fn bf_stamp(
     out_tint_ptr: *mut i32,
     out_stats_ptr: *mut f64,
 ) -> usize {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 0;
+    };
     let m = &eng.sprites[sprite_id];
     let words_len = (g.zone.len() + 31) / 32;
-    let out_words = slice::from_raw_parts_mut(out_words_ptr, words_len);
-    let out_solid = slice::from_raw_parts_mut(out_solid_ptr, words_len);
-    let out_tint = slice::from_raw_parts_mut(out_tint_ptr, words_len);
-    let out_stats = slice::from_raw_parts_mut(out_stats_ptr, 2);
+    let out_words = slice_from_raw_mut(out_words_ptr, words_len);
+    let out_solid = slice_from_raw_mut(out_solid_ptr, words_len);
+    let out_tint = slice_from_raw_mut(out_tint_ptr, words_len);
+    let out_stats = slice_from_raw_mut(out_stats_ptr, 2);
     let p = PoseData {
         sprite_id,
         x,
@@ -631,13 +705,13 @@ pub unsafe extern "C" fn bf_build_sink_mask(
     if n == 0 || zone_ptr.is_null() || out_ptr.is_null() {
         return;
     }
-    let zone = slice::from_raw_parts(zone_ptr, n);
+    let zone = slice_from_raw(zone_ptr, n);
     let mask = if mask_ptr.is_null() {
         None
     } else {
-        Some(slice::from_raw_parts(mask_ptr, n))
+        Some(slice_from_raw(mask_ptr, n))
     };
-    let out = slice::from_raw_parts_mut(out_ptr, n);
+    let out = slice_from_raw_mut(out_ptr, n);
     white_geom::build_sink_mask(zone, mask, width, height, out);
 }
 
@@ -658,56 +732,15 @@ pub unsafe extern "C" fn bf_find_sink_rects(
     if n == 0 || zone_ptr.is_null() || sink_ptr.is_null() || out_ptr.is_null() {
         return 0;
     }
-    let zone = slice::from_raw_parts(zone_ptr, n);
-    let sink = slice::from_raw_parts(sink_ptr, n);
+    let zone = slice_from_raw(zone_ptr, n);
+    let sink = slice_from_raw(sink_ptr, n);
     let cells = if cells_ptr.is_null() {
         None
     } else {
-        Some(slice::from_raw_parts(cells_ptr, n))
+        Some(slice_from_raw(cells_ptr, n))
     };
-    let out = slice::from_raw_parts_mut(out_ptr, 24);
+    let out = slice_from_raw_mut(out_ptr, 24);
     white_geom::find_sink_rects(width, height, gx0, gy0, step, zone, sink, cells, angle, out)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn bf_eval_block_merge(
-    zone_ptr: *const u8,
-    n: usize,
-    total: u32,
-    cur_rgba_ptr: *const u8,
-    blk_rgba_ptr: *const u8,
-    out_mask_ptr: *mut u8,
-    threshold: u32,
-    max_outside_cyan: f64,
-    out_ratios_ptr: *mut f64,
-) -> i32 {
-    if n == 0
-        || zone_ptr.is_null()
-        || cur_rgba_ptr.is_null()
-        || blk_rgba_ptr.is_null()
-        || out_ratios_ptr.is_null()
-    {
-        return 0;
-    }
-    let zone = slice::from_raw_parts(zone_ptr, n);
-    let cur_rgba = slice::from_raw_parts(cur_rgba_ptr, n * 4);
-    let blk_rgba = slice::from_raw_parts(blk_rgba_ptr, n * 4);
-    let out_mask = if out_mask_ptr.is_null() {
-        None
-    } else {
-        Some(slice::from_raw_parts_mut(out_mask_ptr, n))
-    };
-    let out_ratios = slice::from_raw_parts_mut(out_ratios_ptr, 2);
-    white_geom::eval_block_merge(
-        zone,
-        total,
-        cur_rgba,
-        blk_rgba,
-        out_mask,
-        threshold,
-        max_outside_cyan,
-        out_ratios,
-    )
 }
 
 #[no_mangle]
@@ -728,10 +761,10 @@ pub unsafe extern "C" fn bf_split_connected_mask(
     {
         return 0;
     }
-    let sink = slice::from_raw_parts(sink_ptr, n);
-    let visited = slice::from_raw_parts_mut(visited_ptr, n);
-    let out_indices = slice::from_raw_parts_mut(out_indices_ptr, n);
-    let out_offsets = slice::from_raw_parts_mut(out_offsets_ptr, n + 1);
+    let sink = slice_from_raw(sink_ptr, n);
+    let visited = slice_from_raw_mut(visited_ptr, n);
+    let out_indices = slice_from_raw_mut(out_indices_ptr, n);
+    let out_offsets = slice_from_raw_mut(out_offsets_ptr, n + 1);
     white_geom::split_connected_mask(width, height, sink, visited, out_indices, out_offsets)
 }
 
@@ -755,48 +788,33 @@ pub unsafe extern "C" fn bf_eval_block_under_cur(
     {
         return 0;
     }
-    let eng = &mut *ptr;
-    let Some(g) = eng.grids.get(grid_id) else {
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
         return 0;
     };
     let n = g.zone.len();
     if n == 0 {
         return 0;
     }
-    eng.poses_scratch.clear();
-    if pose_count > 0 && !poses_ptr.is_null() {
-        let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
-        for i in 0..pose_count {
-            let b = i * 7;
-            eng.poses_scratch.push(PoseData {
-                sprite_id: raw[b] as usize,
-                x: raw[b + 1],
-                y: raw[b + 2],
-                sx: raw[b + 3],
-                sy: raw[b + 4],
-                cos: raw[b + 5],
-                sin: raw[b + 6],
-            });
-        }
+    read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
+    if eng.val_scratch.pixels.len() < n * 4 {
+        eng.val_scratch.pixels.resize(n * 4, 0);
     }
-    if eng.pixels_scratch.len() < n * 4 {
-        eng.pixels_scratch.resize(n * 4, 0);
-    }
-    let cur_rgba = slice::from_raw_parts(cur_rgba_ptr, n * 4);
-    let opaque_above = slice::from_raw_parts(opaque_above_ptr, n);
+    let cur_rgba = slice_from_raw(cur_rgba_ptr, n * 4);
+    let opaque_above = slice_from_raw(opaque_above_ptr, n);
     let out_mask = if out_mask_ptr.is_null() {
         None
     } else {
-        Some(slice::from_raw_parts_mut(out_mask_ptr, n))
+        Some(slice_from_raw_mut(out_mask_ptr, n))
     };
-    let out_ratios = slice::from_raw_parts_mut(out_ratios_ptr, 2);
+    let out_ratios = slice_from_raw_mut(out_ratios_ptr, 2);
     white_geom::eval_block_under_cur(
         g,
         &eng.sprites,
         &eng.poses_scratch,
         cur_rgba,
         opaque_above,
-        &mut eng.pixels_scratch[..n * 4],
+        &mut eng.val_scratch.pixels[..n * 4],
         out_mask,
         threshold,
         max_outside_cyan,
@@ -810,11 +828,11 @@ pub unsafe extern "C" fn bf_set_precision_cells(
     cells_ptr: *const u8,
     len: usize,
 ) {
-    let eng = &mut *ptr;
+    let eng = engine_mut(ptr);
     eng.precision_cells.clear();
     if !cells_ptr.is_null() && len > 0 {
         eng.precision_cells
-            .extend_from_slice(slice::from_raw_parts(cells_ptr, len));
+            .extend_from_slice(slice_from_raw(cells_ptr, len));
     }
 }
 
@@ -833,40 +851,27 @@ pub unsafe extern "C" fn bf_eval_precision_tile(
     out_leak_indices_ptr: *mut u32,
     max_leaks: usize,
     out_metrics_ptr: *mut f64,
-    #[cfg(feature = "white-solid-proof")] prior_proof_ptr: *const u8,
-    #[cfg(feature = "white-solid-proof")] out_proof_ptr: *mut u8,
+    prior_proof_ptr: *const u8,
+    out_proof_ptr: *mut u8,
 ) -> i32 {
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return 1;
+    };
     let n = g.zone.len();
-    eng.poses_scratch.clear();
-    if pose_count > 0 && !poses_ptr.is_null() {
-        let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
-        for i in 0..pose_count {
-            let b = i * 7;
-            eng.poses_scratch.push(PoseData {
-                sprite_id: raw[b] as usize,
-                x: raw[b + 1],
-                y: raw[b + 2],
-                sx: raw[b + 3],
-                sy: raw[b + 4],
-                cos: raw[b + 5],
-                sin: raw[b + 6],
-            });
-        }
-    }
+    read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
     let prior_cells = if prior_cells_ptr.is_null() {
         None
     } else {
-        Some(slice::from_raw_parts(prior_cells_ptr, n))
+        Some(slice_from_raw(prior_cells_ptr, n))
     };
-    let out_cells = slice::from_raw_parts_mut(out_cells_ptr, n);
+    let out_cells = slice_from_raw_mut(out_cells_ptr, n);
     let out_leak_indices = if out_leak_indices_ptr.is_null() || max_leaks == 0 {
         &mut []
     } else {
-        slice::from_raw_parts_mut(out_leak_indices_ptr, max_leaks)
+        slice_from_raw_mut(out_leak_indices_ptr, max_leaks)
     };
-    let out_metrics = &mut *(out_metrics_ptr as *mut [f64; 6]);
+    let out_metrics: &mut [f64; 6] = slice_from_raw_mut(out_metrics_ptr, 6).try_into().unwrap();
     eval_precision_tile(
         &eng.poses_scratch,
         &eng.sprites,
@@ -876,14 +881,20 @@ pub unsafe extern "C" fn bf_eval_precision_tile(
         cyan_limit,
         lock_coverage != 0,
         prior_cells,
-        &mut eng.pixels_scratch,
+        &mut eng.val_scratch,
         out_cells,
         out_leak_indices,
         out_metrics,
-        #[cfg(feature = "white-solid-proof")]
-        if prior_proof_ptr.is_null() { None } else { Some(slice::from_raw_parts(prior_proof_ptr, n)) },
-        #[cfg(feature = "white-solid-proof")]
-        if out_proof_ptr.is_null() { None } else { Some(slice::from_raw_parts_mut(out_proof_ptr, n)) },
+        if prior_proof_ptr.is_null() {
+            None
+        } else {
+            Some(slice_from_raw(prior_proof_ptr, n))
+        },
+        if out_proof_ptr.is_null() {
+            None
+        } else {
+            Some(slice_from_raw_mut(out_proof_ptr, n))
+        },
     )
 }
 
@@ -906,7 +917,7 @@ pub unsafe extern "C" fn bf_score_pose_rim(
     threshold: f64,
     cyan_limit: f64,
 ) -> f64 {
-    let eng = &*ptr;
+    let eng = engine_ref(ptr);
     let m = &eng.sprites[sprite_id];
     score_pose_rim(
         m,
@@ -944,25 +955,14 @@ pub unsafe extern "C" fn bf_accumulate_tile_redundancy(
     if pose_count == 0 || total_poses == 0 || poses_ptr.is_null() || global_indices_ptr.is_null() {
         return;
     }
-    let eng = &mut *ptr;
-    let g = &eng.grids[grid_id];
-    eng.poses_scratch.clear();
-    let raw = slice::from_raw_parts(poses_ptr, pose_count * 7);
-    for i in 0..pose_count {
-        let b = i * 7;
-        eng.poses_scratch.push(PoseData {
-            sprite_id: raw[b] as usize,
-            x: raw[b + 1],
-            y: raw[b + 2],
-            sx: raw[b + 3],
-            sy: raw[b + 4],
-            cos: raw[b + 5],
-            sin: raw[b + 6],
-        });
-    }
-    let global_indices = slice::from_raw_parts(global_indices_ptr, pose_count);
-    let out_sole_solid = slice::from_raw_parts_mut(out_sole_solid_ptr, total_poses);
-    let out_sole_mask = slice::from_raw_parts_mut(out_sole_mask_ptr, total_poses);
+    let eng = engine_mut(ptr);
+    let Some(g) = get_grid(&eng.grids, grid_id) else {
+        return;
+    };
+    read_poses_into(&mut eng.poses_scratch, poses_ptr, pose_count);
+    let global_indices = slice_from_raw(global_indices_ptr, pose_count);
+    let out_sole_solid = slice_from_raw_mut(out_sole_solid_ptr, total_poses);
+    let out_sole_mask = slice_from_raw_mut(out_sole_mask_ptr, total_poses);
     accumulate_tile_redundancy(
         &eng.poses_scratch,
         global_indices,
@@ -970,14 +970,7 @@ pub unsafe extern "C" fn bf_accumulate_tile_redundancy(
         g,
         white_flag != 0,
         threshold,
-        &mut eng.red_solid_count,
-        &mut eng.red_sole_solid_owner,
-        &mut eng.red_semi_remain,
-        &mut eng.red_semi_count,
-        &mut eng.red_sole_semi_owner,
-        &mut eng.red_highest_color,
-        &mut eng.red_solid_above_color,
-        &mut eng.red_sole_mask_owner,
+        &mut eng.red_scratch,
         out_sole_solid,
         out_sole_mask,
     );

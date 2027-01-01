@@ -14,7 +14,7 @@ import {
 } from '../lib/editor/globalHistoryCore';
 import type { RoleCollabBridge } from '../types/collab';
 import type { RoleDocument } from '../types/role';
-import { makeDecorationLayer, makeRoleDocument } from '../test/roleFixtures';
+import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../test/roleFixtures';
 import type { GlobalHistoryController } from './useGlobalHistory';
 import { useRoleHistoryController } from './useRoleHistoryController';
 
@@ -85,6 +85,36 @@ function createDisconnectedCollabBridge(): RoleCollabBridge {
 }
 
 describe('useRoleHistoryController Pass 5 regressions', () => {
+  it('reports rejected visibility commits without publishing the group change', () => {
+    const initial = makeRoleDocument({
+      decorations: [makeDecorationLayer('a')],
+      groups: [makeDecorationGroup('group', { members: [{ type: 'layer', id: 'a' }] })]
+    });
+    const { controller: globalHistory, getState } = createTestGlobalHistory();
+    const setRoleDirect = vi.fn();
+    let api!: ReturnType<typeof useRoleHistoryController>;
+    function Harness() {
+      api = useRoleHistoryController({
+        globalHistory,
+        collabBridge: { ...createDisconnectedCollabBridge(), isActive: () => true },
+        roleRef: { current: initial },
+        setRoleDirect,
+        replaceCollapsedGroupIds: vi.fn(),
+        stableSelectedIds: [],
+        selectedIdsRef: { current: [] },
+        setSelectedLayerIds: vi.fn(),
+        activeRoleTxRef: { current: null },
+        restoreSelection: vi.fn()
+      });
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(Harness));
+    expect(api.updateGroupRole({ type: 'set-visibility', groupId: 'group', visible: false })).toBe(false);
+    expect(setRoleDirect).not.toHaveBeenCalled();
+    expect(getState().past).toHaveLength(0);
+  });
+
   it('records single-player transform slider undo history when a disconnected collabBridge wrapper is passed', () => {
     const initial = makeRoleDocument({
       decorations: [makeDecorationLayer('deco-1', { x: 0, rotation: 0 })]
@@ -100,7 +130,6 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
       api = useRoleHistoryController({
         globalHistory,
         collabBridge: createDisconnectedCollabBridge(),
-        role: roleRef.current,
         roleRef,
         setRoleDirect(nextRole: RoleDocument) {
           roleRef.current = nextRole;
@@ -151,7 +180,6 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
       api = useRoleHistoryController({
         globalHistory,
         collabBridge: createDisconnectedCollabBridge(),
-        role: roleRef.current,
         roleRef,
         setRoleDirect(nextRole: RoleDocument) {
           roleRef.current = nextRole;
@@ -213,7 +241,6 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
       api = useRoleHistoryController({
         globalHistory,
         collabBridge,
-        role: roleRef.current,
         roleRef,
         setRoleDirect(nextRole: RoleDocument) {
           roleRef.current = nextRole;
@@ -256,7 +283,6 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
       api = useRoleHistoryController({
         globalHistory,
         collabBridge: createDisconnectedCollabBridge(),
-        role: roleRef.current,
         roleRef,
         setRoleDirect(nextRole: RoleDocument) {
           roleRef.current = nextRole;
@@ -301,7 +327,6 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
       api = useRoleHistoryController({
         globalHistory,
         collabBridge: createDisconnectedCollabBridge(),
-        role: roleRef.current,
         roleRef,
         setRoleDirect(nextRole: RoleDocument) {
           roleRef.current = nextRole;

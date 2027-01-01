@@ -3,6 +3,7 @@ import { equalBytes } from './byteEquality';
 import { bytesToBase64 } from './collabFrameProtocol';
 import { clearClosingCheckpoints, decodeStoredCheckpoint, readClosingCheckpoints, saveClosingCheckpoint, type ClosingCheckpointReceipt } from './closingCheckpoint';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
+import { hasPendingStoreState } from './yjsInternals';
 
 export const IDB_ORIGIN = 'idb-cache';
 const IDB_SAVE_DEBOUNCE_MS = 450;
@@ -84,10 +85,7 @@ export class CollabPersistenceManager {
     this.roomId = roomId;
   }
 
-  applyCachedAndReloadCheckpoint(doc: Y.Doc, cached: RestoredSessionState | null): void {
-    const canCheckDuplicate = cached?.durable === true && doc.store.clients.size === 0 &&
-      !doc.store.pendingStructs && !doc.store.pendingDs;
-    if (cached?.update?.length) Y.applyUpdate(doc, cached.update, IDB_ORIGIN);
+  private collectPendingCheckpoints() {
     const reload = reloadKey(this.roomId);
     const stored = readReloadUpdate(this.roomId);
     // A reconnect can re-read the same records while a recovery is still pending.
@@ -103,6 +101,14 @@ export class CollabPersistenceManager {
         recoveredSameTab = true;
       } else this.clearReloadCheckpoint(checkpoint);
     }
+    return { reload, checkpoint, closing, updates, recoveredSameTab };
+  }
+
+  applyCachedAndReloadCheckpoint(doc: Y.Doc, cached: RestoredSessionState | null): void {
+    const canCheckDuplicate = cached?.durable === true && doc.store.clients.size === 0 &&
+      !hasPendingStoreState(doc);
+    if (cached?.update?.length) Y.applyUpdate(doc, cached.update, IDB_ORIGIN);
+    const { reload, checkpoint, closing, updates, recoveredSameTab } = this.collectPendingCheckpoints();
     if (!updates.length) return;
     const update = updates.length === 1 ? updates[0] : Y.mergeUpdates(updates);
     let recoveryBackup: ClosingCheckpointReceipt | undefined;
@@ -127,7 +133,7 @@ export class CollabPersistenceManager {
       } finally {
         doc.off('update', markChanged);
       }
-      if (!changed && !doc.store.pendingStructs && !doc.store.pendingDs) {
+      if (!changed && !hasPendingStoreState(doc)) {
         clear();
         return;
       }
@@ -281,6 +287,36 @@ export class CollabPersistenceManager {
     this.refreshExitGuard();
   }
 
+  private async persistDestroyedUpdate(
+    update: Uint8Array,
+    save: () => Promise<boolean>
+  ): Promise<{ saved: boolean; exitCheckpoint?: string }> {
+    // A failed checkpoint must not discard the last unsaved update.
+    // Same-tab storage alone is not safe after leaving, regardless of
+    // whether the bytes originated from an edit or a restored checkpoint.
+    const fallback = this.saveReloadCheckpoint([update], true);
+    if (fallback?.shared) return { saved: false };
+    const exitCheckpoint =
+      fallback && (!fallback.mergedPrior || fallback.encoded === bytesToBase64(update))
+        ? fallback.encoded
+        : undefined;
+    let delay = IDB_SAVE_DEBOUNCE_MS;
+    let attempts = 0;
+    let saved = false;
+    this.unsharedExitWrites += 1;
+    try {
+      while (!saved && attempts < MAX_EXIT_PERSIST_RETRIES) {
+        attempts += 1;
+        delay = Math.min(delay * 2, IDB_RETRY_MAX_MS);
+        await new Promise(resolve => setTimeout(resolve, delay));
+        saved = await save();
+      }
+    } finally {
+      this.unsharedExitWrites -= 1;
+    }
+    return { saved, exitCheckpoint };
+  }
+
   private async persistUpdate(update: Uint8Array, onCommitted: () => void, checkpoint?: string, onSaved?: () => void): Promise<void> {
     // A write can finish after leaving the room. Retry the captured bytes
     // once without reading the destroyed document or waiting for a new edit.
@@ -292,27 +328,9 @@ export class CollabPersistenceManager {
     }
     let exitCheckpoint: string | undefined;
     if (!saved && this.destroyed) {
-      // A failed checkpoint must not discard the last unsaved update.
-      // Same-tab storage alone is not safe after leaving, regardless of
-      // whether the bytes originated from an edit or a restored checkpoint.
-      const fallback = this.saveReloadCheckpoint([update], true);
-      if (fallback?.shared) return;
-      if (fallback && (!fallback.mergedPrior || fallback.encoded === bytesToBase64(update))) {
-        exitCheckpoint = fallback.encoded;
-      }
-      let delay = IDB_SAVE_DEBOUNCE_MS;
-      let attempts = 0;
-      this.unsharedExitWrites += 1;
-      try {
-        while (!saved && attempts < MAX_EXIT_PERSIST_RETRIES) {
-          attempts += 1;
-          delay = Math.min(delay * 2, IDB_RETRY_MAX_MS);
-          await new Promise(resolve => setTimeout(resolve, delay));
-          saved = await save();
-        }
-      } finally {
-        this.unsharedExitWrites -= 1;
-      }
+      const retry = await this.persistDestroyedUpdate(update, save);
+      saved = retry.saved;
+      exitCheckpoint = retry.exitCheckpoint;
       if (!saved) return;
     }
     if (saved) {
@@ -322,6 +340,7 @@ export class CollabPersistenceManager {
       onSaved?.();
       return;
     }
+    if (this.destroyed) return;
     if (onSaved) this.rememberRecoveryCallback(update, onSaved);
     this.idbUpdates.unshift(update);
     // An idle editor will not otherwise schedule another attempt. Back off

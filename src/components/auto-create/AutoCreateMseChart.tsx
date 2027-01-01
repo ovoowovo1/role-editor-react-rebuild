@@ -8,7 +8,12 @@ export const MAX_MSE_HISTORY_POINTS = 240;
 let chartCanvasModulePromise: Promise<typeof import('./AutoCreateMseChartCanvas')> | null = null;
 
 function loadAutoCreateMseChartCanvas() {
-  chartCanvasModulePromise ??= import('./AutoCreateMseChartCanvas');
+  if (!chartCanvasModulePromise) {
+    chartCanvasModulePromise = import('./AutoCreateMseChartCanvas').catch((error) => {
+      chartCanvasModulePromise = null;
+      throw error;
+    });
+  }
   return chartCanvasModulePromise;
 }
 

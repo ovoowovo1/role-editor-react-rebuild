@@ -77,7 +77,11 @@ function guardRoleImportClientBoundary(): Plugin {
   };
 }
 
+const testing = process.env.PLAYWRIGHT_VITE === '1';
+
 export default defineConfig({
+  // Keep test dependency optimization independent of a running editor.
+  cacheDir: testing ? 'node_modules/.vite-playwright' : undefined,
   plugins: [react(), guardWeaponRuntimeBoundary(), guardRoleImportClientBoundary()],
   build: {
     chunkSizeWarningLimit: 5000,
@@ -88,27 +92,22 @@ export default defineConfig({
       },
       output: {
         manualChunks(id) {
-          if (id.indexOf('src/generated/gafRuntimeManifest.json') >= 0 || id.indexOf('src\\generated\\gafRuntimeManifest.json') >= 0) {
-            return 'gaf-runtime';
-          }
-          if (id.indexOf('src/generated/gafManifest.json') >= 0 || id.indexOf('src\\generated\\gafManifest.json') >= 0) {
-            return 'gaf-metadata';
-          }
-          if (id.indexOf('node_modules') < 0) return;
-          if (/[\\/]node_modules[\\/]chart\.js[\\/]/.test(id)) return 'chart-vendor';
-          if (id.indexOf('node_modules/react/') >= 0 || id.indexOf('node_modules/react-dom/') >= 0) return 'react-vendor';
-          if (id.indexOf('node_modules/pixi.js/') >= 0) return 'pixi-vendor';
-          if (id.indexOf('node_modules/pako/') >= 0) return 'codec-vendor';
-          if (
-            /[\\/]node_modules[\\/](yjs|lib0|y-protocols)[\\/]/.test(id)
-          ) {
-            return 'collab-vendor';
-          }
+          const normalized = id.replace(/\\/g, '/');
+          if (normalized.includes('src/generated/gafRuntimeManifest.json')) return 'gaf-runtime';
+          if (normalized.includes('src/generated/gafManifest.json')) return 'gaf-metadata';
+          if (!normalized.includes('node_modules/')) return;
+          if (normalized.includes('node_modules/chart.js/')) return 'chart-vendor';
+          if (normalized.includes('node_modules/react/') || normalized.includes('node_modules/react-dom/')) return 'react-vendor';
+          if (normalized.includes('node_modules/pixi.js/')) return 'pixi-vendor';
+          if (normalized.includes('node_modules/pako/')) return 'codec-vendor';
+          if (/node_modules\/(yjs|lib0|y-protocols)\//.test(normalized)) return 'collab-vendor';
         }
       }
     }
   },
+  optimizeDeps: testing ? { entries: ['index.html', 'batch-render.html'] } : undefined,
   server: {
+    ...(testing ? { watch: null, hmr: false } : {}),
     host: '0.0.0.0',
     port: 5173,
     proxy: apiProxy

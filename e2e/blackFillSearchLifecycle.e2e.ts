@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openBlackFillPanel, pinRectZone } from './blackFill.helpers';
 
 test('fill exits after all search lanes are unavailable and can be retried', async ({ page }) => {
   await page.addInitScript(() => {
@@ -52,24 +53,9 @@ test('fill exits after all search lanes are unavailable and can be retried', asy
       }
     });
   });
-  await page.goto('/');
-  await page.getByLabel('陣營').selectOption('third');
-  await page.locator('[data-tab-mode="extra"]').click();
-  await page.getByTestId('extra-entry-black-area-fill-button').click();
-  const canvas = page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error('Expected a visible editor canvas');
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const polygon = async (zone: 'target' | 'dump', dx: number, dy: number) => {
-    if (zone === 'dump') await page.getByTestId('black-fill-zone-dump').click();
-    for (const [x, y] of [[-dx, -dy], [dx, -dy], [dx, dy], [-dx, dy]]) {
-      await page.mouse.click(cx + x, cy + y);
-    }
-    await expect(page.getByTestId(`black-fill-zone-${zone}`)).toContainText('(4)');
-  };
-  await polygon('target', 65, 55);
-  await polygon('dump', 21, 16);
+  const center = await openBlackFillPanel(page, { camp: 'third' });
+  await pinRectZone(page, center, 'target', 65, 55);
+  await pinRectZone(page, center, 'dump', 21, 16);
   const generate = page.getByTestId('black-fill-generate-button');
   await expect(generate).toBeEnabled();
   await generate.click();

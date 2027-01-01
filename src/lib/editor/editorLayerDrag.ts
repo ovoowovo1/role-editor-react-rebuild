@@ -1,7 +1,13 @@
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { groupForItem } from './editorGroupMutations';
 import { syncGroups, touch } from './editorRoleUtils';
-import { normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
+import {
+  insertMembersAtAnchor,
+  moveOrderedBlock,
+  normalizeLayerOrder,
+  parseLayerDragTarget,
+  syncDecorationsWithLayerOrder
+} from './layerOrdering';
 import {
   descendantLayerIdsForGroup,
   groupById,
@@ -42,47 +48,8 @@ function sameOrder(a: readonly string[], b: readonly string[]): boolean {
 
 function moveLayerBlock(current: RoleDocument, movingIds: string[], overIds: string[], placement?: LayerDropPlacement): void {
   const order = normalizeLayerOrder(current.layerOrder, current.decorations);
-  const movingSet = new Set(movingIds);
-  const moving = order.filter((id) => movingSet.has(id));
-  if (!moving.length) return;
-
-  const overSet = new Set(overIds.filter((id) => !movingSet.has(id)));
-  let sourceStart = -1;
-  let targetStart = -1;
-  let firstRemainingTarget = -1;
-  let lastRemainingTarget = -1;
-  const remaining: string[] = [];
-
-  for (let index = 0; index < order.length; index += 1) {
-    const id = order[index];
-    if (movingSet.has(id)) {
-      if (sourceStart < 0) sourceStart = index;
-      continue;
-    }
-    if (overSet.has(id)) {
-      if (targetStart < 0) {
-        targetStart = index;
-        firstRemainingTarget = remaining.length;
-      }
-      lastRemainingTarget = remaining.length;
-    }
-    remaining.push(id);
-  }
-  if (sourceStart < 0 || targetStart < 0 || firstRemainingTarget < 0) return;
-
-  const targetIndex = placement === 'before'
-    ? firstRemainingTarget
-    : placement === 'after'
-      ? lastRemainingTarget + 1
-      : sourceStart < targetStart
-        ? lastRemainingTarget + 1
-        : firstRemainingTarget;
-  const nextOrder = [
-    ...remaining.slice(0, targetIndex),
-    ...moving,
-    ...remaining.slice(targetIndex)
-  ];
-  if (sameOrder(order, nextOrder)) return;
+  const nextOrder = moveOrderedBlock(order, movingIds, overIds, placement);
+  if (!nextOrder || sameOrder(order, nextOrder)) return;
   current.layerOrder = nextOrder;
   current.decorations = syncDecorationsWithLayerOrder(current.decorations, nextOrder);
 }
@@ -122,17 +89,12 @@ function insertLayerIdsInGroup(
 ): DecorationGroup {
   const movingSet = new Set(movingIds);
   const members = membersForGroup(group).filter((member) => !(member.type === 'layer' && movingSet.has(member.id)));
-  // Every moving ID was removed from the member list above.
   const idsToInsert = movingIds.map(id => ({ type: 'layer' as const, id }));
-  const anchorIndex = anchorGroupId
-    ? members.findIndex((member) => member.type === 'group' && member.id === anchorGroupId)
-    : anchorId
-      ? members.findIndex((member) => member.type === 'layer' && member.id === anchorId)
-      : -1;
-  const insertIndex = anchorIndex >= 0
-    ? anchorIndex + (placement === 'after' ? 1 : 0)
-    : 0;
-  return withGroupMembers(group, [...members.slice(0, insertIndex), ...idsToInsert, ...members.slice(insertIndex)], groups);
+  return withGroupMembers(
+    group,
+    insertMembersAtAnchor(members, idsToInsert, anchorId, anchorGroupId, placement),
+    groups
+  );
 }
 
 function insertGroupInGroup(
@@ -144,16 +106,11 @@ function insertGroupInGroup(
   anchorGroupId?: string
 ): DecorationGroup {
   const members = membersForGroup(group).filter((member) => !(member.type === 'group' && member.id === movingGroupId));
-  const movingMember = { type: 'group' as const, id: movingGroupId };
-  const anchorIndex = anchorGroupId
-    ? members.findIndex((member) => member.type === 'group' && member.id === anchorGroupId)
-    : anchorId
-      ? members.findIndex((member) => member.type === 'layer' && member.id === anchorId)
-      : -1;
-  const insertIndex = anchorIndex >= 0
-    ? anchorIndex + (placement === 'after' ? 1 : 0)
-    : 0;
-  return withGroupMembers(group, [...members.slice(0, insertIndex), movingMember, ...members.slice(insertIndex)], groups);
+  return withGroupMembers(
+    group,
+    insertMembersAtAnchor(members, [{ type: 'group', id: movingGroupId }], anchorId, anchorGroupId, placement),
+    groups
+  );
 }
 
 export function reorderBaseEditorLayers(

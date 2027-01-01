@@ -12,7 +12,7 @@ import {trainedRanker} from './ranker';
 import {graphSearch,type Ranker} from './occlusionGraph';
 import {contourFit} from './contourFit';
 import { exploreLayouts, fitPrior } from './globalSearch';
-import { backdrop, backdropPixels } from './backdrop';
+import { backdrop } from './backdrop';
 import { MAX_POSITION_RANGE } from '../../../constants/editor';
 import { searchLayouts } from './beamSearch';
 import { place } from './compositor';
@@ -22,10 +22,11 @@ import { compactLayout } from './losslessOptimizer';
 import { describe as describeMaterial, materials, rimSpecialistMaterials } from './materialGeometry';
 import { contract } from './occlusionPlanner';
 import { verifiedDiagnostic, visibleCount, diagnostic, lossless, noExtraArtifacts, validator, type Verified } from './qualityValidator';
-import { analyzeShape, makeGrid, cell } from './shapeAnalysis';
-import { ensureBlackFillWasm } from './wasmKernel';
+import { analyzeShape } from './shapeAnalysis';
+import { buildResampledFineShape, createSolverProgressRunner, refineSolverShape, resolveSolverLayerCap } from './solverSetup';
+import { ensureBlackFillWasm, getBlackFillWasmSync } from './wasmKernel';
 import type { DecorationLayer } from '../../../types/role';
-import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Material, Phase, Pose, Shape } from './types';
+import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Grid, Material, Phase, Pose, Shape } from './types';
 
 export interface SearchControl {
   onBudgetTrial?:(event:BudgetEvent)=>void;
@@ -106,38 +107,21 @@ export async function repairBlackFill(
   seedDecorations:readonly DecorationLayer[],
   control:SearchControl = {}
 ):Promise<BlackFillV2Result|null> {
-  const {maxLayerCount,preferredLayerCount}=request.options;
-  if(maxLayerCount!==undefined && (!Number.isInteger(maxLayerCount)||maxLayerCount<1))return null;
-  const unlimited=maxLayerCount===undefined && !Number.isFinite(preferredLayerCount);
-  const cap=maxLayerCount!==undefined ? maxLayerCount : (unlimited ? Infinity : Math.max(160,Math.round(preferredLayerCount)));
+  const capInfo=resolveSolverLayerCap(request.options);
+  if(!capInfo)return null;
+  const {maxLayerCount}=request.options;
+  const {cap}=capInfo;
   const {blackThreshold,positionRange}=request.options;
-  const start=performance.now();
-  let last=start,lastUpdate=start,layouts=0;
   let best:BlackFillV2Result|null=null;
   let champion:{stack:Pose[];verified:Verified}|undefined;
-  const stop=Symbol('stop');
-  function report(phase:Phase,preview?:BlackFillV2Progress['diagnostic']) {
-    lastUpdate=performance.now();
-    control.onProgress?.({phase,layouts,pass:1,elapsedMs:Math.round(lastUpdate-start),best,diagnostic:preview});
-  }
-  const tick:Checkpoint=(phase,count=0)=>{
-    layouts+=count;
-    if(control.signal?.aborted || control.stop?.())throw stop;
-    const now=performance.now();
-    if(now-lastUpdate>=140)report(phase);
-    if(now-last>=45){
-      last=now;
-      return new Promise<void>(resolve=>setTimeout(resolve,0)).then(()=>{
-        if(control.signal?.aborted || control.stop?.())throw stop;
-      });
-    }
-    return undefined;
-  };
+  const {stop,report,tick}=createSolverProgressRunner(control,()=>1,()=>best);
+  const ownedGrids = new Set<Grid>();
   try {
     if(control.signal?.aborted)return null;
     await ensureBlackFillWasm();
     const shape=analyzeShape(request.draft,Math.min(MAX_POSITION_RANGE,positionRange));
     if(!shape || !shape.radius)return null;
+    ownedGrids.add(shape.grid);
     const pool=await materials(request,tick);
     if(!pool.length)return null;
     const rimPool=await rimSpecialistMaterials(request,pool,tick);
@@ -145,7 +129,7 @@ export async function repairBlackFill(
     if(!seedStack.length || seedStack.length>cap)return null;
     const preferred=Math.max(1,Math.min(cap,Math.round(request.options.preferredLayerCount)));
     const patchLimit=maxLayerCount!==undefined ? Math.min(cap,maxLayerCount) : Math.min(cap,preferred);
-    const validate=await validator(shape,request,tick);
+    const validate=await validator(shape,request,tick,ownedGrids);
     const initial=await validate(seedStack);
     if(!initial)return null;
     const history=control.neighborhood?new LineHistory():undefined;
@@ -163,17 +147,10 @@ export async function repairBlackFill(
     best=initial.result;
     control.onVerified?.(initial);
     report('patch',verifiedDiagnostic(initial));
-    const refine=async (resolution:number)=>{
-      const grid=makeGrid(shape.polygon,shape.dumps??shape.dump,shape.extent/resolution);
-      const distance=Float32Array.from(grid.zone,(_,i)=>{
-        const p=cell(grid,i),g=shape.grid;
-        return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
-      });
-      return {...shape,grid,contrast:await backdrop(request,grid,tick),backdropRgba:await backdropPixels(request,grid,tick),distance};
-    };
-    const coarse=await refine(180);
+    const coarse=await refineSolverShape(request,shape,180,tick);
+    ownedGrids.add(coarse.grid);
     const g=initial.grid;
-    const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick),backdropRgba:await backdropPixels(request,g,tick)};
+    const patchShape=await buildResampledFineShape(request,shape,g,tick);
     const fine=g.zone.length*(seedStack.length+2)<=5_000_000 ? patchShape : coarse;
     const acceptRepair=async(stack:Pose[],requireGain=false)=>{
       if(!stack.length || stack.length>cap || stack.length>Math.max(patchLimit,champion!.stack.length))return;
@@ -251,67 +228,139 @@ export async function repairBlackFill(
     }
   } catch(error) {
     if(error!==stop)throw error;
+  } finally {
+    const wasm = getBlackFillWasmSync();
+    for (const grid of ownedGrids) wasm?.releaseGrid(grid);
   }
   return control.signal?.aborted ? null : best;
 }
 
-async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0,stride=1):Promise<BlackFillV2Result|null>{
+interface BeamTrial {
+  shape: Shape;
+  pool: Material[];
+  dictionary: Pose[];
+  blackThreshold: number;
+  tick: Checkpoint;
+  preferred: number;
+}
+
+async function runGraphTrial(
+  { shape, pool, dictionary, blackThreshold, tick, preferred, closing, pass, maxLayerCount, cap,
+    prior, graphOnly, validate, consider, refine, ranker }: BeamTrial & {
+    closing: Pose[];
+    pass: number;
+    maxLayerCount?: number;
+    cap: number;
+    prior?: BlackFillV2Result;
+    graphOnly?: boolean;
+    validate: Awaited<ReturnType<typeof validator>>;
+    consider: (stack: Pose[], verified: Verified) => void;
+    refine: (resolution: number) => Promise<Shape>;
+    ranker?: Ranker;
+  }
+) {
+  const limit=maxLayerCount===undefined&&prior
+    ?Math.min(preferred,prior.decorations.length):Math.min(cap,preferred);
+  let winner:Pose[]=[],highest=-1;
+  const inspect=async(stack:Pose[])=>{
+    if(stack.length>limit)return false;
+    const verified=await validate(stack);
+    if(!verified)return false;
+    const r=verified.result;
+    if(r.coveredRatio>highest){highest=r.coveredRatio;winner=stack;}
+    if(prior?.referenceLayerCount&&prior.referenceLayerCount>stack.length)
+      r.referenceLayerCount=prior.referenceLayerCount;
+    // A new layout may cover more of the target. Reductions still
+    // require the strict pixel-wise lossless check in consider().
+    if(graphOnly||!prior||(
+      r.leakSamples<=Math.max(32,prior.leakSamples)&&
+      r.exposedSamples<=prior.exposedSamples&&r.backgroundLoss<=prior.backgroundLoss
+    ))consider(stack,verified);
+    return true;
+  };
+  await graphSearch(shape,pool,dictionary,closing,blackThreshold,limit,pass,tick,inspect,ranker);
+  if(winner.length){
+    await optimizeLayout(winner,shape,blackThreshold,tick,inspect,3,80);
+    await contourFit(winner,shape,blackThreshold,tick,inspect,2,16);
+    if(!graphOnly&&highest>=(prior?.coveredRatio??0)-0.025){
+      const fine=await refine(224);
+      await contourFit(winner,fine,blackThreshold,tick,inspect,3,45);
+    }
+  }
+}
+
+async function polishBeamResult(
+  { shape, pool, dictionary, blackThreshold, tick, preferred, fineShape, enhanced,
+    budget, unlimited, assess, getStack }: BeamTrial & {
+    fineShape?: Shape;
+    enhanced: boolean;
+    budget: number;
+    unlimited: boolean;
+    assess: (stack: Pose[]) => Promise<boolean>;
+    getStack: () => Pose[];
+  }
+) {
+  // assess can replace the selected stack after each optimization.
+  await optimizeLayout(getStack(),shape,blackThreshold,tick,assess);
+  if(shape.contrast){
+    const revised=await redistribute(getStack(),dictionary,shape,blackThreshold,budget,tick,assess);
+    await optimizeLayout(revised,shape,blackThreshold,tick,assess,2);
+  }
+  if(fineShape)await optimizeLayout(getStack(),fineShape,blackThreshold,tick,assess,enhanced?1:3,550);
+  const compact = !unlimited && getStack().length > preferred
+    ? await repack(getStack(),preferred,fineShape??shape,blackThreshold,tick,assess,fineShape?550:65)
+    : getStack();
+  if(fineShape){
+    const seamBudget=unlimited ? budget : Math.min(budget,preferred+Math.ceil(preferred*0.16));
+    await sealBackdrop(compact,fineShape,pool.slice(0,7),blackThreshold,seamBudget,tick,assess);
+  }
+}
+
+async function search(request:FillRequest,control:SearchControl,capture?:(stack:Pose[])=>void,offset=0,stride=1,sharedPool?:Material[]):Promise<BlackFillV2Result|null>{
+  const capInfo=resolveSolverLayerCap(request.options);
+  if(!capInfo)return null;
   const {maxLayerCount,preferredLayerCount}=request.options;
-  if(maxLayerCount!==undefined && (!Number.isInteger(maxLayerCount)||maxLayerCount<1))return null;
-  const unlimited=maxLayerCount===undefined && !Number.isFinite(preferredLayerCount);
-  const cap=maxLayerCount!==undefined ? maxLayerCount : (unlimited ? Infinity : Math.max(160,Math.round(preferredLayerCount)));
+  const {unlimited,cap}=capInfo;
   const variant=control.baselineV2?'v3':control.variant??'full';
   const {blackThreshold,targetCoverage,positionRange,passes=Infinity,
     gapPatchRounds,gapPatchSamples,gapPatchMaterials,beamWidth,beamCandidates,refineResolution}=request.options;
   const beamTuning=beamWidth!==undefined||beamCandidates!==undefined?{beamWidth,beamCandidates}:undefined;
-  const start=performance.now();
-  let last=start, lastUpdate=start, pass=0, layouts=0;
+  let pass=0;
   let best:BlackFillV2Result|null=null;
   let champion: {stack:Pose[];verified:Verified}|undefined;
   let bestValue=-Infinity;
-  const stop=Symbol('stop');
   let stage:Phase|undefined;
+  const {stop,report,tick,addLayouts}=createSolverProgressRunner(control,()=>pass,()=>best,()=>stage);
   function enter(phase:Phase) {
     stage=phase;
     report(phase);
   }
-  function report(phase: Phase, preview?:BlackFillV2Progress['diagnostic']) {
-    lastUpdate=performance.now();
-    control.onProgress?.({phase:stage??phase,layouts,pass,elapsedMs:Math.round(lastUpdate-start),best,diagnostic:preview});
-  }
-  const tick:Checkpoint=(phase, count=0)=>{
-    layouts+=count;
-    if(control.signal?.aborted || control.stop?.())throw stop;
-    const now=performance.now();
-    if(now-lastUpdate>=140)report(phase);
-    if(now-last>=45){
-      last=now;
-      return new Promise<void>(resolve=>setTimeout(resolve,0)).then(()=>{
-        if(control.signal?.aborted || control.stop?.())throw stop;
-      });
-    }
-    return undefined;
-  };
+  const ownedGrids = new Set<Grid>();
   try {
     if(control.signal?.aborted)return null;
     report('analyze');
     await ensureBlackFillWasm();
     const shape=analyzeShape(request.draft,Math.min(MAX_POSITION_RANGE,positionRange));
     if(!shape || !shape.radius)return null;
-    const pool=await materials(request,tick);
+    ownedGrids.add(shape.grid);
+    // Private drafts change only the layer budget. Reuse the registered sprites.
+    const pool=sharedPool ?? await materials(request,tick);
     if(!pool.length)return null;
-    const refine=async (resolution:number)=>{
-      const grid=makeGrid(shape.polygon,shape.dumps??shape.dump,shape.extent/resolution);
-      const distance=Float32Array.from(grid.zone,(_,i)=>{
-        const p=cell(grid,i),g=shape.grid;
-        return shape.distance[Math.floor((p.x-g.x)/g.step)+Math.floor((p.y-g.y)/g.step)*g.width]??0;
-      });
-      return {...shape,grid,contrast:await backdrop(request,grid,tick),backdropRgba:await backdropPixels(request,grid,tick),distance};
+    // Each invocation (including a private draft) owns its grids across all passes.
+    const refined = new Map<number, Shape>();
+    const refine = async (resolution: number) => {
+      const cached = refined.get(resolution);
+      if (cached) return cached;
+      const next = await refineSolverShape(request, shape, resolution, tick);
+      ownedGrids.add(next.grid);
+      refined.set(resolution, next);
+      return next;
     };
+    let verifiedShape: Shape | undefined;
     const fineShape=request.underlay?.length ? await refine(210) : undefined;
     let polishShape:typeof fineShape;
     const history=control.experimentalLines?new LineHistory():undefined;
-    const validate=await validator(shape,request,tick);
+    const validate=await validator(shape,request,tick,ownedGrids);
     shape.contrast=await backdrop(request,shape.grid,tick);
     const basePreferred=initialBlackWorkingBudget(request,shape,control);
     let preferred=unlimited ? basePreferred : Math.max(1,Math.min(cap,Math.round(preferredLayerCount)));
@@ -433,37 +482,11 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
       }
       if(!closing.length)continue;
       const dictionary=await layoutDictionary(shape,pool.slice(0,5),layoutIndex,tick);
-      const runGraph=async(ranker?:Ranker)=>{
-        const prior=champion?.verified.result;
-        const limit=maxLayerCount===undefined&&prior
-          ?Math.min(preferred,prior.decorations.length):Math.min(cap,preferred);
-        let winner:Pose[]=[],highest=-1;
-        const inspect=async(stack:Pose[])=>{
-          if(stack.length>limit)return false;
-          const verified=await validate(stack);
-          if(!verified)return false;
-          const r=verified.result;
-          if(r.coveredRatio>highest){highest=r.coveredRatio;winner=stack;}
-          if(prior?.referenceLayerCount&&prior.referenceLayerCount>stack.length)
-            r.referenceLayerCount=prior.referenceLayerCount;
-          // A new layout may cover more of the target. Reductions still
-          // require the strict pixel-wise lossless check in consider().
-          if(control.graphOnly||!prior||(
-            r.leakSamples<=Math.max(32,prior.leakSamples)&&
-            r.exposedSamples<=prior.exposedSamples&&r.backgroundLoss<=prior.backgroundLoss
-          ))consider(stack,verified);
-          return true;
-        };
-        await graphSearch(shape,pool,dictionary,closing,blackThreshold,limit,pass,tick,inspect,ranker);
-        if(winner.length){
-          await optimizeLayout(winner,shape,blackThreshold,tick,inspect,3,80);
-          await contourFit(winner,shape,blackThreshold,tick,inspect,2,16);
-          if(!control.graphOnly&&highest>=(prior?.coveredRatio??0)-0.025){
-            const fine=await refine(224);
-            await contourFit(winner,fine,blackThreshold,tick,inspect,3,45);
-          }
-        }
-      };
+      const trial = { shape, pool, dictionary, blackThreshold, tick, preferred };
+      const runGraph = (ranker?: Ranker) => runGraphTrial({
+        ...trial, closing, pass, maxLayerCount, cap, prior: champion?.verified.result,
+        graphOnly: control.graphOnly, validate, consider, refine, ranker
+      });
       if(control.graphOnly){await runGraph(control.ranker);continue;}
       const initialStack=passStack,initialQuality=passCoverage;
       let seed:Pose[]=[];
@@ -505,19 +528,9 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
           enhanced ? pool : undefined,false,beamTuning);
         if(!passStack.length)continue;
         report('optimize');
-        await optimizeLayout(passStack,shape,blackThreshold,tick,assess);
-        if(shape.contrast){
-          const revised=await redistribute(passStack,dictionary,shape,blackThreshold,budget,tick,assess);
-          await optimizeLayout(revised,shape,blackThreshold,tick,assess,2);
-        }
-        if(fineShape)await optimizeLayout(passStack,fineShape,blackThreshold,tick,assess,enhanced?1:3,550);
-        const compact = !unlimited && passStack.length > preferred
-          ? await repack(passStack,preferred,fineShape??shape,blackThreshold,tick,assess,fineShape?550:65)
-          : passStack;
-        if(fineShape){
-          const seamBudget=unlimited ? budget : Math.min(budget,preferred+Math.ceil(preferred*0.16));
-          await sealBackdrop(compact,fineShape,pool.slice(0,7),blackThreshold,seamBudget,tick,assess);
-        }
+        await polishBeamResult({
+          ...trial, fineShape, enhanced, budget, unlimited, assess, getStack: () => passStack
+        });
       }
       if(finalist) {
         const reference=finalist;
@@ -564,8 +577,8 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
             const {maxLayerCount:_,...options}=request.options;
             await search({...request,options:{...options,preferredLayerCount:Math.round(limit*1.32),passes:1}},
               {variant:'v3',signal:control.signal,stop:control.stop,onProgress:p=>{
-                layouts+=p.layouts-lastDraftLayouts;lastDraftLayouts=p.layouts;report('optimize');
-              }},stack=>{draft=stack;},pass-1);
+                addLayouts(p.layouts-lastDraftLayouts);lastDraftLayouts=p.layouts;report('optimize');
+              }},stack=>{draft=stack;},pass-1,1,pool);
           }
           const pause=tick('optimize');if(pause)await pause;
           polishShape??=await refine(185);
@@ -585,7 +598,7 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
         enter('contour');
         const coarse=await refine(refineResolution ?? 180);
         const g=champion.verified.grid;
-        const patchShape={...shape,grid:g,contrast:await backdrop(request,g,tick),backdropRgba:await backdropPixels(request,g,tick)};
+        const patchShape = verifiedShape ??= await buildResampledFineShape(request,shape,g,tick);
         const fine=g.zone.length*(champion.stack.length+2)<=5_000_000
           ? patchShape : coarse;
         const polish=async(stack:Pose[])=>{
@@ -687,6 +700,9 @@ async function search(request:FillRequest,control:SearchControl,capture?:(stack:
     }
   } catch(error) {
     if(error!==stop)throw error;
+  } finally {
+    const wasm = getBlackFillWasmSync();
+    for (const grid of ownedGrids) wasm?.releaseGrid(grid);
   }
   if(champion)capture?.(champion.stack);
   return control.signal?.aborted ? null : best;

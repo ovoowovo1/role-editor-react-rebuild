@@ -17,7 +17,8 @@ import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import {
   removeSelectedPinFromDraft,
   sameBlackAreaFillGeometry,
-  samePinGeometry
+  samePinGeometry,
+  updateActiveZoneDraft
 } from './pinDraftGeometry';
 
 export function usePinOutlineDraftState(globalHistory: GlobalHistoryController) {
@@ -100,7 +101,7 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
     setBlackAreaFillDraftState(nextDraft);
   }, []);
 
-  const setBlackAreaFillDraft = useCallback(
+  const commitDraft = useCallback(
     (nextDraft: BlackAreaFillDraft, options?: PinOutlineDraftChangeOptions) => {
       const previous = blackAreaFillDraftRef.current;
       const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(previous, nextDraft);
@@ -127,79 +128,33 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
 
   const updateBlackAreaFillActiveZoneDraft = useCallback(
     (nextZoneDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => {
-      const previous = blackAreaFillDraftRef.current;
-      const zone = previous.activeZone;
-      let nextDraft: BlackAreaFillDraft;
-      if (zone === 'target') {
-        nextDraft = { ...previous, target: nextZoneDraft };
-      } else {
-        const dumps = getDumpDrafts(previous).slice();
-        const activeIdx = getActiveDumpIndex(previous);
-        dumps[activeIdx] = nextZoneDraft;
-        nextDraft = withDumpDrafts(previous, dumps, activeIdx);
-      }
-      const shouldRecord = options?.recordHistory !== false && !sameBlackAreaFillGeometry(previous, nextDraft);
-      if (shouldRecord) {
-        globalHistory.push({
-          domain: 'black-area-fill',
-          before: previous,
-          after: nextDraft
-        });
-      }
-      applyBlackAreaFillDraft(nextDraft);
+      commitDraft(updateActiveZoneDraft(blackAreaFillDraftRef.current, nextZoneDraft), options);
     },
-    [applyBlackAreaFillDraft, globalHistory]
+    [commitDraft]
   );
 
   const deleteSelectedBlackAreaFillPin = useCallback(() => {
-    const previous = blackAreaFillDraftRef.current;
-    const zone = previous.activeZone;
-    if (zone === 'target') {
-      const nextZoneDraft = removeSelectedPinFromDraft(previous.target);
-      if (!nextZoneDraft) return;
-      const nextDraft: BlackAreaFillDraft = { ...previous, target: nextZoneDraft };
-      globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-      applyBlackAreaFillDraft(nextDraft);
-      return;
-    }
-    const dumps = getDumpDrafts(previous).slice();
-    const activeIdx = getActiveDumpIndex(previous);
-    const nextZoneDraft = removeSelectedPinFromDraft(dumps[activeIdx]);
-    if (!nextZoneDraft) return;
-    dumps[activeIdx] = nextZoneDraft;
-    const nextDraft = withDumpDrafts(previous, dumps, activeIdx);
-    globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-    applyBlackAreaFillDraft(nextDraft);
-  }, [applyBlackAreaFillDraft, globalHistory]);
+    const draft = blackAreaFillDraftRef.current;
+    const active = draft.activeZone === 'target' ? draft.target : getDumpDrafts(draft)[getActiveDumpIndex(draft)];
+    const next = removeSelectedPinFromDraft(active);
+    if (next) commitDraft(updateActiveZoneDraft(draft, next));
+  }, [commitDraft]);
 
   const clearBlackAreaFillZone = useCallback(
     (zone: BlackAreaFillZone) => {
-      const previous = blackAreaFillDraftRef.current;
-      if (zone === 'target') {
-        if (previous.target.pins.length === 0) return;
-        const nextDraft: BlackAreaFillDraft = { ...previous, target: EMPTY_PIN_OUTLINE_DRAFT };
-        globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-        applyBlackAreaFillDraft(nextDraft);
-        return;
-      }
-      const dumps = getDumpDrafts(previous).slice();
-      const activeIdx = getActiveDumpIndex(previous);
-      if (dumps[activeIdx].pins.length === 0) return;
-      dumps[activeIdx] = EMPTY_PIN_OUTLINE_DRAFT;
-      const nextDraft = withDumpDrafts(previous, dumps, activeIdx);
-      globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-      applyBlackAreaFillDraft(nextDraft);
+      const draft = blackAreaFillDraftRef.current;
+      const active = zone === 'target' ? draft.target : getDumpDrafts(draft)[getActiveDumpIndex(draft)];
+      if (active.pins.length) commitDraft(updateActiveZoneDraft(draft, EMPTY_PIN_OUTLINE_DRAFT, zone));
     },
-    [applyBlackAreaFillDraft, globalHistory]
+    [commitDraft]
   );
 
   const addBlackAreaFillDumpZone = useCallback(() => {
     const previous = blackAreaFillDraftRef.current;
     const dumps = [...getDumpDrafts(previous), EMPTY_PIN_OUTLINE_DRAFT];
     const nextDraft = withDumpDrafts({ ...previous, activeZone: 'dump' }, dumps, dumps.length - 1);
-    globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-    applyBlackAreaFillDraft(nextDraft);
-  }, [applyBlackAreaFillDraft, globalHistory]);
+    commitDraft(nextDraft);
+  }, [commitDraft]);
 
   const selectBlackAreaFillDumpZone = useCallback(
     (index: number) => {
@@ -229,10 +184,9 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
           : Math.min(currentIdx, nextDumps.length - 1);
         nextDraft = withDumpDrafts(previous, nextDumps, nextIdx);
       }
-      globalHistory.push({ domain: 'black-area-fill', before: previous, after: nextDraft });
-      applyBlackAreaFillDraft(nextDraft);
+      commitDraft(nextDraft);
     },
-    [applyBlackAreaFillDraft, globalHistory]
+    [commitDraft]
   );
 
   const clearBlackAreaFillDraft = useCallback(() => {
@@ -243,15 +197,10 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
         ...EMPTY_BLACK_AREA_FILL_DRAFT,
         activeZone: previous.activeZone
       };
-      globalHistory.push({
-        domain: 'black-area-fill',
-        before: previous,
-        after: nextDraft
-      });
-      applyBlackAreaFillDraft(nextDraft);
+      commitDraft(nextDraft);
     }
     setBlackAreaFillLastGroupId(null);
-  }, [applyBlackAreaFillDraft, globalHistory]);
+  }, [commitDraft]);
 
   const activeDumpIdx = getActiveDumpIndex(blackAreaFillDraft);
   const dumpDrafts = getDumpDrafts(blackAreaFillDraft);
@@ -260,8 +209,7 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
   return useMemo(() => ({
     blackAreaFillDraft,
     blackAreaFillActiveZoneDraft: blackAreaFillDraft.activeZone === 'target' ? blackAreaFillDraft.target : activeDumpDraft,
-    blackAreaFillInactiveZoneDraft: blackAreaFillDraft.activeZone === 'target' ? activeDumpDraft : blackAreaFillDraft.target,
-    setBlackAreaFillDraft,
+    setBlackAreaFillDraft: commitDraft,
     applyBlackAreaFillDraft,
     setBlackAreaFillActiveZone,
     updateBlackAreaFillActiveZoneDraft,
@@ -288,7 +236,7 @@ export function useBlackAreaFillDraftState(globalHistory: GlobalHistoryControlle
     removeBlackAreaFillDumpZone,
     selectBlackAreaFillDumpZone,
     setBlackAreaFillActiveZone,
-    setBlackAreaFillDraft,
+    commitDraft,
     updateBlackAreaFillActiveZoneDraft
   ]);
 }

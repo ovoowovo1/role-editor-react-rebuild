@@ -1,4 +1,5 @@
 import type { RecoveryChange } from './recoveryChanges';
+import { openIdbDatabase } from './idbHelper';
 
 export interface RecoveryEntry {
   room: string;
@@ -34,35 +35,22 @@ export function nextIndex(previous: Summary[], item: Summary) {
 let opening: Promise<IDBDatabase> | undefined;
 function database() {
   if (!opening) {
-    opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('role-editor-local-recovery', 1);
-      let expired = false;
-      const timeout = setTimeout(() => {
-        expired = true;
-        reject(new Error('Local history database did not open'));
-      }, 5000);
-      request.onupgradeneeded = () => {
-        if (expired) {
-          request.transaction?.abort();
-          return;
-        }
-        request.result.createObjectStore('rooms');
-        request.result.createObjectStore('entries', { keyPath: ['room', 'operation'] });
-      };
-      request.onerror = () => {
-        clearTimeout(timeout);
-        reject(request.error ?? new Error('Local history database failed to open'));
-      };
-      request.onsuccess = () => {
-        clearTimeout(timeout);
-        const db = request.result;
-        if (expired) return db.close();
+    opening = openIdbDatabase({
+      name: 'role-editor-local-recovery',
+      version: 1,
+      timeoutMs: 5000,
+      timeoutErrorMessage: 'Local history database did not open',
+      openErrorMessage: 'Local history database failed to open',
+      onUpgrade: (db) => {
+        db.createObjectStore('rooms');
+        db.createObjectStore('entries', { keyPath: ['room', 'operation'] });
+      },
+      onOpen: (db) => {
         db.onversionchange = db.onclose = () => {
           db.close();
           opening = undefined;
         };
-        resolve(db);
-      };
+      }
     }).catch(error => {
       opening = undefined;
       throw error;

@@ -9,6 +9,26 @@ import type { BrushFillPoint } from '../conversion/brushFillToDeco';
 import { clamp, clampToDisc } from '../math';
 
 const BRUSH_FILL_POINT_SPACING_FACTOR = 0.35;
+const CONTAINER_ADD_CHUNK_SIZE = 1000;
+
+export function addContainerChildrenChunked<T>(
+  root: { addChild(...children: T[]): unknown },
+  children: readonly T[],
+  chunkSize = CONTAINER_ADD_CHUNK_SIZE
+): void {
+  for (let index = 0; index < children.length; index += chunkSize) {
+    root.addChild(...children.slice(index, index + chunkSize));
+  }
+}
+
+export function replaceContainerChildrenChunked<T>(
+  root: { removeChildren(): unknown; addChild(...children: T[]): unknown },
+  children: readonly T[],
+  chunkSize = CONTAINER_ADD_CHUNK_SIZE
+): void {
+  root.removeChildren();
+  addContainerChildrenChunked(root, children, chunkSize);
+}
 
 export interface LocalBounds {
   minX: number;

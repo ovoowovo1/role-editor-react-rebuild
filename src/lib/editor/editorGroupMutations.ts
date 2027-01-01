@@ -1,4 +1,4 @@
-import type { DecorationGroup, RoleDocument } from '../../types/role';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { editDecorationArrayByIds } from './decorationEdits';
 import { syncGroups, touch } from './editorRoleUtils';
 import {
@@ -9,6 +9,10 @@ import {
   membersForGroup,
   withGroupMembers
 } from './groupTree';
+
+export function nextGroupName(role: RoleDocument): string {
+  return `Group ${(role.groups ?? []).length + 1}`;
+}
 
 export function makeGroupMap(groups: DecorationGroup[]): Map<string, DecorationGroup> {
   const map = new Map<string, DecorationGroup>();
@@ -80,13 +84,15 @@ export function applyBaseGroupVisibilityUpdate(role: RoleDocument, groupId: stri
   return syncGroups(touch(draft));
 }
 
-export function roleWithUngrouped(role: RoleDocument, groupId: string): RoleDocument {
+export function buildUngroupedRoleDraft(
+  role: RoleDocument,
+  groupId: string
+): { groups: DecorationGroup[]; decorations: DecorationLayer[]; descendantIds: Set<string>; found: boolean } {
   const groups = role.groups ?? [];
   const group = groups.find((item) => item.id === groupId);
-  if (!group) return role;
-  const itemIds = new Set(descendantLayerIdsForGroup(groups, group.id));
-  const groupMembers = membersForGroup(group);
-  const parent = directParentGroup(groups, { type: 'group', id: groupId });
+  const descendantIds = new Set(group ? descendantLayerIdsForGroup(groups, group.id) : []);
+  const groupMembers = group ? membersForGroup(group) : [];
+  const parent = group ? directParentGroup(groups, { type: 'group', id: groupId }) : undefined;
   const nextGroups = groups
     .filter((item) => item.id !== groupId)
     .map((item) => {
@@ -98,14 +104,20 @@ export function roleWithUngrouped(role: RoleDocument, groupId: string): RoleDocu
       }
       return item;
     });
-  const nextDecorations = editDecorationArrayByIds(role.decorations, itemIds, (item) =>
-    !item.visible ? { ...item, visible: true } : item
+  const decorations = editDecorationArrayByIds(role.decorations, descendantIds, (item) =>
+    item.visible === true ? item : { ...item, visible: true }
   );
+  return { groups: nextGroups, decorations, descendantIds, found: Boolean(group) };
+}
+
+export function roleWithUngrouped(role: RoleDocument, groupId: string): RoleDocument {
+  const draft = buildUngroupedRoleDraft(role, groupId);
+  if (!draft.found) return role;
   return syncGroups(
     touch({
       ...role,
-      groups: nextGroups,
-      decorations: nextDecorations
+      groups: draft.groups,
+      decorations: draft.decorations
     })
   );
 }

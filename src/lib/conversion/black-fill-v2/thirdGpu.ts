@@ -3,6 +3,13 @@ import {cpuScore, texture, type Score} from './thirdOptimize';
 import {gradients, seedShader, waveShader} from './thirdShaders';
 
 
+const GPU_SHADER_STAGE_COMPUTE = 4;
+const GPU_BUFFER_USAGE_MAP_READ = 1;
+const GPU_BUFFER_USAGE_COPY_SRC = 4;
+const GPU_BUFFER_USAGE_COPY_DST = 8;
+const GPU_BUFFER_USAGE_STORAGE = 128;
+const GPU_MAP_MODE_READ = 1;
+
 // The editor also builds with DOM libraries predating WebGPU. Only require
 // the compute subset used by this worker, with no runtime package imports.
 interface BufferGPU {
@@ -50,8 +57,8 @@ export function packPoses(stack:Pose[]){
 }
 
 export class ThirdCompute {
-  private buffers:BufferGPU[]=[];
-  private pipelines=new Map<string,object>();
+  private buffers:(BufferGPU|undefined)[]=[];
+  private pipelines=new Map<string,Map<string,object>>();
   private layout:object;
   private pipelineLayout:object;
   private group:object|undefined;
@@ -60,7 +67,7 @@ export class ThirdCompute {
   constructor(private device:Device){
     void device.lost.then(()=>{this.lost=true});
     this.layout=device.createBindGroupLayout({entries:Array.from({length:6},(_,binding)=>({
-      binding,visibility:4,buffer:{type:binding===3||binding===5?'storage':'read-only-storage'}
+      binding,visibility:GPU_SHADER_STAGE_COMPUTE,buffer:{type:binding===3||binding===5?'storage':'read-only-storage'}
     }))});
     this.pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[this.layout]});
   }
@@ -120,25 +127,37 @@ export class ThirdCompute {
     raster:Uint8Array, params:number[],words:number,binWords=1,cache=false){
     const device=this.device;
     if(this.lost)throw Error('WebGPU lost');
-    for(const [entryPoint] of kernels)if(!this.pipelines.has(entryPoint)){
-      const module=device.createShaderModule({code});
-      this.pipelines.set(entryPoint,await device.createComputePipelineAsync({
-        layout:this.pipelineLayout,compute:{module,entryPoint}
+    let codePipelines=this.pipelines.get(code);
+    if(!codePipelines){
+      codePipelines=new Map();
+      this.pipelines.set(code,codePipelines);
+    }
+    let shaderModule:object|undefined;
+    for(const [entryPoint] of kernels)if(!codePipelines.has(entryPoint)){
+      shaderModule??=device.createShaderModule({code});
+      codePipelines.set(entryPoint,await device.createComputePipelineAsync({
+        layout:this.pipelineLayout,compute:{module:shaderModule,entryPoint}
       }));
     }
     // STORAGE | COPY_DST for inputs. Add COPY_SRC for the result and
     // use MAP_READ | COPY_DST for its staging buffer.
     const sizes=[data.byteLength,tex.byteLength,raster.byteLength,binWords*4,params.length*4,words*4,words*4];
     const B=this.buffers;
+    const inputUsage=GPU_BUFFER_USAGE_STORAGE|GPU_BUFFER_USAGE_COPY_DST;
+    const outputUsage=inputUsage|GPU_BUFFER_USAGE_COPY_SRC;
+    const stagingUsage=GPU_BUFFER_USAGE_MAP_READ|GPU_BUFFER_USAGE_COPY_DST;
     sizes.forEach((len,i)=>{
       const size=Math.max(48,Math.ceil(len/4)*4);
-      if(B[i]?.size>=size)return;
-      B[i]?.destroy();
-      B[i]=device.createBuffer({size,usage:i===6?9:i===5?140:136});
+      const current=B[i];
+      if(current && current.size>=size)return;
+      B[i]=undefined;
       this.group=undefined;
+      current?.destroy();
+      B[i]=device.createBuffer({size,usage:i===6?stagingUsage:i===5?outputUsage:inputUsage});
     });
-    this.group??=device.createBindGroup({layout:this.layout,entries:B.slice(0,6).map((buffer,binding)=>({binding,resource:{buffer}}))});
-    const write=(i:number,a:ArrayBufferView)=>device.queue.writeBuffer(B[i],0,a);
+    const activeBuffers=B as BufferGPU[];
+    this.group??=device.createBindGroup({layout:this.layout,entries:activeBuffers.slice(0,6).map((buffer,binding)=>({binding,resource:{buffer}}))});
+    const write=(i:number,a:ArrayBufferView)=>device.queue.writeBuffer(activeBuffers[i],0,a);
     write(0,data);write(1,tex);
     if(!cache||raster!==this.lastRaster){
       if(raster.length%4){
@@ -148,21 +167,21 @@ export class ThirdCompute {
     }
     write(4,new Float32Array(params));
     const encoder=device.createCommandEncoder();
-    encoder.clearBuffer(B[5],0,words*4);
+    encoder.clearBuffer(activeBuffers[5],0,words*4);
     const pass=encoder.beginComputePass();
     for(const [key,x,y] of kernels){
-      pass.setPipeline(this.pipelines.get(key)!);
+      pass.setPipeline(codePipelines.get(key)!);
       pass.setBindGroup(0,this.group);
       pass.dispatchWorkgroups(x,y);
     }
     pass.end();
-    encoder.copyBufferToBuffer(B[5],0,B[6],0,words*4);
+    encoder.copyBufferToBuffer(activeBuffers[5],0,activeBuffers[6],0,words*4);
     device.queue.submit([encoder.finish()]);
-    await B[6].mapAsync(1,0,words*4);
+    await activeBuffers[6].mapAsync(GPU_MAP_MODE_READ,0,words*4);
     try{
       if(this.lost)throw Error('WebGPU lost');
-      return new Uint32Array(B[6].getMappedRange(0,words*4).slice(0));
-    }finally{B[6].unmap()}
+      return new Uint32Array(activeBuffers[6].getMappedRange(0,words*4).slice(0));
+    }finally{activeBuffers[6].unmap()}
   }
   scorer(grid:Grid,m:Material):Score{
     const tex=texture(m);

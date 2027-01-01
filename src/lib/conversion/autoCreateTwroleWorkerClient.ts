@@ -51,6 +51,7 @@ function deserializeWorkerError(payload: WorkerSerializedError): Error {
 
 function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Promise<AutoCreateTwroleResult> {
   const id = makeRunId();
+  if (options.signal?.aborted) return Promise.reject(makeAbortError());
   const worker = new Worker(new URL('../../workers/autoCreateTwrole.worker.ts', import.meta.url), { type: 'module' });
   let settled = false;
   let abortTimer: ReturnType<typeof setTimeout> | undefined;
@@ -60,6 +61,14 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
   let lastPublishedCheckpoint: AutoCreateTwroleCheckpoint | null = null;
 
   return new Promise<AutoCreateTwroleResult>((resolve, reject) => {
+    const notify = (callback: () => void) => {
+      if (settled) return;
+      try {
+        callback();
+      } catch (error) {
+        finish(() => reject(error));
+      }
+    };
     const flushPendingProgress = () => {
       if (progressTimer != null) {
         clearTimeout(progressTimer);
@@ -69,7 +78,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
       const next = pendingProgress;
       pendingProgress = null;
       lastProgressAt = nowMs();
-      options.onProgress?.(next);
+      notify(() => options.onProgress?.(next));
     };
 
     const cleanup = () => {
@@ -112,7 +121,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
         }
         pendingProgress = null;
         lastProgressAt = current;
-        options.onProgress?.(progress);
+        notify(() => options.onProgress?.(progress));
         return;
       }
 
@@ -122,14 +131,6 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
         progressTimer = setTimeout(flushPendingProgress, delay);
       }
     };
-
-    if (options.signal?.aborted) {
-      // No start message has been posted yet, so the Worker cannot associate an
-      // abort message with this run or send a terminal response. Reject locally
-      // and tear the unused Worker down instead of leaving the Promise pending.
-      finish(() => reject(makeAbortError()));
-      return;
-    }
 
     options.signal?.addEventListener('abort', abort, { once: true });
 
@@ -145,7 +146,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
       if (message.type === 'checkpoint') {
         flushPendingProgress();
         lastPublishedCheckpoint = message.checkpoint;
-        options.onCheckpoint?.(message.checkpoint);
+        notify(() => options.onCheckpoint?.(message.checkpoint));
         return;
       }
 
@@ -176,7 +177,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
           previous.result.decorations.length === current.result.decorations.length &&
           previous.result.mse === current.result.mse
         );
-        if (!alreadyPublished) options.onCheckpoint?.(current);
+        if (!alreadyPublished) notify(() => options.onCheckpoint?.(current));
         finish(() => reject(new AutoCreateTwroleStoppedError({ result: message.result, checkpoint: message.checkpoint })));
         return;
       }

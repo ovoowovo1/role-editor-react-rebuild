@@ -3,8 +3,8 @@ import { useCallback, useEffect } from 'react';
 import { t } from '../../i18n';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
 import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
-import type { useRoleEditor } from '../../hooks/useRoleEditor';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
+import type { EditorApi } from './types';
 import { layerIndex } from '../../lib/editor/decorationEdits';
 import {
   dispatchGlobalHistoryRedo,
@@ -16,8 +16,6 @@ import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { LayerViewState } from '../../lib/editor/layerViewState';
 import type { SerializedLayerViewState } from '../../types/role';
-
-type EditorApi = ReturnType<typeof useRoleEditor>;
 
 export interface ShellDraftHistoryTarget {
   applyPinOutlineDraft(draft: PinOutlineDraft): void;

@@ -18,7 +18,13 @@ import {
   syncDisguiseChildOrder,
   syncSelectionControllerForIds
 } from './sceneSync';
-import type { DraggedDisplayItem, StagePointerPosition, StageRuntimeRefs, StageSceneState } from './types';
+import type {
+  DraggedDisplayItem,
+  DragState,
+  StagePointerPosition,
+  StageRuntimeRefs,
+  StageSceneState
+} from './types';
 
 let dragSequence = 0;
 
@@ -28,6 +34,64 @@ function selectedDecorationsForDrag(
 ): DecorationLayer[] {
   const selectedSet = new Set(selectedIds);
   return decorations.filter((deco) => selectedSet.has(deco.id));
+}
+
+function createDragState(
+  scene: StageSceneState,
+  root: Container,
+  global: StagePointerPosition,
+  startX: number,
+  startY: number,
+  selectionIds: string[],
+  visual: DragState['visual']
+): DragState {
+  const local = root.toLocal(global);
+  return {
+    selectionIds,
+    offsetX: local.x - startX,
+    offsetY: local.y - startY,
+    controllerStartX: scene.selectionDragController.position.x,
+    controllerStartY: scene.selectionDragController.position.y,
+    visual
+  };
+}
+
+function restoreStageInteraction(
+  scene: StageSceneState,
+  refs: StageRuntimeRefs,
+  syncSelectionController: boolean
+): void {
+  const pinActive = (refs.pinOutlineRef?.current.mode ?? 'off') !== 'off';
+  setDecorationInteractionEnabled(
+    scene,
+    !refs.brushFillRef.current.active && !pinActive,
+    refs.lockedReferenceImageIdsRef?.current
+  );
+  if (syncSelectionController) {
+    syncSelectionControllerForIds(
+      scene,
+      refs.selectedIdsRef.current,
+      false,
+      refs.headGlowAlwaysOnRef?.current ?? false
+    );
+  }
+}
+
+function scheduleRollbackCheck(
+  refs: StageRuntimeRefs,
+  scene: StageSceneState,
+  shouldSkip: () => boolean,
+  onRollback: () => void,
+  onRenderRequest?: () => void
+): void {
+  if (typeof requestAnimationFrame !== 'function') return;
+  requestAnimationFrame(() => {
+    if (refs.dragRef.current || refs.sceneRef.current !== scene || shouldSkip()) {
+      return;
+    }
+    onRollback();
+    onRenderRequest?.();
+  });
 }
 
 function beginDirectDrag(
@@ -42,22 +106,14 @@ function beginDirectDrag(
   if (!scene || !record) return false;
 
   const start = getDisplayRootPosition(record.container, scene.disguiseRoot);
-  const local = root.toLocal(global);
-  refs.dragRef.current = {
-    selectionIds,
-    offsetX: local.x - start.x,
-    offsetY: local.y - start.y,
-    controllerStartX: scene.selectionDragController.position.x,
-    controllerStartY: scene.selectionDragController.position.y,
-    visual: {
-      kind: 'direct',
-      container: record.container,
-      startX: start.x,
-      startY: start.y,
-      currentX: start.x,
-      currentY: start.y
-    }
-  };
+  refs.dragRef.current = createDragState(scene, root, global, start.x, start.y, selectionIds, {
+    kind: 'direct',
+    container: record.container,
+    startX: start.x,
+    startY: start.y,
+    currentX: start.x,
+    currentY: start.y
+  });
   return true;
 }
 
@@ -78,51 +134,27 @@ export function beginReferenceImageDrag(
   scene.selectionDragController.cursor = 'default';
   setDecorationInteractionEnabled(scene, false);
   const start = getDisplayRootPosition(record.container, scene.disguiseRoot);
-  const local = root.toLocal(global);
-  refs.dragRef.current = {
-    selectionIds: [],
-    offsetX: local.x - start.x,
-    offsetY: local.y - start.y,
-    controllerStartX: scene.selectionDragController.position.x,
-    controllerStartY: scene.selectionDragController.position.y,
-    visual: {
-      kind: 'reference-image',
-      id,
-      container: record.container,
-      startX: start.x,
-      startY: start.y,
-      currentX: start.x,
-      currentY: start.y
-    }
-  };
+  refs.dragRef.current = createDragState(scene, root, global, start.x, start.y, [], {
+    kind: 'reference-image',
+    id,
+    container: record.container,
+    startX: start.x,
+    startY: start.y,
+    currentX: start.x,
+    currentY: start.y
+  });
 }
 
 function summarizePreviewDrag(
   scene: StageSceneState,
   selected: readonly DecorationLayer[]
 ): NonNullable<ReturnType<typeof summarizeMultiDragPositions>> {
-  let totalX = 0;
-  let totalY = 0;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const deco of selected) {
+  const points = selected.map((deco) => {
     const record = scene.decoDisplays.get(deco.id);
     const position = record ? getDisplayRootPosition(record.container, scene.disguiseRoot) : deco;
-    totalX += position.x;
-    totalY += position.y;
-    minX = Math.min(minX, position.x);
-    minY = Math.min(minY, position.y);
-    maxX = Math.max(maxX, position.x);
-    maxY = Math.max(maxY, position.y);
-  }
-  return {
-    count: selected.length,
-    centerX: totalX / selected.length,
-    centerY: totalY / selected.length,
-    minX, minY, maxX, maxY
-  };
+    return { id: deco.id, x: position.x, y: position.y };
+  });
+  return summarizeMultiDragPositions(points)!;
 }
 
 function beginPreviewDrag(
@@ -140,22 +172,14 @@ function beginPreviewDrag(
   scene.dragPreviewContainer = preview;
   scene.disguiseRoot.addChild(preview);
 
-  const local = root.toLocal(global);
-  refs.dragRef.current = {
-    selectionIds,
-    offsetX: local.x - summary.centerX,
-    offsetY: local.y - summary.centerY,
-    controllerStartX: scene.selectionDragController.position.x,
-    controllerStartY: scene.selectionDragController.position.y,
-    visual: {
-      kind: 'preview',
-      container: preview,
-      startX: summary.centerX,
-      startY: summary.centerY,
-      currentX: summary.centerX,
-      currentY: summary.centerY
-    }
-  };
+  refs.dragRef.current = createDragState(scene, root, global, summary.centerX, summary.centerY, selectionIds, {
+    kind: 'preview',
+    container: preview,
+    startX: summary.centerX,
+    startY: summary.centerY,
+    currentX: summary.centerX,
+    currentY: summary.centerY
+  });
 }
 
 function beginMultiDrag(
@@ -184,22 +208,14 @@ function beginMultiDrag(
   }
   if (items.length < 2) return false;
 
-  const local = root.toLocal(global);
-  refs.dragRef.current = {
-    selectionIds,
-    offsetX: local.x - summary.centerX,
-    offsetY: local.y - summary.centerY,
-    controllerStartX: scene.selectionDragController.position.x,
-    controllerStartY: scene.selectionDragController.position.y,
-    visual: {
-      kind: 'multi',
-      items,
-      startX: summary.centerX,
-      startY: summary.centerY,
-      currentX: summary.centerX,
-      currentY: summary.centerY
-    }
-  };
+  refs.dragRef.current = createDragState(scene, root, global, summary.centerX, summary.centerY, selectionIds, {
+    kind: 'multi',
+    items,
+    startX: summary.centerX,
+    startY: summary.centerY,
+    currentX: summary.centerX,
+    currentY: summary.centerY
+  });
   return true;
 }
 
@@ -239,19 +255,7 @@ export function beginDecorationDrag(
   }
 
   const restoreInteractionIfAborted = () => {
-    if (refs.dragRef.current) return;
-    const pinActive = (refs.pinOutlineRef?.current.mode ?? 'off') !== 'off';
-    setDecorationInteractionEnabled(
-      scene,
-      !refs.brushFillRef.current.active && !pinActive,
-      refs.lockedReferenceImageIdsRef?.current
-    );
-    syncSelectionControllerForIds(
-      scene,
-      refs.selectedIdsRef.current,
-      false,
-      refs.headGlowAlwaysOnRef?.current ?? false
-    );
+    if (!refs.dragRef.current) restoreStageInteraction(scene, refs, true);
   };
 
   scene.selectionDragController.eventMode = 'none';
@@ -324,9 +328,9 @@ export function updateDecorationDrag(
     drag.offsetY,
     positionRange(refs.roleRef.current)
   );
+  drag.visual.currentX = next.x;
+  drag.visual.currentY = next.y;
   if (drag.visual.kind === 'multi') {
-    drag.visual.currentX = next.x;
-    drag.visual.currentY = next.y;
     const dx = next.x - drag.visual.startX;
     const dy = next.y - drag.visual.startY;
     for (const item of drag.visual.items) {
@@ -334,12 +338,8 @@ export function updateDecorationDrag(
         item.container.position.set(item.startX + dx, item.startY + dy);
       }
     }
-  } else {
-    drag.visual.currentX = next.x;
-    drag.visual.currentY = next.y;
-    if (!drag.visual.container.destroyed) {
-      drag.visual.container.position.set(next.x, next.y);
-    }
+  } else if (!drag.visual.container.destroyed) {
+    drag.visual.container.position.set(next.x, next.y);
   }
   if (drag.selectionIds.length) {
     alignPeerGlows(scene, drag.selectionIds);
@@ -364,6 +364,74 @@ export function updateDecorationDrag(
     );
   }
   return true;
+}
+
+function finalizeReferenceImageDrag(
+  refs: StageRuntimeRefs,
+  scene: StageSceneState | null,
+  visual: Extract<DragState['visual'], { kind: 'reference-image' }>,
+  dx: number,
+  dy: number,
+  cancelled: boolean,
+  onRenderRequest?: () => void
+): void {
+  const refImagesBeforeCommit = refs.referenceImagesRef?.current;
+  if (!cancelled) {
+    refs.callbacksRef.current.onCommitReferenceImageDrag?.(visual.id, dx, dy);
+  }
+  if (scene && !cancelled && (dx !== 0 || dy !== 0) && refImagesBeforeCommit) {
+    scheduleRollbackCheck(
+      refs,
+      scene,
+      () => refs.referenceImagesRef?.current !== refImagesBeforeCommit,
+      () => {
+        const refRecord = scene.referenceImageDisplays?.get(visual.id);
+        if (refRecord && !refRecord.container.destroyed) {
+          refRecord.container.position.set(visual.startX, visual.startY);
+        }
+      },
+      onRenderRequest
+    );
+  }
+}
+
+function finalizeDecorationLayerDrag(
+  refs: StageRuntimeRefs,
+  scene: StageSceneState | null,
+  drag: DragState,
+  dx: number,
+  dy: number,
+  cancelled: boolean,
+  onRenderRequest?: () => void
+): void {
+  const roleBeforeCommit = refs.roleRef.current;
+  try {
+    if (!cancelled) refs.callbacksRef.current.onCommitDrag(drag.selectionIds, dx, dy);
+  } finally {
+    refs.callbacksRef.current.onCollabDragPreview?.(null);
+  }
+  if (scene && !cancelled && (dx !== 0 || dy !== 0)) {
+    scheduleRollbackCheck(
+      refs,
+      scene,
+      () => refs.roleRef.current !== roleBeforeCommit,
+      () => {
+        if (drag.visual.kind !== 'preview') {
+          for (const layer of selectedDecorationsForDrag(roleBeforeCommit.decorations, drag.selectionIds)) {
+            positionPreview(scene, layer.id, layer.x, layer.y);
+          }
+          scene.decorationHitIndex = null;
+        }
+        syncSelectionControllerForIds(
+          scene,
+          refs.selectedIdsRef.current,
+          false,
+          refs.headGlowAlwaysOnRef?.current ?? false
+        );
+      },
+      onRenderRequest
+    );
+  }
 }
 
 export function commitDecorationDrag(
@@ -429,17 +497,12 @@ export function commitDecorationDrag(
 
   if (scene) {
     alignPeerGlows(scene, drag.selectionIds);
-    const pinActive = (refs.pinOutlineRef?.current.mode ?? 'off') !== 'off';
-    setDecorationInteractionEnabled(
-      scene,
-      !refs.brushFillRef.current.active && !pinActive,
-      refs.lockedReferenceImageIdsRef?.current
-    );
-    syncDisguiseChildOrder(scene, refs.roleRef.current, refs.layerOrderRef?.current);
-    if (
+    const shouldSyncController =
       visual.kind !== 'reference-image' &&
-      (cancelled || (dx === 0 && dy === 0) || !scene.selectionDragController.visible)
-    ) {
+      (cancelled || (dx === 0 && dy === 0) || !scene.selectionDragController.visible);
+    restoreStageInteraction(scene, refs, false);
+    syncDisguiseChildOrder(scene, refs.roleRef.current, refs.layerOrderRef?.current);
+    if (shouldSyncController) {
       syncSelectionControllerForIds(
         scene,
         refs.selectedIdsRef.current,
@@ -450,69 +513,9 @@ export function commitDecorationDrag(
   }
 
   if (visual.kind === 'reference-image') {
-    const refImagesBeforeCommit = refs.referenceImagesRef?.current;
-    if (!cancelled) {
-      refs.callbacksRef.current.onCommitReferenceImageDrag?.(visual.id, dx, dy);
-    }
-    if (
-      scene &&
-      !cancelled &&
-      (dx !== 0 || dy !== 0) &&
-      refImagesBeforeCommit &&
-      typeof requestAnimationFrame === 'function'
-    ) {
-      requestAnimationFrame(() => {
-        if (
-          refs.dragRef.current ||
-          refs.sceneRef.current !== scene ||
-          refs.referenceImagesRef?.current !== refImagesBeforeCommit
-        ) {
-          return;
-        }
-        const refRecord = scene.referenceImageDisplays?.get(visual.id);
-        if (refRecord && !refRecord.container.destroyed) {
-          refRecord.container.position.set(visual.startX, visual.startY);
-          onRenderRequest?.();
-        }
-      });
-    }
+    finalizeReferenceImageDrag(refs, scene, visual, dx, dy, cancelled, onRenderRequest);
   } else {
-    const roleBeforeCommit = refs.roleRef.current;
-    try {
-      if (!cancelled) refs.callbacksRef.current.onCommitDrag(drag.selectionIds, dx, dy);
-    } finally {
-      refs.callbacksRef.current.onCollabDragPreview?.(null);
-    }
-    if (
-      scene &&
-      !cancelled &&
-      (dx !== 0 || dy !== 0) &&
-      (visual.kind === 'direct' || visual.kind === 'multi' || visual.kind === 'preview') &&
-      typeof requestAnimationFrame === 'function'
-    ) {
-      requestAnimationFrame(() => {
-        if (
-          refs.dragRef.current ||
-          refs.sceneRef.current !== scene ||
-          refs.roleRef.current !== roleBeforeCommit
-        ) {
-          return;
-        }
-        if (visual.kind !== 'preview') {
-          for (const layer of selectedDecorationsForDrag(roleBeforeCommit.decorations, drag.selectionIds)) {
-            positionPreview(scene, layer.id, layer.x, layer.y);
-          }
-          scene.decorationHitIndex = null;
-        }
-        syncSelectionControllerForIds(
-          scene,
-          refs.selectedIdsRef.current,
-          false,
-          refs.headGlowAlwaysOnRef?.current ?? false
-        );
-        onRenderRequest?.();
-      });
-    }
+    finalizeDecorationLayerDrag(refs, scene, drag, dx, dy, cancelled, onRenderRequest);
   }
   return true;
 }

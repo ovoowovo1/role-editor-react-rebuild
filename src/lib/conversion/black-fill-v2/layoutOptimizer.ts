@@ -139,7 +139,7 @@ export async function repack(input: Pose[], limit: number, shape: Shape, thresho
   while(stack.length>limit) {
     let remove = -1;
     if (wasm) {
-      remove = wasm.optRepackFindWorst(shape, stack, threshold, penalty);
+      remove = wasm.optRepackFindWorst(shape, stack, threshold, penalty).index;
       const pause=tick('optimize', stack.length);if(pause)await pause;
     } else {
       const before:Float32Array[]=[];
@@ -169,19 +169,15 @@ export async function redistribute(input:Pose[], dictionary:Pose[], shape:Shape,
   const {grid}=shape;
   const wasm = getBlackFillWasmSync();
   let stack=input.slice();
+  if (!dictionary.length) return stack;
   const empty=wasm ? new Float32Array(0) : new Float32Array(grid.zone.length*4);
   for(let round=0;round<8;round++) {
     let least=0,remove=-1;
     if(stack.length>=budget){
       if (wasm) {
-        const gridId = wasm.optPrepareSweep(shape, stack);
-        least = Infinity;
-        for(let i=stack.length-1;i>=0;i--){
-          wasm.optSetLayer(gridId, i, threshold, 65, 0);
-          const cost = wasm.optEvalPose(gridId, stack[i]);
-          if(cost<least){least=cost;remove=i;}
-          wasm.optCommitLayer(gridId, stack[i]);
-        }
+        const worst = wasm.optRepackFindWorst(shape, stack, threshold, 65);
+        remove = worst.index;
+        least = worst.cost;
       } else {
         const before:Float32Array[]=[];
         let lower=empty;
@@ -198,10 +194,8 @@ export async function redistribute(input:Pose[], dictionary:Pose[], shape:Shape,
     const rest=stack.filter((_,i)=>i!==remove);
     let best:Pose|null=null,score=least;
     if (wasm) {
-      const gridId = wasm.optPrepareSweep(shape, [...rest, ...rest.slice(0, 0)]);
+      const gridId = wasm.optPrepareSweep(shape, rest.length ? rest : [dictionary[0]]);
       for (let i = rest.length - 1; i >= 0; i--) wasm.optCommitLayer(gridId, rest[i]);
-      // Note: buffers[0] is empty when rest.length > 0; for rest.length === 0 use a dummy 1-element sweep.
-      if (rest.length === 0 && dictionary.length > 0) wasm.optPrepareSweep(shape, [dictionary[0]]);
       wasm.optSetLayer(gridId, 0, threshold, 65, 0);
       for(const p of dictionary){
         const value=wasm.optEvalPose(gridId, p);

@@ -1,13 +1,13 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
 import { getFirstSelected } from '../lib/editor/editorRoleUtils';
-import { retainEqualArray } from '../lib/editor/editorSelectionIndex';
 import { transformValuesFromSingleDeco } from '../lib/editor/editorTransformUtils';
 import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import { useEditorGroupTransform } from './useEditorGroupTransform';
+import { useStableArray } from './useStableArray';
 
 type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => void;
 
@@ -43,27 +43,24 @@ export function useRoleTransformCommands({
   lockedLayerIds?: ReadonlySet<string>;
   lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }) {
-  const updateTransformRoleSilent = useCallback(
-    (updater: (current: RoleDocument) => RoleDocument) => applySilentTransformUpdate(updater),
-    [applySilentTransformUpdate]
+  const editableSelectedDecorationIds = useStableArray(
+    useMemo(
+      () =>
+        lockedLayerIds?.size
+          ? selectedDecorationIds.filter((id) => !lockedLayerIds.has(id))
+          : selectedDecorationIds,
+      [lockedLayerIds, selectedDecorationIds]
+    )
   );
-
-  const editableSelectedIdsRef = useRef<string[]>(selectedDecorationIds);
-  const editableSelectedDecorationIds = useMemo(() => {
-    const next = lockedLayerIds?.size
-      ? selectedDecorationIds.filter((id) => !lockedLayerIds.has(id))
-      : selectedDecorationIds;
-    editableSelectedIdsRef.current = retainEqualArray(editableSelectedIdsRef.current, next);
-    return editableSelectedIdsRef.current;
-  }, [lockedLayerIds, selectedDecorationIds]);
-  const editableBaseSelectedRef = useRef<DecorationLayer[]>(baseSelectedDecorations);
-  const editableBaseSelectedDecorations = useMemo(() => {
-    const next = lockedLayerIds?.size
-      ? baseSelectedDecorations.filter((deco) => !lockedLayerIds.has(deco.id))
-      : baseSelectedDecorations;
-    editableBaseSelectedRef.current = retainEqualArray(editableBaseSelectedRef.current, next);
-    return editableBaseSelectedRef.current;
-  }, [baseSelectedDecorations, lockedLayerIds]);
+  const editableBaseSelectedDecorations = useStableArray(
+    useMemo(
+      () =>
+        lockedLayerIds?.size
+          ? baseSelectedDecorations.filter((deco) => !lockedLayerIds.has(deco.id))
+          : baseSelectedDecorations,
+      [baseSelectedDecorations, lockedLayerIds]
+    )
+  );
   const hasUnlockedSelection = useCallback(() => {
     const locked = lockedLayerIdsRef?.current;
     const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
@@ -89,7 +86,7 @@ export function useRoleTransformCommands({
     activeRoleTxRef,
     selectedDecorationIds: editableSelectedDecorationIds,
     selectedDecorations: editableBaseSelectedDecorations,
-    updateRole: updateTransformRoleSilent
+    updateRole: applySilentTransformUpdate
   });
 
   const editValues = useMemo<TransformValues>(() => {
@@ -175,19 +172,36 @@ export function useRoleTransformCommands({
     [flipSelectedVerticalRaw, hasUnlockedSelection, withTransformHistory]
   );
 
-  return {
-    editValues,
-    selectionScaleMin,
-    selectionScaleMax,
-    selectionRatioMin,
-    selectionRatioMax,
-    updateDecoration,
-    updateSelectedTransform,
-    nudgeSelected,
-    rotateSelectedBy,
-    scaleSelectedBy,
-    ratioSelectedBy,
-    flipSelected,
-    flipSelectedVertical
-  };
+  return useMemo(
+    () => ({
+      editValues,
+      selectionScaleMin,
+      selectionScaleMax,
+      selectionRatioMin,
+      selectionRatioMax,
+      updateDecoration,
+      updateSelectedTransform,
+      nudgeSelected,
+      rotateSelectedBy,
+      scaleSelectedBy,
+      ratioSelectedBy,
+      flipSelected,
+      flipSelectedVertical
+    }),
+    [
+      editValues,
+      flipSelected,
+      flipSelectedVertical,
+      nudgeSelected,
+      ratioSelectedBy,
+      rotateSelectedBy,
+      scaleSelectedBy,
+      selectionRatioMax,
+      selectionRatioMin,
+      selectionScaleMax,
+      selectionScaleMin,
+      updateDecoration,
+      updateSelectedTransform
+    ]
+  );
 }

@@ -40,7 +40,6 @@ export function useEditorGroupTransform({
   });
 
   const transformCommands = useEditorGroupTransformCommands({
-    role,
     roleRef,
     activeRoleTxRef,
     selectedDecorationIds,

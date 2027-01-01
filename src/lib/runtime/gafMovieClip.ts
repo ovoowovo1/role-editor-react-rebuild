@@ -1,7 +1,6 @@
 import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
 import { clamp01 } from '../math';
 import type {
-  ActorGafRuntimeManifest,
   GafRuntimeManifest,
   GafElementSerialized,
   GafFrameInstanceSerialized,
@@ -12,6 +11,13 @@ import type { GafAtlasFrame } from '../../types/role';
 import { applyGafAtlasToSprite } from './gafAtlasSprite';
 import { resolveGafFrameOneGeometry } from './gafFrameOneGeometry';
 import { gafFrameInstances } from './gafFrameInstances';
+import {
+  elementPivotMatrix,
+  resolveGafTimelineId,
+  timelineRenderOrder
+} from './gafTimelineUtils';
+
+export { resolveGafTimelineId };
 
 const TYPE_TEXTURE = 'texture';
 const TYPE_TIMELINE = 'timeline';
@@ -21,30 +27,6 @@ const EMPTY_HIDDEN_NAMED_PARTS: ReadonlySet<string> = new Set();
 const scratchInstMatrix = new Matrix();
 const scratchPivotMatrix = new Matrix();
 const scratchWorldMatrix = new Matrix();
-
-// The generated manifest and its decoded frames are immutable for their
-// lifetime. Cache ordering by frame identity, not by a clip or frame number,
-// so multiple instances (and animation loops) share it without mixing manifests.
-const sortedTimelineFrames = new WeakMap<
-  readonly GafFrameInstanceSerialized[], readonly GafFrameInstanceSerialized[]
->();
-
-function timelineRenderOrder(
-  frame: readonly GafFrameInstanceSerialized[]
-): readonly GafFrameInstanceSerialized[] {
-  if (frame.length < 2) return frame;
-  const cached = sortedTimelineFrames.get(frame);
-  if (cached) return cached;
-  let ordered = frame;
-  for (let index = 1; index < frame.length; index++) {
-    if (!(frame[index - 1].zIndex <= frame[index].zIndex)) {
-      ordered = frame.toSorted((a, b) => a.zIndex - b.zIndex);
-      break;
-    }
-  }
-  sortedTimelineFrames.set(frame, ordered);
-  return ordered;
-}
 
 
 export type GafMovieClipSpec =
@@ -95,9 +77,8 @@ function getAlphaMaskColorFilter(): ColorMatrixFilter {
 }
 
 function writeElementPivotMatrix(out: Matrix, el: GafElementSerialized): Matrix {
-  const sx = Math.abs(el.scaleX) > 1e-8 ? el.scaleX : 1;
-  const sy = Math.abs(el.scaleY) > 1e-8 ? el.scaleY : 1;
-  return out.set(1 / sx, 0, 0, 1 / sy, -el.pivotX / sx, -el.pivotY / sy);
+  const pivot = elementPivotMatrix(el);
+  return out.set(pivot.a, pivot.b, pivot.c, pivot.d, pivot.tx, pivot.ty);
 }
 
 function writeInstanceMatrix(out: Matrix, m: GafFrameInstanceSerialized['matrix']): Matrix {
@@ -119,13 +100,6 @@ export function applyMatrixToDisplayObject(target: Container, m: Matrix): void {
     target.rotation = Math.atan2(m.b, m.a);
     target.scale.set(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
   }
-}
-
-export function resolveGafTimelineId(manifest: GafRuntimeManifest, linkageOrId: string): string | null {
-  const fromLinkage = manifest.timelinesByLinkage[linkageOrId];
-  if (fromLinkage != null && fromLinkage !== '') return fromLinkage;
-  if (manifest.timelinesById[linkageOrId]) return linkageOrId;
-  return null;
 }
 
 export function resolveOwnedSubTextureDestroyOptions(
@@ -179,17 +153,6 @@ export function createGafClip(
   });
 }
 
-export function createActorGafClip(
-  failedTextures: Set<string>,
-  linkage: string,
-  manifest: ActorGafRuntimeManifest | undefined,
-  textureUrl: string,
-  atlasFallback: readonly GafAtlasFrame[],
-  options: CreateGafClipOptions = {}
-): GafMovieClip {
-  return createGafClip(failedTextures, linkage, manifest, textureUrl, atlasFallback, options);
-}
-
 /**
  * Mirrors TWLibLib GAFMovieClip usage (gotoAndStop / scale / visibility).
  *
@@ -216,7 +179,7 @@ export class GafMovieClip extends Container {
 
   private _currentFrame = 1;
   private _activeSequenceRange: GafSequenceSerialized | null = null;
-  private _namedChildProps = new Set<string>();
+  private _namedChildren = new Map<string, Container>();
   private _reusableTimelineChildren = new Map<string, Container[]>();
   loop = true;
 
@@ -288,6 +251,10 @@ export class GafMovieClip extends Container {
     return this._timeline?.sequences?.[label] ?? null;
   }
 
+  getNamedChild(name: string): Container | undefined {
+    return this._namedChildren.get(name);
+  }
+
   private _clampNumericFrame(frame: number): number {
     const numeric = frame;
     if (!Number.isFinite(numeric) || numeric <= 0) return 1;
@@ -338,10 +305,10 @@ export class GafMovieClip extends Container {
 
   private _clearNamedChildProps(): void {
     const self = this as unknown as Record<string, unknown>;
-    for (const prop of this._namedChildProps) {
+    for (const prop of this._namedChildren.keys()) {
       delete self[prop];
     }
-    this._namedChildProps.clear();
+    this._namedChildren.clear();
   }
 
   private _assignNamedChild(objectId: string, child: Container): void {
@@ -349,7 +316,7 @@ export class GafMovieClip extends Container {
     if (!name) return;
     child.name = name;
     (this as unknown as Record<string, Container>)[name] = child;
-    this._namedChildProps.add(name);
+    this._namedChildren.set(name, child);
   }
 
   private _isHiddenNamedPart(objectId: string): boolean {

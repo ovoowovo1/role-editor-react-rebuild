@@ -51,23 +51,23 @@ button {
   }
 }
 
-.primary-button, .icon-actions button, .edit-action-row button {
+.primary-button, .icon-actions button {
   min-height: 2.125rem;
   padding: 0.4375rem 0.8125rem;
   border-radius: 7px;
-  background: #00627d;
-  color: #fff;
+  background: var(--cyan-dark);
+  color: var(--text-white);
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 1px 0 var(--border-glass-strong), 0 2px 4px rgba(0, 0, 0, 0.22);
 }
 
-.primary-button:hover, .icon-actions button:hover, .edit-action-row button:hover {
+.primary-button:hover, .icon-actions button:hover {
   filter: brightness(1.16);
 }
 
 .primary-button.subtle {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--surface-glass-md);
+  border: 1px solid var(--border-glass-md);
 }
 
 .primary-button.save {
@@ -96,7 +96,7 @@ input[type='range']::-webkit-slider-thumb {
   width: 0.9375rem;
   height: 0.9375rem;
   border-radius: 100%;
-  background: #fff;
+  background: var(--text-white);
   cursor: pointer;
   appearance: none;
   margin-top: -0.3125rem;
@@ -116,7 +116,7 @@ input[type='range']::-moz-range-thumb {
   height: 0.9375rem;
   border: 0;
   border-radius: 100%;
-  background: #fff;
+  background: var(--text-white);
   cursor: pointer;
 }
 
@@ -148,11 +148,11 @@ button, select, input, textarea {
   padding: 0.4375rem 0.8125rem;
   border: 1px solid rgba(142, 232, 255, 0.28);
   border-radius: var(--radius-sm);
-  background: linear-gradient(180deg, #087c9d, #00627d);
-  color: #fff;
+  background: linear-gradient(180deg, #087c9d, var(--cyan-dark));
+  color: var(--text-white);
   font-weight: 700;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 1px 0 var(--border-glass-md), 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
 .button:hover:not(:disabled), .primary-button:hover:not(:disabled) {
@@ -161,13 +161,13 @@ button, select, input, textarea {
 }
 
 .button--primary {
-  background: linear-gradient(180deg, #0b8db2, #00627d);
+  background: linear-gradient(180deg, #0b8db2, var(--cyan-dark));
 }
 
 .button--secondary, .primary-button.subtle {
   border-color: var(--border-muted);
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--surface-glass-sm);
+  box-shadow: inset 0 1px 0 var(--surface-glass-sm);
 }
 
 .form-input, .dialog-form select, .dialog-form textarea {
@@ -179,7 +179,7 @@ button, select, input, textarea {
   border-radius: 8px;
   outline: none;
   background: rgba(0, 0, 0, 0.3);
-  color: #fff;
+  color: var(--text-white);
 }
 
 .dialog-form select {
@@ -187,7 +187,7 @@ button, select, input, textarea {
 }
 
 .dialog-form option {
-  color: #eef9ff;
+  color: var(--text-primary);
   background: #082330;
 }
 
@@ -223,7 +223,7 @@ button, select, input, textarea {
   display: block;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-glass-md);
 }
 
 .progress-bar > span, .extra-progress .progress-bar > span {
@@ -231,7 +231,7 @@ button, select, input, textarea {
   inset: 0;
   display: block;
   border-radius: inherit;
-  background: linear-gradient(90deg, #9cffb2, #35d0ff);
+  background: linear-gradient(90deg, var(--accent-mint), var(--cyan));
   transform-origin: left center;
   transition: transform 160ms ease;
 }
@@ -268,7 +268,7 @@ button, select, input, textarea {
   }
 
   :where(button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid #8ee8ff;
+    outline: 2px solid var(--accent-sky-bright);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px var(--focus-ring);
   }
@@ -283,6 +283,6 @@ button, select, input, textarea {
   }
 
   .image-dropzone:focus-visible {
-    border-color: #8ee8ff;
+    border-color: var(--accent-sky-bright);
   }
 }

@@ -24,6 +24,7 @@ import { gafSources } from '../../mock/gafManifest';
 import { destroyReferenceImageDisplay } from './referenceImageVisuals';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { buildStageScene } from './stageSceneBuilder';
+import { getDevTestHooks } from '../../lib/dev/testHooks';
 import { failedStageAtlasImage } from './stageAtlasResources';
 import type {
   BrushFillState,
@@ -117,6 +118,7 @@ export function useStageSceneLifecycle({
         onPositionUpdated: () => requestStageRender(app)
       });
       sceneRef.current = scene;
+      if (import.meta.env.DEV) getDevTestHooks()?.onStageSceneBuilt?.(scene, buildRole);
       setSceneVersion((version) => version + 1);
 
       const currentRole = roleRef.current;
@@ -215,14 +217,15 @@ export function useStageSceneLifecycle({
         }
         scene.referenceImageDisplays.clear();
         scene.referenceImagesById.clear();
-        if (stage.destroyed) return;
-        stage.off('pointerdown', pointerHandlers.handlePointerDown);
-        stage.off('pointermove', pointerHandlers.handleMove);
-        stage.off('pointerup', pointerHandlers.handleUp);
-        stage.off('pointerupoutside', pointerHandlers.handleUpOutside);
-        stage.off('pointercancel', pointerHandlers.handleCancel);
-        for (const child of stage.removeChildren()) {
-          if (!child.destroyed) child.destroy({ children: true });
+        if (!stage.destroyed) {
+          stage.off('pointerdown', pointerHandlers.handlePointerDown);
+          stage.off('pointermove', pointerHandlers.handleMove);
+          stage.off('pointerup', pointerHandlers.handleUp);
+          stage.off('pointerupoutside', pointerHandlers.handleUpOutside);
+          stage.off('pointercancel', pointerHandlers.handleCancel);
+          for (const child of stage.removeChildren()) {
+            if (!child.destroyed) child.destroy({ children: true });
+          }
         }
         scene.decoDisplays.clear();
         scene.decorationsById.clear();

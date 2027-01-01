@@ -16,7 +16,6 @@ import {
 type UpdateRole = (updater: (current: RoleDocument) => RoleDocument, commit?: boolean) => void;
 
 export function useEditorGroupTransformAdjustCommands({
-  role: _role,
   roleRef,
   selectedDecorationIds,
   updateRole,
@@ -25,7 +24,6 @@ export function useEditorGroupTransformAdjustCommands({
   setCurrentGroupTransform,
   updateSelectedTransform
 }: {
-  role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   selectedDecorationIds: string[];
   updateRole: UpdateRole;
@@ -81,41 +79,29 @@ export function useEditorGroupTransformAdjustCommands({
     [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, updateSelectedTransform]
   );
 
-  const flipSelected = useCallback((commit = true) => {
-    const snapshot = ensureGroupSnapshot();
-    if (snapshot && selectedDecorationIds.length > 1) {
-      const first = getFirstSelected(roleRef.current, selectedDecorationIds);
-      const currentGroupTransform = first
-        ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first)
-        : groupTransformRef.current;
-      const nextParent = nextGroupTransformForFlip(currentGroupTransform, 'horizontal');
-      updateRole(
-        (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, nextParent),
-        commit
-      );
-      setCurrentGroupTransform(nextParent);
-      return;
-    }
-    updateRole((current) => flipSelectedRole(current, selectedDecorationIds, 'horizontal'), commit);
-  }, [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]);
+  const flipByAxis = useCallback(
+    (axis: 'horizontal' | 'vertical', commit = true) => {
+      const snapshot = ensureGroupSnapshot();
+      if (snapshot && selectedDecorationIds.length > 1) {
+        const first = getFirstSelected(roleRef.current, selectedDecorationIds);
+        const currentGroupTransform = first
+          ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first)
+          : groupTransformRef.current;
+        const nextParent = nextGroupTransformForFlip(currentGroupTransform, axis);
+        updateRole(
+          (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, nextParent),
+          commit
+        );
+        setCurrentGroupTransform(nextParent);
+        return;
+      }
+      updateRole((current) => flipSelectedRole(current, selectedDecorationIds, axis), commit);
+    },
+    [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]
+  );
 
-  const flipSelectedVertical = useCallback((commit = true) => {
-    const snapshot = ensureGroupSnapshot();
-    if (snapshot && selectedDecorationIds.length > 1) {
-      const first = getFirstSelected(roleRef.current, selectedDecorationIds);
-      const currentGroupTransform = first
-        ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first)
-        : groupTransformRef.current;
-      const nextParent = nextGroupTransformForFlip(currentGroupTransform, 'vertical');
-      updateRole(
-        (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, nextParent),
-        commit
-      );
-      setCurrentGroupTransform(nextParent);
-      return;
-    }
-    updateRole((current) => flipSelectedRole(current, selectedDecorationIds, 'vertical'), commit);
-  }, [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]);
+  const flipSelected = useCallback((commit = true) => flipByAxis('horizontal', commit), [flipByAxis]);
+  const flipSelectedVertical = useCallback((commit = true) => flipByAxis('vertical', commit), [flipByAxis]);
 
   return {
     rotateSelectedBy,

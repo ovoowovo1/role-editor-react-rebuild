@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { t } from '../../i18n';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { t, useLocale } from '../../i18n';
 import type { DecorationLayer, PartOption } from '../../types/role';
 import type { ImageToDecoConversionOptions } from '../../lib/conversion/imageToDeco';
 import {
@@ -30,6 +30,7 @@ export function useExtraBrushConversion({
   onStatus(message: string): void;
   onError(message: string | null): void;
 }) {
+  const locale = useLocale();
   const [brushResult, setBrushResult] = useState<BrushFillConversionResult | null>(null);
   const [brushSourceMode, setBrushSourceMode] = useState<BrushFillSourceMode>('color');
   const [brushColor, setBrushColor] = useState('#35d0ff');
@@ -44,15 +45,36 @@ export function useExtraBrushConversion({
   const hasBrushRange = brushFillMask.points.length > 0;
   const canBrushFill = Boolean(hasBrushRange && !brushFilling && decoOptions.length && (brushSourceMode === 'color' || brushDecoId));
   const brushSummary = useMemo(
-    () => brushResultStats(brushResult, brushFillMask.points.length, t),
-    [brushFillMask.points.length, brushResult]
+    () => {
+      void locale;
+      return brushResultStats(brushResult, brushFillMask.points.length, t);
+    },
+    [brushFillMask.points.length, brushResult, locale]
   );
 
-  const clearBrushResult = () => {
+  const mountedRef = useRef(true);
+  const convertSeqRef = useRef(0);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      convertSeqRef.current++;
+    };
+  }, []);
+
+  const clearBrushResult = useCallback(() => {
+    convertSeqRef.current++;
+    setBrushFilling(false);
     setBrushResult(null);
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!hasBrushRange) clearBrushResult();
+  }, [clearBrushResult, hasBrushRange]);
 
   const fillBrushRange = async () => {
+    const seq = ++convertSeqRef.current;
+    const isStale = () => !mountedRef.current || seq !== convertSeqRef.current;
     setBrushFilling(true);
     onError(null);
     setBrushResult(null);
@@ -62,6 +84,7 @@ export function useExtraBrushConversion({
         ? { type: 'color', color: brushColor }
         : { type: 'deco', assetId: brushDecoId };
       const converted = await convertBrushFillToDecos(brushFillMask, source, decoOptions, options);
+      if (isStale()) return;
       setBrushResult(converted);
       if (!converted.decorations.length) {
         onStatus(t('status.brushFillEmpty'));
@@ -70,27 +93,28 @@ export function useExtraBrushConversion({
       const insertedCount = onInsert(converted.decorations, groupName.trim() || t('extra.brush.groupName'));
       onStatus(t('status.brushFillInserted', { count: insertedCount }));
     } catch (brushError) {
+      if (isStale()) return;
       const message = brushError instanceof Error ? brushError.message : String(brushError);
       onError(message);
       onStatus(t('status.brushFillFailed', { message }));
     } finally {
-      setBrushFilling(false);
+      if (!isStale()) setBrushFilling(false);
     }
   };
 
   const changeBrushSourceMode = (mode: BrushFillSourceMode) => {
     setBrushSourceMode(mode);
-    setBrushResult(null);
+    clearBrushResult();
   };
 
   const changeBrushColor = (color: string) => {
     setBrushColor(color);
-    setBrushResult(null);
+    clearBrushResult();
   };
 
   const changeBrushDecoId = (id: string) => {
     setBrushDecoId(id);
-    setBrushResult(null);
+    clearBrushResult();
   };
 
   return {

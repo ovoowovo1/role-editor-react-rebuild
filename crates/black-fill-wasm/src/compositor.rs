@@ -407,67 +407,102 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, const ABOVE_STRIDE: usize, F
             in_hi = c_hi;
         }
 
-        // Left border segment
-        for c in c_lo..in_lo {
-            let x = rx0 + c;
-            let i = row_off + x;
-            if ZONE_ONLY && unsafe { *zone.get_unchecked(i) } != 1 {
+        visit_span::<ZONE_ONLY, ABOVE_STRIDE, false, _>(
+            c_lo..in_lo,
+            rx0,
+            row_off,
+            y,
+            base_col,
+            u_row,
+            v_row,
+            du_dx,
+            dv_dx,
+            zone,
+            opaque_above,
+            m,
+            &mut rgba,
+            &mut visit,
+        );
+        visit_span::<ZONE_ONLY, ABOVE_STRIDE, true, _>(
+            in_lo..in_hi,
+            rx0,
+            row_off,
+            y,
+            base_col,
+            u_row,
+            v_row,
+            du_dx,
+            dv_dx,
+            zone,
+            opaque_above,
+            m,
+            &mut rgba,
+            &mut visit,
+        );
+        visit_span::<ZONE_ONLY, ABOVE_STRIDE, false, _>(
+            in_hi..c_hi,
+            rx0,
+            row_off,
+            y,
+            base_col,
+            u_row,
+            v_row,
+            du_dx,
+            dv_dx,
+            zone,
+            opaque_above,
+            m,
+            &mut rgba,
+            &mut visit,
+        );
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn visit_span<const ZONE_ONLY: bool, const ABOVE_STRIDE: usize, const INTERIOR: bool, F>(
+    range: core::ops::Range<usize>,
+    rx0: usize,
+    row_off: usize,
+    y: usize,
+    base_col: usize,
+    u_row: f64,
+    v_row: f64,
+    du_dx: f64,
+    dv_dx: f64,
+    zone: &[u8],
+    opaque_above: Option<&[f32]>,
+    m: &SpriteData,
+    rgba: &mut [f64; 4],
+    visit: &mut F,
+) where
+    F: FnMut(usize, usize, usize, &[f64; 4]),
+{
+    for c in range {
+        let x = rx0 + c;
+        let i = row_off + x;
+        if ZONE_ONLY && unsafe { *zone.get_unchecked(i) } != 1 {
+            continue;
+        }
+        if let Some(above) = opaque_above {
+            if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
                 continue;
-            }
-            if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
-                    continue;
-                }
-            }
-            let cf = (base_col + c) as f64;
-            sample_rgba(m, u_row + cf * du_dx, v_row + cf * dv_dx, &mut rgba);
-            if rgba[3] > 1.02 {
-                visit(i, x, y, &rgba);
             }
         }
-
-        // Strictly interior fast segment (zero bounds checks in sample_rgba_interior)
-        for c in in_lo..in_hi {
-            let x = rx0 + c;
-            let i = row_off + x;
-            if ZONE_ONLY && unsafe { *zone.get_unchecked(i) } != 1 {
-                continue;
-            }
-            if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
-                    continue;
-                }
-            }
-            let cf = (base_col + c) as f64;
-            sample_rgba_interior(m, u_row + cf * du_dx, v_row + cf * dv_dx, &mut rgba);
-            if rgba[3] > 1.02 {
-                visit(i, x, y, &rgba);
-            }
+        let cf = (base_col + c) as f64;
+        if INTERIOR {
+            sample_rgba_interior(m, u_row + cf * du_dx, v_row + cf * dv_dx, rgba);
+        } else {
+            sample_rgba(m, u_row + cf * du_dx, v_row + cf * dv_dx, rgba);
         }
-
-        // Right border segment
-        for c in in_hi..c_hi {
-            let x = rx0 + c;
-            let i = row_off + x;
-            if ZONE_ONLY && unsafe { *zone.get_unchecked(i) } != 1 {
-                continue;
-            }
-            if let Some(above) = opaque_above {
-                if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
-                    continue;
-                }
-            }
-            let cf = (base_col + c) as f64;
-            sample_rgba(m, u_row + cf * du_dx, v_row + cf * dv_dx, &mut rgba);
-            if rgba[3] > 1.02 {
-                visit(i, x, y, &rgba);
-            }
+        if rgba[3] > 1.02 {
+            visit(i, x, y, rgba);
         }
     }
 }
 
 #[inline(always)]
-fn composite_pixel(dst: &mut [u8], off: usize, src: &[f64; 4]) {
+pub(crate) fn composite_pixel(dst: &mut [u8], off: usize, src: &[f64; 4]) {
     // An exactly opaque sample overwrites the destination. Keep
     // the same half-up rounding as the general source-over path.
     let a = src[3] / 255.0;
@@ -525,7 +560,6 @@ pub fn composite_stack(
 /// channels. Source-over gives the destination a weight in [0, 1-a],
 /// independent of its initial alpha. Monotone byte rounding preserves
 /// the bound; a small downward margin protects floating-point ties.
-#[cfg(feature = "white-solid-proof")]
 pub fn composite_stack_with_proof(
     poses: &[PoseData],
     sprites: &[SpriteData],
@@ -534,14 +568,22 @@ pub fn composite_stack_with_proof(
     prior: Option<&[u8]>,
     proof: &mut [u8],
     white_floor: u8,
+    skip_scratch: &mut Vec<f32>,
 ) {
     let skip = prior.map(|mask| {
-        mask.iter().map(|&v| if v != 0 { 1.0_f32 } else { 0.0 }).collect::<Vec<_>>()
+        if skip_scratch.len() < mask.len() {
+            skip_scratch.resize(mask.len(), 0.0);
+        }
+        let buf = &mut skip_scratch[..mask.len()];
+        for (dst_v, &v) in buf.iter_mut().zip(mask.iter()) {
+            *dst_v = if v != 0 { 1.0_f32 } else { 0.0 };
+        }
+        buf as &[f32]
     });
     proof.fill(0);
     for p in poses {
         let m = &sprites[p.sprite_id];
-        for_each_footprint_xy::<false, 1, _>(p, m, g, skip.as_deref(), |i, _x, _y, src| {
+        for_each_footprint_xy::<false, 1, _>(p, m, g, skip, |i, _x, _y, src| {
             let a = (src[3] / 255.0).clamp(0.0, 1.0);
             let lo = src[0].min(src[1]).min(src[2]);
             let blended = lo * a + (proof[i] as f64) * (1.0 - a);

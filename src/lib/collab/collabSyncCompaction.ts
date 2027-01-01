@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { Y_ROOT_IMPORTS } from './role-yjs/roots';
+import { hasPendingStoreState, yTypeItem } from './yjsInternals';
 
 /**
  * Live map items and a single live role-import envelope have no missing
@@ -9,8 +10,8 @@ import { Y_ROOT_IMPORTS } from './role-yjs/roots';
  * for arbitrary sequences, multiple envelopes and missing dependencies.
  */
 export function mayShrinkSyncUpdate(doc: Y.Doc, vector: Uint8Array): boolean {
-  const { clients, pendingDs, pendingStructs } = doc.store;
-  if (pendingDs || pendingStructs || doc.subdocs.size > 0) return true;
+  if (hasPendingStoreState(doc) || doc.subdocs.size > 0) return true;
+  const { clients } = doc.store;
   const clocks = Y.decodeStateVector(vector);
   const imports = doc.share.get(Y_ROOT_IMPORTS);
   let hasImportEnvelope = false;
@@ -26,7 +27,7 @@ export function mayShrinkSyncUpdate(doc: Y.Doc, vector: Uint8Array): boolean {
         // A nested tombstone under a deleted parent can still collapse
         // into a GC span; keep the compactor for that case.
         if (!(item.content instanceof Y.ContentDeleted) || !(item.parent instanceof Y.AbstractType) ||
-            item.parent._item?.deleted) return true;
+            yTypeItem(item.parent)?.deleted) return true;
         continue;
       }
       if (item.length !== 1) return true;

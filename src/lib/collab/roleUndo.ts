@@ -1,5 +1,6 @@
 import { GROUP_LINEAGE, DEFERRED_UNGROUP, groupGeneration, liveUngroupIntents, TRACK_MEMBERSHIP_ORIGIN, type UngroupIntent } from './ungroupIntent';
-import { ORDER_MAINTENANCE_FIELD, ORDER_MAINTENANCE_ITEMS } from './orderMaintenance';
+import { ORDER_MAINTENANCE_FIELD, ORDER_MAINTENANCE_ITEMS, formatOrderMaintenanceMarker } from './orderMaintenance';
+import { yMapItem, yTypeItem } from './yjsInternals';
 import * as Y from 'yjs';
 import type { CollabHistoryStepStatus } from '../../types/collab';
 import { applyRoleDiffToYDoc, getRoleYRoots, LOCAL_YJS_ORIGIN, yDocToRoleDocument } from './roleYjsSchema';
@@ -8,6 +9,65 @@ import { rememberExplicitUngroup } from '../editor/ungroupCommandIntent';
 import { advanceShadowedMemberships, canReplayDeferredVisibility, recordDeferredVisibilityAfterUndo, captureDissolvedSources, recordHistoricalMembershipReplays, removedGroupRoots, remotelyDissolvedGroups, stampRestoredGroups, type DissolvedSources, captureShadowedMemberships, filterSupersededMembershipRestores, omitClocksFromDeleteSet, type ShadowedMemberships } from './roleUndoMembership';
 
 type Scalar = number | string | boolean;
+type HistoryItem = Y.UndoManager['undoStack'][number];
+
+function scopedItems(items: Y.Item[]) {
+  const set = Y.createDeleteSet();
+  for (const { id: { client, clock } } of items) {
+    let ranges = set.clients.get(client);
+    if (!ranges) {
+      ranges = [];
+      set.clients.set(client, ranges);
+    }
+    ranges.push({ clock, len: 1 });
+  }
+  for (const ranges of set.clients.values()) ranges.sort((a, b) => a.clock - b.clock);
+  return set;
+}
+
+function omitItems(set: HistoryItem['insertions'], skip: Set<Y.Item>) {
+  const byClient = new Map<number, number[]>();
+  for (const { id: { client, clock } } of skip) {
+    if (!set.clients.has(client)) continue;
+    let clocks = byClient.get(client);
+    if (!clocks) {
+      clocks = [];
+      byClient.set(client, clocks);
+    }
+    clocks.push(clock);
+  }
+  return omitClocksFromDeleteSet(set, byClient);
+}
+
+function filterStackByTxIds(stack: HistoryItem[], liveTxIds: ReadonlySet<string>): HistoryItem[] {
+  if (!stack.length) return stack;
+  return stack.filter((item) => {
+    const txId = item.meta.get('txId');
+    return typeof txId !== 'string' || liveTxIds.has(txId);
+  });
+}
+
+function tryReplayConcurrentUngroupRedo(
+  doc: Y.Doc,
+  concurrent: { id: string; generation: string },
+  origin: unknown
+): boolean {
+  const current = getRoleYRoots(doc).groups.get(concurrent.id);
+  if (current?.get(DEFERRED_UNGROUP) !== true || current.get(GROUP_LINEAGE) !== concurrent.generation) {
+    return false;
+  }
+  const before = yDocToRoleDocument(doc);
+  if (!before.groups?.some(group => group.id === concurrent.id)) return false;
+  const after = roleWithUngrouped(before, concurrent.id);
+  const { decorations } = getRoleYRoots(doc);
+  const replay = after.decorations === before.decorations ? after : {
+    ...after,
+    decorations: after.decorations.map((layer, index) =>
+      layer === before.decorations[index] || canReplayDeferredVisibility(current, decorations.get(layer.id))
+        ? layer : before.decorations[index])
+  };
+  return applyRoleDiffToYDoc(doc, before, rememberExplicitUngroup(replay, concurrent.id), origin);
+}
 
 export interface RoleUndoManager extends Y.UndoManager {
   beginTaggedTransaction(txId: string): void;
@@ -91,15 +151,15 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
         for (let i = Y.findIndexSS(structs, clock); i < structs.length && structs[i].id.clock < clock + len; i++) {
           const entry = structs[i];
           if (!(entry instanceof Y.Item) || !(entry.parent instanceof Y.Map)) return undefined;
-          if (entry.parentSub === 'updatedAt' && (entry.parent === meta || !entry.parent._item)) continue;
+          if (entry.parentSub === 'updatedAt' && (entry.parent === meta || !yTypeItem(entry.parent))) continue;
           if (entry.parentSub !== 'orderKey') return undefined;
-          if (entry.parent._item?.deleted) continue;
-          const current = entry.parent._map.get('orderKey');
+          if (yTypeItem(entry.parent)?.deleted) continue;
+          const current = yMapItem(entry.parent, 'orderKey');
           const prior = entry.left;
           if (!current || current.deleted || !prior || !Y.isDeleted(item.deletions, prior.id)) continue;
           if (current !== entry) {
             const marker = entry.parent.get(ORDER_MAINTENANCE_FIELD);
-            if (marker !== current.id.client + ':' + current.id.clock + '/' + entry.id.client + ':' + entry.id.clock) continue;
+            if (marker !== formatOrderMaintenanceMarker(current, entry)) continue;
             marked = true;
           }
           insertions.push(entry);
@@ -108,35 +168,6 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
       }
     }
     return marked ? { insertions: scopedItems(insertions), deletions: scopedItems(deletions) } : undefined;
-  }
-
-  function scopedItems(items: Y.Item[]) {
-    const set = Y.createDeleteSet();
-    for (const { id: { client, clock } } of items) {
-      let ranges = set.clients.get(client);
-      if (!ranges) {
-        ranges = [];
-        set.clients.set(client, ranges);
-      }
-      ranges.push({ clock, len: 1 });
-    }
-    for (const ranges of set.clients.values()) ranges.sort((a, b) => a.clock - b.clock);
-    return set;
-  }
-
-  type HistoryItem = Y.UndoManager['undoStack'][number];
-  function omitItems(set: HistoryItem['insertions'], skip: Set<Y.Item>) {
-    const byClient = new Map<number, number[]>();
-    for (const { id: { client, clock } } of skip) {
-      if (!set.clients.has(client)) continue;
-      let clocks = byClient.get(client);
-      if (!clocks) {
-        clocks = [];
-        byClient.set(client, clocks);
-      }
-      clocks.push(clock);
-    }
-    return omitClocksFromDeleteSet(set, byClient);
   }
 
   function omitMaintenance(item: HistoryItem) {
@@ -204,7 +235,7 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
             !item.deleted &&
             item.parentSub !== null &&
             item.parent instanceof Y.Map &&
-            !item.parent._item?.deleted
+            !yTypeItem(item.parent)?.deleted
           ) {
             // Undoing a subsequent edit creates a fresh item for the original
             // write. Follow only its redone chain, never an unrelated older edit.
@@ -261,7 +292,13 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
       this.pendingShadowed = direction === 'redo' ? shadowed : shadowed
         ? advanceShadowedMemberships(doc, shadowed)
         : captureShadowedMemberships(doc, item, blocked);
-      item.deletions = filterSupersededMembershipRestores(doc, item, direction === 'redo' ? shadowed : undefined, blocked, direction === 'redo' ? sources : undefined, pendingUngroup?.latent, pendingUngroup?.explicit);
+      item.deletions = filterSupersededMembershipRestores(doc, item, {
+        shadowed: direction === 'redo' ? shadowed : undefined,
+        blocked,
+        sources: direction === 'redo' ? sources : undefined,
+        latent: pendingUngroup?.latent,
+        explicit: pendingUngroup?.explicit
+      });
       stack.splice(index, 1);
       this.pendingInverseTxId = typeof txId === 'string' ? txId : null;
       this[key] = [item];
@@ -275,24 +312,12 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
       try {
         if (direction === 'redo') {
           const concurrent = concurrentUngroupByRedo.get(item);
-          const current = concurrent && getRoleYRoots(doc).groups.get(concurrent.id);
-          if (concurrent && current?.get(DEFERRED_UNGROUP) === true && current.get(GROUP_LINEAGE) === concurrent.generation) {
-            const before = yDocToRoleDocument(doc);
-            if (before.groups?.some(group => group.id === concurrent.id)) {
-              const after = roleWithUngrouped(before, concurrent.id);
-              const { decorations } = getRoleYRoots(doc);
-              const replay = after.decorations === before.decorations ? after : {
-                ...after,
-                decorations: after.decorations.map((layer, index) =>
-                  layer === before.decorations[index] || canReplayDeferredVisibility(current, decorations.get(layer.id))
-                    ? layer : before.decorations[index])
-              };
-              this.redoing = true;
-              try {
-                if (applyRoleDiffToYDoc(doc, before, rememberExplicitUngroup(replay, concurrent.id), this)) return item;
-              } finally {
-                this.redoing = false;
-              }
+          if (concurrent) {
+            this.redoing = true;
+            try {
+              if (tryReplayConcurrentUngroupRedo(doc, concurrent, this)) return item;
+            } finally {
+              this.redoing = false;
             }
           }
           const result = super.redo();
@@ -331,49 +356,33 @@ export function createRoleUndoManager(doc: Y.Doc): RoleUndoManager {
       return this.runSingleHistoryAt('redo', this.redoStack.length - 1);
     }
 
-    undoByTxId(txId?: string): CollabHistoryStepStatus {
-      if (!this.undoStack.length) return txId !== undefined ? 'missing' : 'empty';
+    private stepByTxId(direction: 'undo' | 'redo', txId?: string): CollabHistoryStepStatus {
+      const stack = direction === 'undo' ? this.undoStack : this.redoStack;
+      if (!stack.length) return txId !== undefined ? 'missing' : 'empty';
       if (txId === undefined) {
-        this.undo();
+        this.runSingleHistoryAt(direction, stack.length - 1);
         return 'applied';
       }
-      for (let i = this.undoStack.length - 1; i >= 0; i -= 1) {
-        if (this.undoStack[i].meta.get('txId') === txId) {
-          this.runSingleHistoryAt('undo', i);
+      for (let i = stack.length - 1; i >= 0; i -= 1) {
+        if (stack[i].meta.get('txId') === txId) {
+          this.runSingleHistoryAt(direction, i);
           return 'applied';
         }
       }
       return 'missing';
+    }
+
+    undoByTxId(txId?: string): CollabHistoryStepStatus {
+      return this.stepByTxId('undo', txId);
     }
 
     redoByTxId(txId?: string): CollabHistoryStepStatus {
-      if (!this.redoStack.length) return txId !== undefined ? 'missing' : 'empty';
-      if (txId === undefined) {
-        this.redo();
-        return 'applied';
-      }
-      for (let i = this.redoStack.length - 1; i >= 0; i -= 1) {
-        if (this.redoStack[i].meta.get('txId') === txId) {
-          this.runSingleHistoryAt('redo', i);
-          return 'applied';
-        }
-      }
-      return 'missing';
+      return this.stepByTxId('redo', txId);
     }
 
     reconcileStacks(livePastTxIds: ReadonlySet<string>, liveFutureTxIds: ReadonlySet<string>): void {
-      if (this.undoStack.length) {
-        this.undoStack = this.undoStack.filter((item) => {
-          const txId = item.meta.get('txId');
-          return typeof txId !== 'string' || livePastTxIds.has(txId);
-        });
-      }
-      if (this.redoStack.length) {
-        this.redoStack = this.redoStack.filter((item) => {
-          const txId = item.meta.get('txId');
-          return typeof txId !== 'string' || liveFutureTxIds.has(txId);
-        });
-      }
+      this.undoStack = filterStackByTxIds(this.undoStack, livePastTxIds);
+      this.redoStack = filterStackByTxIds(this.redoStack, liveFutureTxIds);
     }
 
     clearRedoStack(): void {

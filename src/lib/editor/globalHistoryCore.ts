@@ -79,49 +79,65 @@ export function pushGlobalHistoryEntry(
   };
 }
 
-export function popGlobalUndo(
+function stepGlobalHistory(
   state: GlobalHistoryState,
+  direction: 'undo' | 'redo',
   resolveInverse: GlobalHistoryResolver,
   limit = HISTORY_LIMIT
 ): GlobalHistoryStepResult {
-  let past = state.past;
+  let source = direction === 'undo' ? state.past : state.future;
+  const target = direction === 'undo' ? state.future : state.past;
   let prunedGeneration = state.prunedGeneration;
   let skipped = false;
 
-  while (past.length > 0) {
-    const entry = past[past.length - 1];
+  const buildUnappliedState = (): GlobalHistoryState =>
+    skipped
+      ? direction === 'undo'
+        ? { past: source, future: target, prunedGeneration }
+        : { past: target, future: source, prunedGeneration }
+      : state;
+
+  while (source.length > 0) {
+    const entry = direction === 'undo' ? source[source.length - 1] : source[0];
+    const rest = direction === 'undo' ? source.slice(0, -1) : source.slice(1);
     const resolved = normalizeResolveResult(resolveInverse(entry));
     if (resolved.status === 'skip') {
-      past = past.slice(0, -1);
+      source = rest;
       prunedGeneration += 1;
       skipped = true;
       continue;
     }
     if (resolved.status === 'abort') {
-      return {
-        applied: false,
-        skipped,
-        state: skipped ? { past, future: state.future, prunedGeneration } : state
-      };
+      return { applied: false, skipped, state: buildUnappliedState() };
     }
-    const nextFuture = [cloneGlobalHistoryEntry(resolved.inverse), ...state.future];
-    const trimmed = nextFuture.length > limit;
+    const inverse = cloneGlobalHistoryEntry(resolved.inverse);
+    const nextTargetRaw = direction === 'undo' ? [inverse, ...target] : [...target, inverse];
+    const trimmed = nextTargetRaw.length > limit;
+    const nextTarget = trimmed
+      ? direction === 'undo'
+        ? nextTargetRaw.slice(0, limit)
+        : nextTargetRaw.slice(nextTargetRaw.length - limit)
+      : nextTargetRaw;
     return {
       applied: true,
       skipped,
       state: {
-        past: past.slice(0, -1),
-        future: trimmed ? nextFuture.slice(0, limit) : nextFuture,
+        past: direction === 'undo' ? rest : nextTarget,
+        future: direction === 'undo' ? nextTarget : rest,
         prunedGeneration: trimmed ? prunedGeneration + 1 : prunedGeneration
       }
     };
   }
 
-  return {
-    applied: false,
-    skipped,
-    state: skipped ? { past, future: state.future, prunedGeneration } : state
-  };
+  return { applied: false, skipped, state: buildUnappliedState() };
+}
+
+export function popGlobalUndo(
+  state: GlobalHistoryState,
+  resolveInverse: GlobalHistoryResolver,
+  limit = HISTORY_LIMIT
+): GlobalHistoryStepResult {
+  return stepGlobalHistory(state, 'undo', resolveInverse, limit);
 }
 
 export function shiftGlobalRedo(
@@ -129,44 +145,7 @@ export function shiftGlobalRedo(
   resolveInverse: GlobalHistoryResolver,
   limit = HISTORY_LIMIT
 ): GlobalHistoryStepResult {
-  let future = state.future;
-  let prunedGeneration = state.prunedGeneration;
-  let skipped = false;
-
-  while (future.length > 0) {
-    const entry = future[0];
-    const resolved = normalizeResolveResult(resolveInverse(entry));
-    if (resolved.status === 'skip') {
-      future = future.slice(1);
-      prunedGeneration += 1;
-      skipped = true;
-      continue;
-    }
-    if (resolved.status === 'abort') {
-      return {
-        applied: false,
-        skipped,
-        state: skipped ? { past: state.past, future, prunedGeneration } : state
-      };
-    }
-    const nextPast = [...state.past, cloneGlobalHistoryEntry(resolved.inverse)];
-    const trimmed = nextPast.length > limit;
-    return {
-      applied: true,
-      skipped,
-      state: {
-        past: trimmed ? nextPast.slice(nextPast.length - limit) : nextPast,
-        future: future.slice(1),
-        prunedGeneration: trimmed ? prunedGeneration + 1 : prunedGeneration
-      }
-    };
-  }
-
-  return {
-    applied: false,
-    skipped,
-    state: skipped ? { past: state.past, future, prunedGeneration } : state
-  };
+  return stepGlobalHistory(state, 'redo', resolveInverse, limit);
 }
 
 export function clearGlobalHistory(state: GlobalHistoryState): GlobalHistoryState {

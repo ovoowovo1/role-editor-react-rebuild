@@ -2,6 +2,8 @@ export interface CorsEnv {
   ALLOWED_ORIGINS?: string;
 }
 
+export type CorsHeaders = Record<string, string>;
+
 export const DEFAULT_ALLOWED_ORIGINS = [
   'https://role-editor-react-rebuild.ovoowovo.workers.dev',
   'https://twilightwarscloudflarereact.pages.dev',
@@ -17,7 +19,7 @@ export function getAllowedOrigins(env: CorsEnv): string[] {
     .filter(Boolean);
 }
 
-export function getCorsHeaders(request: Request, env: CorsEnv): HeadersInit | null {
+export function getCorsHeaders(request: Request, env: CorsEnv): CorsHeaders | null {
   const origin = request.headers.get('Origin');
   if (!origin || !getAllowedOrigins(env).includes(origin)) return null;
 
@@ -29,8 +31,11 @@ export function getCorsHeaders(request: Request, env: CorsEnv): HeadersInit | nu
   };
 }
 
-export function jsonResponse(request: Request, env: CorsEnv, body: unknown, init: ResponseInit = {}): Response {
-  const corsHeaders = getCorsHeaders(request, env);
+export function jsonResponseWithCors(
+  corsHeaders: CorsHeaders | null,
+  body: unknown,
+  init: ResponseInit = {}
+): Response {
   return Response.json(body, {
     ...init,
     headers: {
@@ -38,4 +43,38 @@ export function jsonResponse(request: Request, env: CorsEnv, body: unknown, init
       ...init.headers
     }
   });
+}
+
+export function jsonResponse(request: Request, env: CorsEnv, body: unknown, init: ResponseInit = {}): Response {
+  return jsonResponseWithCors(getCorsHeaders(request, env), body, init);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export type ReadJsonObjectResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false; error: string };
+
+export async function readJsonObject(
+  request: Request,
+  options: { allowEmpty?: boolean } = {}
+): Promise<ReadJsonObjectResult> {
+  try {
+    let parsed: unknown;
+    if (options.allowEmpty) {
+      const text = await request.text();
+      if (!text.trim()) return { ok: true, value: {} };
+      parsed = JSON.parse(text);
+    } else {
+      parsed = await request.json();
+    }
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: 'Request body must be a JSON object' };
+    }
+    return { ok: true, value: parsed };
+  } catch {
+    return { ok: false, error: 'Invalid JSON body' };
+  }
 }

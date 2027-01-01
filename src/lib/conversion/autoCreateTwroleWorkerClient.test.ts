@@ -112,40 +112,38 @@ describe('autoCreateTwrole worker client', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('rejects locally when the signal is already aborted', async () => {
-    const postMessage = vi.fn();
+  it('rejects an already aborted request without constructing a worker', async () => {
+    const worker = vi.fn();
+    vi.stubGlobal('Worker', worker);
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    const run = runAutoCreateTwroleInWorker({
+      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 }, signal: AbortSignal.abort()
+    });
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(worker).not.toHaveBeenCalled();
+  });
+
+  it.each(['progress', 'checkpoint'])('terminates when the %s callback throws', async type => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const terminate = vi.fn();
-
     class FakeWorker {
-      onmessage: ((event: MessageEvent) => void) | null = null;
-      onerror: ((event: ErrorEvent) => void) | null = null;
-
-      constructor(_url: URL, _options: WorkerOptions) {}
-
-      postMessage(message: unknown): void {
-        postMessage(message);
-      }
-
-      terminate(): void {
-        terminate();
+      terminate = terminate;
+      onmessage?: (event: MessageEvent) => void;
+      postMessage({ id }: { id: string }) {
+        queueMicrotask(() => this.onmessage?.(new MessageEvent('message', {
+          data: { id, type, progress: { stage: 'final' }, checkpoint: {} }
+        })));
       }
     }
-
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('OffscreenCanvas', class {});
     vi.stubGlobal('createImageBitmap', vi.fn());
-    const controller = new AbortController();
-    controller.abort();
-
-    const run = runAutoCreateTwroleInWorker({
-      targetFile: {} as File,
-      decoOptions: [],
-      settings: { tiles: 10 },
-      signal: controller.signal
-    });
-
-    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
-    expect(postMessage).not.toHaveBeenCalled();
+    const fail = () => { throw new Error('callback failed'); };
+    await expect(runAutoCreateTwroleInWorker({
+      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 },
+      onProgress: fail, onCheckpoint: fail
+    })).rejects.toThrow('callback failed');
     expect(terminate).toHaveBeenCalledOnce();
   });
 

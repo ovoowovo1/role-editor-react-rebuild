@@ -33,6 +33,8 @@ function itemRow(id: string, groupValue?: DecorationGroup): LayerRowModel {
     key: id,
     rowId: `${ITEM_ROW_PREFIX}${id}`,
     type: 'item',
+    deco: { id, assetId: id, visible: true },
+    index: 0,
     grouped: Boolean(groupValue),
     group: groupValue,
     depth: groupValue ? 1 : 0,
@@ -40,15 +42,21 @@ function itemRow(id: string, groupValue?: DecorationGroup): LayerRowModel {
   };
 }
 
-function groupRow(groupValue: DecorationGroup): LayerRowModel {
+function groupRow(
+  groupValue: DecorationGroup,
+  overrides: { grouped?: boolean; depth?: number; collapsed?: boolean } = {}
+): LayerRowModel {
   return {
     key: groupValue.id,
     rowId: `${GROUP_ROW_PREFIX}${groupValue.id}`,
     type: 'group',
     group: groupValue,
-    grouped: false,
-    depth: 0,
-    selected: false
+    grouped: overrides.grouped ?? false,
+    depth: overrides.depth ?? 0,
+    selected: false,
+    collapsed: overrides.collapsed ?? false,
+    itemCount: 0,
+    descendantIds: []
   };
 }
 
@@ -192,10 +200,10 @@ describe('layer list virtualization helpers', () => {
     const queries = createLayerDragGroupQueries(groups);
     const layout = buildVirtualGeometry([
       groupRow(root),
-      { ...groupRow(child), grouped: true, depth: 1 },
-      { ...groupRow(grandchild), grouped: true, depth: 2 },
+      groupRow(child, { grouped: true, depth: 1 }),
+      groupRow(grandchild, { grouped: true, depth: 2 }),
       itemRow('leaf', grandchild),
-      { ...groupRow(closed), collapsed: true },
+      groupRow(closed, { collapsed: true }),
       itemRow('outside')
     ]);
 

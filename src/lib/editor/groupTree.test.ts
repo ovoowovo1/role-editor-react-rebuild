@@ -240,7 +240,8 @@ it('keeps first parent and first group identity with duplicate IDs and malformed
   expect(directParentGroup(groups, {type: 'group', id: 'target'})).toBe(later);
   expect(directParentGroupId(groups, {type: 'layer', id: ''})).toBeNull();
   expect(directParentGroupId(groups, {type: 'layer', id: 'missing'})).toBeNull();
-  expect(directParentGroupId(groups, {type: 'other', id: 'target'} as never)).toBeNull();
+  // @ts-expect-error Exercise an unsupported row type from untyped input.
+  expect(directParentGroupId(groups, {type: 'other', id: 'target'})).toBeNull();
 });
 
 

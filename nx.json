@@ -11,8 +11,23 @@
       "!{workspaceRoot}/docs/**"
     ],
     "excludeCollab": [
-      "!{workspaceRoot}/e2e/editorCollab.e2e.ts",
+      "!{workspaceRoot}/e2e/collabTransformPreviews.e2e.ts",
+      "!{workspaceRoot}/src/hooks/collabProfileStorage.ts",
+      "!{workspaceRoot}/src/hooks/useCollabHistoryBridge.ts",
+      "!{workspaceRoot}/src/hooks/useCollabPageLifecycle.ts",
+      "!{workspaceRoot}/worker/src/roomAuth.ts",
+      "!{workspaceRoot}/worker/src/roomStorage.ts",
+      "!{workspaceRoot}/worker/src/snapshotParts*.ts",
+      "!{workspaceRoot}/worker/src/fullSyncReplyCache*.ts",
+      "!{workspaceRoot}/e2e/collabSyncAndAuth.e2e.ts",
+      "!{workspaceRoot}/e2e/collabGroupsAndUngroup.e2e.ts",
+      "!{workspaceRoot}/e2e/collabUndoAndHistory.e2e.ts",
+      "!{workspaceRoot}/e2e/collabPresenceAndDrag.e2e.ts",
+      "!{workspaceRoot}/e2e/collabPersistenceAndRecovery.e2e.ts",
+      "!{workspaceRoot}/e2e/collabStageAtlasAndScale.e2e.ts",
+      "!{workspaceRoot}/e2e/collab.helpers.ts",
       "!{workspaceRoot}/e2e/collabTestServer.ts",
+      "!{workspaceRoot}/e2e/collabTestServerCli.ts",
       "!{workspaceRoot}/src/lib/collab/**",
       "!{workspaceRoot}/src/components/collab/**",
       "!{workspaceRoot}/src/hooks/useCollabSession.ts",
@@ -35,11 +50,18 @@
     ],
     "excludeToolSpecs": [
       "!{workspaceRoot}/e2e/autoCreateRealWorker.e2e.ts",
+      "!{workspaceRoot}/e2e/batchDimensions.e2e.ts",
       "!{workspaceRoot}/e2e/batchRenderAblation.e2e.ts",
+      "!{workspaceRoot}/e2e/blackFillLive.e2e.ts",
+      "!{workspaceRoot}/e2e/blackFillPauseLifecycle.e2e.ts",
+      "!{workspaceRoot}/e2e/blackFillQualityGate.e2e.ts",
+      "!{workspaceRoot}/e2e/blackFillSearchLifecycle.e2e.ts",
       "!{workspaceRoot}/e2e/colorBlockLayout.e2e.ts",
       "!{workspaceRoot}/e2e/editorAutoCreate.e2e.ts",
       "!{workspaceRoot}/e2e/editorBlackAreaFill.e2e.ts",
-      "!{workspaceRoot}/e2e/editorPinOutline.e2e.ts"
+      "!{workspaceRoot}/e2e/editorPinOutline.e2e.ts",
+      "!{workspaceRoot}/e2e/hooksLifecycle.e2e.ts",
+      "!{workspaceRoot}/e2e/roleFileQueue.e2e.ts"
     ]
   }
 }

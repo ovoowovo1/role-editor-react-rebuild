@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { yMapRaw } from './yjsInternals';
 
 const SLOT_PREFIX = 'placement:';
 const enabled = new WeakSet<Y.Doc>();
@@ -66,7 +67,7 @@ const SLOT_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 function placementSlotForWrite(doc: Y.Doc, entity: Y.Map<unknown>): string {
   const legacy = SLOT_PREFIX + doc.clientID;
   if (!hasCompactPlacementMode(doc) || !Number.isInteger(doc.clientID) ||
-      doc.clientID < 0 || doc.clientID > 0xffffffff || entity._map.has(legacy)) return legacy;
+      doc.clientID < 0 || doc.clientID > 0xffffffff || yMapRaw(entity).has(legacy)) return legacy;
 
   // Yjs's client IDs are 32-bit integers. The marker makes a packed alias
   // disjoint from decimal client IDs. An existing decimal slot (including

@@ -1,15 +1,19 @@
+import type { DecorationLayer } from '../../../types/role';
 import {
   AUTO_CREATE_SNAPSHOT_VERSION,
   AutoCreateTwroleStoppedError,
   DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
   autoCreateSnapshotSettingsSignature,
   type AutoCreateTwroleCheckpoint,
+  type AutoCreateTwroleLegacyDecoEntry,
   type AutoCreateTwroleProgress,
   type AutoCreateTwroleProgressStage,
   type AutoCreateTwroleResult,
   type AutoCreateTwroleSettings,
+  type AutoCreateTwroleSnapshot,
   type RunAutoCreateTwroleOptions
 } from './contracts';
+import type { TargetImageData } from './internalTypes';
 import { ColorLearningCollage } from './collageEngine';
 import { loadAutoCreateWasmExports, WasmCollageEngine } from './wasmCollageEngine';
 import { roleExportScaleForTarget } from './candidateSearch';
@@ -53,6 +57,35 @@ type CollageProgressSource = Pick<
   ColorLearningCollage,
   'currentMse' | 'activeCount' | 'accepted' | 'rejected' | 'pruned' | 'replaced'
 >;
+
+interface CollageEngine extends CollageProgressSource {
+  readonly kind: 'wasm' | 'ts';
+  runStep(step: number, totalSteps: number): boolean;
+  tryPruneOnce(): boolean;
+  recomputeErrors(): void;
+  previewDataUrl(): Promise<string>;
+  exportResultTiles(): { decorations: DecorationLayer[]; legacy: AutoCreateTwroleLegacyDecoEntry[] };
+  exportCheckpointTiles(): {
+    decorations: DecorationLayer[];
+    legacy: AutoCreateTwroleLegacyDecoEntry[];
+    snapshotTiles: AutoCreateTwroleSnapshot['tiles'];
+  };
+  restoreFromSnapshot(snapshot: AutoCreateTwroleSnapshot): boolean;
+  createSnapshot(
+    step: number,
+    totalSteps: number,
+    finalPruneStep: number,
+    seed: number,
+    target: Pick<TargetImageData, 'width' | 'height' | 'sourceWidth' | 'sourceHeight'>,
+    targetSignature: string,
+    warnings: string[],
+    signatures?: Pick<AutoCreateTwroleSnapshot, 'sourceSignature' | 'settingsSignature'>,
+    precomputedTiles?: AutoCreateTwroleSnapshot['tiles']
+  ): AutoCreateTwroleSnapshot;
+  saveMemory?(): void;
+  syncDiagnostics?(): void;
+  destroy?(): void;
+}
 
 export function createProgress(
   collage: CollageProgressSource,
@@ -160,106 +193,96 @@ async function runAutoCreateTwroleInternal({
   const wasmExports = await loadAutoCreateWasmExports();
   let rng = new SeededRandom(seed);
 
-  const createTsCollage = (collageRng: SeededRandom) => new ColorLearningCollage(
-    sourceLoad.sources,
-    target.straight,
-    target.premult,
-    target.mask,
-    target.placementMask,
-    target.width,
-    target.height,
-    collageRng,
-    settings,
-    diagnostics
+  const createEngine = (engineSeed: number, collageRng: SeededRandom): CollageEngine => (
+    wasmExports
+      ? new WasmCollageEngine(
+        wasmExports,
+        sourceLoad.sources,
+        target.straight,
+        target.mask,
+        target.placementMask,
+        target.width,
+        target.height,
+        engineSeed,
+        settings,
+        diagnostics
+      )
+      : new ColorLearningCollage(
+        sourceLoad.sources,
+        target.straight,
+        target.premult,
+        target.mask,
+        target.placementMask,
+        target.width,
+        target.height,
+        collageRng,
+        settings,
+        diagnostics
+      )
   );
-  const createWasmEngine = (engineSeed: number) => new WasmCollageEngine(
-    wasmExports!,
-    sourceLoad.sources,
-    target.straight,
-    target.mask,
-    target.placementMask,
-    target.width,
-    target.height,
-    engineSeed,
-    settings,
+  const initEngine = (engineSeed: number, collageRng: SeededRandom): CollageEngine => (
     diagnostics
+      ? diagnostics.measure('engineInit', () => createEngine(engineSeed, collageRng))
+      : createEngine(engineSeed, collageRng)
   );
 
-  let wasmEngine: WasmCollageEngine | null = wasmExports
-    ? (diagnostics ? diagnostics.measure('engineInit', () => createWasmEngine(seed)) : createWasmEngine(seed))
-    : null;
-  let tsCollage: ColorLearningCollage | null = wasmEngine
-    ? null
-    : (diagnostics ? diagnostics.measure('engineInit', () => createTsCollage(rng)) : createTsCollage(rng));
+  let engine: CollageEngine = initEngine(seed, rng);
 
   // Snapshot restore may throw after the native engine has been created.
   try {
   let didResume = false;
   if (canResume && resumeSnapshot) {
-    if (wasmEngine) {
-      if (wasmEngine.restoreFromSnapshot(resumeSnapshot)) {
-        didResume = true;
-      } else {
-        wasmEngine.destroy();
-        seed = fallbackSeed;
-        wasmEngine = diagnostics
-          ? diagnostics.measure('engineInit', () => createWasmEngine(seed))
-          : createWasmEngine(seed);
-      }
-    } else if (tsCollage) {
-      if (tsCollage.restoreFromSnapshot(resumeSnapshot)) {
+    if (engine.restoreFromSnapshot(resumeSnapshot)) {
+      if (engine.kind === 'ts') {
         rng.restore(resumeSnapshot.rngState, resumeSnapshot.rngSpareNormal);
-        didResume = true;
-      } else {
-        seed = fallbackSeed;
-        rng = new SeededRandom(seed);
-        tsCollage = diagnostics
-          ? diagnostics.measure('engineInit', () => createTsCollage(rng))
-          : createTsCollage(rng);
       }
+      didResume = true;
+    } else {
+      engine.destroy?.();
+      seed = fallbackSeed;
+      rng = new SeededRandom(seed);
+      engine = initEngine(seed, rng);
     }
   }
 
-  const activeEngine = (): CollageProgressSource => wasmEngine ?? tsCollage!;
-  const engineKind = (): 'wasm' | 'ts' => (wasmEngine ? 'wasm' : 'ts');
-
-  const buildResult = (previewDataUrl: string): AutoCreateTwroleResult => {
-    const engine = activeEngine();
-    const { decorations, legacy } = wasmEngine ? wasmEngine.exportResultTiles() : tsCollage!.exportResultTiles();
-    return {
-      decorations,
-      exportJson: { deco: legacy },
-      previewDataUrl,
-      targetWidth: target.width,
-      targetHeight: target.height,
-      sourceWidth: target.sourceWidth,
-      sourceHeight: target.sourceHeight,
-      sourceCount: sourceLoad.sources.length,
-      insertScale: roleExportScaleForTarget(target.width, target.height),
-      mse: engine.currentMse(),
-      accepted: engine.accepted,
-      rejected: engine.rejected,
-      pruned: engine.pruned,
-      replaced: engine.replaced,
-      warnings: sourceLoad.warnings,
-      engine: wasmEngine ? 'wasm' : 'ts'
-    };
-  };
+  const buildResultFromTiles = (
+    previewDataUrl: string,
+    tiles: { decorations: DecorationLayer[]; legacy: AutoCreateTwroleLegacyDecoEntry[] }
+  ): AutoCreateTwroleResult => ({
+    decorations: tiles.decorations,
+    exportJson: { deco: tiles.legacy },
+    previewDataUrl,
+    targetWidth: target.width,
+    targetHeight: target.height,
+    sourceWidth: target.sourceWidth,
+    sourceHeight: target.sourceHeight,
+    sourceCount: sourceLoad.sources.length,
+    insertScale: roleExportScaleForTarget(target.width, target.height),
+    mse: engine.currentMse(),
+    accepted: engine.accepted,
+    rejected: engine.rejected,
+    pruned: engine.pruned,
+    replaced: engine.replaced,
+    warnings: sourceLoad.warnings,
+    engine: engine.kind
+  });
+  const renderPreview = (): Promise<string> => (
+    diagnostics
+      ? diagnostics.measureAsync('workerPreview', () => engine.previewDataUrl())
+      : engine.previewDataUrl()
+  );
   const createResult = async (): Promise<AutoCreateTwroleResult> => {
-    const previewDataUrl = diagnostics
-      ? await diagnostics.measureAsync('workerPreview', () =>
-        wasmEngine ? wasmEngine.previewDataUrl() : tsCollage!.previewDataUrl()
-      )
-      : await (wasmEngine ? wasmEngine.previewDataUrl() : tsCollage!.previewDataUrl());
+    const previewDataUrl = await renderPreview();
     return diagnostics
-      ? diagnostics.measure('resultBuild', () => buildResult(previewDataUrl))
-      : buildResult(previewDataUrl);
+      ? diagnostics.measure('resultBuild', () => buildResultFromTiles(previewDataUrl, engine.exportResultTiles()))
+      : buildResultFromTiles(previewDataUrl, engine.exportResultTiles());
   };
 
   const makeSnapshot = (
     snapshotStep: number,
-    finalPruneStep: number
-  ) => (wasmEngine ?? tsCollage!).createSnapshot(
+    finalPruneStep: number,
+    precomputedTiles?: AutoCreateTwroleSnapshot['tiles']
+  ) => engine.createSnapshot(
     snapshotStep,
     totalSteps,
     finalPruneStep,
@@ -267,7 +290,8 @@ async function runAutoCreateTwroleInternal({
     target,
     targetSignature,
     sourceLoad.warnings,
-    checkpointSignatures
+    checkpointSignatures,
+    precomputedTiles
   );
 
   const publishCheckpoint = async (
@@ -279,12 +303,16 @@ async function runAutoCreateTwroleInternal({
     message?: string
   ): Promise<AutoCreateTwroleCheckpoint> => {
     const buildCheckpoint = async (): Promise<AutoCreateTwroleCheckpoint> => {
-      const progress = createProgress(activeEngine(), stage, progressStep, progressTotal, message, engineKind());
-      const result = await createResult();
+      const progress = createProgress(engine, stage, progressStep, progressTotal, message, engine.kind);
+      const previewDataUrl = await renderPreview();
+      const exported = diagnostics
+        ? diagnostics.measure('resultBuild', () => engine.exportCheckpointTiles())
+        : engine.exportCheckpointTiles();
+      const result = buildResultFromTiles(previewDataUrl, exported);
       return {
         progress,
         result,
-        snapshot: makeSnapshot(snapshotStep, finalPruneStep)
+        snapshot: makeSnapshot(snapshotStep, finalPruneStep, exported.snapshotTiles)
       };
     };
     const checkpoint = diagnostics
@@ -303,7 +331,7 @@ async function runAutoCreateTwroleInternal({
     finalPruneStep: number
   ): AutoCreateTwroleCheckpoint => {
     const buildCheckpoint = (): AutoCreateTwroleCheckpoint => ({
-      progress: createProgress(activeEngine(), stage, progressStep, progressTotal, 'stopped', engineKind()),
+      progress: createProgress(engine, stage, progressStep, progressTotal, 'stopped', engine.kind),
       result,
       snapshot: makeSnapshot(snapshotStep, finalPruneStep)
     });
@@ -319,69 +347,29 @@ async function runAutoCreateTwroleInternal({
   if (didResume && resumeSnapshot) {
     const restoredStep = Math.min(totalSteps, Math.max(0, Math.round(resumeSnapshot.step)));
     startStep = Math.min(totalSteps + 1, restoredStep + 1);
-    onProgress?.(createProgress(activeEngine(), 'run', restoredStep, totalSteps, 'resumed', engineKind()));
+    onProgress?.(createProgress(engine, 'run', restoredStep, totalSteps, 'resumed', engine.kind));
   }
 
   const finishRunDiagnostics = diagnostics?.begin('run');
   try {
-    if (wasmEngine) {
-      for (let step = startStep; step <= totalSteps; step += 1) {
-        if (signal?.aborted) {
-          const stoppedStep = Math.max(0, step - 1);
-          const checkpoint = await publishCheckpoint('run', stoppedStep, totalSteps, stoppedStep, 0, 'stopped');
-          throw new AutoCreateTwroleStoppedError({ result: checkpoint.result, checkpoint });
-        }
-
-        const didWork = wasmEngine.runStep(step, totalSteps);
-
-        if (step === 1 || step % logEvery === 0 || step === totalSteps) {
-          onProgress?.(createProgress(activeEngine(), 'run', step, totalSteps, didWork ? 'accepted/refined' : 'searched', engineKind()));
-          await nextFrame();
-        }
-
-        if (exportEvery > 0 && (step === 1 || step % exportEvery === 0 || step === totalSteps)) {
-          await publishCheckpoint('run', step, totalSteps, step, 0, 'checkpoint');
-          await nextFrame();
-        }
+    for (let step = startStep; step <= totalSteps; step += 1) {
+      if (signal?.aborted) {
+        const stoppedStep = Math.max(0, step - 1);
+        const checkpoint = await publishCheckpoint('run', stoppedStep, totalSteps, stoppedStep, 0, 'stopped');
+        throw new AutoCreateTwroleStoppedError({ result: checkpoint.result, checkpoint });
       }
-    } else {
-      for (let step = startStep; step <= totalSteps; step += 1) {
-        if (signal?.aborted) {
-          const stoppedStep = Math.max(0, step - 1);
-          const checkpoint = await publishCheckpoint('run', stoppedStep, totalSteps, stoppedStep, 0, 'stopped');
-          throw new AutoCreateTwroleStoppedError({ result: checkpoint.result, checkpoint });
-        }
 
-        let didWork = false;
-        if (tsCollage) {
-          const active = tsCollage.activeCount();
-          if (settings.tileBudget > 0 && active >= settings.tileBudget) {
-            if (step % 2 === 0) didWork = tsCollage.tryReplaceOnce(step, totalSteps);
-            if (!didWork) didWork = tsCollage.tryPruneOnce();
-          } else {
-            didWork = tsCollage.tryAdd(step, totalSteps);
-            if (step % Math.max(1, Math.round(settings.removeEvery)) === 0 && tsCollage.activeCount() > 0) {
-              tsCollage.tryPrune(settings.pruneRounds);
-            }
-            if (step % Math.max(1, Math.round(settings.replaceEvery)) === 0 && tsCollage.activeCount() > 0) {
-              tsCollage.tryReplaceOnce(step, totalSteps);
-            }
-          }
-          if (step % Math.max(250, Math.round(settings.fullErrorRecomputeEvery)) === 0) {
-            tsCollage.recomputeErrors();
-          }
-        }
+      const didWork = engine.runStep(step, totalSteps);
 
-        if (step === 1 || step % logEvery === 0 || step === totalSteps) {
-          onProgress?.(createProgress(activeEngine(), 'run', step, totalSteps, didWork ? 'accepted/refined' : 'searched', engineKind()));
-          await nextFrame();
-        }
+      if (step === 1 || step % logEvery === 0 || step === totalSteps) {
+        onProgress?.(createProgress(engine, 'run', step, totalSteps, didWork ? 'accepted/refined' : 'searched', engine.kind));
+        await nextFrame();
+      }
 
-        if (exportEvery > 0 && (step === 1 || step % exportEvery === 0 || step === totalSteps)) {
-          tsCollage?.saveMemory();
-          await publishCheckpoint('run', step, totalSteps, step, 0, 'checkpoint');
-          await nextFrame();
-        }
+      if (exportEvery > 0 && (step === 1 || step % exportEvery === 0 || step === totalSteps)) {
+        engine.saveMemory?.();
+        await publishCheckpoint('run', step, totalSteps, step, 0, 'checkpoint');
+        await nextFrame();
       }
     }
   } finally {
@@ -407,14 +395,14 @@ async function runAutoCreateTwroleInternal({
           );
           throw new AutoCreateTwroleStoppedError({ result: checkpoint.result, checkpoint });
         }
-        const pruned = wasmEngine ? wasmEngine.tryPruneOnce() : tsCollage!.tryPruneOnce();
+        const pruned = engine.tryPruneOnce();
         if (!pruned) {
           completedFinalPruneRounds = finalRounds;
           break;
         }
         completedFinalPruneRounds = i + 1;
         if (i % 10 === 0) {
-          onProgress?.(createProgress(activeEngine(), 'final', i + 1, finalRounds, 'final prune', engineKind()));
+          onProgress?.(createProgress(engine, 'final', i + 1, finalRounds, 'final prune', engine.kind));
           await nextFrame();
         }
       }
@@ -435,14 +423,10 @@ async function runAutoCreateTwroleInternal({
     throw new AutoCreateTwroleStoppedError({ result: checkpoint.result, checkpoint });
   }
 
-  if (wasmEngine) {
-    wasmEngine.recomputeErrors();
-    wasmEngine.syncDiagnostics();
-  } else if (tsCollage) {
-    tsCollage.recomputeErrors();
-    tsCollage.saveMemory();
-  }
-  onProgress?.(createProgress(activeEngine(), 'final', finalRounds, finalRounds || 1, 'done', engineKind()));
+  engine.recomputeErrors();
+  engine.syncDiagnostics?.();
+  engine.saveMemory?.();
+  onProgress?.(createProgress(engine, 'final', finalRounds, finalRounds || 1, 'done', engine.kind));
 
   const result = await createResult();
   if (signal?.aborted) {
@@ -458,6 +442,6 @@ async function runAutoCreateTwroleInternal({
   }
   return result;
   } finally {
-    wasmEngine?.destroy();
+    engine.destroy?.();
   }
 }

@@ -208,8 +208,10 @@ function collectBoxCandidates(
   top: number,
   right: number,
   bottom: number,
-  minOrderIndex: number
+  minOrderIndex: number,
+  excludedIds?: ReadonlySet<string>
 ): DecorationHitEntry[] {
+  const excluded = excludedIds?.size ? excludedIds : undefined;
   const minCellX = Math.floor(left / index.cellSize);
   const maxCellX = Math.floor(right / index.cellSize);
   const minCellY = Math.floor(top / index.cellSize);
@@ -226,7 +228,7 @@ function collectBoxCandidates(
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i += 1) {
         const entry = bucket[i];
-        if (entry.orderIndex < minOrderIndex || seen.has(entry.id)) continue;
+        if (entry.orderIndex < minOrderIndex || excluded?.has(entry.id) || seen.has(entry.id)) continue;
         if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
         seen.add(entry.id);
         candidates.push(entry);
@@ -236,7 +238,7 @@ function collectBoxCandidates(
 
   for (let i = 0; i < index.wideEntries.length; i += 1) {
     const entry = index.wideEntries[i];
-    if (entry.orderIndex < minOrderIndex || seen.has(entry.id)) continue;
+    if (entry.orderIndex < minOrderIndex || excluded?.has(entry.id) || seen.has(entry.id)) continue;
     if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
     seen.add(entry.id);
     candidates.push(entry);
@@ -420,37 +422,5 @@ export function hitTestDecorationsInRect(
     return [];
   }
 
-  const excluded = excludedIds?.size ? excludedIds : undefined;
-  const minCellX = Math.floor(left / index.cellSize);
-  const maxCellX = Math.floor(right / index.cellSize);
-  const minCellY = Math.floor(top / index.cellSize);
-  const maxCellY = Math.floor(bottom / index.cellSize);
-
-  const matched = new Map<string, number>();
-
-  for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
-    const row = index.rows.get(cellY);
-    if (!row) continue;
-    for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
-      const bucket = row.get(cellX);
-      if (!bucket) continue;
-      for (let i = 0; i < bucket.length; i += 1) {
-        const entry = bucket[i];
-        if (excluded?.has(entry.id) || matched.has(entry.id)) continue;
-        if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
-        matched.set(entry.id, entry.orderIndex);
-      }
-    }
-  }
-
-  for (let i = 0; i < index.wideEntries.length; i += 1) {
-    const entry = index.wideEntries[i];
-    if (excluded?.has(entry.id) || matched.has(entry.id)) continue;
-    if (entry.maxX < left || entry.minX > right || entry.maxY < top || entry.minY > bottom) continue;
-    matched.set(entry.id, entry.orderIndex);
-  }
-
-  return Array.from(matched.entries())
-    .sort((a, b) => b[1] - a[1])
-    .map(([id]) => id);
+  return collectBoxCandidates(index, left, top, right, bottom, -Infinity, excludedIds).map((entry) => entry.id);
 }

@@ -1,30 +1,34 @@
 import {test,expect} from '@playwright/test';
-import sharp from 'sharp';
+import { openBlackFillPanel, pinOffsets } from './blackFill.helpers';
 
 test('verified layouts update the center canvas before apply and clear on cancel',async({page})=>{
   test.setTimeout(60000);
-  await page.goto('/');
-  await page.locator('[data-tab-mode="deco"]').click();
-  await page.locator('.choice-block').first().click();
   const byId=(id:string)=>page.getByTestId('black-fill-'+id);
-  await page.locator('[data-tab-mode="extra"]').click();
-  await page.getByTestId('extra-entry-black-area-fill-button').click();
-  const canvas=page.locator('.pixi-host canvas');
-  await expect(canvas).toBeVisible();
-  const box=(await canvas.boundingBox())!;
-  const cx=box.x+box.width/2,cy=box.y+box.height/2;
-  for(const [x,y] of [[-75,-60],[75,-60],[75,60],[-75,60]])await page.mouse.click(cx+x,cy+y);
+  const center=await openBlackFillPanel(page,{addInitialDeco:true});
+  const {cx,cy}=center;
+  await pinOffsets(page,center,[[-75,-60],[75,-60],[75,60],[-75,60]]);
   await byId('zone-dump').click();
-  for(const [x,y] of [[-44,-20],[-10,-20],[-10,20],[-44,20]])await page.mouse.click(cx+x,cy+y);
+  await pinOffsets(page,center,[[-44,-20],[-10,-20],[-10,20],[-44,20]]);
   await page.locator('[data-testid="black-area-fill-panel"] details.pin-outline-disclosure').last().locator('summary').click();
   const sync=byId('sync-stage');
   await expect(sync).toBeChecked();
   const dark=async()=>{
     const image=await page.screenshot({clip:{x:cx-75,y:cy-60,width:150,height:120}});
-    const rgb=await sharp(image).removeAlpha().raw().toBuffer();
-    let count=0;
-    for(let i=0;i<rgb.length;i+=3)if(Math.max(rgb[i],rgb[i+1],rgb[i+2])<36)count++;
-    return count;
+    const base64=image.toString('base64');
+    return page.evaluate(async(b64)=>{
+      const res=await fetch('data:image/png;base64,'+b64);
+      const bitmap=await createImageBitmap(await res.blob());
+      const c=document.createElement('canvas');
+      c.width=bitmap.width;
+      c.height=bitmap.height;
+      const ctx=c.getContext('2d')!;
+      ctx.drawImage(bitmap,0,0);
+      bitmap.close();
+      const data=ctx.getImageData(0,0,c.width,c.height).data;
+      let count=0;
+      for(let i=0;i<data.length;i+=4)if(Math.max(data[i],data[i+1],data[i+2])<36)count++;
+      return count;
+    },base64);
   };
   const base=await dark();
   await byId('generate-button').click();
@@ -140,7 +144,11 @@ test('partial verified fill resumes its search after pause and mode changes', as
   await expect.poll(workerCounts).toEqual({ started: 2, stopped: 2 });
   await mode.click();
   await expect.poll(workerCounts).toEqual({ started: 3, stopped: 2 });
-  await page.evaluate(() => (window as Window & { sendStaleCompact: () => void }).sendStaleCompact());
+  await page.evaluate(() => {
+    const { sendStaleCompact } = window as Window & { sendStaleCompact?: () => void };
+    if (!sendStaleCompact) throw new Error('Missing sendStaleCompact');
+    sendStaleCompact();
+  });
   await expect.poll(workerCounts).toEqual({ started: 3, stopped: 2 });
   await expect(apply).toBeEnabled();
   await page.getByTestId('black-fill-cancel').click();

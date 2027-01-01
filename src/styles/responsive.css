@@ -93,22 +93,6 @@
     padding: 0.625rem;
   }
 
-  .menu-command-area {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-  }
-
-  .menu-actions {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .menu-actions .primary-button {
-    width: 100%;
-  }
-
   .icon-actions:not(.vscode-quick-history) {
     width: 100%;
     padding: 0;
@@ -168,8 +152,8 @@
     height: 22.5rem;
   }
 
-  .extra-controls label, .extra-group-name, .auto-create-controls label, .python-gui-controls label, .auto-create-group-name {
-    grid-template-columns: minmax(0, 1fr) !important;
+  .extra-controls label, .extra-group-name, .auto-create-controls label, .python-gui-controls label {
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
   }
 
@@ -202,10 +186,6 @@
 }
 
 @media (max-width: 30em) {
-  .menu-actions {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .menu-selects {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -215,7 +195,7 @@
   }
 
   .auto-create-progress-grid, .auto-create-stats, .extra-stats {
-    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .modal-header {

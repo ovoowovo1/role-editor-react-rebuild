@@ -2,15 +2,15 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { t } from '../../i18n';
 
 interface LayerViewActionButtonsProps {
-  soloTestId: string;
+  soloTestId?: string;
   lockTestId: string;
   visibilityTestId: string;
   visibilityTitle: string;
   isVisible: boolean;
-  isSoloed: boolean;
-  isEffectiveSolo: boolean;
+  isSoloed?: boolean;
+  isEffectiveSolo?: boolean;
   isLocked: boolean;
-  isInheritedLock: boolean;
+  isInheritedLock?: boolean;
   lockTitle: string;
   onToggleSolo?(): void;
   onToggleLock?(): void;
@@ -23,10 +23,10 @@ export function LayerViewActionButtons({
   visibilityTestId,
   visibilityTitle,
   isVisible,
-  isSoloed,
-  isEffectiveSolo,
+  isSoloed = false,
+  isEffectiveSolo = false,
   isLocked,
-  isInheritedLock,
+  isInheritedLock = false,
   lockTitle,
   onToggleSolo,
   onToggleLock,
@@ -35,22 +35,24 @@ export function LayerViewActionButtons({
   const soloLabel = isSoloed ? t('layer.unsolo') : t('layer.solo');
   return (
     <>
-      <button
-        className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
-        type="button"
-        data-testid={soloTestId}
-        aria-pressed={isSoloed}
-        aria-label={soloLabel}
-        title={soloLabel}
-        onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
-          event.stopPropagation();
-          onToggleSolo?.();
-        }}
-      >
-        <span className="material-icons" aria-hidden="true">
-          {isSoloed || isEffectiveSolo ? 'center_focus_strong' : 'center_focus_weak'}
-        </span>
-      </button>
+      {soloTestId ? (
+        <button
+          className={`layer-icon-button layer-solo-button ${isSoloed ? 'active' : isEffectiveSolo ? 'effective' : ''}`}
+          type="button"
+          data-testid={soloTestId}
+          aria-pressed={isSoloed}
+          aria-label={soloLabel}
+          title={soloLabel}
+          onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
+            event.stopPropagation();
+            onToggleSolo?.();
+          }}
+        >
+          <span className="material-icons" aria-hidden="true">
+            {isSoloed || isEffectiveSolo ? 'center_focus_strong' : 'center_focus_weak'}
+          </span>
+        </button>
+      ) : null}
       <button
         className={`layer-icon-button layer-lock-button ${isLocked ? 'active' : ''} ${isInheritedLock ? 'inherited' : ''}`}
         type="button"
