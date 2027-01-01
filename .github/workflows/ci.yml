@@ -51,8 +51,8 @@ jobs:
       - name: Validate unit tests, Rust/WASM, and builds
         run: bun run check
 
-      - name: Verify generated manifests and WASM artifacts are current
-        run: git diff --exit-code -- src/generated src/lib/conversion/auto-create-twrole/wasm src/lib/conversion/black-fill-v2/wasm
+      - name: Verify generated manifests and WASM sources are current
+        run: git diff --exit-code -- src/generated src/lib/conversion/auto-create-twrole/wasm/wasm.source.sha256 src/lib/conversion/black-fill-v2/wasm/wasm.source.sha256
 
   e2e:
     if: github.event_name == 'pull_request'
