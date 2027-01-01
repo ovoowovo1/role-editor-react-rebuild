@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { partOptions } from '../../../mock/options';
+import { partOptions } from '../../../data/options';
 import { decorationRuntimeManifest } from '../../runtime/gafRuntimeManifest';
 import { resolveGafFrameOneDisplayList } from '../../runtime/gafFrameDisplayList';
 

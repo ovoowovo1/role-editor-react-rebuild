@@ -1,6 +1,5 @@
 import type { BaseTexture } from 'pixi.js';
 import type { StageSceneState } from '../../components/character-stage/types';
-import type { CollabSessionEngine } from '../collab/collabSession';
 import type { RoleDocument } from '../../types/role';
 
 export interface TwroleTestHooks {
@@ -8,7 +7,7 @@ export interface TwroleTestHooks {
   onStageRender?(): void;
   onStageTextureObserved?(url: string, baseTexture: BaseTexture): void;
   onLayerListRender?(): void;
-  onCollabEngineCreated?(engine: CollabSessionEngine): void;
+  onCollabEngineCreated?(engine: unknown): void;
   forceLegacyCollab?: boolean;
   onRemoteDragApplied?(): void;
   immediateRemoteDrag?: boolean;

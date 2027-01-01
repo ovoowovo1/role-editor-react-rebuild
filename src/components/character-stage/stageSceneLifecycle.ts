@@ -17,7 +17,7 @@ import {
 import { hideHoverHighlight } from './selectionControllerSync';
 import { createStagePointerHandlers } from './stageInteractions';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
-import { gafSources } from '../../mock/gafManifest';
+import { gafSources } from '../../data/gafManifest';
 import { destroyReferenceImageDisplay } from './referenceImageVisuals';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { buildStageScene } from './stageSceneBuilder';

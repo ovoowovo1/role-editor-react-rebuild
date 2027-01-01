@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';

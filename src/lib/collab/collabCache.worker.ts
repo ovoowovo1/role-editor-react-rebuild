@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from 'yjs';
 import { compactCollabRoomUpdates } from './indexedDbStore';
 import type { CacheWorkerJob } from './roomCacheWriter';
@@ -25,7 +26,9 @@ self.onmessage = async (event: MessageEvent<CacheWorkerJob>) => {
             }
           })();
     self.postMessage(result, { transfer: [result.buffer] });
-  } catch {
+  } catch (error) {
+
+    reportCollabError('collabCache.worker#1', error);
     self.postMessage(false);
   }
 };

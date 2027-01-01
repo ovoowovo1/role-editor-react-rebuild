@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { filterPartOptionsByCamp } from '../mock/options';
+import { filterPartOptionsByCamp } from '../data/options';
 import type { RoleDocument } from '../types/role';
 import { hasGroupableSelectedLayerIds } from '../lib/editor/headLayerMutations';
 import { HEAD_LAYER_ID } from '../constants/layers';

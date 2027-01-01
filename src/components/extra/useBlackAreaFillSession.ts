@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { t } from '../../i18n';
-import { normalizeCampCode } from '../../mock/options';
+import { normalizeCampCode } from '../../data/options';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';

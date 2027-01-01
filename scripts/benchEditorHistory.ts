@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
-import { createDefaultRole, partOptions } from '../src/mock/options';
+import { createDefaultRole, partOptions } from '../src/data/options';
 import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
 import { applyTranslateDelta, captureDecorationTransforms } from '../src/lib/editor/editorTransformUtils';
 import { sameRole } from '../src/lib/editor/editorHistoryTypes';

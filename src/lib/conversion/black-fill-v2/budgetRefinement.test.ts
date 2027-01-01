@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { canRefineResumedBlackBudget, canReuseIndependentBudgetRefinement, createBudgetRefiner } from './budgetRefinement';
 import { buildFineOptShape } from './cleanRebuild';

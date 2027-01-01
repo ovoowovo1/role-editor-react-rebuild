@@ -1,6 +1,6 @@
 import { memo, useRef, type ChangeEvent, type ReactNode } from 'react';
 import { t, useLocale } from '../i18n';
-import { camps, genders } from '../mock/options';
+import { camps, genders } from '../data/options';
 import type { GenderCode } from '../types/role';
 import { useMenubarController } from './useMenubarController';
 
@@ -227,11 +227,9 @@ export const TopMenu = memo(function TopMenu({
         </div>
         <div className="icon-actions vscode-quick-history" role="group" aria-label={t('menu.history')}>
           <button type="button" title={t('menu.undo')} aria-label={t('menu.undo')} data-testid="undo-button" disabled={!canUndo} onClick={onUndo}>
-            ↶
-          </button>
+            ??          </button>
           <button type="button" title={t('menu.redo')} aria-label={t('menu.redo')} data-testid="redo-button" disabled={!canRedo} onClick={onRedo}>
-            ↷
-          </button>
+            ??          </button>
         </div>
       </div>
 

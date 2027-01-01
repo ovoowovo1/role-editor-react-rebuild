@@ -1,7 +1,7 @@
 import { memo, useMemo, type CSSProperties } from 'react';
 import { t, useLocale } from '../i18n';
-import { findOptionByCode } from '../mock/options';
-import type { ColorBlockPreset } from '../mock/colorBlocks';
+import { findOptionByCode } from '../data/options';
+import type { ColorBlockPreset } from '../data/colorBlocks';
 import { AssetPreview } from './AssetPreview';
 
 interface ColorBlockGridProps {

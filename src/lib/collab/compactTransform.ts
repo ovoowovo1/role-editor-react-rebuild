@@ -3,7 +3,7 @@ import { COMPACT_TRANSFORM_FIELDS, COMPACT_TRANSFORM_MASK_MAX, isValidCompactTra
 import { MSG_LIVE } from './collabFrameProtocol';
 import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
-import type { Motion } from './livePresence';
+import type { Motion } from './liveMotionTypes';
 
 const field = (item: NonNullable<Motion['dragPreview']>['items'][number], f: number) => item[COMPACT_TRANSFORM_FIELDS[f]] ?? (f >= 3 ? 1 : 0);
 

@@ -54,7 +54,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
       { makeRoleDocument }
     ] = await Promise.all([
       import('/src/lib/conversion/autoCreateTwroleWorkerClient.ts'),
-      import('/src/mock/options.ts'),
+      import('/src/data/options.ts'),
       import('/src/components/auto-create/autoCreateWorkspacePreview.ts'),
       import('/src/lib/stage/fullRoleRenderer.ts'),
       import('/src/lib/editor/editorImportMerge.ts'),
@@ -276,7 +276,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
   const comparison = await page.evaluate(async () => {
     const [{ runAutoCreateTwroleInWorker }, { filterPartOptionsByCamp }] = await Promise.all([
       import('/src/lib/conversion/autoCreateTwroleWorkerClient.ts'),
-      import('/src/mock/options.ts')
+      import('/src/data/options.ts')
     ]);
 
     const size = 24;
@@ -552,7 +552,7 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
   const lifecycle = await page.evaluate(async () => {
     const [{ runAutoCreateTwroleInWorker }, { filterPartOptionsByCamp }] = await Promise.all([
       import('/src/lib/conversion/autoCreateTwroleWorkerClient.ts'),
-      import('/src/mock/options.ts')
+      import('/src/data/options.ts')
     ]);
 
     const size = 32;
@@ -734,7 +734,7 @@ test('real Chromium Worker serializes empty and no-placement target errors', asy
   const errors = await page.evaluate(async () => {
     const [{ runAutoCreateTwroleInWorker }, { filterPartOptionsByCamp }] = await Promise.all([
       import('/src/lib/conversion/autoCreateTwroleWorkerClient.ts'),
-      import('/src/mock/options.ts')
+      import('/src/data/options.ts')
     ]);
     const canvas = document.createElement('canvas');
     canvas.width = 8;
@@ -791,7 +791,7 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
       { resolveGafFrameOneDisplayList },
       { decorationRuntimeManifest }
     ] = await Promise.all([
-      import('/src/mock/options.ts'),
+      import('/src/data/options.ts'),
       import('/src/lib/conversion/auto-create-twrole/sourcePipeline.ts'),
       import('/src/lib/conversion/auto-create-twrole/contracts.ts'),
       import('/src/lib/stage/fullRoleRenderer.ts'),

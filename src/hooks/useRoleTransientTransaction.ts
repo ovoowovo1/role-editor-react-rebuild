@@ -5,7 +5,7 @@ import { applyDecorationTransformTarget, captureDecorationTransforms } from '../
 import { createRoleTransactionDraft, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
 import type { HistoryIdPool } from '../lib/editor/editorHistoryTypes';
 import type { RoleDocument } from '../types/role';
-import type { UseRoleHistoryControllerOptions } from './useRoleHistoryController';
+import type { UseRoleHistoryControllerOptions } from './roleHistoryControllerTypes';
 
 type TransientOptions = Pick<
   UseRoleHistoryControllerOptions,

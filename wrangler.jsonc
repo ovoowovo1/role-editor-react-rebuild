@@ -29,5 +29,23 @@
       "binding": "HYPERDRIVE",
       "id": "1309bf2f6ba14fa3a7b2c9cb37ffbe2d"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "ROOM_CREATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    },
+    {
+      "name": "ROOM_AUTH_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    }
   ]
 }

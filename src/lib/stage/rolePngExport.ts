@@ -1,4 +1,4 @@
-import { camps } from '../../mock/options';
+import { camps } from '../../data/options';
 import { t } from '../../i18n';
 import type { RoleDocument } from '../../types/role';
 import { renderRoleDirectionsWithSingleApp } from './fullRoleRenderer';

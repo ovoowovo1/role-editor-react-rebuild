@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import { createRoleHistoryPatch } from '../editor/editorRoleHistoryPatch';
 import { getDevTestHooks } from '../dev/testHooks';
 import { recoveryChanges } from './recoveryChanges';
@@ -195,7 +196,9 @@ export class CollabSessionEngine {
       const cached = await restoreSessionState(this.roomId);
       if (this.destroyed) return false;
       this.grantAccess(cached);
-    } catch {
+    } catch (error) {
+
+      reportCollabError('collabSession#1', error);
       if (!this.destroyed) {
         this.callbacks.onStatusChange('error', 'Cannot restore local room data', this.hasPassword);
       }
@@ -312,7 +315,9 @@ export class CollabSessionEngine {
     let token: string | null = null;
     try {
       token = await authenticateRemoteRoom(this.roomId, password);
-    } catch {
+    } catch (error) {
+
+      reportCollabError('collabSession#2', error);
       if (this.destroyed) return false;
       this.password = undefined;
       this.callbacks.onStatusChange('auth-required', 'Failed to verify room password', true);

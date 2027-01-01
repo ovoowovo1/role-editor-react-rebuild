@@ -148,7 +148,20 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
       }));
       syncRoomQueryUrl(options.roomId, options.transportMode);
 
-      const { CollabSessionEngine } = await loadCollabRuntime();
+      let CollabSessionEngine: Awaited<ReturnType<typeof loadCollabRuntime>>['CollabSessionEngine'];
+      try {
+        ({ CollabSessionEngine } = await loadCollabRuntime());
+      } catch (error) {
+        if (!isCurrentAttempt(attempt)) return false;
+        const message = error instanceof Error && error.message ? error.message : t('collab.errorRuntimeLoadFailed');
+        setState(prev => ({
+          ...prev,
+          status: 'error',
+          errorMessage: message
+        }));
+        setStatus(message);
+        return false;
+      }
       if (!isCurrentAttempt(attempt)) return false;
       const engine = new CollabSessionEngine({
         roomId: options.roomId,

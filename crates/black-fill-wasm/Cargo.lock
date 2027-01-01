@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "black-fill-wasm"
 version = "0.1.0"
+dependencies = [
+ "wasm-ffi-common",
+]
+
+[[package]]
+name = "wasm-ffi-common"
+version = "0.1.0"

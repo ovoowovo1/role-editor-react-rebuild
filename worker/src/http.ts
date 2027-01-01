@@ -7,10 +7,14 @@ export type CorsHeaders = Record<string, string>;
 export const DEFAULT_ALLOWED_ORIGINS = [
   'https://role-editor-react-rebuild.ovoowovo.workers.dev',
   'https://twilightwarscloudflarereact.pages.dev',
-  'https://twilightwars.ovoowovo.com',
-  'http://localhost:5173',
-  'http://127.0.0.1:5173'
+  'https://twilightwars.ovoowovo.com'
 ];
+
+export const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer'
+};
 
 export function getAllowedOrigins(env: CorsEnv): string[] {
   return (env.ALLOWED_ORIGINS ?? DEFAULT_ALLOWED_ORIGINS.join(','))
@@ -35,6 +39,7 @@ export function jsonResponseWithCors(corsHeaders: CorsHeaders | null, body: unkn
   return Response.json(body, {
     ...init,
     headers: {
+      ...SECURITY_HEADERS,
       ...(corsHeaders ?? {}),
       ...init.headers
     }

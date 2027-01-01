@@ -7,7 +7,13 @@ export default defineConfig({
       'test-results/**',
       '.nx/**',
       'reports/**',
-      ...(process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1' ? ['src/lib/conversion/black-fill-v2/**/*.test.ts', 'src/lib/conversion/blackAreaFill*.test.ts'] : [])
+      'scripts/archive/**',
+      ...(process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1'
+        ? [
+            'src/lib/conversion/black-fill-v2/!(wasmKernel).test.ts',
+            'src/lib/conversion/blackAreaFill*.test.ts'
+          ]
+        : [])
     ],
     coverage: {
       provider: 'v8',
@@ -32,7 +38,7 @@ export default defineConfig({
         'src/lib/serialization/roleSerializationImport.ts',
         'src/lib/stage/characterStageHelpers.ts',
         'src/lib/stage/renderMetrics.ts',
-        'src/mock/options.ts'
+        'src/data/options.ts'
       ],
       exclude: ['**/*.test.ts'],
       reporter: ['text', 'json-summary', 'html'],

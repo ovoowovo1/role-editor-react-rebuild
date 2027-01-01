@@ -1,8 +1,8 @@
 import { contained, place, toWorld } from './compositor';
 import { distancePointToSegmentSquared } from '../pinOutlineGeometry';
-import { buildSinkMask, polygonChordV, splitConnectedMask, type SinkRect } from './whiteSinkMask';
+import { polygonChordV, type SinkRect } from './whiteSinkMask';
 import type { WhiteMaterialSpec } from './whiteFillPocket';
-import { runPinwheelCascade, type PinwheelOptions, type PinwheelVerifyResult } from './whitePinwheelCascade';
+import type { PinwheelVerifyResult } from './whitePinwheelTypes';
 import type { Material, Pose, Shape } from './types';
 
 /**
@@ -601,40 +601,7 @@ export function buildMultiPocketSeedTrunks(
   return mergePocketTrunks(trunks, verifyCoarse, verifyFine);
 }
 
-// Let each disconnected pocket grow its own white area before the global
-// greedy search. Only the candidate generator sees the restricted mask.
-export function growPocketBranches(
-  shape: Shape,
-  m: Material,
-  spec: WhiteMaterialSpec,
-  cap: number,
-  verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
-  opts: PinwheelOptions
-) {
-  const grid = shape.grid;
-  const components = splitConnectedMask(grid, buildSinkMask(grid, null));
-  if (components.length < 2 || !opts.verifyFine) return null;
-  const budget = Math.min(32, Math.floor(cap / (2 * components.length)));
-  if (budget < 8) return null;
-  const trunks: Pose[][] = [];
-  const pocketMask = new Uint8Array(grid.zone.length);
-  for (const indices of components) {
-    if (opts.abortCheck?.() || (opts.deadlineMs !== undefined && performance.now() >= opts.deadlineMs)) return null;
-    for (const i of indices) pocketMask[i] = 1;
-    const branch = runPinwheelCascade([], null, shape, m, spec, budget, verifyCoarse, {
-      ...opts,
-      pocketMask,
-      seedPerPocket: false,
-      maxRounds: 2,
-      onRound: undefined
-    });
-    for (const i of indices) pocketMask[i] = 0;
-    if (branch) trunks.push(branch.stack);
-  }
-  return mergePocketTrunks(trunks, verifyCoarse, opts.verifyFine);
-}
-
-function mergePocketTrunks(
+export function mergePocketTrunks(
   trunks: Pose[][],
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
   verifyFine: (stack: readonly Pose[]) => boolean

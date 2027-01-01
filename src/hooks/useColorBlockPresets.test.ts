@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ColorBlockPreset } from '../mock/colorBlocks';
+import type { ColorBlockPreset } from '../data/colorBlocks';
 import { colorBlockPresetErrorMessage, colorBlockPresetReducer, initialColorBlockPresetState } from './useColorBlockPresets';
 
 const preset: ColorBlockPreset = {

@@ -212,7 +212,7 @@ function startPinOutlineDrag(
   turns: number,
   isNewPin?: boolean
 ): boolean {
-  const pinState = refs.pinOutlineRef!.current;
+  const pinState = refs.pinOutlineRef.current;
   if (refs.pinOutlineDragRef) {
     refs.pinOutlineDragRef.current = {
       kind,
@@ -370,7 +370,7 @@ export function updatePinOutlinePointerMove(global: StagePointerPosition, refs: 
 export function commitPinOutlinePointerUp(refs: StageRuntimeRefs): boolean {
   const drag = refs.pinOutlineDragRef?.current;
   if (!drag) return false;
-  refs.pinOutlineDragRef!.current = null;
+  refs.pinOutlineDragRef.current = null;
   const pinState = refs.pinOutlineRef?.current;
   if (pinState) {
     setStageCursor(refs, 'grab');

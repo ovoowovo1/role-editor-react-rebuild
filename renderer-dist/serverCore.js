@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, VALID_SCORE_METRICS as SCORE_METRIC_NAMES } from './protocol.js';
@@ -8,6 +9,29 @@ export const MAX_BATCH_ITEMS = 500;
 export const MAX_ABLATION_MODES = 32;
 export const DEFAULT_MAX_QUEUE_DEPTH = 32;
 export const RENDERER_BACKEND = 'node-express-playwright-chromium';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
+export function isLoopbackHost(host) {
+    return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+export function assertRendererAuthConfig(host, authToken) {
+    if (!isLoopbackHost(host) && !authToken?.trim()) {
+        throw new Error(`Refusing to bind renderer to non-loopback host "${host}" without RENDERER_AUTH_TOKEN. Set RENDERER_AUTH_TOKEN or bind to 127.0.0.1.`);
+    }
+}
+function sha256Digest(value) {
+    return createHash('sha256').update(value, 'utf8').digest();
+}
+export function verifyBearerToken(authHeader, expectedToken) {
+    if (!authHeader)
+        return false;
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (!match)
+        return false;
+    const provided = match[1].trim();
+    if (!provided)
+        return false;
+    return timingSafeEqual(sha256Digest(provided), sha256Digest(expectedToken));
+}
 export class QueueFullError extends Error {
     status = 503;
     constructor(message = 'Renderer queue is full. Please retry later.') {
@@ -195,11 +219,24 @@ async function handleJson(response, queue, action) {
 }
 export function createRendererApp(options) {
     const { renderer, commit, bodyLimit = DEFAULT_BODY_LIMIT, staticDir } = options;
+    const authToken = options.authToken?.trim() || undefined;
     const queue = options.queue ?? createTaskQueue();
     const app = express();
     app.use(express.json({ limit: bodyLimit }));
+    const requireAuth = (request, response, next) => {
+        if (!authToken) {
+            next();
+            return;
+        }
+        if (!verifyBearerToken(request.header('authorization'), authToken)) {
+            response.setHeader('WWW-Authenticate', 'Bearer');
+            sendError(response, 401, 'Unauthorized');
+            return;
+        }
+        next();
+    };
     const registerPostRoute = (routePath, method, validate) => {
-        app.post(routePath, (request, response) => {
+        app.post(routePath, requireAuth, (request, response) => {
             let payload;
             try {
                 payload = validate(request.body);

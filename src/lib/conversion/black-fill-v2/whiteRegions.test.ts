@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { describe as material } from './materialGeometry';
 import { analyzeShape } from './shapeAnalysis';

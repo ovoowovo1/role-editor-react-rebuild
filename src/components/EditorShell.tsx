@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { t, toggleLocale, useLocale } from '../i18n';
-import { LayerList, type LayerListHandle } from './layers/LayerList';
+import { LayerList, type LayerListActions, type LayerListHandle } from './layers/LayerList';
+import { useEditorStore } from '../store/editorStore';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
@@ -10,6 +11,7 @@ import { useRoleEditor } from '../hooks/useRoleEditor';
 import { useRoleFileActions, type PngExportRequestOptions } from '../hooks/useRoleFileActions';
 import type { RoleCollabBridge } from '../types/collab';
 import { CollabToolbar } from './collab/CollabToolbar';
+import { ErrorBoundary } from './ErrorBoundary';
 import { EditorSourcePanel, EditorToolsPanel } from './editor-shell/EditorSourcePanel';
 import { EditorStagePanel } from './editor-shell/EditorStagePanel';
 import { useEditorShellShortcuts } from './editor-shell/useEditorShellShortcuts';
@@ -51,12 +53,16 @@ export function EditorShell() {
   );
   const layerViewStore = useLayerViewStateStore(history);
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
-  const [status, setStatus] = useState(t('status.ready'));
-  const [collabDialogOpen, setCollabDialogOpen] = useState(false);
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const openRecovery = useCallback(() => setRecoveryOpen(true), []);
-  const closeRecovery = useCallback(() => setRecoveryOpen(false), []);
-  const [exportPngOpen, setExportPngOpen] = useState(false);
+  const status = useEditorStore(state => state.status);
+  const setStatus = useEditorStore(state => state.setStatus);
+  const collabDialogOpen = useEditorStore(state => state.collabDialogOpen);
+  const setCollabDialogOpen = useEditorStore(state => state.setCollabDialogOpen);
+  const recoveryOpen = useEditorStore(state => state.recoveryOpen);
+  const setRecoveryOpen = useEditorStore(state => state.setRecoveryOpen);
+  const openRecovery = () => setRecoveryOpen(true);
+  const closeRecovery = () => setRecoveryOpen(false);
+  const exportPngOpen = useEditorStore(state => state.exportPngOpen);
+  const setExportPngOpen = useEditorStore(state => state.setExportPngOpen);
   const collab = useCollabSession({
     roleRef: editor.roleRef,
     setRoleDirect: editor.setRoleDirect,
@@ -237,22 +243,59 @@ export function EditorShell() {
     ]
   );
 
-  const openCollabDialog = useCallback(() => setCollabDialogOpen(true), []);
-  const closeCollabDialog = useCallback(() => setCollabDialogOpen(false), []);
-  const openExportPng = useCallback(() => setExportPngOpen(true), []);
-  const closeExportPng = useCallback(() => {
+  const layerListActions = useMemo<LayerListActions>(
+    () => ({
+      onSelect: selectRole,
+      onSelectMany: selectManyRole,
+      onSelectGroup: selectGroup,
+      onGroupSelected: handleGroupSelected,
+      onToggleGroupCollapsed: editor.toggleGroupCollapsed,
+      onToggleGroupVisibility: editor.toggleGroupVisibility,
+      onRenameGroup: handleRenameGroup,
+      onUngroup: handleUngroup,
+      onReorder: reorderLayer,
+      onToggleVisibility: editor.toggleDecorationVisibility,
+      onDelete: editor.deleteDecoration,
+      onSelectReferenceImage: selectReferenceImage,
+      onToggleReferenceImageVisibility: reference.toggleImageVisibility,
+      onDeleteReferenceImage: handleDeleteReferenceImage,
+      onClearSelection: clearSelection
+    }),
+    [
+      clearSelection,
+      editor.deleteDecoration,
+      editor.toggleDecorationVisibility,
+      editor.toggleGroupCollapsed,
+      editor.toggleGroupVisibility,
+      handleDeleteReferenceImage,
+      handleGroupSelected,
+      handleRenameGroup,
+      handleUngroup,
+      reference.toggleImageVisibility,
+      reorderLayer,
+      selectGroup,
+      selectManyRole,
+      selectReferenceImage,
+      selectRole
+    ]
+  );
+
+  const openCollabDialog = () => setCollabDialogOpen(true);
+  const closeCollabDialog = () => setCollabDialogOpen(false);
+  const openExportPng = () => setExportPngOpen(true);
+  const closeExportPng = () => {
     if (!exportingPng) setExportPngOpen(false);
-  }, [exportingPng]);
-  const handleToggleLocale = useCallback(() => {
+  };
+  const handleToggleLocale = () => {
     const prevReady = t('status.ready');
     toggleLocale();
     setStatus(current => (current === prevReady ? t('status.ready') : current));
-  }, []);
+  };
   const handleExportPng = useCallback(
     async (options: PngExportRequestOptions) => {
       await exportRolePng(options, () => setExportPngOpen(false));
     },
-    [exportRolePng]
+    [exportRolePng, setExportPngOpen]
   );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
   const collabSlot = useMemo(
@@ -324,11 +367,6 @@ export function EditorShell() {
           <LayerList
             ref={layerListRef}
             decorations={layerStack.stableDecorations}
-            headLayer={editor.role.headLayer}
-            roleLayerOrder={editor.role.layerOrder}
-            headOptionId={editor.role.parts.head}
-            groups={editor.groups}
-            collapsedGroupIds={editor.collapsedGroupIds}
             selectedIds={editor.selectedDecorationIds}
             referenceImages={reference.images}
             selectedReferenceImageId={reference.selectedId}
@@ -337,25 +375,12 @@ export function EditorShell() {
             canGroupSelected={editor.canGroupSelected}
             layerView={layerView}
             layerViewActions={layerViewActions}
-            onSelect={selectRole}
-            onSelectMany={selectManyRole}
-            onSelectGroup={selectGroup}
-            onGroupSelected={handleGroupSelected}
-            onToggleGroupCollapsed={editor.toggleGroupCollapsed}
-            onToggleGroupVisibility={editor.toggleGroupVisibility}
-            onRenameGroup={handleRenameGroup}
-            onUngroup={handleUngroup}
-            onReorder={reorderLayer}
-            onToggleVisibility={editor.toggleDecorationVisibility}
-            onDelete={editor.deleteDecoration}
-            onSelectReferenceImage={selectReferenceImage}
-            onToggleReferenceImageVisibility={reference.toggleImageVisibility}
-            onDeleteReferenceImage={handleDeleteReferenceImage}
-            onClearSelection={clearSelection}
+            actions={layerListActions}
           />
         </main>
 
-        <Suspense fallback={null}>
+        <ErrorBoundary scope="modal">
+          <Suspense fallback={null}>
           {recoveryOpen && collab.state.roomId && collab.state.status === 'connected' && (
             <RecoveryDialog
               room={collab.state.transportMode + ':' + collab.state.roomId}
@@ -408,7 +433,8 @@ export function EditorShell() {
               onLeaveRoom={collab.leaveRoom}
             />
           ) : null}
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
 
         {collab.departureNotice && !isCollabDialogVisible ? (
           <div className="collab-departure" role="status" data-testid="collab-departure">

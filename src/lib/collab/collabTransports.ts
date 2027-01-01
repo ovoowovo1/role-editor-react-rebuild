@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
@@ -152,7 +153,9 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
               const cached = host.isCacheRestored() ? null : await restoreSessionState(host.roomId);
               if (host.isDestroyed() || socket !== ws) return;
               host.grantAccess(cached);
-            } catch {
+            } catch (error) {
+
+              reportCollabError('collabTransports#1', error);
               if (host.isDestroyed() || socket !== ws) return;
               closedByUser = true;
               clearSyncTimer();

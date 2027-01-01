@@ -235,6 +235,7 @@ fn round_digits(val: f64, digits: i32) -> f64 {
     (val * factor).round() / factor
 }
 
+// SAFETY: Caller compiles with `target_feature = "simd128"`; pure register-only SIMD shuffles/adds.
 #[inline]
 #[cfg(target_feature = "simd128")]
 unsafe fn hsum_f32x4(v: v128) -> f32 {
@@ -695,6 +696,8 @@ impl CollageEngine {
                         self.diag.candidate_pixels_evaluated += 1;
                         let off = pixel * 4;
                         #[cfg(target_feature = "simd128")]
+                        // SAFETY: `pixel < width * height` so `off + 4 <= self.canvas.len() == self.target_premult.len()`,
+                        // and `v128_load` allows unaligned 16-byte loads on wasm32 SIMD128.
                         unsafe {
                             let c = v128_load(self.canvas.as_ptr().add(off) as *const v128);
                             let t = v128_load(self.target_premult.as_ptr().add(off) as *const v128);
@@ -745,6 +748,8 @@ impl CollageEngine {
                 if alpha_byte > 0 && self.mask[pixel] != 0 {
                     let off = pixel * 4;
                     #[cfg(target_feature = "simd128")]
+                    // SAFETY: `pixel < width * height` so `off + 4 <= self.canvas.len() == self.target_premult.len()`,
+                    // and `v128_load` allows unaligned 16-byte loads on wasm32 SIMD128.
                     unsafe {
                         let before = v128_load(self.canvas.as_ptr().add(off) as *const v128);
                         let tgt = v128_load(self.target_premult.as_ptr().add(off) as *const v128);

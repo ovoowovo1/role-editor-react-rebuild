@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -18,6 +19,33 @@ export const MAX_BATCH_ITEMS = 500;
 export const MAX_ABLATION_MODES = 32;
 export const DEFAULT_MAX_QUEUE_DEPTH = 32;
 export const RENDERER_BACKEND = 'node-express-playwright-chromium';
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+
+export function assertRendererAuthConfig(host: string, authToken: string | undefined): void {
+  if (!isLoopbackHost(host) && !authToken?.trim()) {
+    throw new Error(
+      `Refusing to bind renderer to non-loopback host "${host}" without RENDERER_AUTH_TOKEN. Set RENDERER_AUTH_TOKEN or bind to 127.0.0.1.`
+    );
+  }
+}
+
+function sha256Digest(value: string): Buffer {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
+export function verifyBearerToken(authHeader: string | undefined, expectedToken: string): boolean {
+  if (!authHeader) return false;
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!match) return false;
+  const provided = match[1].trim();
+  if (!provided) return false;
+  return timingSafeEqual(sha256Digest(provided), sha256Digest(expectedToken));
+}
 
 export interface RendererClient {
   call(method: 'getRendererInfo'): Promise<RendererInfo>;
@@ -228,16 +256,31 @@ export interface CreateRendererAppOptions {
   bodyLimit?: string;
   queue?: TaskQueue;
   staticDir?: string;
+  authToken?: string;
 }
 
 export function createRendererApp(options: CreateRendererAppOptions): express.Express {
   const { renderer, commit, bodyLimit = DEFAULT_BODY_LIMIT, staticDir } = options;
+  const authToken = options.authToken?.trim() || undefined;
   const queue = options.queue ?? createTaskQueue();
   const app = express();
   app.use(express.json({ limit: bodyLimit }));
 
+  const requireAuth = (request: Request, response: Response, next: NextFunction): void => {
+    if (!authToken) {
+      next();
+      return;
+    }
+    if (!verifyBearerToken(request.header('authorization'), authToken)) {
+      response.setHeader('WWW-Authenticate', 'Bearer');
+      sendError(response, 401, 'Unauthorized');
+      return;
+    }
+    next();
+  };
+
   const registerPostRoute = (routePath: string, method: EvaluateMethod, validate: (body: unknown) => Record<string, unknown>): void => {
-    app.post(routePath, (request: Request, response: Response) => {
+    app.post(routePath, requireAuth, (request: Request, response: Response) => {
       let payload: Record<string, unknown>;
       try {
         payload = validate(request.body);

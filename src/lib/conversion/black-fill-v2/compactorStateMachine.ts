@@ -2,17 +2,14 @@ import { ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { poseKey } from './edgeBands';
 import { boxesOverlap, poseBounds, type PoseBox as Box } from './poseBounds';
 import type { Checked, RedundancyReport } from './precision';
-import type { Material, Pose, Shape } from './types';
+import type { Pose, Shape } from './types';
 import { proposeAbsorbMerge, proposeCoalesce } from './mergeProposals';
 import { buildFallbackChunks, buildRebuildTrials, collectDupeGroups, hasStaircaseSide, packDisjointBatches, type RebuildEntry } from './rimRebuildTrials';
+import type { RebuildContext } from './compactorTypes';
+
+export type { RebuildContext };
 
 type Stage = 'trim_dupes' | 'ranked_prune' | 'rebuild_rim' | 'coalesce' | 'absorb' | 'idle';
-
-export interface RebuildContext {
-  pool: Material[];
-  white: boolean;
-  threshold: number;
-}
 
 export interface CompactDropBudget {
   allowDrop: boolean;

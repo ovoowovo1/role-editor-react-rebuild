@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRendererApp, DEFAULT_BODY_LIMIT, errorMessage } from './serverCore.js';
+import { assertRendererAuthConfig, createRendererApp, createTaskQueue, DEFAULT_BODY_LIMIT, DEFAULT_MAX_QUEUE_DEPTH, errorMessage } from './serverCore.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
@@ -10,7 +10,10 @@ const distDir = path.join(repoRoot, 'dist');
 const HOST = process.env.RENDERER_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.RENDERER_PORT ?? process.env.PORT ?? 9321);
 const BODY_LIMIT = process.env.RENDERER_BODY_LIMIT ?? DEFAULT_BODY_LIMIT;
+const AUTH_TOKEN = process.env.RENDERER_AUTH_TOKEN?.trim() || undefined;
+const MAX_QUEUE_DEPTH = Math.max(1, Number(process.env.RENDERER_MAX_QUEUE_DEPTH ?? DEFAULT_MAX_QUEUE_DEPTH) || DEFAULT_MAX_QUEUE_DEPTH);
 const EVALUATE_TIMEOUT_MS = Math.max(5_000, Number(process.env.RENDERER_EVALUATE_TIMEOUT_MS ?? 120_000) || 120_000);
+assertRendererAuthConfig(HOST, AUTH_TOKEN);
 function getCommit() {
     try {
         return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
@@ -93,7 +96,11 @@ class BrowserRenderer {
                 }
                 const fn = renderer[methodName];
                 if (typeof fn !== 'function') {
-                    return { ok: false, message: `Renderer method ${methodName} is not available.`, retryable: false };
+                    return {
+                        ok: false,
+                        message: `Renderer method ${methodName} is not available.`,
+                        retryable: false
+                    };
                 }
                 try {
                     const value = await fn(arg);
@@ -153,11 +160,8 @@ class BrowserRenderer {
                 }
             });
             await page.goto(defaultAppUrl(), { waitUntil: 'domcontentloaded', timeout: 60_000 });
-            await page.waitForFunction(() => window.__TWROLE_RENDER_TO_DATA_URL__?.ready === true ||
-                document.body.dataset.twroleBatchRenderer === 'error', null, { timeout: 60_000 });
-            const bootError = await page.evaluate(() => document.body.dataset.twroleBatchRenderer === 'error'
-                ? (document.body.textContent || 'Batch renderer initialization failed.')
-                : null);
+            await page.waitForFunction(() => window.__TWROLE_RENDER_TO_DATA_URL__?.ready === true || document.body.dataset.twroleBatchRenderer === 'error', null, { timeout: 60_000 });
+            const bootError = await page.evaluate(() => document.body.dataset.twroleBatchRenderer === 'error' ? document.body.textContent || 'Batch renderer initialization failed.' : null);
             if (bootError) {
                 throw new Error(bootError);
             }
@@ -184,12 +188,14 @@ const app = createRendererApp({
     renderer,
     commit: getCommit(),
     bodyLimit: BODY_LIMIT,
-    staticDir: distDir
+    queue: createTaskQueue(MAX_QUEUE_DEPTH),
+    staticDir: distDir,
+    authToken: AUTH_TOKEN
 });
 const server = app.listen(PORT, HOST, () => {
     console.log(`Renderer service listening on http://${HOST}:${PORT}`);
     console.log(`Renderer app URL: ${defaultAppUrl()}`);
-    void renderer.getPage().catch((error) => {
+    void renderer.getPage().catch(error => {
         console.error(`Renderer boot failed: ${errorMessage(error)}`);
     });
 });

@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import type { PlacementProtocol } from './placementRoomProtocol';
 
 export const MSG_SYNC = 0;
@@ -7,6 +8,7 @@ export const MSG_LIVE = 3;
 export const LIVE_BATCH = 4;
 export const QUEUED_LIVE = 5;
 
+export const MIN_ROOM_PASSWORD_LENGTH = 6;
 export const MAX_ROOM_PASSWORD_LENGTH = 256;
 
 export type CollabControlMessage =
@@ -50,7 +52,9 @@ export function decodeControlFrame(payload: Uint8Array): CollabControlMessage | 
     const parsed = JSON.parse(textDecoder.decode(payload)) as Partial<CollabControlMessage>;
     if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return null;
     return parsed as CollabControlMessage;
-  } catch {
+  } catch (error) {
+
+    reportCollabError('collabFrameProtocol#1', error);
     return null;
   }
 }

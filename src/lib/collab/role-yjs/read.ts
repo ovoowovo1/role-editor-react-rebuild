@@ -1,7 +1,7 @@
 import { GROUP_LINEAGE, DEFERRED_UNGROUP, UNGROUP_INTENTS, hasActiveDeferredReveal, liveUngroupIntents, suppressDeferredMember } from '../ungroupIntent';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
-import { createDefaultRole } from '../../../mock/options';
+import { createDefaultRole } from '../../../data/options';
 import type { DecorationGroup, DecorationGroupMember, DecorationLayer, GenderCode, HeadLayerTransform, RoleDocument } from '../../../types/role';
 import { normalizeGroupsForRole } from '../../editor/groupTree';
 import { compareOrderKeys } from '../fractionalIndex';

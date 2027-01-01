@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getAllowedOrigins, getCorsHeaders, jsonResponse } from './http';
+import { DEFAULT_ALLOWED_ORIGINS, getAllowedOrigins, getCorsHeaders, jsonResponse } from './http';
 
 describe('worker HTTP helpers', () => {
+  it('excludes localhost origins from default production allowed origins', () => {
+    expect(DEFAULT_ALLOWED_ORIGINS.some(origin => origin.includes('localhost') || origin.includes('127.0.0.1'))).toBe(false);
+  });
+
   it('parses configured allowed origins with trimming', () => {
     expect(getAllowedOrigins({ ALLOWED_ORIGINS: ' https://a.test,https://b.test ,, ' })).toEqual(['https://a.test', 'https://b.test']);
   });
@@ -41,6 +45,9 @@ describe('worker HTTP helpers', () => {
     expect(response.status).toBe(201);
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://allowed.test');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
     await expect(response.json()).resolves.toEqual({ ok: true });
   });
 });

@@ -1,8 +1,10 @@
 import { composite, footprint } from './compositor';
 import { LEAK_BRIGHTNESS_PAD, LEAK_MIN_ALPHA } from './pixelClassification';
 import { evalBlockUnderCurWasm } from './wasmKernel';
-import { buildSinkBlock, outsideInBlock } from './whiteBlockBuilders';
+import { buildSinkBlock, mergePocketTrunks, outsideInBlock } from './whiteBlockBuilders';
 import { resolveMaxOutsideCyan, type WhiteMaterialSpec } from './whiteFillPocket';
+import type { PinwheelVerifyResult } from './whitePinwheelTypes';
+export type { PinwheelVerifyResult };
 import { buildSinkMask, findGapSinkTargets, findPerPocketSinkRects, findSinkRects, splitConnectedMask, type SinkRect } from './whiteSinkMask';
 import type { Grid, Material, Pose, Shape } from './types';
 
@@ -154,13 +156,6 @@ function evalBlockUnderCur(
 
   if (covered === 0) return null;
   return { coveredRatio: covered / grid.total, leakRatio: leakSamples / grid.total };
-}
-
-export interface PinwheelVerifyResult {
-  coveredRatio: number;
-  leakRatio: number;
-  mask: Uint8Array;
-  cells: Uint8Array;
 }
 
 /**
@@ -405,4 +400,37 @@ function* pinwheelRounds(
   }
 
   return curV ? { stack: cur, eval: curV, history } : null;
+}
+
+// Let each disconnected pocket grow its own white area before the global
+// greedy search. Only the candidate generator sees the restricted mask.
+export function growPocketBranches(
+  shape: Shape,
+  m: Material,
+  spec: WhiteMaterialSpec,
+  cap: number,
+  verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
+  opts: PinwheelOptions
+) {
+  const grid = shape.grid;
+  const components = splitConnectedMask(grid, buildSinkMask(grid, null));
+  if (components.length < 2 || !opts.verifyFine) return null;
+  const budget = Math.min(32, Math.floor(cap / (2 * components.length)));
+  if (budget < 8) return null;
+  const trunks: Pose[][] = [];
+  const pocketMask = new Uint8Array(grid.zone.length);
+  for (const indices of components) {
+    if (opts.abortCheck?.() || (opts.deadlineMs !== undefined && performance.now() >= opts.deadlineMs)) return null;
+    for (const i of indices) pocketMask[i] = 1;
+    const branch = runPinwheelCascade([], null, shape, m, spec, budget, verifyCoarse, {
+      ...opts,
+      pocketMask,
+      seedPerPocket: false,
+      maxRounds: 2,
+      onRound: undefined
+    });
+    for (const i of indices) pocketMask[i] = 0;
+    if (branch) trunks.push(branch.stack);
+  }
+  return mergePocketTrunks(trunks, verifyCoarse, opts.verifyFine);
 }

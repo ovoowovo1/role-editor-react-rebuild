@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
-import { findOptionByCode, optionById, partOptions } from '../mock/options';
+import { findOptionByCode, optionById, partOptions } from '../data/options';
 import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
 import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';

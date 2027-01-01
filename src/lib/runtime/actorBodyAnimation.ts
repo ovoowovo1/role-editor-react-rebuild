@@ -1,4 +1,4 @@
-import { actorBodyAnimationSequences } from '../../mock/gafManifest';
+import { actorBodyAnimationSequences } from '../../data/gafManifest';
 
 export const DEFAULT_ACTOR_BODY_ANIMATION_LABEL = 'IDLE_KONGFU_TYPE';
 

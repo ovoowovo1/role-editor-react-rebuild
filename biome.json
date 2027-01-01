@@ -13,6 +13,7 @@
       "!!**/coverage",
       "!!**/dist",
       "!!**/renderer-dist",
+      "!!**/scripts/archive",
       "!!**/target",
       "!!**/.nx",
       "!!**/.wrangler",

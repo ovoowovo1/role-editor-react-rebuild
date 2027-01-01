@@ -1,4 +1,4 @@
-import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } from '../../mock/options';
+import { createDefaultRole, findOptionByCode, normalizeCampCode, partOptions } from '../../data/options';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { BodyPartTab, DecorationLayer, GenderCode, HeadLayerTransform, PartOption, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';

@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol } from './placementRoomProtocol';
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
@@ -52,7 +53,9 @@ export async function createCollabRoomOnServer(
     if (!(await saveCollabRoomState(roomId, initialState))) throw new Error('Cannot save local room data');
     try {
       localStorage.setItem(`${LOCAL_ROOM_META_PREFIX}${roomId}`, JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash }));
-    } catch {
+    } catch (error) {
+
+      reportCollabError('collabWire#1', error);
       await deleteCollabRoomState(roomId);
       throw new Error('Cannot store local room access settings');
     }
@@ -88,7 +91,9 @@ export function localAccess(roomId: string): { hasPassword: boolean; passwordHas
     const meta = JSON.parse(raw);
     if (meta.hasPassword === false && meta.passwordHash === null) return meta;
     if (meta.hasPassword === true && typeof meta.passwordHash === 'string' && meta.passwordHash) return meta;
-  } catch {
+  } catch (error) {
+
+    reportCollabError('collabWire#2', error);
     // Missing or unreadable metadata must never grant access to a cached document.
   }
   return null;
@@ -145,7 +150,9 @@ export async function fetchRemoteRoomInfo(roomId: string): Promise<RemoteRoomInf
       return { status: 'not-found', message: 'Room not found' };
     }
     return { status: 'ok', hasPassword: Boolean(data.hasPassword) };
-  } catch {
+  } catch (error) {
+
+    reportCollabError('collabWire#3', error);
     return { status: 'unreachable' };
   } finally {
     clearTimeout(timer);

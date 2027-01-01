@@ -5,7 +5,7 @@ import { ensureBlackFillWasm, isBlackFillWasmEnabled, setBlackFillWasmEnabled } 
 import { summarizeGaps } from '../blackAreaFillDiagnostics';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { analyzeShape } from './shapeAnalysis';
 import { restoreSeedStack } from './solver';

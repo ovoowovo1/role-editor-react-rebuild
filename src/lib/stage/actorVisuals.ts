@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import type { BodyPartTab, PartOption, RoleDocument } from '../../types/role';
-import { getBodyPartOption } from '../../mock/options';
-import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
+import { getBodyPartOption } from '../../data/options';
+import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
 import { ACTOR_BODY_SCALE } from '../runtime/actorClipAdapter';
 import { ActorClip } from '../runtime/actorClip';
 import { createGafClip, type GafMovieClip } from '../runtime/gafMovieClip';

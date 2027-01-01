@@ -1,4 +1,4 @@
-import { normalizeCampCode } from '../../mock/options';
+import { normalizeCampCode } from '../../data/options';
 import type { PartOption } from '../../types/role';
 
 export type PinOutlinePlayerCamp = 'skydow' | 'royal' | 'third';

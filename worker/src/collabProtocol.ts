@@ -1,10 +1,37 @@
-import { bytesToBase64Url, generateRoomId } from '../../src/lib/collab/collabFrameProtocol';
+import { bytesToBase64Url, generateRoomId, MAX_ROOM_PASSWORD_LENGTH, MIN_ROOM_PASSWORD_LENGTH } from '../../src/lib/collab/collabFrameProtocol';
 
 export { generateRoomId };
 
 const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{6,32}$/;
 const PBKDF2_ITERATIONS = 100_000;
 const encoder = new TextEncoder();
+
+export type RoomPasswordValidation =
+  | { ok: true; value: string | undefined }
+  | { ok: false; error: string };
+
+export function validateCreateRoomPassword(raw: unknown): RoomPasswordValidation {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Password must be a string' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Password cannot be blank' };
+  }
+  if (trimmed.length < MIN_ROOM_PASSWORD_LENGTH) {
+    return { ok: false, error: `Password must be at least ${MIN_ROOM_PASSWORD_LENGTH} characters` };
+  }
+  if (trimmed.length > MAX_ROOM_PASSWORD_LENGTH) {
+    return { ok: false, error: `Password cannot exceed ${MAX_ROOM_PASSWORD_LENGTH} characters` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
+  return bytesToHex(new Uint8Array(digest));
+}
 
 export function isValidRoomId(roomId: string): boolean {
   return ROOM_ID_PATTERN.test(roomId);

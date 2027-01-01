@@ -6,7 +6,7 @@ import { contained, place, composite } from './compositor';
 import { measure } from './qualityValidator';
 import { readFileSync } from 'node:fs';
 import { it, expect } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { outline } from '../../../test/blackFillFixtures';
 import { solveBlackFill } from './solver';

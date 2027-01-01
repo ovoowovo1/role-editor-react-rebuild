@@ -1,11 +1,12 @@
 import { lazy, memo, Suspense, useCallback } from 'react';
 import { t, useLocale } from '../../i18n';
-import { colorBlockToRole } from '../../mock/colorBlocks';
+import { colorBlockToRole } from '../../data/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
 import type { PartOption } from '../../types/role';
 import { PART_TAB_I18N_KEYS } from '../../constants/tabs';
 import { ChoiceGrid } from '../ChoiceGrid';
 import { ColorBlockGrid } from '../ColorBlockGrid';
+import { ErrorBoundary } from '../ErrorBoundary';
 import type { EditorApi, ShellState } from './types';
 
 const ExtraPanel = lazy(() => import('../extra/ExtraPanel').then(({ ExtraPanel }) => ({ default: ExtraPanel })));
@@ -21,7 +22,8 @@ export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell, 
   useLocale();
   if (shell.topBarMode === 'extra') {
     return (
-      <Suspense
+      <ErrorBoundary scope="panel">
+        <Suspense
         fallback={
           <section className="choice-list extra-panel" aria-label={t('extra.title')}>
             <p className="extra-section" role="status">
@@ -67,7 +69,8 @@ export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell, 
           onStatus={setStatus}
           onAddReferenceImage={onAddReferenceImage}
         />
-      </Suspense>
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 

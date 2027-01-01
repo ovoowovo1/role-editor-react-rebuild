@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ColorBlockPreset } from '../../mock/colorBlocks';
+import type { ColorBlockPreset } from '../../data/colorBlocks';
 import { clearColorBlockPresetCache, fetchColorBlockPresets, getColorBlockPresetCacheKey, isColorBlockPreset } from './colorBlockApi';
 
 const preset: ColorBlockPreset = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../constants/editor';
-import { filterPartOptionsByCamp } from '../../mock/options';
+import { filterPartOptionsByCamp } from '../../data/options';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import { buildEdgeBboxes, isConvexHullStrictlyInsidePolygon, samplePinOutlineBoundary, transformLocalHull } from './pinOutlineGeometry';
 import { resolvePinOutlineMaterial } from './pinOutlineMaterials';

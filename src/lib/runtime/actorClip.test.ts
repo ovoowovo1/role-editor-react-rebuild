@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
-import { partOptions } from '../../mock/options';
+import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
+import { partOptions } from '../../data/options';
 import { ActorCape, ActorClip } from './actorClip';
 import { loadActorPartPreview } from './actorPartPreview';
 import { shouldUseActorPartRuntimePreview } from './actorPartPreviewPolicy';

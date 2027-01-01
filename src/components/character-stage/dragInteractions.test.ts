@@ -36,6 +36,8 @@ function makeRefs(scene: StageSceneState, visual: Container): StageRuntimeRefs {
       }
     },
     brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
+    pinOutlineRef: { current: { mode: 'off', draft: EMPTY_PIN_OUTLINE_DRAFT } },
+    pinOutlineDragRef: { current: null },
     sceneRef: { current: scene },
     dragRef: {
       current: {
@@ -97,6 +99,8 @@ function makeMultiDragRefs(): { refs: StageRuntimeRefs; scene: StageSceneState; 
       }
     },
     brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
+    pinOutlineRef: { current: { mode: 'off', draft: EMPTY_PIN_OUTLINE_DRAFT } },
+    pinOutlineDragRef: { current: null },
     sceneRef: { current: scene },
     dragRef: { current: null },
     brushDrawRef: { current: null }
@@ -126,6 +130,8 @@ function makeReferenceImageRefs(selectedId: string | null): StageRuntimeRefs {
       }
     },
     brushFillRef: { current: { active: false, brushSize: 18, mask: { points: [] } } },
+    pinOutlineRef: { current: { mode: 'off', draft: EMPTY_PIN_OUTLINE_DRAFT } },
+    pinOutlineDragRef: { current: null },
     sceneRef: { current: scene },
     dragRef: { current: null },
     brushDrawRef: { current: null }

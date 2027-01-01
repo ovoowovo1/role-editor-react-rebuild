@@ -8,7 +8,7 @@ import { contained } from './compositor';
 import { budgets } from './globalSearch';
 import { describe, expect, it, vi } from 'vitest';
 import { startBlackFillV2 } from '../blackAreaFillWorkerClient';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile, renderDecorations } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
 import { mixedRoute } from './beamSearch';

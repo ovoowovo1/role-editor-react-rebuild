@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { partOptions } from '../../mock/options';
+import { partOptions } from '../../data/options';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import { buildLayerOrder } from '../editor/layerOrdering';

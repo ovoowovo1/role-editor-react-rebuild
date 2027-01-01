@@ -1,9 +1,9 @@
-import { spendBudget, type BudgetEvent } from './budgetRepair';
+import { spendBudget } from './budgetRepair';
 import { solveWhiteFill } from './whiteFill';
 import { patchFit, repairJointNeighbors, sealRimUnderlay } from './patchFit';
 import { LineHistory, repairLines } from './lineRepair';
-import { neighborhoodSize, rebuildNeighborhood, type NeighborhoodEvent } from './neighborhood';
-import { guardedNeighborhood, type Screening } from './guardedNeighborhood';
+import { neighborhoodSize, rebuildNeighborhood } from './neighborhood';
+import { guardedNeighborhood } from './guardedNeighborhood';
 import { rebuildRim } from './rebuildRim';
 import { rimGaps, rimPoses } from './rimSearch';
 import { insertGapPatches } from './gapPatch';
@@ -26,32 +26,10 @@ import { analyzeShape } from './shapeAnalysis';
 import { buildResampledFineShape, createSolverProgressRunner, refineSolverShape, resolveSolverLayerCap } from './solverSetup';
 import { ensureBlackFillWasm, getBlackFillWasmSync } from './wasmKernel';
 import type { DecorationLayer } from '../../../types/role';
-import type { BlackFillV2Progress, BlackFillV2Result, Checkpoint, FillRequest, Grid, Material, Phase, Pose, Shape } from './types';
+import type { BlackFillV2Result, Checkpoint, FillRequest, Grid, Material, Phase, Pose, Shape } from './types';
 
-export interface SearchControl {
-  onBudgetTrial?: (event: BudgetEvent) => void;
-  onVerified?: (v: Verified) => void;
-  /** Opt-in repair experiment. No editor default changes. */
-  neighborhood?: {
-    guarded?: boolean;
-    onScreen?: (reason: Screening) => void;
-    onTrial?: (event: NeighborhoodEvent) => void;
-  };
-  repairRounds?: number;
-  experimentalLines?: boolean;
-  /** Offline comparison only. Not exposed by the worker protocol. */
-  baselineV2?: boolean;
-  /** Isolated ablations for the offline benchmark. */
-  graphOnly?: boolean;
-  disableModel?: boolean;
-  ranker?: Ranker;
-  variant?: 'v3' | 'prior' | 'global' | 'full';
-  signal?: AbortSignal;
-  onProgress?: (p: BlackFillV2Progress) => void;
-  stop?: () => boolean;
-  offset?: number;
-  stride?: number;
-}
+import type { SearchControl } from './searchControlTypes';
+export type { SearchControl };
 
 /** Royal's black materials can grow a denser initial unlimited beam when
  * the coloured core has enough pocket area to close the inner sequence.

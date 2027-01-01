@@ -1,3 +1,4 @@
+import { reportCollabError } from '../collabTelemetry';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import { diffPersistentDecorationArray } from '../../editor/persistentDecorationArray';
@@ -139,7 +140,9 @@ export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, befo
     let newKey: string;
     try {
       newKey = leftKey !== null && rightKey !== null ? generateLayerInsertKey(leftKey, rightKey) : generateKeyBetween(leftKey, rightKey);
-    } catch {
+    } catch (error) {
+
+      reportCollabError('simpleDiff#1', error);
       return null;
     }
     doc.transact(() => {
@@ -174,7 +177,9 @@ export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, befo
     try {
       keys = aMidCount === 1 ? [generateLayerInsertKey(leftKey, rightKey)] : generateNKeysBetween(leftKey, rightKey, aMidCount);
       keys = tryDenseLayerEdgeBatch(leftKey, rightKey, aMidCount, keys) ?? keys;
-    } catch {
+    } catch (error) {
+
+      reportCollabError('simpleDiff#2', error);
       return null;
     }
   }

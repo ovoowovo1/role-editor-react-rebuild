@@ -111,3 +111,74 @@ it('rejects non-object JSON bodies and invalid initialStateBase64 with 400 and h
     errorSpy.mockRestore();
   }
 });
+
+it('enforces rate limits, strict password validation, and 429 lockout propagation', async () => {
+  const stub = {
+    initRoom: vi.fn(async () => ({ hasPassword: true, authToken: 'tok' })),
+    authenticate: vi.fn(async () => ({ ok: false, retryAfterSeconds: 30 }))
+  };
+  const createLimiter = { limit: vi.fn(async () => ({ success: false })) };
+  const authLimiter = { limit: vi.fn(async () => ({ success: true })) };
+  const env = {
+    ALLOWED_ORIGINS: 'https://editor.test',
+    COLLAB_ROOMS: { getByName: () => stub },
+    ROOM_CREATE_LIMITER: createLimiter,
+    ROOM_AUTH_LIMITER: authLimiter
+  } as unknown as Env;
+
+  const limitedRes = await handler.fetch(
+    new Request('https://api.test/api/collab/rooms', {
+      method: 'POST',
+      headers: { Origin: 'https://editor.test', 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' },
+      body: JSON.stringify({})
+    }),
+    env
+  );
+  expect(limitedRes.status).toBe(429);
+  expect(limitedRes.headers.get('Retry-After')).toBe('60');
+
+  createLimiter.limit.mockResolvedValueOnce({ success: true });
+  const blankPwdRes = await handler.fetch(
+    new Request('https://api.test/api/collab/rooms', {
+      method: 'POST',
+      headers: { Origin: 'https://editor.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: '   ' })
+    }),
+    env
+  );
+  expect(blankPwdRes.status).toBe(400);
+
+  createLimiter.limit.mockResolvedValueOnce({ success: true });
+  const shortPwdRes = await handler.fetch(
+    new Request('https://api.test/api/collab/rooms', {
+      method: 'POST',
+      headers: { Origin: 'https://editor.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: '12345' })
+    }),
+    env
+  );
+  expect(shortPwdRes.status).toBe(400);
+
+  createLimiter.limit.mockResolvedValueOnce({ success: true });
+  const nonStringPwdRes = await handler.fetch(
+    new Request('https://api.test/api/collab/rooms', {
+      method: 'POST',
+      headers: { Origin: 'https://editor.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 123456 })
+    }),
+    env
+  );
+  expect(nonStringPwdRes.status).toBe(400);
+
+  const roomId = placementRoomId('ABCDEFGHIJKL');
+  const lockoutRes = await handler.fetch(
+    new Request(`https://api.test/api/collab/rooms/${roomId}/auth?placement=compact-placement-v1`, {
+      method: 'POST',
+      headers: { Origin: 'https://editor.test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'wrongpassword' })
+    }),
+    env
+  );
+  expect(lockoutRes.status).toBe(429);
+  expect(lockoutRes.headers.get('Retry-After')).toBe('30');
+});

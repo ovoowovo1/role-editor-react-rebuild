@@ -2,7 +2,7 @@ import type { FillResponse } from '../../workers/blackAreaFill.worker';
 import { PreviewGate } from './black-fill-v2/previewProof';
 import { whiteBaseScore } from './black-fill-v2/whiteVerify';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
-import type { FillSession } from './blackAreaFillWorkerClient';
+import type { FillSession } from './blackAreaFillSessionTypes';
 
 export function hasRepairableDefects(result: BlackFillV2Result, targetCoverage: number): boolean {
   return result.leakSamples > 0 || (result.visibleColorSamples ?? 0) > 0 || result.exposedSamples > 0 || result.coveredRatio < targetCoverage;

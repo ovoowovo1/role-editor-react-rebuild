@@ -1,6 +1,6 @@
 import { backdropPixels, decorationsBelow } from './backdrop';
 import { DEFAULT_INSERT_SETTINGS } from '../../editor/editorInsertSettings';
-import { createDefaultRole } from '../../../mock/options';
+import { createDefaultRole } from '../../../data/options';
 import type { FillRequest } from './types';
 import type { DecorationLayer } from '../../../types/role';
 import { describe, expect, it } from 'vitest';

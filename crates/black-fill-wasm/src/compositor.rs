@@ -118,6 +118,8 @@ pub fn sample_rgba_interior(m: &SpriteData, x: f64, y: f64, out: &mut [f64; 4]) 
     let w4 = m.width * 4;
     let i = iy * w4 + ix * 4;
     let j = i + w4;
+    // SAFETY: Interior sampler is only invoked when `0 <= ix < m.width - 1` and `0 <= iy < m.height - 1`,
+    // so `j + 8 <= rgba.len()` and all four unaligned 4-byte reads stay in bounds.
     unsafe {
         // Read the four RGBA texels once, as packed little-endian words.
         // This interior sampler is called only with all four in bounds.
@@ -361,6 +363,7 @@ pub fn for_each_footprint_xy<const ZONE_ONLY: bool, const ABOVE_STRIDE: usize, F
 
     for y in y0..y1 {
         let (rx0, rx1) = if ZONE_ONLY {
+            // SAFETY: `y` iterates within `y0..y1` where `y1 <= g.height == spans.len()`.
             let (s_lo, s_hi) = unsafe { *spans.get_unchecked(y) };
             let a = x0.max(s_lo);
             let b = x1.min(s_hi);
@@ -481,10 +484,13 @@ fn visit_span<const ZONE_ONLY: bool, const ABOVE_STRIDE: usize, const INTERIOR: 
     for c in range {
         let x = rx0 + c;
         let i = row_off + x;
+        // SAFETY: `i = y * g.width + x < g.width * g.height == zone.len()`, and when `opaque_above` is `Some`,
+        // `above.len() == g.width * g.height * ABOVE_STRIDE`.
         if ZONE_ONLY && unsafe { *zone.get_unchecked(i) } != 1 {
             continue;
         }
         if let Some(above) = opaque_above {
+            // SAFETY: `i * ABOVE_STRIDE + ABOVE_STRIDE - 1 < above.len()` by grid invariant above.
             if unsafe { *above.get_unchecked(i * ABOVE_STRIDE + ABOVE_STRIDE - 1) } == 1.0 {
                 continue;
             }

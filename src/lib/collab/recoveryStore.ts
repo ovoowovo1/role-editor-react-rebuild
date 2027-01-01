@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import type { RecoveryChange } from './recoveryChanges';
 import { openIdbDatabase } from './idbHelper';
 
@@ -89,7 +90,9 @@ export async function saveRecovery(entry: RecoveryEntry, onFailure?: () => void)
   if (item.bytes > MAX_BYTES) throw new Error('Recovery entry exceeds room quota');
   try {
     await writeEntry(entry, item);
-  } catch {
+  } catch (error) {
+
+    reportCollabError('recoveryStore#1', error);
     onFailure?.();
     scheduleRetry(entry, item, 0);
   }

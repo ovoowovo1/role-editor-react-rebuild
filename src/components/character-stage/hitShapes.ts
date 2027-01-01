@@ -10,7 +10,7 @@ import {
   type SpriteHitShape
 } from './atlasAlphaMap';
 import { directDisplayTransformInRoot, transformLocalBounds } from './sceneGeometry';
-import type { DecoDisplayRecord } from './types';
+import type { DecoDisplayRecord } from './stagePrimitives';
 
 const FALLBACK_HALF_EXTENT = 8;
 const DET_EPSILON = 1e-12;

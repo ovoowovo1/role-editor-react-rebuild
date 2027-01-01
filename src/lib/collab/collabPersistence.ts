@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
 import { bytesToBase64 } from './collabFrameProtocol';
@@ -26,7 +27,9 @@ const reloadKey = (roomId: string) => 'tw-collab-pending:' + roomId;
 function readReloadUpdate(roomId: string): string | null {
   try {
     return sessionStorage.getItem(reloadKey(roomId));
-  } catch {
+  } catch (error) {
+
+    reportCollabError('collabPersistence#1', error);
     return null;
   }
 }
@@ -195,7 +198,9 @@ export class CollabPersistenceManager {
       if (readReloadUpdate(this.roomId) === checkpoint) {
         sessionStorage.removeItem(reloadKey(this.roomId));
       }
-    } catch {
+    } catch (error) {
+
+      reportCollabError('collabPersistence#2', error);
       /* Storage can become unavailable between read and clear. */
     }
   }
@@ -274,11 +279,15 @@ export class CollabPersistenceManager {
       const shared = shareWithNextTab ? saveClosingCheckpoint(this.roomId, encoded) : undefined;
       try {
         sessionStorage.setItem(reloadKey(this.roomId), encoded);
-      } catch {
+      } catch (error) {
+
+        reportCollabError('collabPersistence#3', error);
         if (!shared) return;
       }
       return { encoded, mergedPrior: Boolean(prior), shared };
-    } catch {
+    } catch (error) {
+
+      reportCollabError('collabPersistence#4', error);
       // Session storage can be unavailable or full independently of IDB.
     }
   }

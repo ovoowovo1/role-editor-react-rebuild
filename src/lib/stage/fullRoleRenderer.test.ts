@@ -63,8 +63,8 @@ vi.mock('../runtime/actorClip', () => ({
 vi.mock('../runtime/gafMovieClip', () => ({ createGafClip: () => new mocked.StubDisplay() }));
 vi.mock('../runtime/gafRuntimeManifest', () => ({ actorRuntimeManifest: {} }));
 vi.mock('./decorationVisual', () => ({ createDecorationVisual: () => new mocked.StubDisplay() }));
-vi.mock('../../mock/options', () => ({ getBodyPartOption: () => undefined }));
-vi.mock('../../mock/gafManifest', () => ({ actorAtlasFrames: {}, gafSources: { actorTexture: 'actor' } }));
+vi.mock('../../data/options', () => ({ getBodyPartOption: () => undefined }));
+vi.mock('../../data/gafManifest', () => ({ actorAtlasFrames: {}, gafSources: { actorTexture: 'actor' } }));
 vi.mock('../serialization/roleSerializationImport', () => ({ normalizeImportedRole: mocked.normalize }));
 vi.mock('../runtime/atlasTextureAvailability', () => ({
   collectAtlasTextureUrlsForRole: mocked.collectUrls,

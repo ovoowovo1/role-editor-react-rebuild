@@ -23,7 +23,16 @@ const COLLAB_ERROR_KEYS: Record<string, string> = {
   'Invalid room ID': 'collab.errorInvalidRoomId',
   'Local room not found': 'collab.errorLocalRoomNotFound',
   'Cannot restore local room data': 'collab.errorCorruptLocalRoom',
-  'Room has no initial document': 'collab.errorNoInitialDocument'
+  'Room has no initial document': 'collab.errorNoInitialDocument',
+  'Room is full': 'collab.errorRoomFull',
+  'Room storage quota exceeded': 'collab.errorStorageQuotaExceeded',
+  'Too many failed authentication attempts': 'collab.errorRateLimited',
+  'Too many authentication attempts. Please try again later.': 'collab.errorRateLimited',
+  'Too many room creation requests. Please try again later.': 'collab.errorRateLimited',
+  'Too many failed authentication attempts. Please try again later.': 'collab.errorRateLimited',
+  'Rate limit exceeded': 'collab.errorRateLimited',
+  'Password must be at least 6 characters': 'collab.errorPasswordTooShort',
+  'Password cannot be blank': 'collab.errorPasswordTooShort'
 };
 
 function formatCollabError(message: string | null): string | null {

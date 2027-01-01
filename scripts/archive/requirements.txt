@@ -1,0 +1,4 @@
+# Historical Python script dependencies (archival reference)
+numpy>=1.26,<3
+pillow>=10.0,<12
+scipy>=1.11,<2

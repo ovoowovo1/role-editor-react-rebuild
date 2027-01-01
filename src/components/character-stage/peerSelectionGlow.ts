@@ -5,6 +5,7 @@ import { decorationDisplayKey } from '../../lib/stage/characterStageHelpers';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { DecorationLayer } from '../../types/role';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
+import type { PeerGlowGroup, PeerGlowLayerHandle } from './stagePrimitives';
 import type { StageSceneState } from './types';
 
 export function peerColor(color: string): number {
@@ -12,14 +13,9 @@ export function peerColor(color: string): number {
   return /^[0-9a-f]{6}$/i.test(hex) ? Number.parseInt(hex, 16) : 0x38bdf8;
 }
 
-interface GlowGroup {
-  color: number;
-  root: Container;
-  filter: ReturnType<typeof createDecoSelectionGlowFilter>;
-  visuals: Map<string, { key: string; visual: Container }>;
-}
+type GlowGroup = PeerGlowGroup;
 
-export function createPeerGlowLayer() {
+export function createPeerGlowLayer(): PeerGlowLayerHandle {
   const root = new Container();
   root.eventMode = 'none';
   root.sortableChildren = true;

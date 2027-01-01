@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../types/pinOutline';
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
@@ -84,11 +84,14 @@ export function CharacterStage({
     setSceneRebuildNonce(version => version + 1);
   }, []);
   const actorPartsKey = actorSceneKey(role);
-  const sceneActorKeyRef = useRef(actorPartsKey);
-  if (role.decorations.length === 0 && sceneActorKeyRef.current !== actorPartsKey) {
-    sceneActorKeyRef.current = actorPartsKey;
-  }
-  const sceneKey = `${sceneRebuildNonce}:${sceneActorKeyRef.current}`;
+  const [sceneActorKey, setSceneActorKey] = useState(actorPartsKey);
+  useEffect(() => {
+    if (role.decorations.length === 0 && sceneActorKey !== actorPartsKey) {
+      setSceneActorKey(actorPartsKey);
+    }
+  }, [actorPartsKey, role.decorations.length, sceneActorKey]);
+  const effectiveSceneActorKey = role.decorations.length === 0 ? actorPartsKey : sceneActorKey;
+  const sceneKey = `${sceneRebuildNonce}:${effectiveSceneActorKey}`;
   const { scheduleDeferredStageSync, cancelDeferredStageSync } = useDeferredStageSync();
   const stageRuntime = useStageRuntimeController({
     role,

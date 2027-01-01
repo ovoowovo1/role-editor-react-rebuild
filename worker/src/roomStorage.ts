@@ -11,6 +11,14 @@ const OVERSIZED_SNAPSHOT_RETRY_MS = 15_000;
 const LARGE_SNAPSHOT_BYTES = 256 * 1024;
 const IDLE_REPLAY_BYTES = 32 * 1024;
 const IDLE_REPLAY_UPDATES = 48;
+export const MAX_ROOM_STORAGE_BYTES = 16 * 1024 * 1024;
+
+export class RoomStorageQuotaError extends Error {
+  constructor(message = 'Room storage quota exceeded') {
+    super(message);
+    this.name = 'RoomStorageQuotaError';
+  }
+}
 
 type SnapshotRow = {
   state: ArrayBuffer;
@@ -54,8 +62,16 @@ export function initRoomTables(sql: SqlStorage): void {
       payload BLOB NOT NULL
     );
     CREATE TABLE IF NOT EXISTS room_tokens (
-      token TEXT PRIMARY KEY,
-      expires_at INTEGER NOT NULL
+      token_hash TEXT PRIMARY KEY,
+      role TEXT NOT NULL DEFAULT 'editor',
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS auth_failures (
+      key TEXT PRIMARY KEY,
+      fail_count INTEGER NOT NULL,
+      locked_until INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
     );
   `);
 }
@@ -78,6 +94,16 @@ export class CollabRoomStorage {
 
   get durablePending(): Uint8Array | null {
     return this._durablePending;
+  }
+
+  get totalTrackedBytes(): number {
+    return this.snapshotBytes + this.pendingUpdateBytes + (this._durablePending?.byteLength ?? 0);
+  }
+
+  assertStorageQuota(incomingBytes: number): void {
+    if (this.totalTrackedBytes + incomingBytes > MAX_ROOM_STORAGE_BYTES) {
+      throw new RoomStorageQuotaError();
+    }
   }
 
   ensureDocLoaded(): Y.Doc {
@@ -114,6 +140,10 @@ export class CollabRoomStorage {
   }
 
   persistSyncUpdates(doc: Y.Doc, applied: Uint8Array[], pending: Uint8Array | null, payload: Uint8Array): void {
+    const incomingBytes = applied.reduce((sum, u) => sum + u.byteLength, 0) + (pending ? Math.max(0, pending.byteLength - (this._durablePending?.byteLength ?? 0)) : 0);
+    if (incomingBytes > 0) {
+      this.assertStorageQuota(incomingBytes);
+    }
     const pendingChanged = !equalBytes(pending, this._durablePending);
     const append = () => {
       for (const update of applied) this.persistUpdate(update);

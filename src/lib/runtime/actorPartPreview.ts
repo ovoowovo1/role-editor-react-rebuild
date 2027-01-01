@@ -1,5 +1,5 @@
 import { Application, Assets } from 'pixi.js';
-import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
+import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
 import type { PartOption } from '../../types/role';
 import { createGafClip, type CreateGafClipOptions } from './gafMovieClip';
 import { actorRuntimeManifest } from './gafRuntimeManifest';

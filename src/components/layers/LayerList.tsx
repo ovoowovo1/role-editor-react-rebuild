@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { t, useLocale } from '../../i18n';
 import { getDevTestHooks } from '../../lib/dev/testHooks';
+import { useEditorStore } from '../../store/editorStore';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { RemotePeerPresence } from '../../types/collab';
@@ -44,26 +45,12 @@ export interface LayerListViewActions {
   unlockAllLayers(): void;
 }
 
-interface LayerListProps {
-  decorations: readonly DecorationLayer[];
-  headLayer: HeadLayerTransform;
-  roleLayerOrder: readonly string[];
-  headOptionId: string;
-  groups: DecorationGroup[];
-  collapsedGroupIds?: ReadonlySet<string>;
-  selectedIds: string[];
-  referenceImages?: ReferenceImageLayer[];
-  selectedReferenceImageId?: string | null;
-  layerOrder?: readonly string[];
-  remotePeersByLayerId?: ReadonlyMap<string, readonly RemotePeerPresence[]>;
-  canGroupSelected: boolean;
-  layerView?: ResolvedLayerViewState;
-  layerViewActions?: LayerListViewActions;
+export interface LayerListActions {
   onSelect(id: string, additive: boolean): void;
   onSelectMany?(ids: string[]): void;
   onSelectGroup(groupId: string, additive: boolean): void;
   onGroupSelected(): void;
-  onToggleGroupCollapsed(groupId: string): void;
+  onToggleGroupCollapsed?(groupId: string): void;
   onToggleGroupVisibility(groupId: string): void;
   onRenameGroup(groupId: string, name: string): void;
   onUngroup(groupId: string): void;
@@ -74,6 +61,24 @@ interface LayerListProps {
   onSelectReferenceImage?(id: string): void;
   onToggleReferenceImageVisibility?(id: string): void;
   onDeleteReferenceImage?(id: string): void;
+}
+
+export interface LayerListProps {
+  decorations?: readonly DecorationLayer[];
+  headLayer?: HeadLayerTransform;
+  roleLayerOrder?: readonly string[];
+  headOptionId?: string;
+  groups?: DecorationGroup[];
+  collapsedGroupIds?: ReadonlySet<string>;
+  selectedIds: string[];
+  referenceImages?: ReferenceImageLayer[];
+  selectedReferenceImageId?: string | null;
+  layerOrder?: readonly string[];
+  remotePeersByLayerId?: ReadonlyMap<string, readonly RemotePeerPresence[]>;
+  canGroupSelected: boolean;
+  layerView?: ResolvedLayerViewState;
+  layerViewActions?: LayerListViewActions;
+  actions: LayerListActions;
 }
 
 const EMPTY_REFERENCE_IMAGES: ReferenceImageLayer[] = [];
@@ -94,12 +99,12 @@ export interface LayerListHandle {
 export const LayerList = memo(
   forwardRef<LayerListHandle, LayerListProps>(function LayerList(
     {
-      decorations,
-      headLayer,
-      roleLayerOrder,
-      headOptionId,
-      groups,
-      collapsedGroupIds = EMPTY_COLLAPSED_GROUP_IDS,
+      decorations: decorationsProp,
+      headLayer: headLayerProp,
+      roleLayerOrder: roleLayerOrderProp,
+      headOptionId: headOptionIdProp,
+      groups: groupsProp,
+      collapsedGroupIds: collapsedGroupIdsProp,
       selectedIds,
       referenceImages = EMPTY_REFERENCE_IMAGES,
       selectedReferenceImageId = null,
@@ -108,11 +113,32 @@ export const LayerList = memo(
       canGroupSelected,
       layerView,
       layerViewActions,
+      actions
+    }: LayerListProps,
+    ref
+  ) {
+    useLocale();
+    const storeDecorations = useEditorStore(state => state.role.decorations);
+    const storeHeadLayer = useEditorStore(state => state.role.headLayer);
+    const storeRoleLayerOrder = useEditorStore(state => state.role.layerOrder);
+    const storeHeadOptionId = useEditorStore(state => state.role.parts.head);
+    const storeGroups = useEditorStore(state => state.role.groups);
+    const storeCollapsedGroupIds = useEditorStore(state => state.collapsedGroupIds);
+    const storeToggleGroupCollapsed = useEditorStore(state => state.toggleGroupCollapsed);
+
+    const decorations = decorationsProp ?? storeDecorations;
+    const headLayer = headLayerProp ?? storeHeadLayer;
+    const roleLayerOrder = roleLayerOrderProp ?? storeRoleLayerOrder;
+    const headOptionId = headOptionIdProp ?? storeHeadOptionId;
+    const groups = groupsProp ?? storeGroups ?? [];
+    const collapsedGroupIds = collapsedGroupIdsProp ?? storeCollapsedGroupIds ?? EMPTY_COLLAPSED_GROUP_IDS;
+
+    const {
       onSelect,
       onSelectMany,
       onSelectGroup,
       onGroupSelected,
-      onToggleGroupCollapsed,
+      onToggleGroupCollapsed = storeToggleGroupCollapsed,
       onToggleGroupVisibility,
       onRenameGroup,
       onUngroup,
@@ -123,10 +149,7 @@ export const LayerList = memo(
       onSelectReferenceImage = () => undefined,
       onToggleReferenceImageVisibility = () => undefined,
       onDeleteReferenceImage = () => undefined
-    }: LayerListProps,
-    ref
-  ) {
-    useLocale();
+    } = actions;
     const isSoloActive = layerView?.isSoloActive ?? false;
     const soloCount = layerView?.soloCount ?? 0;
     const activeSoloLayerIds = layerView?.activeSoloLayerIds ?? EMPTY_ID_SET;

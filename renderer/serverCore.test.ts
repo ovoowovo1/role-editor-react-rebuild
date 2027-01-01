@@ -5,12 +5,15 @@ import { describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import type express from 'express';
 import {
+  assertRendererAuthConfig,
   createRendererApp,
   createTaskQueue,
+  isLoopbackHost,
   MAX_ABLATION_MODES,
   MAX_BATCH_ITEMS,
   MAX_RENDER_DIMENSION,
   QueueFullError,
+  verifyBearerToken,
   type EvaluateMethod,
   type RendererClient
 } from './serverCore';
@@ -297,5 +300,48 @@ describe('renderer server core', () => {
         }
       }
     ]);
+  });
+
+  it('enforces fail-closed auth config for non-loopback hosts and Bearer auth on render endpoints', async () => {
+    expect(isLoopbackHost('127.0.0.1')).toBe(true);
+    expect(isLoopbackHost('localhost')).toBe(true);
+    expect(isLoopbackHost('::1')).toBe(true);
+    expect(isLoopbackHost('0.0.0.0')).toBe(false);
+
+    expect(() => assertRendererAuthConfig('127.0.0.1', undefined)).not.toThrow();
+    expect(() => assertRendererAuthConfig('0.0.0.0', undefined)).toThrow(/RENDERER_AUTH_TOKEN/);
+    expect(() => assertRendererAuthConfig('0.0.0.0', '   ')).toThrow(/RENDERER_AUTH_TOKEN/);
+    expect(() => assertRendererAuthConfig('0.0.0.0', 'super-secret-token')).not.toThrow();
+
+    expect(verifyBearerToken('Bearer super-secret-token', 'super-secret-token')).toBe(true);
+    expect(verifyBearerToken('Bearer wrong-token', 'super-secret-token')).toBe(false);
+    expect(verifyBearerToken(undefined, 'super-secret-token')).toBe(false);
+
+    const calls: RendererCall[] = [];
+    const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test', authToken: 'super-secret-token' });
+
+    await withServer(app, async baseUrl => {
+      const healthRes = await fetch(`${baseUrl}/health`);
+      expect(healthRes.status).toBe(200);
+
+      const unauthRes = await postJson(baseUrl, '/render-role', { payload: { id: 'role' } });
+      expect(unauthRes.status).toBe(401);
+      expect(unauthRes.headers.get('www-authenticate')).toBe('Bearer');
+
+      const badTokenRes = await fetch(`${baseUrl}/render-role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer nope' },
+        body: JSON.stringify({ payload: { id: 'role' } })
+      });
+      expect(badTokenRes.status).toBe(401);
+
+      const okRes = await fetch(`${baseUrl}/render-role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer super-secret-token' },
+        body: JSON.stringify({ payload: { id: 'role' } })
+      });
+      expect(okRes.status).toBe(200);
+      await expect(okRes.json()).resolves.toMatchObject({ ok: true, method: 'renderRole' });
+    });
   });
 });

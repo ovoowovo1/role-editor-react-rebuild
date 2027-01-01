@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { pocketRequest } from './pocketFixture';
 import { analyzeShape, makeGrid } from './shapeAnalysis';

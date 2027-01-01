@@ -8,6 +8,7 @@ import type { DragPreview, CollabCursorPoint, PeerMotionSource, RemotePeerPresen
 import { applySoloVisibilityToRole, type ResolvedLayerViewState } from '../../lib/editor/layerViewState';
 import { useLocale } from '../../i18n';
 import { EditControls } from '../EditControls';
+import { ErrorBoundary } from '../ErrorBoundary';
 import type { EditorApi, ReferenceState, ShellState } from './types';
 
 const CharacterStage = lazy(async () => import('../CharacterStage').then(module => ({ default: module.CharacterStage })));
@@ -258,24 +259,26 @@ export const EditorStagePanel = memo(function EditorStagePanel({
 
   return (
     <section className="edit-block">
-      <Suspense fallback={<div className="stage-panel" />}>
-        <CharacterStage
-          role={stageRole}
-          selectedIds={editor.selectedDecorationIds}
-          selectedReferenceImageId={reference.selectedId}
-          referenceImages={reference.images}
-          layerOrder={stageOrder}
-          stageScale={editor.stageScale}
-          facingQuarterTurns={shell.facingQuarterTurns}
-          playback={stagePlayback}
-          options={stageOptions}
-          locks={stageLocks}
-          brushFill={stageBrushFill}
-          pinOutline={stagePinOutline}
-          collab={stageCollab}
-          handlers={stageHandlers}
-        />
-      </Suspense>
+      <ErrorBoundary scope="panel">
+        <Suspense fallback={<div className="stage-panel" />}>
+          <CharacterStage
+            role={stageRole}
+            selectedIds={editor.selectedDecorationIds}
+            selectedReferenceImageId={reference.selectedId}
+            referenceImages={reference.images}
+            layerOrder={stageOrder}
+            stageScale={editor.stageScale}
+            facingQuarterTurns={shell.facingQuarterTurns}
+            playback={stagePlayback}
+            options={stageOptions}
+            locks={stageLocks}
+            brushFill={stageBrushFill}
+            pinOutline={stagePinOutline}
+            collab={stageCollab}
+            handlers={stageHandlers}
+          />
+        </Suspense>
+      </ErrorBoundary>
       <EditControls
         disabled={!editor.selectedDecorationIds.length}
         transformDisabled={selectedDecoOnlyIds.length === 0}

@@ -12,7 +12,7 @@ import {
   type DecorationHitEntry,
   type StageHeadOccluder
 } from './hitShapes';
-import type { DecoDisplayRecord } from './types';
+import type { DecoDisplayRecord } from './stagePrimitives';
 
 export { createDecorationHitEntry, createHeadOccluder, type DecorationHitEntry, type StageHeadOccluder };
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createBlackFillWasmLoader } from './wasmLoader';
 import { describe, expect, it, vi } from 'vitest';
-import { filterPartOptionsByCamp } from '../../../mock/options';
+import { filterPartOptionsByCamp } from '../../../data/options';
 import { decodePngFile } from '../../../test/blackFillAudit';
 import { fillCases } from '../../../test/blackFillFixtures';
 import { backdrop, backdropPixels } from './backdrop';

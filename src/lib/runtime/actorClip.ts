@@ -1,5 +1,5 @@
 import { Container, Matrix } from 'pixi.js';
-import { actorAtlasFrames, gafSources } from '../../mock/gafManifest';
+import { actorAtlasFrames, gafSources } from '../../data/gafManifest';
 import { actorRuntimeManifest } from './gafRuntimeManifest';
 import { getLoadedWeaponRuntimeManifest } from './weaponRuntimeManifest';
 import { actorPreviewSlots, type ActorPreviewSlot } from './actorClipAdapter';

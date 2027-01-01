@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import * as Y from 'yjs';
 import { base64ToBytes } from './collabFrameProtocol';
 
@@ -21,7 +22,9 @@ export function decodeStoredCheckpoint(encoded: string): Uint8Array | null {
     const update = base64ToBytes(encoded);
     Y.decodeUpdate(update);
     return update;
-  } catch {
+  } catch (error) {
+
+    reportCollabError('closingCheckpoint#1', error);
     return null;
   }
 }
@@ -43,7 +46,9 @@ export function saveClosingCheckpoint(roomId: string, encoded: string): ClosingC
     const key = prefix + crypto.randomUUID();
     localStorage.setItem(key, encoded);
     return { key, encoded };
-  } catch {
+  } catch (error) {
+
+    reportCollabError('closingCheckpoint#2', error);
     // The same-tab checkpoint and normal IndexedDB save remain available.
   }
 }
@@ -66,7 +71,9 @@ export function readClosingCheckpoints(roomId: string): ClosingCheckpoint[] {
       else corruptKeys.push(key);
     }
     for (const key of corruptKeys) localStorage.removeItem(key);
-  } catch {
+  } catch (error) {
+
+    reportCollabError('closingCheckpoint#3', error);
     // Local storage can be disabled independently of IndexedDB.
   }
   return records;
@@ -77,7 +84,9 @@ export function clearClosingCheckpoints(records: readonly ClosingCheckpointRecei
     for (const { key, encoded } of records) {
       if (localStorage.getItem(key) === encoded) localStorage.removeItem(key);
     }
-  } catch {
+  } catch (error) {
+
+    reportCollabError('closingCheckpoint#4', error);
     // Reapplying an already saved Yjs update is idempotent.
   }
 }

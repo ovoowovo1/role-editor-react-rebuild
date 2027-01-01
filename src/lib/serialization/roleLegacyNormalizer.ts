@@ -1,4 +1,4 @@
-import { createDefaultRole, normalizeCampCode } from '../../mock/options';
+import { createDefaultRole, normalizeCampCode } from '../../data/options';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import type { BodyPartTab, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales } from '../../types/role';
 import { normalizeLegacyDecoGroups } from './legacyDecoGroups';

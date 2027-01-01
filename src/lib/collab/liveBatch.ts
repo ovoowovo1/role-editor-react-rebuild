@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { LIVE_BATCH, MSG_LIVE, QUEUED_LIVE } from './collabFrameProtocol';
@@ -24,7 +25,9 @@ export function unpackLiveBatch(payload: Uint8Array): Uint8Array[] {
       frames.push(frame);
     }
     return frames;
-  } catch {
+  } catch (error) {
+
+    reportCollabError('liveBatch#1', error);
     return [];
   }
 }
@@ -37,7 +40,9 @@ export function isQueueableMotion(frame: Uint8Array): boolean {
     decoding.readVarUint(decoder); // sequence
     const flags = decoding.readUint8(decoder);
     return flags === 1 || flags === 2 || flags === 3;
-  } catch {
+  } catch (error) {
+
+    reportCollabError('liveBatch#2', error);
     return false;
   }
 }

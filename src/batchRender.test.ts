@@ -12,7 +12,7 @@ vi.mock('./lib/stage/fullRoleRenderer', () => ({
   captureFullRoleForBatch: capture,
   createBatchRoleCapture: createCapture
 }));
-vi.mock('./mock/gafManifest', () => ({ defaultGafAssetManifest: {}, gafSources: {} }));
+vi.mock('./data/gafManifest', () => ({ defaultGafAssetManifest: {}, gafSources: {} }));
 
 beforeEach(() => {
   createCapture.mockImplementation((payload: unknown) => (options: unknown, mode: unknown) => capture(payload, options, mode));

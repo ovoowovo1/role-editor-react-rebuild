@@ -1,6 +1,6 @@
 import { Assets } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gafSources } from '../../mock/gafManifest';
+import { gafSources } from '../../data/gafManifest';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
 import { actorAnimationUsesWeaponAtlas } from './actorClip';
 import { clearLoadedWeaponAtlasFailure, prepareWeaponAtlasForAnimation, recordWeaponAtlasResult, weaponAtlasNeedsLoad } from './weaponAtlasAvailability';

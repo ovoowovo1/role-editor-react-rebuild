@@ -1,6 +1,11 @@
 import { EditorShell } from './components/EditorShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles/index.css';
 
 export default function App() {
-  return <EditorShell />;
+  return (
+    <ErrorBoundary scope="root">
+      <EditorShell />
+    </ErrorBoundary>
+  );
 }

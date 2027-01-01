@@ -1,32 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { selectionIdsToRestoreForRole, type BaseRoleAppearanceUpdate } from '../lib/editor/editorRoleCommands';
 import { applyBaseGroupVisibilityUpdate, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
 import { useRoleTransientTransaction } from './useRoleTransientTransaction';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../lib/editor/editorHistoryCommands';
 import { createHistoryIdPool, createRoleHistoryPatch, isDirectYjsPatch } from '../lib/editor/editorRoleHistoryPatch';
 import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from '../lib/editor/historyDispatcher';
-import { createRoleTransactionDraft, type ActiveRoleTransaction, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
+import { createRoleTransactionDraft, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';
 import type { HistoryIdPool, RoleHistoryEntry, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
-import type { RoleCollabBridge } from '../types/collab';
 import type { DecorationLayer, RoleDocument } from '../types/role';
-import type { GlobalHistoryController } from './useGlobalHistory';
-
-export interface UseRoleHistoryControllerOptions {
-  globalHistory: GlobalHistoryController;
-  collabBridge?: RoleCollabBridge;
-  roleRef: MutableRefObject<RoleDocument>;
-  setRoleDirect(nextRole: RoleDocument): void;
-  replaceCollapsedGroupIds(ids?: readonly string[]): void;
-  stableSelectedIds: string[];
-  selectedIdsRef: MutableRefObject<string[]>;
-  setSelectedLayerIds: Dispatch<SetStateAction<string[]>>;
-  activeRoleTxRef: MutableRefObject<ActiveRoleTransaction | null>;
-  restoreSelection(ids: string[]): void;
-  cancelPendingRestore?(): void;
-}
+import type { UseRoleHistoryControllerOptions } from './roleHistoryControllerTypes';
+export type { UseRoleHistoryControllerOptions };
 
 let globalTxCounter = 0;
 function nextHistoryTxId(): string {

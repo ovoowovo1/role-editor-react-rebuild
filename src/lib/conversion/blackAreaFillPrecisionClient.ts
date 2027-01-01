@@ -1,7 +1,7 @@
 import type { PrecisionControlMode, PrecisionOutput } from '../../workers/precisionWorkerProtocol';
 import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
 import { startCoarseFill } from './blackAreaFillCoarseClient';
-import type { FillSession, PrecisionSessionControl } from './blackAreaFillWorkerClient';
+import type { FillSession, PrecisionSessionControl } from './blackAreaFillSessionTypes';
 
 export function startPrecisionSession(
   request: FillRequest,

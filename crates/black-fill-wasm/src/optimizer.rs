@@ -51,6 +51,8 @@ fn backdrop_blend_penalty<const HAS_BG: bool>(
         v * v
     } else {
         let remain = 1.0 - a;
+        // SAFETY: `HAS_BG` is true only when `g.has_backdrop` guarantees `bg_buf.len() == g.zone.len() * 4`
+        // and `k = i * 4` with `i < g.zone.len()`, so `k + 2 < bg_buf.len()`.
         let rr = r + (unsafe { *bg_buf.get_unchecked(k) } as f64) * remain;
         let gg = g + (unsafe { *bg_buf.get_unchecked(k + 1) } as f64) * remain;
         let bb = b + (unsafe { *bg_buf.get_unchecked(k + 2) } as f64) * remain;
@@ -171,6 +173,7 @@ fn set_layer_context_impl<const HAS_BG: bool>(
     let inv_step3 = 1.0 / g.step / 3.0;
 
     for i in 0..n {
+        // SAFETY: `n == g.zone.len()`, so `i < g.zone.len()`.
         if unsafe { *g.zone.get_unchecked(i) } != 1 {
             opt.weight[i] = 0.0;
             continue;
@@ -243,6 +246,9 @@ fn eval_pose_impl<const MODE: i32, const HAS_BG: bool>(
     for_each_footprint_xy::<true, 4, _>(p, m, g, Some(above), |i, _x, _y, c| {
         let j = i * 4;
         let a = c[3] / 255.0;
+        // SAFETY: `for_each_footprint_xy` yields grid indices `i < g.zone.len()`, and `prepare_sweep` /
+        // `set_layer_context_impl` size `above`, `below` to `g.zone.len() * 4` and `base_slice`, `weight_slice`
+        // (and `contrast_slice` when `has_contrast`) to `g.zone.len()`.
         let t = 1.0 - (unsafe { *above.get_unchecked(j + 3) } as f64);
         let s = a * t;
         let u = t - s;
@@ -528,7 +534,7 @@ pub fn grow_stroke(
         let mut gain = 0.0_f64;
         for_each_footprint_xy::<true, 4, _>(&trial.as_pose_data(), m, g, None, |i, _x, _y, c| {
             let w_idx = i >> 5;
-            if w_idx < mask.len() && (unsafe { *mask.get_unchecked(w_idx) } & (1_i32 << (i & 31))) != 0 {
+            if mask.get(w_idx).is_some_and(|&bits| (bits & (1_i32 << (i & 31))) != 0) {
                 return;
             }
             let hi = c[0].max(c[1]).max(c[2]);

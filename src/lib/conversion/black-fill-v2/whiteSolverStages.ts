@@ -24,7 +24,7 @@ import {
   type whiteSpec
 } from './whiteFillGeometry';
 import { angleRing, coarseWhiteScore, shouldTryRoyalCentralSeed, verifyWhite, type WhiteVerification } from './whiteVerify';
-import type { SearchControl } from './solver';
+import type { SearchControl } from './searchControlTypes';
 import type { Verified } from './qualityValidator';
 import type { ensureBlackFillWasm } from './wasmKernel';
 import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';

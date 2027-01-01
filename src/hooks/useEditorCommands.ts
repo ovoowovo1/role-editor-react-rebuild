@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { camps, createDefaultRole } from '../mock/options';
+import { camps, createDefaultRole } from '../data/options';
 import type { RoleCollabBridge } from '../types/collab';
 import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';

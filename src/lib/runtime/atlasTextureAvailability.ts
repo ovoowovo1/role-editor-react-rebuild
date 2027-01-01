@@ -1,6 +1,6 @@
 import type { PartOption, RoleDocument } from '../../types/role';
-import { gafSources } from '../../mock/gafManifest';
-import { getBodyPartOption, optionById } from '../../mock/options';
+import { gafSources } from '../../data/gafManifest';
+import { getBodyPartOption, optionById } from '../../data/options';
 
 /**
  * Probes whether an atlas PNG URL can be loaded (same-origin / public asset).

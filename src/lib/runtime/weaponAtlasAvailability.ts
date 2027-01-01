@@ -1,5 +1,5 @@
 import { Assets } from 'pixi.js';
-import { gafSources } from '../../mock/gafManifest';
+import { gafSources } from '../../data/gafManifest';
 import { actorAnimationUsesWeaponAtlas } from './actorClip';
 import { getLoadedWeaponRuntimeManifest, loadWeaponRuntimeManifest } from './weaponRuntimeManifest';
 

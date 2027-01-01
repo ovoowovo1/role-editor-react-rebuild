@@ -1,4 +1,4 @@
-import type { ColorBlockPreset } from '../../mock/colorBlocks';
+import type { ColorBlockPreset } from '../../data/colorBlocks';
 import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_API_BASE, COLOR_BLOCK_SPECIFIC_CAMPS, type ColorBlockPresetCacheKey } from '../../constants/colorBlocks';
 
 const presetCache = new Map<ColorBlockPresetCacheKey, ColorBlockPreset[]>();

@@ -1,4 +1,4 @@
-import { gafSources } from '../../mock/gafManifest';
+import { gafSources } from '../../data/gafManifest';
 import type { PartOption } from '../../types/role';
 import { autoCreateDecorationRuntimeManifest } from '../runtime/autoCreateGafRuntimeManifest';
 import { resolveGafFrameOneDisplayList, type GafTextureDisplayItem } from '../runtime/gafFrameDisplayList';

@@ -1,16 +1,14 @@
+import { reportCollabError } from './collabTelemetry';
 import { isCompactTransformFlags } from './compactTransformProtocol';
 import * as enc from 'lib0/encoding';
 import * as dec from 'lib0/decoding';
 import { MSG_LIVE } from './collabFrameProtocol';
 import { decodeCompactTransform } from './compactTransform';
-import type { CollabCursorPoint, DragPreview } from '../../types/collab';
+import type { DragPreview } from '../../types/collab';
+import type { Motion } from './liveMotionTypes';
 
 export { MSG_LIVE };
-export interface Motion {
-  sequence: number;
-  cursor: CollabCursorPoint | null;
-  dragPreview: DragPreview | null;
-}
+export type { Motion };
 
 // A cursor-only packet also terminates any previous preview. Moves reference
 // the immutable origin list in the last start packet for this drag.
@@ -90,7 +88,9 @@ export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, 
     }
     if (dec.hasContent(d)) return;
     return { client, sequence, cursor, dragPreview };
-  } catch {
+  } catch (error) {
+
+    reportCollabError('livePresence#1', error);
     return;
   }
 }

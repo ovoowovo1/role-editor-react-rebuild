@@ -12,7 +12,6 @@ import {
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
-  MAX_ROOM_PASSWORD_LENGTH,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_LIVE,
@@ -20,16 +19,28 @@ import {
   QUEUED_LIVE
 } from '../../src/lib/collab/collabFrameProtocol';
 import { encodePendingStoreUpdate, getPendingDeleteSet, getPendingStructsUpdate } from '../../src/lib/collab/yjsInternals';
-import { generateSaltHex, hashRoomPassword } from './collabProtocol';
+import { generateSaltHex, generateSecureToken, hashRoomPassword, sha256Hex, validateCreateRoomPassword } from './collabProtocol';
 import { createLiveMotionRelay } from './liveMotionRelay';
 import { FULL_SYNC_BURST_MS, fullSyncReplyCache } from './fullSyncReplyCache';
-import { CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type AuthenticateRoomResult } from './roomAuth';
-import { asUint8Array, CollabRoomStorage, initRoomTables } from './roomStorage';
+import { CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type AuthenticateRoomResult, type RoomTokenRole } from './roomAuth';
+import { asUint8Array, CollabRoomStorage, initRoomTables, MAX_ROOM_STORAGE_BYTES, RoomStorageQuotaError } from './roomStorage';
 
-export type { AuthenticateRoomResult };
+export type { AuthenticateRoomResult, RoomTokenRole };
 
 const MAX_CLIENT_CLOCKS_PER_SOCKET = 32;
 const MAX_AWARENESS_BYTES = 16 * 1024;
+export const MAX_ROOM_PEERS = 16;
+export const MAX_WS_CONTROL_FRAME_BYTES = 64 * 1024;
+export const MAX_WS_FRAME_BYTES = 4 * 1024 * 1024;
+export const WS_RATE_LIMIT_PER_SEC = 60;
+export const WS_RATE_LIMIT_BURST = 120;
+export const ROOM_IDLE_TTL_MS = 3 * 60 * 60 * 1000;
+const ALARM_TOUCH_THROTTLE_MS = 60_000;
+
+interface SocketRateBucket {
+  tokens: number;
+  lastRefillAt: number;
+}
 
 interface SocketFlags {
   authed: boolean;
@@ -39,6 +50,8 @@ interface SocketFlags {
 
 interface SocketAttachment {
   authed: boolean;
+  role?: RoomTokenRole;
+  clientKey?: string;
   liveBatch?: boolean;
   compactTransform?: boolean;
   failedAuthAttempts?: number;
@@ -82,6 +95,8 @@ function readAttachment(ws: WebSocket): SocketAttachment {
     typeof raw?.failedAuthAttempts === 'number' && Number.isFinite(raw.failedAuthAttempts) ? Math.max(0, Math.floor(raw.failedAuthAttempts)) : 0;
   return {
     authed: Boolean(raw?.authed),
+    ...(raw?.role === 'host' || raw?.role === 'editor' ? { role: raw.role } : {}),
+    ...(typeof raw?.clientKey === 'string' && raw.clientKey ? { clientKey: raw.clientKey } : {}),
     liveBatch: raw?.liveBatch === true,
     compactTransform: raw?.compactTransform === true,
     ...(failedAuthAttempts > 0 ? { failedAuthAttempts } : {}),
@@ -96,7 +111,9 @@ function writeAttachment(ws: WebSocket, next: SocketAttachment): void {
 export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   private readonly auth: CollabRoomAuth;
   private readonly storage: CollabRoomStorage;
+  private readonly rateBuckets = new WeakMap<WebSocket, SocketRateBucket>();
   private lastFullSyncAt = -Infinity;
+  private lastAlarmTouchAt = -Infinity;
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
@@ -107,17 +124,60 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     });
   }
 
-  async initRoom(input: InitRoomInput = {}): Promise<InitRoomResult> {
-    if (input.password !== undefined && input.password.length > MAX_ROOM_PASSWORD_LENGTH) {
-      throw new Error(`Password cannot exceed ${MAX_ROOM_PASSWORD_LENGTH} characters`);
+  private scheduleIdleCleanup(force = false, now = Date.now()): void {
+    if (!force && now - this.lastAlarmTouchAt < ALARM_TOUCH_THROTTLE_MS) return;
+    this.lastAlarmTouchAt = now;
+    if (typeof this.ctx.storage.setAlarm === 'function') {
+      void this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
     }
-    const trimmedPassword = input.password?.trim() ?? '';
+  }
+
+  private consumeRateToken(ws: WebSocket, now = Date.now()): boolean {
+    let bucket = this.rateBuckets.get(ws);
+    if (!bucket) {
+      bucket = { tokens: WS_RATE_LIMIT_BURST, lastRefillAt: now };
+      this.rateBuckets.set(ws, bucket);
+    }
+    const elapsedSec = Math.max(0, (now - bucket.lastRefillAt) / 1000);
+    bucket.tokens = Math.min(WS_RATE_LIMIT_BURST, bucket.tokens + elapsedSec * WS_RATE_LIMIT_PER_SEC);
+    bucket.lastRefillAt = now;
+    if (bucket.tokens < 1) {
+      return false;
+    }
+    bucket.tokens -= 1;
+    return true;
+  }
+
+  async alarm(): Promise<void> {
+    if (this.ctx.getWebSockets().length > 0) {
+      this.scheduleIdleCleanup(true);
+      return;
+    }
+    this.storage.discardLoadedDoc();
+    this.lastFullSyncAt = -Infinity;
+    this.lastAlarmTouchAt = -Infinity;
+    if (typeof this.ctx.storage.deleteAll === 'function') {
+      await this.ctx.storage.deleteAll();
+    }
+  }
+
+  async initRoom(input: InitRoomInput = {}): Promise<InitRoomResult> {
+    const validatedPassword = validateCreateRoomPassword(input.password);
+    if (!validatedPassword.ok) {
+      throw new Error(validatedPassword.error);
+    }
+    const trimmedPassword = validatedPassword.value ?? '';
     const salt = trimmedPassword && !this.auth.getRoomMeta() ? generateSaltHex() : null;
     const hash = salt ? await hashRoomPassword(trimmedPassword, salt) : null;
+    const token = generateSecureToken();
+    const tokenHash = await sha256Hex(token);
     // Password hashing yields; use the metadata that exists at commit time.
     const existing = this.auth.getRoomMeta();
     const now = Date.now();
     const initial = input.initialState ? asUint8Array(input.initialState) : input.initialStateBase64 ? base64ToBytes(input.initialStateBase64) : null;
+    if (initial && initial.byteLength > MAX_ROOM_STORAGE_BYTES) {
+      throw new RoomStorageQuotaError();
+    }
     const doc = initial?.length ? this.storage.ensureDocLoaded() : null;
 
     try {
@@ -126,15 +186,20 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         fullSyncReplyCache.invalidate(doc);
         Y.applyUpdate(doc, initial, 'init');
         merged = Y.encodeStateAsUpdate(doc);
+        if (merged.byteLength > MAX_ROOM_STORAGE_BYTES) {
+          throw new RoomStorageQuotaError();
+        }
       }
-      const authToken = this.storage.commitWithSnapshot(merged, now, write => {
+      const role: RoomTokenRole = existing ? 'editor' : 'host';
+      this.storage.commitWithSnapshot(merged, now, write => {
         if (!existing) {
           this.auth.insertRoomMeta(salt, hash, now);
         }
         write();
-        return this.auth.issueAuthToken(now);
+        this.auth.storeHashedToken(tokenHash, role, now);
       });
-      return { hasPassword: Boolean(existing ? existing.password_hash : hash), authToken };
+      this.scheduleIdleCleanup(true, now);
+      return { hasPassword: Boolean(existing ? existing.password_hash : hash), authToken: token };
     } catch (error) {
       // Initial state is applied in memory before the SQL transaction can commit.
       if (doc) this.storage.discardLoadedDoc(doc);
@@ -153,8 +218,12 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     };
   }
 
-  async authenticate(password: string): Promise<AuthenticateRoomResult> {
-    return this.auth.authenticatePassword(password);
+  async authenticate(password: string, clientKey = 'http'): Promise<AuthenticateRoomResult> {
+    return this.auth.authenticatePassword(password, clientKey);
+  }
+
+  async revokeToken(token: string): Promise<void> {
+    await this.auth.revokeAuthToken(token);
   }
 
   private sendAuthOk(ws: WebSocket, hasPassword: boolean): void {
@@ -231,12 +300,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (!supportsPlacementRoom(url, roomId)) return new Response(PLACEMENT_UPGRADE_MESSAGE, { status: 426 });
     const meta = this.auth.getRoomMeta();
     if (!meta) return new Response('Room not found', { status: 404 });
+    if (this.ctx.getWebSockets().length >= MAX_ROOM_PEERS) {
+      return new Response('Room is full', { status: 503 });
+    }
     const hasPassword = Boolean(meta.password_hash);
+    const clientKey = request.headers.get('CF-Connecting-IP')?.trim() || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'ws';
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
     this.ctx.acceptWebSocket(server);
-    writeAttachment(server, { authed: !hasPassword, clientClocks: {} });
+    writeAttachment(server, { authed: !hasPassword, clientKey, clientClocks: {} });
+    this.scheduleIdleCleanup(true);
 
     if (hasPassword) {
       server.send(encodeControlFrame({ type: 'auth-required' }));
@@ -251,6 +325,20 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const bytes = typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message);
     if (bytes.length < 1) return;
+
+    if (bytes.length > MAX_WS_FRAME_BYTES || (bytes[0] === MSG_CONTROL && bytes.length > MAX_WS_CONTROL_FRAME_BYTES)) {
+      this.safeSend(ws, encodeControlFrame({ type: 'error', message: 'Frame exceeds maximum allowed size' }));
+      this.safeClose(ws, 1009, 'Frame too large');
+      return;
+    }
+
+    if (!this.consumeRateToken(ws)) {
+      this.safeSend(ws, encodeControlFrame({ type: 'error', message: 'Rate limit exceeded' }));
+      this.safeClose(ws, 4009, 'Rate limit exceeded');
+      return;
+    }
+
+    this.scheduleIdleCleanup(false);
 
     const frameType = bytes[0];
     const payload = bytes.subarray(1);
@@ -299,21 +387,27 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
     const controlToken = typeof control.token === 'string' ? control.token : undefined;
     const controlPassword = typeof control.password === 'string' ? control.password : undefined;
-    const ok = await this.auth.verifyControlAuth(meta, controlToken, controlPassword);
+    const authResult = await this.auth.verifyControlAuth(meta, controlToken, controlPassword, attachment.clientKey ?? 'ws');
 
-    if (!ok) {
+    if (!authResult.ok) {
       const latest = readAttachment(ws);
       const nextAttempts = (latest.failedAuthAttempts ?? 0) + 1;
       writeAttachment(ws, { ...latest, failedAuthAttempts: nextAttempts });
-      this.safeSend(ws, encodeControlFrame({ type: 'auth-error', message: 'Invalid room password' }));
-      if (nextAttempts >= MAX_FAILED_WS_AUTH_ATTEMPTS) {
+      this.safeSend(
+        ws,
+        encodeControlFrame({
+          type: 'auth-error',
+          message: authResult.locked ? 'Too many failed authentication attempts' : 'Invalid room password'
+        })
+      );
+      if (authResult.locked || nextAttempts >= MAX_FAILED_WS_AUTH_ATTEMPTS) {
         this.safeClose(ws, 1008, 'Too many failed authentication attempts');
       }
       return;
     }
     const latestAttachment = readAttachment(ws);
     if (latestAttachment.authed) return;
-    writeAttachment(ws, { ...latestAttachment, authed: true, failedAuthAttempts: 0 });
+    writeAttachment(ws, { ...latestAttachment, authed: true, role: authResult.role, failedAuthAttempts: 0 });
     this.sendAuthOk(ws, Boolean(meta.password_hash));
     this.sendSyncStep1(ws);
   }
@@ -396,6 +490,11 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     } catch (error) {
       // The in-memory clocks may be ahead of SQL after a failed write.
       this.storage.discardLoadedDoc(doc);
+      if (error instanceof RoomStorageQuotaError) {
+        this.safeSend(ws, encodeControlFrame({ type: 'error', message: 'Room storage quota exceeded' }));
+        this.safeClose(ws, 1009, 'Room storage quota exceeded');
+        return;
+      }
       console.error('Collaboration sync failed', error);
       this.safeClose(ws, 1011, 'Room sync failed');
       return;
@@ -484,6 +583,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (this.ctx.getWebSockets().some(peer => peer !== ws)) return;
     this.lastFullSyncAt = -Infinity;
     this.storage.maybeCompactOnIdle();
+    this.scheduleIdleCleanup(true);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {

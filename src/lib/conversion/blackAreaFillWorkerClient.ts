@@ -1,21 +1,9 @@
-import type { PrecisionControlMode } from '../../workers/precisionWorkerProtocol';
-import type { DecorationLayer } from '../../types/role';
-import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './black-fill-v2/types';
+import type { BlackFillV2Progress, FillRequest } from './black-fill-v2/types';
 import { isBetterWhiteResult, startCoarseFill } from './blackAreaFillCoarseClient';
 import { startPrecisionSession } from './blackAreaFillPrecisionClient';
+import type { FillSession, PrecisionSessionControl } from './blackAreaFillSessionTypes';
 
-export interface FillSession {
-  cancel(): void;
-  stopAndApply(): BlackFillV2Result | null;
-  setMode?(mode: PrecisionControlMode): void;
-  setCompactDropBudget?(maxDropRatio: number): void;
-  setPaused?(paused: boolean): void;
-}
-
-export interface PrecisionSessionControl {
-  initialMode?: PrecisionControlMode;
-  resumeDecorations?: readonly DecorationLayer[];
-}
+export type { FillSession, PrecisionSessionControl };
 
 export { isBetterWhiteResult };
 

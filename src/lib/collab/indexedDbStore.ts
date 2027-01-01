@@ -1,3 +1,4 @@
+import { reportCollabError } from './collabTelemetry';
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
 import { openIdbDatabase } from './idbHelper';
@@ -70,10 +71,14 @@ async function accessRoom<T>(
         run(tx.objectStore(STORE_NAME), value => {
           result = value;
         });
-      } catch {
+      } catch (error) {
+
+        reportCollabError('indexedDbStore#1', error);
         tx.abort();
       }
-    } catch {
+    } catch (error) {
+
+      reportCollabError('indexedDbStore#2', error);
       db.close();
       resolve(fallback);
     }

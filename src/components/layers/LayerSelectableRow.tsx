@@ -1,7 +1,7 @@
 import { memo, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { t, useLocale } from '../../i18n';
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import { optionById } from '../../mock/options';
+import { optionById } from '../../data/options';
 import type { RemotePeerPresence } from '../../types/collab';
 import type { PartOption } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
@@ -144,7 +144,7 @@ function LayerSelectableRowLayout({
               : undefined
           }
         >
-          ×
+          ?
         </button>
       </div>
     </div>

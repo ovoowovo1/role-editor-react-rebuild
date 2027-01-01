@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterPartOptionsByCamp, partOptions } from '../../mock/options';
+import { filterPartOptionsByCamp, partOptions } from '../../data/options';
 import { PIN_OUTLINE_CAMP_MATERIALS, PIN_OUTLINE_CURATED_LIST, resolvePinOutlineMaterial } from './pinOutlineMaterials';
 
 describe('pinOutlineMaterials', () => {

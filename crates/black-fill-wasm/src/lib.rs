@@ -5,7 +5,6 @@ mod stamp;
 mod validator;
 mod white_geom;
 
-use core::slice;
 use crate::compositor::{
     composite_stack, compute_opaque_bounds, compute_zone_row_span, score_pose_rim, GridData,
     PoseData, SpriteData,
@@ -61,56 +60,17 @@ fn get_grid_mut(grids: &mut [Option<GridData>], id: usize) -> Option<&mut GridDa
     grids.get_mut(id).and_then(|slot| slot.as_mut())
 }
 
-use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
-
-fn buffer_layout(bytes: usize) -> Layout {
-    Layout::from_size_align(bytes.max(1), 8).expect("invalid WASM buffer size")
-}
-
-// JS owns a live handle returned by the matching engine constructor.
-unsafe fn engine_mut<'a>(ptr: *mut BfEngine) -> &'a mut BfEngine {
-    assert!(ptr.is_aligned());
-    ptr.as_mut().expect("null engine")
-}
-
-unsafe fn engine_ref<'a>(ptr: *const BfEngine) -> &'a BfEngine {
-    assert!(ptr.is_aligned());
-    ptr.as_ref().expect("null engine")
-}
+use wasm_ffi_common::{alloc_buffer, dealloc_buffer, engine_mut, engine_ref, slice_from_raw, slice_from_raw_mut};
 
 #[no_mangle]
 pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
-    let layout = buffer_layout(bytes);
-    let ptr = unsafe { alloc_zeroed(layout) };
-    if ptr.is_null() {
-        handle_alloc_error(layout);
-    }
-    ptr
+    alloc_buffer(bytes)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, bytes: usize) {
-    if !ptr.is_null() {
-        dealloc(ptr, buffer_layout(bytes));
-    }
-}
-
-// The caller owns the live allocation for the full borrow. Empty arrays
-// may cross the JS boundary as null. Reject invalid non-empty views.
-unsafe fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0 {
-        return &[];
-    }
-    assert!(!ptr.is_null() && ptr.is_aligned());
-    slice::from_raw_parts(ptr, len)
-}
-
-unsafe fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    if len == 0 {
-        return &mut [];
-    }
-    assert!(!ptr.is_null() && ptr.is_aligned());
-    slice::from_raw_parts_mut(ptr, len)
+    // SAFETY: Caller passes a pointer returned by `wasm_alloc(bytes)` (or null).
+    unsafe { dealloc_buffer(ptr, bytes) };
 }
 
 #[no_mangle]
@@ -974,4 +934,60 @@ pub unsafe extern "C" fn bf_accumulate_tile_redundancy(
         out_sole_solid,
         out_sole_mask,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wasm_alloc_and_dealloc_work() {
+        let ptr = wasm_alloc(64);
+        assert!(!ptr.is_null());
+        // SAFETY: `ptr` was allocated with 64 zeroed bytes.
+        let bytes = unsafe { slice_from_raw(ptr, 64) };
+        assert!(bytes.iter().all(|&b| b == 0));
+        // SAFETY: `ptr` was allocated by `wasm_alloc(64)`.
+        unsafe { wasm_dealloc(ptr, 64) };
+    }
+
+    #[test]
+    fn engine_create_register_grid_and_destroy() {
+        let eng_ptr = bf_engine_create();
+        assert!(!eng_ptr.is_null());
+        // SAFETY: `eng_ptr` is a live `BfEngine` created above.
+        let eng = unsafe { engine_mut(eng_ptr) };
+        assert!(eng.sprites.is_empty());
+        assert!(eng.grids.is_empty());
+        // SAFETY: `eng_ptr` was allocated via `Box::into_raw` in `bf_engine_create`.
+        unsafe { bf_engine_destroy(eng_ptr) };
+    }
+
+    #[test]
+    fn opaque_bounds_handles_transparent_and_opaque_pixels() {
+        let empty = vec![0u8; 4 * 4 * 4];
+        let (x0, y0, x1, y1) = compute_opaque_bounds(&empty, 4, 4);
+        assert!(x0 >= x1 || y0 >= y1);
+
+        let mut rgba = vec![0u8; 4 * 4 * 4];
+        let idx = (2 * 4 + 1) * 4;
+        rgba[idx + 3] = 255;
+        let (bx0, by0, bx1, by1) = compute_opaque_bounds(&rgba, 4, 4);
+        assert!(bx0 <= 1.0 && bx1 >= 1.0);
+        assert!(by0 <= 2.0 && by1 >= 2.0);
+    }
+
+    #[test]
+    fn zone_row_span_tracks_active_columns() {
+        let zone = vec![
+            0, 0, 0, 0,
+            0, 1, 1, 0,
+            1, 0, 0, 1,
+        ];
+        let spans = compute_zone_row_span(&zone, 4, 3);
+        assert_eq!(spans.len(), 3);
+        assert!(spans[0].0 >= spans[0].1);
+        assert_eq!(spans[1], (1, 3));
+        assert_eq!(spans[2], (0, 4));
+    }
 }

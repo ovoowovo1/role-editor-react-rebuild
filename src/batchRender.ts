@@ -17,7 +17,7 @@ import {
   type PartContribution,
   type RenderMetricName
 } from './lib/stage/renderMetrics';
-import { defaultGafAssetManifest, gafSources } from './mock/gafManifest';
+import { defaultGafAssetManifest, gafSources } from './data/gafManifest';
 import {
   errorMessage,
   MAX_RENDER_DIMENSION,

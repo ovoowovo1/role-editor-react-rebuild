@@ -3,7 +3,7 @@ import { findCurvedMaterials, findPolygonArcs } from './arcBands';
 import { contained, place, toWorld } from './compositor';
 import { findLongRims, findRims, polygonSides, poseKey } from './edgeBands';
 import { boxesOverlap, poseBounds, type PoseBox as Box } from './poseBounds';
-import type { RebuildContext } from './compactorStateMachine';
+import type { RebuildContext } from './compactorTypes';
 import type { Pose, Shape } from './types';
 
 export function packDisjointBatches(candidates: readonly Pose[], maxBatch = 48): Pose[][] {

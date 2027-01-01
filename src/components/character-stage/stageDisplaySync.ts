@@ -26,7 +26,7 @@ import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplica
 import { failedStageAtlasImage } from './stageAtlasResources';
 import { useStageOverlaySync } from './stageOverlaySync';
 import { useStagePresenceSync } from './stagePresenceSync';
-import { gafSources } from '../../mock/gafManifest';
+import { gafSources } from '../../data/gafManifest';
 import type {
   BrushDrawState,
   DragState,

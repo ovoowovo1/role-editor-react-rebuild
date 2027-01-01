@@ -1,5 +1,6 @@
 import type { DecorationTransformTarget } from '../../lib/editor/editorHistoryTypes';
-import type { createPeerGlowLayer } from './peerSelectionGlow';
+import type { DecoDisplayRecord, PeerGlowLayerHandle } from './stagePrimitives';
+export type { DecoDisplayRecord };
 import type { MutableRefObject } from 'react';
 import type { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
@@ -137,13 +138,6 @@ export interface ReferenceImageOptions {
   onPointerDown(id: string, global: StagePointerPosition, disguiseRoot: Container): void;
 }
 
-export interface DecoDisplayRecord {
-  container: Container;
-  displayKey: string;
-  transformKey: string;
-  appliedDecoration?: DecorationLayer;
-}
-
 export interface ReferenceImageDisplayRecord {
   container: Container;
   sprite: Sprite;
@@ -173,7 +167,7 @@ export interface StageSceneState {
   pinOutlineGraphic?: Graphics;
   pinOutlineLabelsContainer?: Container;
   pinOutlineLabelPool?: Text[];
-  peerGlowLayer?: ReturnType<typeof createPeerGlowLayer>;
+  peerGlowLayer?: PeerGlowLayerHandle;
   peerCursors?: ReturnType<typeof import('./collabPresenceOverlay').createPeerCursors>;
   marqueeSelectionGraphic?: Graphics;
   selectionDragVisualsById: Map<string, Container>;
@@ -252,8 +246,8 @@ export interface StageRuntimeRefs {
   selectedReferenceImageIdRef: MutableRefObject<string | null>;
   callbacksRef: MutableRefObject<StageCallbacks>;
   brushFillRef: MutableRefObject<BrushFillState>;
-  pinOutlineRef?: MutableRefObject<PinOutlineStageState>;
-  pinOutlineDragRef?: MutableRefObject<PinOutlineDragState | null>;
+  pinOutlineRef: MutableRefObject<PinOutlineStageState>;
+  pinOutlineDragRef: MutableRefObject<PinOutlineDragState | null>;
   stageScaleRef?: MutableRefObject<number>;
   facingQuarterTurnsRef?: MutableRefObject<number>;
   canvasViewRef?: MutableRefObject<HTMLCanvasElement | null>;

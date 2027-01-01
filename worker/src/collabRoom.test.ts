@@ -34,7 +34,9 @@ import worker, { type Env } from './index';
 interface MockSocket {
   sent: Uint8Array[];
   attachment: unknown;
+  closed?: { code: number; reason: string };
   send(data: ArrayBuffer | Uint8Array | string): void;
+  close(code?: number, reason?: string): void;
   serializeAttachment(value: unknown): void;
   deserializeAttachment(): unknown;
 }
@@ -46,6 +48,9 @@ function createMockSocket(): MockSocket {
     send(data) {
       const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data);
       this.sent.push(bytes);
+    },
+    close(code = 1000, reason = '') {
+      this.closed = { code, reason };
     },
     serializeAttachment(value) {
       this.attachment = structuredClone(value);
@@ -67,8 +72,11 @@ function createMockDurableObjectState() {
   let updates: Array<{ seq: number; payload: ArrayBuffer; created_at: number }> = [];
   let pending: ArrayBuffer | null = null;
   let seq = 0;
-  const tokens = new Map<string, number>();
+  const tokens = new Map<string, { role: string; expires_at: number; revoked_at: number | null }>();
+  const authFailures = new Map<string, { fail_count: number; locked_until: number; updated_at: number }>();
   const sockets: MockSocket[] = [];
+  let alarmAt: number | null = null;
+  let deletedAll = false;
 
   const sql = {
     exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]) {
@@ -99,23 +107,45 @@ function createMockDurableObjectState() {
         if (meta) meta.updated_at = bindings[0] as number;
       } else if (q.startsWith('DELETE FROM room_tokens WHERE expires_at')) {
         const now = bindings[0] as number;
-        for (const [k, exp] of tokens.entries()) {
-          if (exp < now) tokens.delete(k);
+        for (const [k, row] of tokens.entries()) {
+          if (row.expires_at < now) tokens.delete(k);
         }
-      } else if (q.startsWith('DELETE FROM room_tokens WHERE token NOT IN')) {
+      } else if (q.startsWith('DELETE FROM room_tokens WHERE token_hash NOT IN')) {
         const limit = bindings[0] as number;
         if (tokens.size > limit) {
-          const kept = [...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+          const kept = [...tokens.entries()].sort((a, b) => b[1].expires_at - a[1].expires_at).slice(0, limit);
           tokens.clear();
-          for (const [k, exp] of kept) tokens.set(k, exp);
+          for (const [k, row] of kept) tokens.set(k, row);
         }
-      } else if (q.startsWith('DELETE FROM room_tokens WHERE token')) {
+      } else if (q.startsWith('DELETE FROM room_tokens WHERE token_hash')) {
         tokens.delete(bindings[0] as string);
       } else if (q.startsWith('INSERT INTO room_tokens')) {
-        tokens.set(bindings[0] as string, bindings[1] as number);
-      } else if (q.startsWith('SELECT expires_at FROM room_tokens')) {
-        const exp = tokens.get(bindings[0] as string);
-        rows = exp !== undefined ? [{ expires_at: exp }] : [];
+        tokens.set(bindings[0] as string, {
+          role: bindings[1] as string,
+          expires_at: bindings[2] as number,
+          revoked_at: null
+        });
+      } else if (q.startsWith('UPDATE room_tokens SET revoked_at = ? WHERE token_hash')) {
+        const row = tokens.get(bindings[1] as string);
+        if (row) row.revoked_at = bindings[0] as number;
+      } else if (q.startsWith('UPDATE room_tokens SET revoked_at = ? WHERE revoked_at IS NULL')) {
+        for (const row of tokens.values()) {
+          if (row.revoked_at === null) row.revoked_at = bindings[0] as number;
+        }
+      } else if (q.startsWith('SELECT role, expires_at, revoked_at FROM room_tokens')) {
+        const row = tokens.get(bindings[0] as string);
+        rows = row ? [row] : [];
+      } else if (q.startsWith('SELECT fail_count, locked_until FROM auth_failures')) {
+        const row = authFailures.get(bindings[0] as string);
+        rows = row ? [{ fail_count: row.fail_count, locked_until: row.locked_until }] : [];
+      } else if (q.startsWith('INSERT OR REPLACE INTO auth_failures')) {
+        authFailures.set(bindings[0] as string, {
+          fail_count: bindings[1] as number,
+          locked_until: bindings[2] as number,
+          updated_at: bindings[3] as number
+        });
+      } else if (q.startsWith('DELETE FROM auth_failures')) {
+        authFailures.delete(bindings[0] as string);
       } else if (q.startsWith('SELECT state FROM y_snapshots')) {
         rows = snapshot ? [{ state: snapshot.state }] : [];
       } else if (q.startsWith('INSERT INTO y_snapshots')) {
@@ -151,18 +181,35 @@ function createMockDurableObjectState() {
     },
     storage: {
       sql,
+      async setAlarm(scheduledTime: number) {
+        alarmAt = scheduledTime;
+      },
+      async deleteAll() {
+        deletedAll = true;
+        meta = null;
+        snapshot = null;
+        updates = [];
+        pending = null;
+        tokens.clear();
+        authFailures.clear();
+      },
       transactionSync<T>(fn: () => T): T {
-        const before = structuredClone({ meta, snapshot, updates, pending, seq, tokens });
+        const before = structuredClone({ meta, snapshot, updates, pending, seq, tokens, authFailures });
         try {
           return fn();
         } catch (error) {
           ({ meta, snapshot, updates, pending, seq } = before);
           tokens.clear();
-          for (const [token, expires] of before.tokens) tokens.set(token, expires);
+          for (const [token, row] of before.tokens) tokens.set(token, row);
+          authFailures.clear();
+          for (const [key, row] of before.authFailures) authFailures.set(key, row);
           throw error;
         }
       }
     },
+    getAlarmAt: () => alarmAt,
+    wasDeletedAll: () => deletedAll,
+    getStoredTokenKeys: () => [...tokens.keys()],
     blockConcurrencyWhile(fn: () => Promise<void>) {
       return fn();
     },
@@ -423,7 +470,7 @@ it('enforces compact-placement-v1 room routes before accessing the durable objec
   const mock = createMockDurableObjectState();
   const room = new CollabRoomDurableObject(mock.state, {});
   const stub = vi.fn(() => room);
-  const env = { COLLAB_ROOMS: { getByName: stub } } as unknown as Env;
+  const env = { ALLOWED_ORIGINS: 'http://127.0.0.1:5173', COLLAB_ROOMS: { getByName: stub } } as unknown as Env;
   const call = (path: string, method = 'GET', body?: Record<string, unknown>) =>
     worker.fetch(
       new Request('http://127.0.0.1:5173/api' + path, {
@@ -1194,4 +1241,67 @@ it('enforces password max length, caps room_tokens, disconnects after repeated f
     await publicRoom.authenticate('');
   }
   expect(publicMock.getTokenCount()).toBeLessThanOrEqual(256);
+});
+
+it('stores SHA-256 hashed tokens, supports revocation, persistent lockout, WS limits, and 3-hour idle alarm cleanup', async () => {
+  const mock = createMockDurableObjectState();
+  const room = new CollabRoomDurableObject(mock.state, {});
+  const created = await room.initRoom({ password: 'secret-password' });
+  // Token stored in DB must be hashed, never plaintext
+  const storedKeys = (mock.state as unknown as { getStoredTokenKeys(): string[] }).getStoredTokenKeys();
+  expect(storedKeys).toHaveLength(1);
+  expect(storedKeys[0]).not.toBe(created.authToken);
+  expect(storedKeys[0]).toMatch(/^[0-9a-f]{64}$/);
+
+  // Alarm is scheduled ~3 hours in the future
+  const alarmAt = (mock.state as unknown as { getAlarmAt(): number | null }).getAlarmAt();
+  expect(alarmAt).not.toBeNull();
+  expect(alarmAt! - Date.now()).toBeGreaterThan(2.9 * 60 * 60 * 1000);
+
+  // Revoking token invalidates WS auth with that token
+  await room.revokeToken(created.authToken);
+  const wsRevoked = createMockSocket();
+  mock.sockets.push(wsRevoked);
+  wsRevoked.serializeAttachment({ authed: false, clientKey: '198.51.100.1', clientClocks: {} });
+  await room.webSocketMessage(wsRevoked as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
+  expect(decodeControlFrame(wsRevoked.sent[0].subarray(1))).toMatchObject({ type: 'auth-error' });
+
+  // Persistent lockout triggers after 5 failures and blocks HTTP auth even with correct password
+  for (let i = 0; i < 5; i += 1) {
+    const res = await room.authenticate('wrong-pass', '198.51.100.2');
+    expect(res.ok).toBe(false);
+    if (i === 4 && !res.ok) {
+      expect(res.retryAfterSeconds).toBeGreaterThanOrEqual(30);
+    }
+  }
+  const lockedAttempt = await room.authenticate('secret-password', '198.51.100.2');
+  expect(lockedAttempt.ok).toBe(false);
+  if (!lockedAttempt.ok) expect(lockedAttempt.retryAfterSeconds).toBeGreaterThan(0);
+
+  // Oversized control frame (>64KB) closes socket with 1009
+  const wsBig = createMockSocket();
+  wsBig.serializeAttachment({ authed: true, clientClocks: {} });
+  const bigControl = new Uint8Array(70 * 1024);
+  bigControl[0] = MSG_CONTROL;
+  await room.webSocketMessage(wsBig as unknown as WebSocket, asBuf(bigControl));
+  expect(wsBig.closed?.code).toBe(1009);
+
+  // Burst rate limit closes socket with 4009 after >120 frames
+  const wsFast = createMockSocket();
+  wsFast.serializeAttachment({ authed: true, clientClocks: {} });
+  const ping = encodeControlFrame({ type: 'live-batch-ready' });
+  for (let i = 0; i < 125; i += 1) {
+    await room.webSocketMessage(wsFast as unknown as WebSocket, asBuf(ping));
+    if (wsFast.closed) break;
+  }
+  expect(wsFast.closed?.code).toBe(4009);
+
+  // Alarm does NOT wipe room while a peer is connected
+  await room.alarm();
+  expect((mock.state as unknown as { wasDeletedAll(): boolean }).wasDeletedAll()).toBe(false);
+
+  // Once all peers disconnect, alarm wipes all room storage
+  mock.sockets.length = 0;
+  await room.alarm();
+  expect((mock.state as unknown as { wasDeletedAll(): boolean }).wasDeletedAll()).toBe(true);
 });

@@ -3,59 +3,18 @@ mod numeric;
 mod rng;
 mod variant_cache;
 
-use core::slice;
 use crate::collage::{CollageEngine, EngineSettings, MemStat};
-
-use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
-
-fn buffer_layout(bytes: usize) -> Layout {
-    Layout::from_size_align(bytes.max(1), 8).expect("invalid WASM buffer size")
-}
-
-// JS owns a live handle returned by the matching engine constructor.
-unsafe fn engine_mut<'a>(ptr: *mut CollageEngine) -> &'a mut CollageEngine {
-    assert!(ptr.is_aligned());
-    ptr.as_mut().expect("null engine")
-}
-
-unsafe fn engine_ref<'a>(ptr: *const CollageEngine) -> &'a CollageEngine {
-    assert!(ptr.is_aligned());
-    ptr.as_ref().expect("null engine")
-}
+use wasm_ffi_common::{alloc_buffer, dealloc_buffer, engine_mut, engine_ref, slice_from_raw, slice_from_raw_mut};
 
 #[no_mangle]
 pub extern "C" fn wasm_alloc(bytes: usize) -> *mut u8 {
-    let layout = buffer_layout(bytes);
-    let ptr = unsafe { alloc_zeroed(layout) };
-    if ptr.is_null() {
-        handle_alloc_error(layout);
-    }
-    ptr
+    alloc_buffer(bytes)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn wasm_dealloc(ptr: *mut u8, bytes: usize) {
-    if !ptr.is_null() {
-        dealloc(ptr, buffer_layout(bytes));
-    }
-}
-
-// The caller owns the live allocation for the full borrow. Empty arrays
-// may cross the JS boundary as null. Reject invalid non-empty views.
-unsafe fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0 {
-        return &[];
-    }
-    assert!(!ptr.is_null() && ptr.is_aligned());
-    slice::from_raw_parts(ptr, len)
-}
-
-unsafe fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    if len == 0 {
-        return &mut [];
-    }
-    assert!(!ptr.is_null() && ptr.is_aligned());
-    slice::from_raw_parts_mut(ptr, len)
+    // SAFETY: Caller passes a pointer returned by `wasm_alloc(bytes)` (or null).
+    unsafe { dealloc_buffer(ptr, bytes) };
 }
 
 #[no_mangle]
@@ -400,5 +359,68 @@ pub unsafe extern "C" fn engine_restore_tiles(
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::{clamp_f64, clamp_i32, SeededRandom};
+
+    #[test]
+    fn wasm_alloc_and_dealloc_work() {
+        let ptr = wasm_alloc(128);
+        assert!(!ptr.is_null());
+        // SAFETY: `ptr` was allocated with 128 zeroed bytes by `wasm_alloc`.
+        let slice = unsafe { slice_from_raw(ptr, 128) };
+        assert!(slice.iter().all(|&b| b == 0));
+        // SAFETY: `ptr` was allocated by `wasm_alloc(128)`.
+        unsafe { wasm_dealloc(ptr, 128) };
+    }
+
+    #[test]
+    fn rng_is_deterministic_for_same_seed() {
+        let mut a = SeededRandom::new(42);
+        let mut b = SeededRandom::new(42);
+        for _ in 0..16 {
+            assert_eq!(a.next_f64(), b.next_f64());
+        }
+    }
+
+    #[test]
+    fn numeric_clamp_bounds() {
+        assert_eq!(clamp_i32(-5, 0, 10), 0);
+        assert_eq!(clamp_i32(15, 0, 10), 10);
+        assert_eq!(clamp_f64(0.5, 0.0, 1.0), 0.5);
+        assert_eq!(clamp_f64(-2.0, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn engine_create_and_destroy_roundtrip() {
+        let w = 4i32;
+        let h = 4i32;
+        let n = (w * h) as usize;
+        let target = vec![128u8; n * 4];
+        let mask = vec![1u8; n];
+        let placement = vec![1u8; n];
+        let settings = [
+            10.0, 8.0, 4.0, 4.0, 12.0, 0.2, 1.0, 2.0, 0.5, 10.0, 0.5, 12.0, 64.0, 4.0, 32.0,
+            0.5, 0.5, 10.0, 10.0, 2.0, 4.0, 0.5, 0.1, 20.0, 32.0, 4.0, 256.0,
+        ];
+        // SAFETY: All slices have valid lengths matching `w * h` and `27`.
+        let ptr = unsafe {
+            engine_create(
+                w,
+                h,
+                7,
+                target.as_ptr(),
+                mask.as_ptr(),
+                placement.as_ptr(),
+                settings.as_ptr(),
+            )
+        };
+        assert!(!ptr.is_null());
+        // SAFETY: `ptr` was returned by `engine_create`.
+        unsafe { engine_destroy(ptr) };
     }
 }

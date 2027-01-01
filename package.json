@@ -11,6 +11,7 @@
   "scripts": {
     "generate:gaf": "node scripts/generateGafManifest.mjs",
     "build:wasm": "bun run build:auto-create-wasm && bun run build:black-fill-wasm",
+    "test:wasm": "node scripts/runRustTests.mjs",
     "build:auto-create-wasm": "cargo build --locked --manifest-path crates/auto-create-wasm/Cargo.toml --target wasm32-unknown-unknown --release && node -e \"require('fs').copyFileSync('crates/auto-create-wasm/target/wasm32-unknown-unknown/release/auto_create_wasm.wasm','src/lib/conversion/auto-create-twrole/wasm/auto_create_wasm.wasm')\"",
     "build:black-fill-wasm": "cargo build --locked --manifest-path crates/black-fill-wasm/Cargo.toml --config crates/black-fill-wasm/.cargo/config.toml --target wasm32-unknown-unknown --release && node -e \"require('fs').mkdirSync('src/lib/conversion/black-fill-v2/wasm',{recursive:true});require('fs').copyFileSync('crates/black-fill-wasm/target/wasm32-unknown-unknown/release/black_fill_wasm.wasm','src/lib/conversion/black-fill-v2/wasm/black_fill_wasm.wasm')\"",
     "bench:collab": "node --import tsx scripts/benchCollab.mjs",
@@ -27,7 +28,9 @@
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "check:bundle": "node scripts/checkBundleBoundaries.mjs",
-    "check": "bun run test:run && bun run build && bun run typecheck:worker && bun run renderer:build && bun run typecheck:e2e",
+    "check:cycles": "node scripts/checkImportCycles.mjs",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json",
+    "check": "bun run test:wasm && bun run build:wasm && bun run check:cycles && bun run test:run && bun run build && bun run typecheck:worker && bun run renderer:build && bun run typecheck:e2e && bun run typecheck:scripts",
     "typecheck:e2e": "tsc -p tsconfig.e2e.json",
     "test:e2e": "playwright test",
     "test:e2e:affected": "node scripts/e2e-affected.mjs",
@@ -64,12 +67,15 @@
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^18.3.1",
     "y-protocols": "^1.0.7",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@cloudflare/workers-types": "^5.20260710.1",
     "@playwright/test": "^1.60.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
     "@types/express": "^5.0.6",
     "@types/node": "^25.8.0",
     "@types/pako": "^2.0.3",
@@ -79,6 +85,7 @@
     "@vitejs/plugin-react": "^6.0.1",
     "@vitest/coverage-v8": "^4.1.10",
     "drizzle-kit": "^0.31.10",
+    "happy-dom": "^21.0.4",
     "jszip": "^3.10.1",
     "nx": "24.1.1",
     "tsx": "^4.22.3",
