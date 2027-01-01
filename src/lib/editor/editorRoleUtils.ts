@@ -17,7 +17,7 @@ import { cachedLayerIndex } from './decorationEdits';
 export function cloneRole(role: RoleDocument): RoleDocument {
   return {
     ...role,
-    decorations: role.decorations.map((item) => ({ ...item })),
+    decorations: role.decorations.map(item => ({ ...item })),
     layerOrder: [...normalizeLayerOrder(role.layerOrder, role.decorations)],
     groups: (role.groups ?? []).map(cloneGroup),
     partFrames: { ...role.partFrames },
@@ -46,11 +46,11 @@ export function orderedSelectedDecorations(role: RoleDocument, selectedIds: stri
         }
       }
       positions.sort((a, b) => a - b);
-      return positions.map((position) => items[position]);
+      return positions.map(position => items[position]);
     }
   }
   const selected = new Set(selectedIds);
-  return items.filter((deco) => selected.has(deco.id));
+  return items.filter(deco => selected.has(deco.id));
 }
 
 export function getFirstSelected(role: RoleDocument, selectedIds: string[]): DecorationLayer | undefined {
@@ -71,10 +71,10 @@ export function getFirstSelected(role: RoleDocument, selectedIds: string[]): Dec
   }
   if (selectedIds.length === 1) {
     const id = selectedIds[0];
-    return role.decorations.find((deco) => deco.id === id);
+    return role.decorations.find(deco => deco.id === id);
   }
   const selected = new Set(selectedIds);
-  return role.decorations.find((deco) => selected.has(deco.id));
+  return role.decorations.find(deco => selected.has(deco.id));
 }
 
 export function positionRangeFromRole(role: RoleDocument): number {
@@ -96,7 +96,6 @@ export function decorationScaleBounds(item: DecorationLayer): { min: number; max
   return { min: ORIGINAL_DECO_MIN_SCALE, max: ORIGINAL_DECO_MAX_SCALE };
 }
 
-
 export function clampDecoScaleForLayer(value: number, item: DecorationLayer): number {
   const { min, max } = decorationScaleBounds(item);
   return clamp(Math.abs(value), min, max);
@@ -106,4 +105,3 @@ export function syncGroups(role: RoleDocument): RoleDocument {
   const groups = normalizeGroupsForRole(role);
   return { ...role, layerOrder: normalizeLayerOrder(role.layerOrder, role.decorations), groups };
 }
-

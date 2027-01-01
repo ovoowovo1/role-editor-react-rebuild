@@ -20,17 +20,18 @@ export function reorderGroupWithoutUngrouping(
     ? { type: 'group' as const, id: overRowId.slice(GROUP_ROW_PREFIX.length) }
     : overRowId === HEAD_ROW_ID
       ? { type: 'layer' as const, id: HEAD_LAYER_ID }
-      : { type: 'layer' as const, id: overRowId.startsWith(ITEM_ROW_PREFIX) ? overRowId.slice(ITEM_ROW_PREFIX.length) : overRowId };
+      : {
+          type: 'layer' as const,
+          id: overRowId.startsWith(ITEM_ROW_PREFIX) ? overRowId.slice(ITEM_ROW_PREFIX.length) : overRowId
+        };
   const targetParent = directParentGroup(groups, targetMember);
   const expandedOverRowId =
-    !overRowId.startsWith(GROUP_ROW_PREFIX) && targetParent && targetParent.id !== sourceParent?.id
-      ? `${GROUP_ROW_PREFIX}${targetParent.id}`
-      : overRowId;
+    !overRowId.startsWith(GROUP_ROW_PREFIX) && targetParent && targetParent.id !== sourceParent?.id ? `${GROUP_ROW_PREFIX}${targetParent.id}` : overRowId;
   const movingAtoms = rowIdToAtoms(role, activeRowId);
   const overAtoms = rowIdToAtoms(role, expandedOverRowId);
   if (!movingAtoms.length || !overAtoms.length) return null;
   const overSet = new Set(overAtoms);
-  if (movingAtoms.some((atom) => overSet.has(atom))) return null;
+  if (movingAtoms.some(atom => overSet.has(atom))) return null;
 
   const originalAtoms = atomsForRole(role);
   const movingSet = new Set(movingAtoms);
@@ -61,15 +62,14 @@ export function reorderGroupWithoutUngrouping(
   const nextAtoms = [...remainingAtoms.slice(0, targetIndex), ...movingAtoms, ...remainingAtoms.slice(targetIndex)];
   const nextRole = deriveRoleFromAtoms(role, nextAtoms);
   if (sourceParent && sourceParent.id !== targetParent?.id) {
-    nextRole.groups = (nextRole.groups ?? []).map((group) => {
+    nextRole.groups = (nextRole.groups ?? []).map(group => {
       if (group.id !== sourceParent.id) return group;
       return withGroupMembers(
         group,
-        membersForGroup(group).filter((member) => !(member.type === 'group' && member.id === activeGroupId)),
+        membersForGroup(group).filter(member => !(member.type === 'group' && member.id === activeGroupId)),
         nextRole.groups ?? []
       );
     });
   }
   return syncGroups(nextRole);
 }
-

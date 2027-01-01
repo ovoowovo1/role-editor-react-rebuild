@@ -10,12 +10,14 @@ export const GROUP_ROW_HEIGHT = 60;
 export const SPACER_ROW_HEIGHT = 98;
 export const VIRTUAL_DRAG_OVERSCAN_ROWS = 20;
 
-export type VirtualLayerRow = LayerRowModel | {
-  key: string;
-  rowId: string;
-  type: 'spacer';
-  selected: false;
-};
+export type VirtualLayerRow =
+  | LayerRowModel
+  | {
+      key: string;
+      rowId: string;
+      type: 'spacer';
+      selected: false;
+    };
 
 export interface VirtualRenderItem {
   row: VirtualLayerRow;
@@ -77,7 +79,10 @@ export class InvalidLayerNumberError extends Error {
 export function parseLayerNumberInput(value: string, maxLayerNumber = Number.MAX_SAFE_INTEGER): number[] {
   const seen = new Set<number>();
   const result: number[] = [];
-  const parts = value.split(',').map((item) => item.trim()).filter(Boolean);
+  const parts = value
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
   if (!parts.length) return [];
 
   for (const part of parts) {
@@ -151,11 +156,7 @@ export function buildVirtualGeometry(rows: VirtualLayerRow[]): VirtualGeometry {
   return { totalHeight, offsets, heights, rowIndexById, draggableTargets };
 }
 
-function firstVisibleRowIndex(
-  offsets: readonly number[],
-  heights: readonly number[],
-  scrollTop: number
-): number {
+function firstVisibleRowIndex(offsets: readonly number[], heights: readonly number[], scrollTop: number): number {
   let low = 0;
   let high = offsets.length;
   while (low < high) {
@@ -190,17 +191,9 @@ export function updateVirtualWindow(
   overscanRows: number
 ): VirtualWindow {
   const viewportBottom = scrollTop + Math.max(viewportHeight, 1);
-  const startIndex = Math.max(
-    0,
-    firstVisibleRowIndex(geometry.offsets, geometry.heights, scrollTop) - overscanRows
-  );
-  const endIndex = Math.min(
-    geometry.offsets.length,
-    firstRowAfterViewport(geometry.offsets, viewportBottom) + overscanRows
-  );
-  return previous?.startIndex === startIndex && previous.endIndex === endIndex
-    ? previous
-    : { startIndex, endIndex };
+  const startIndex = Math.max(0, firstVisibleRowIndex(geometry.offsets, geometry.heights, scrollTop) - overscanRows);
+  const endIndex = Math.min(geometry.offsets.length, firstRowAfterViewport(geometry.offsets, viewportBottom) + overscanRows);
+  return previous?.startIndex === startIndex && previous.endIndex === endIndex ? previous : { startIndex, endIndex };
 }
 
 export function virtualItemsInWindow(
@@ -233,10 +226,7 @@ export function virtualItemsInViewport(
   return virtualItemsInWindow(rows, geometry, updateVirtualWindow(undefined, geometry, scrollTop, viewportHeight, overscanRows));
 }
 
-export function closestDraggableTarget(
-  targets: DraggableTarget[],
-  virtualY: number
-): DraggableTarget | null {
+export function closestDraggableTarget(targets: DraggableTarget[], virtualY: number): DraggableTarget | null {
   if (!targets.length) return null;
 
   let low = 0;
@@ -251,9 +241,7 @@ export function closestDraggableTarget(
   const previous = low > 0 ? targets[low - 1] : null;
   if (!previous) return next;
   if (!next) return previous;
-  return Math.abs(next.center - virtualY) < Math.abs(virtualY - previous.center)
-    ? next
-    : previous;
+  return Math.abs(next.center - virtualY) < Math.abs(virtualY - previous.center) ? next : previous;
 }
 
 export function layerIdFromRowId(rowId: string): string | null {
@@ -289,14 +277,18 @@ export function canJoinTargetGroup(
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
     const targetGroupId = targetGroup.id;
-    return targetGroupId !== activeGroupId && !(queries
-      ? queries.isDescendant(activeGroupId, targetGroupId)
-      : isGroupDescendant(groups, activeGroupId, targetGroupId));
+    return (
+      targetGroupId !== activeGroupId &&
+      !(queries ? queries.isDescendant(activeGroupId, targetGroupId) : isGroupDescendant(groups, activeGroupId, targetGroupId))
+    );
   }
   const activeLayerId = layerIdFromRowId(activeRowId);
-  return Boolean(activeLayerId && !(queries
-    ? queries.containsLayer(targetGroup, activeLayerId)
-    : membersForGroup(targetGroup).some((member) => member.type === 'layer' && member.id === activeLayerId)));
+  return Boolean(
+    activeLayerId &&
+      !(queries
+        ? queries.containsLayer(targetGroup, activeLayerId)
+        : membersForGroup(targetGroup).some(member => member.type === 'layer' && member.id === activeLayerId))
+  );
 }
 
 export function canJoinGroupId(
@@ -308,23 +300,22 @@ export function canJoinGroupId(
   collapsedGroupIds?: ReadonlySet<string>,
   lockedGroupIds?: ReadonlySet<string>
 ): boolean {
-  const targetGroup = queries ? queries.group(groupId) : groups.find((group) => group.id === groupId);
+  const targetGroup = queries ? queries.group(groupId) : groups.find(group => group.id === groupId);
   if (!targetGroup || collapsedGroupIds?.has(targetGroup.id) || lockedGroupIds?.has(targetGroup.id)) return false;
   const activeGroupId = groupIdFromRowId(activeRowId);
   if (activeGroupId) {
-    return targetGroup.id !== activeGroupId && !(queries
-      ? queries.isDescendant(activeGroupId, targetGroup.id)
-      : isGroupDescendant(groups, activeGroupId, targetGroup.id));
+    return (
+      targetGroup.id !== activeGroupId &&
+      !(queries ? queries.isDescendant(activeGroupId, targetGroup.id) : isGroupDescendant(groups, activeGroupId, targetGroup.id))
+    );
   }
   const activeLayerId = layerIdFromRowId(activeRowId);
   return Boolean(
     activeLayerId &&
-    (
-      allowExistingLayer ||
-      !(queries
-        ? queries.containsLayer(targetGroup, activeLayerId)
-        : membersForGroup(targetGroup).some((member) => member.type === 'layer' && member.id === activeLayerId))
-    )
+      (allowExistingLayer ||
+        !(queries
+          ? queries.containsLayer(targetGroup, activeLayerId)
+          : membersForGroup(targetGroup).some(member => member.type === 'layer' && member.id === activeLayerId)))
   );
 }
 
@@ -363,9 +354,7 @@ export function dropStateForTarget(
     const height = Math.max(1, target.bottom - target.top);
     if (target.row.type === 'group' && target.row.grouped && activeRowId) {
       const placement = yInRow < height * 0.25 ? 'before' : yInRow > height * 0.75 ? 'after' : undefined;
-      const parent = placement && (queries
-        ? queries.parentGroup(rowGroup.id)
-        : directParentGroup(groups, { type: 'group', id: rowGroup.id }));
+      const parent = placement && (queries ? queries.parentGroup(rowGroup.id) : directParentGroup(groups, { type: 'group', id: rowGroup.id }));
       if (parent && canJoinGroupId(activeRowId, parent.id, groups, true, queries, collapsedGroupIds, lockedGroupIds)) {
         return {
           overRowId: target.rowId,
@@ -422,4 +411,3 @@ export function nextDraggableRowId(rows: VirtualLayerRow[], startIndex: number, 
   }
   return null;
 }
-

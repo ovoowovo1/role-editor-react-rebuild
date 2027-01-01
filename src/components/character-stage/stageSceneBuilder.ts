@@ -3,15 +3,8 @@ import type { MutableRefObject } from 'react';
 import { Container, Graphics } from 'pixi.js';
 import type { Rectangle } from 'pixi.js';
 import type { RoleDocument } from '../../types/role';
-import {
-  quarterTurnRotationRadians
-} from '../../lib/stage/characterStageHelpers';
-import {
-  ACTOR_BODY_SCALE,
-  buildActorClipForRole,
-  createHeadLayerClip,
-  prepareDisguiseRoot
-} from '../../lib/stage/actorVisuals';
+import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
+import { ACTOR_BODY_SCALE, buildActorClipForRole, createHeadLayerClip, prepareDisguiseRoot } from '../../lib/stage/actorVisuals';
 import { createPeerCursors } from './collabPresenceOverlay';
 import type { StageSceneState } from './types';
 
@@ -112,10 +105,7 @@ export function buildStageScene({
     if (!host || !background || actorStage.destroyed) return;
     const hostRect = host.getBoundingClientRect();
     const backgroundRect = background.getBoundingClientRect();
-    actorStage.position.set(
-      backgroundRect.left - hostRect.left + backgroundRect.width / 2,
-      backgroundRect.top - hostRect.top + backgroundRect.height / 2
-    );
+    actorStage.position.set(backgroundRect.left - hostRect.left + backgroundRect.width / 2, backgroundRect.top - hostRect.top + backgroundRect.height / 2);
     peerCursors?.refresh();
     onPositionUpdated?.();
   };

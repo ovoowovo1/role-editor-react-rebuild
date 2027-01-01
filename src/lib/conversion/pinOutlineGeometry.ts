@@ -44,11 +44,7 @@ export function defaultCurveControlPoint(a: Vec2, b: Vec2): Vec2 {
   };
 }
 
-export function resolveCurveControlPoint(
-  draft: PinOutlineDraft,
-  a: PinPoint,
-  b: PinPoint
-): Vec2 | null {
+export function resolveCurveControlPoint(draft: PinOutlineDraft, a: PinPoint, b: PinPoint): Vec2 | null {
   const cfg = getEdgeConfig(draft, a.id);
   if (cfg.mode !== 'curve') return null;
   const fallback = defaultCurveControlPoint(a, b);
@@ -124,21 +120,22 @@ export function simplifyIndicesDouglasPeucker(points: readonly Vec2[], tolerance
 
 export function simplifyPolylineDouglasPeucker(points: readonly Vec2[], tolerance: number): Vec2[] {
   if (points.length <= 2) return points.slice();
-  return simplifyIndicesDouglasPeucker(points, tolerance).map((i) => points[i]);
+  return simplifyIndicesDouglasPeucker(points, tolerance).map(i => points[i]);
 }
 
-function sampleSingleEdge(
-  a: PinPoint,
-  b: PinPoint,
-  config: PinEdgeConfig,
-  stepSize: number
-): { points: Vec2[]; error?: string; endpointShifted: boolean } {
+function sampleSingleEdge(a: PinPoint, b: PinPoint, config: PinEdgeConfig, stepSize: number): { points: Vec2[]; error?: string; endpointShifted: boolean } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const chordLen = Math.hypot(dx, dy);
 
   if (chordLen < 1e-6) {
-    return { points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }], endpointShifted: false };
+    return {
+      points: [
+        { x: a.x, y: a.y },
+        { x: b.x, y: b.y }
+      ],
+      endpointShifted: false
+    };
   }
 
   if (config.mode === 'curve') {
@@ -166,7 +163,10 @@ function sampleSingleEdge(
     const compiled = compilePinFormula(expression);
     if (!compiled.ok) {
       return {
-        points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }],
+        points: [
+          { x: a.x, y: a.y },
+          { x: b.x, y: b.y }
+        ],
         error: compiled.error,
         endpointShifted: false
       };
@@ -181,7 +181,10 @@ function sampleSingleEdge(
     const v1 = compiled.evaluate(1, chordLen);
     if (!Number.isFinite(v0) || !Number.isFinite(v1)) {
       return {
-        points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }],
+        points: [
+          { x: a.x, y: a.y },
+          { x: b.x, y: b.y }
+        ],
         error: 'Formula produces non-finite values',
         endpointShifted: false
       };
@@ -195,7 +198,10 @@ function sampleSingleEdge(
       const rawV = compiled.evaluate(t, chordLen);
       if (!Number.isFinite(rawV)) {
         return {
-          points: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }],
+          points: [
+            { x: a.x, y: a.y },
+            { x: b.x, y: b.y }
+          ],
           error: 'Formula produces non-finite values',
           endpointShifted: false
         };
@@ -239,8 +245,7 @@ function cross2d(p: Vec2, q: Vec2, r: Vec2): number {
 }
 
 function segmentsStrictlyCross(d1: number, d2: number, d3: number, d4: number, eps: number): boolean {
-  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
-    ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
 }
 
 function segmentsProperlyIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
@@ -249,12 +254,7 @@ function segmentsProperlyIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean 
 }
 
 function pointOnSegment(p: Vec2, a: Vec2, b: Vec2, eps = 1e-6): boolean {
-  return (
-    p.x >= Math.min(a.x, b.x) - eps &&
-    p.x <= Math.max(a.x, b.x) + eps &&
-    p.y >= Math.min(a.y, b.y) - eps &&
-    p.y <= Math.max(a.y, b.y) + eps
-  );
+  return p.x >= Math.min(a.x, b.x) - eps && p.x <= Math.max(a.x, b.x) + eps && p.y >= Math.min(a.y, b.y) - eps && p.y <= Math.max(a.y, b.y) + eps;
 }
 
 function segmentsIntersectOrTouch(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
@@ -380,10 +380,7 @@ export function samplePinOutlineBoundary(draft: PinOutlineDraft, stepSize = 0.6)
   }
   while (
     rawPolygon.length > 1 &&
-    Math.hypot(
-      rawPolygon[rawPolygon.length - 1].x - rawPolygon[0].x,
-      rawPolygon[rawPolygon.length - 1].y - rawPolygon[0].y
-    ) <= 1e-4
+    Math.hypot(rawPolygon[rawPolygon.length - 1].x - rawPolygon[0].x, rawPolygon[rawPolygon.length - 1].y - rawPolygon[0].y) <= 1e-4
   ) {
     rawPolygon.pop();
   }
@@ -425,7 +422,7 @@ export function pointInPolygon(x: number, y: number, polygon: readonly Vec2[]): 
     const yi = polygon[i].y;
     const xj = polygon[j].x;
     const yj = polygon[j].y;
-    const intersects = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+    const intersects = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
     if (intersects) inside = !inside;
   }
   return inside;
@@ -482,11 +479,7 @@ export function transformLocalHull(
  * inside a closed polygon iff every hull vertex is strictly inside the polygon
  * AND no hull edge intersects or touches any polygon edge.
  */
-export function isConvexHullStrictlyInsidePolygon(
-  worldHull: readonly Vec2[],
-  polygon: readonly Vec2[],
-  edgeBboxes: readonly EdgeBbox[]
-): boolean {
+export function isConvexHullStrictlyInsidePolygon(worldHull: readonly Vec2[], polygon: readonly Vec2[], edgeBboxes: readonly EdgeBbox[]): boolean {
   const m = worldHull.length;
   const n = polygon.length;
   if (m < 3 || n < 3) return false;

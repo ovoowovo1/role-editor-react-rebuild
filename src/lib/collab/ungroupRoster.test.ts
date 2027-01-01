@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { commitUngroupAcks, latestUngroupAcks, recordUngroupIntent, recordDeferredVisibility, hasActiveDeferredReveal, createHistoricalReplayFloorLookup, liveUngroupIntents, needsRootExit, UNGROUP_INTENTS } from './ungroupIntent';
+import {
+  commitUngroupAcks,
+  latestUngroupAcks,
+  recordUngroupIntent,
+  recordDeferredVisibility,
+  hasActiveDeferredReveal,
+  createHistoricalReplayFloorLookup,
+  liveUngroupIntents,
+  needsRootExit,
+  UNGROUP_INTENTS
+} from './ungroupIntent';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { createRoleProjection, getRoleYRoots, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 
@@ -30,16 +40,18 @@ it('checks each author’s roster independently and only acknowledges once', () 
   }
 });
 
-
 it('rechecks indexed deferred reveal markers after active intents change and peer visibility writes', () => {
   const seed = new Y.Doc();
   const peer = new Y.Doc();
   seed.clientID = 171;
   peer.clientID = 172;
   try {
-    replaceYDocFromRole(seed, makeRoleDocument({
-      decorations: ['active', 'stale', 'missing'].map(id => makeDecorationLayer(id, { visible: false }))
-    }));
+    replaceYDocFromRole(
+      seed,
+      makeRoleDocument({
+        decorations: ['active', 'stale', 'missing'].map(id => makeDecorationLayer(id, { visible: false }))
+      })
+    );
     const { decorations } = getRoleYRoots(seed);
     const intents = seed.getArray<string>(UNGROUP_INTENTS);
     const active = decorations.get('active');
@@ -97,8 +109,7 @@ it('uses the lowest live historical acknowledgement independently for each autho
     recordUngroupIntent(doc, 'shared', 0);
     recordUngroupIntent(doc, 'other', 0);
     const [first, second, other] = [...liveUngroupIntents(doc)];
-    const key = (marker: Y.ID, author: number) =>
-      marker.client.toString(36) + ':' + marker.clock.toString(36) + '/' + author.toString(36);
+    const key = (marker: Y.ID, author: number) => marker.client.toString(36) + ':' + marker.clock.toString(36) + '/' + author.toString(36);
     expect(createHistoricalReplayFloorLookup(doc)('shared', Y.createID(91, 100))).toBe(false);
     commitUngroupAcks(doc, [
       { key: key(first.marker, 91), clock: 10 },
@@ -169,8 +180,10 @@ it('preserves explicit root exit when a roster contains the current layer incarn
     const id = entity._item?.id;
     const edge = entries._map.get('l:selected');
     if (!id || !edge) throw new Error('Missing test Yjs item');
-    recordUngroupIntent(doc, 'root', Y.getState(doc.store, doc.clientID),
-      [id, ...Array.from({ length: 80 }, (_, i) => Y.createID(id.client, id.clock + i + 1))]);
+    recordUngroupIntent(doc, 'root', Y.getState(doc.store, doc.clientID), [
+      id,
+      ...Array.from({ length: 80 }, (_, i) => Y.createID(id.client, id.clock + i + 1))
+    ]);
     expect(needsRootExit(doc, entity, edge)).toBe(true);
     commitUngroupAcks(doc, latestUngroupAcks(doc, [id], 0));
     expect(needsRootExit(doc, entity, edge)).toBe(false);

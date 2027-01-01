@@ -2,16 +2,8 @@ import { updateActiveZoneDraft } from '../editor-shell/pinDraftGeometry';
 import { useId } from 'react';
 import { t, useLocale } from '../../i18n';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
-import {
-  type BlackAreaFillDraft,
-  type BlackAreaFillStagePreview,
-  type BlackAreaFillZone
-} from '../../types/blackAreaFill';
-import type {
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode
-} from '../../types/pinOutline';
+import type { BlackAreaFillDraft, BlackAreaFillStagePreview, BlackAreaFillZone } from '../../types/blackAreaFill';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { BlackAreaFillPreview, FillStats } from './BlackAreaFillPreviewGrid';
 import { BlackAreaFillSettingsForm } from './BlackAreaFillSettingsForm';
@@ -39,11 +31,7 @@ export interface BlackAreaFillPanelProps {
   onClearAll(): void;
   onLastGroupIdChange(groupId: string | null): void;
   onPreviewChange?(preview: BlackAreaFillStagePreview | null): void;
-  onReplaceGroupBatch(
-    replaceGroupId: string | null,
-    decorations: DecorationLayer[],
-    groupName: string
-  ): { count: number; groupId: string | null };
+  onReplaceGroupBatch(replaceGroupId: string | null, decorations: DecorationLayer[], groupName: string): { count: number; groupId: string | null };
   onStatus(message: string): void;
 }
 
@@ -122,7 +110,11 @@ export function BlackAreaFillPanel({
   const whiteStats = whiteCamp ? (running ? progress?.best : lastResult)?.verification : undefined;
   const warningMessages =
     lastResult && lastResult.coveredRatio < settings.targetCoveragePercent / 100
-      ? [t('extra.blackAreaFill.warning.partialCoverage', { coverage: Math.floor(lastResult.coveredRatio * 1000) / 10 })]
+      ? [
+          t('extra.blackAreaFill.warning.partialCoverage', {
+            coverage: Math.floor(lastResult.coveredRatio * 1000) / 10
+          })
+        ]
       : [];
 
   return (
@@ -170,12 +162,7 @@ export function BlackAreaFillPanel({
         onDraftChange={patchActiveZoneDraft}
       />
 
-      <BlackAreaFillSettingsForm
-        idPrefix={idPrefix}
-        whiteCamp={whiteCamp}
-        running={running}
-        settings={settings}
-      />
+      <BlackAreaFillSettingsForm idPrefix={idPrefix} whiteCamp={whiteCamp} running={running} settings={settings} />
 
       {!containment.targetClosed || !containment.hasClosedDump ? (
         <p className="pin-outline-hint">{t(whiteCamp ? 'extra.whiteFill.both' : 'extra.blackAreaFill.needBothPolygons')}</p>
@@ -189,13 +176,7 @@ export function BlackAreaFillPanel({
       <div className="extra-actions">
         {running ? (
           <>
-            <button
-              type="button"
-              className="primary-button"
-              data-testid="black-fill-stop-apply"
-              disabled={activeBestCount <= 0}
-              onClick={handleStopAndApply}
-            >
+            <button type="button" className="primary-button" data-testid="black-fill-stop-apply" disabled={activeBestCount <= 0} onClick={handleStopAndApply}>
               {t('extra.blackAreaFill.stopAndApply', { count: formatNumber(activeBestCount) })}
             </button>
             <button
@@ -203,27 +184,16 @@ export function BlackAreaFillPanel({
               className="primary-button subtle"
               data-testid="black-fill-toggle-mode"
               disabled={
-                activeBestCount <= 0 ||
-                (!whiteCamp && sessionMode === 'compact' && (progress?.best?.coveredRatio ?? 0) >= settings.targetCoveragePercent / 100)
+                activeBestCount <= 0 || (!whiteCamp && sessionMode === 'compact' && (progress?.best?.coveredRatio ?? 0) >= settings.targetCoveragePercent / 100)
               }
               onClick={handleToggleMode}
             >
               {t(sessionMode === 'compact' ? 'extra.blackAreaFill.switchToCoverage' : 'extra.blackAreaFill.switchToCompact')}
             </button>
-            <button
-              type="button"
-              className="primary-button subtle"
-              data-testid="black-fill-toggle-pause"
-              onClick={handleTogglePause}
-            >
+            <button type="button" className="primary-button subtle" data-testid="black-fill-toggle-pause" onClick={handleTogglePause}>
               {t(paused ? 'extra.blackAreaFill.resume' : 'extra.blackAreaFill.pause')}
             </button>
-            <button
-              type="button"
-              className="primary-button subtle"
-              data-testid="black-fill-cancel"
-              onClick={handleCancel}
-            >
+            <button type="button" className="primary-button subtle" data-testid="black-fill-cancel" onClick={handleCancel}>
               {t('extra.blackAreaFill.cancel')}
             </button>
           </>
@@ -235,22 +205,28 @@ export function BlackAreaFillPanel({
                   type="button"
                   className="primary-button"
                   data-testid="black-fill-resume-compact"
-                  onClick={() => void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
-                    initialMode: 'compact',
-                    decorations: resumeSnapshot.decorations
-                  })}
+                  onClick={() =>
+                    void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
+                      initialMode: 'compact',
+                      decorations: resumeSnapshot.decorations
+                    })
+                  }
                 >
-                  {t('extra.blackAreaFill.resumeFromAppliedCompact', { count: formatNumber(resumeSnapshot.decorations.length) })}
+                  {t('extra.blackAreaFill.resumeFromAppliedCompact', {
+                    count: formatNumber(resumeSnapshot.decorations.length)
+                  })}
                 </button>
                 {whiteCamp || resumeSnapshot.coveredRatio < settings.targetCoveragePercent / 100 ? (
                   <button
                     type="button"
                     className="primary-button subtle"
                     data-testid="black-fill-resume-coverage"
-                    onClick={() => void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
-                      initialMode: 'coverage',
-                      decorations: resumeSnapshot.decorations
-                    })}
+                    onClick={() =>
+                      void runGenerate(Boolean(resumeSnapshot.groupId && canReplaceExisting), {
+                        initialMode: 'coverage',
+                        decorations: resumeSnapshot.decorations
+                      })
+                    }
                   >
                     {t('extra.blackAreaFill.resumeFromAppliedCoverage')}
                   </button>
@@ -268,12 +244,7 @@ export function BlackAreaFillPanel({
                 >
                   {t('extra.blackAreaFill.regenerate')}
                 </button>
-                <button
-                  type="button"
-                  className="primary-button subtle"
-                  disabled={!canGenerate}
-                  onClick={() => void runGenerate(false)}
-                >
+                <button type="button" className="primary-button subtle" disabled={!canGenerate} onClick={() => void runGenerate(false)}>
                   {t('extra.blackAreaFill.generateAsNew')}
                 </button>
               </>
@@ -308,9 +279,7 @@ export function BlackAreaFillPanel({
       {running && whiteCamp && progress?.precision?.thirdGpu && (
         <p role="status" className="pin-outline-hint">
           {progress.precision.thirdDevice && <strong>{t(`extra.whiteFill.gpu.${progress.precision.thirdDevice}`)} · </strong>}
-          {!!progress.precision.whiteSearch?.round && (
-            <span>{t('extra.whiteFill.gpu.round', { count: progress.precision.whiteSearch.round })} · </span>
-          )}
+          {!!progress.precision.whiteSearch?.round && <span>{t('extra.whiteFill.gpu.round', { count: progress.precision.whiteSearch.round })} · </span>}
           {t(`extra.whiteFill.gpu.${progress.precision.thirdGpu}`)}
         </p>
       )}

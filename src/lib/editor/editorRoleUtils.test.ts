@@ -54,19 +54,21 @@ describe('editor role utils', () => {
   });
 
   it('syncs head layer bounds and removes invalid groups', () => {
-    const synced = syncGroups(role({
-      groups: [
-        {
-          id: 'g1',
-          name: 'Group 1',
-          members: [
-            { type: 'layer', id: 'a' },
-            { type: 'layer', id: 'missing' }
-          ],
-          visible: true
-        }
-      ]
-    }));
+    const synced = syncGroups(
+      role({
+        groups: [
+          {
+            id: 'g1',
+            name: 'Group 1',
+            members: [
+              { type: 'layer', id: 'a' },
+              { type: 'layer', id: 'missing' }
+            ],
+            visible: true
+          }
+        ]
+      })
+    );
 
     expect(synced.layerOrder).toEqual(['a', 'b', HEAD_LAYER_ID]);
     expect(synced.groups).toEqual([]);
@@ -76,7 +78,9 @@ describe('editor role utils', () => {
 it('returns empty selections without scanning and keeps document order for selected layers', () => {
   const noScan = role();
   Object.defineProperty(noScan, 'decorations', {
-    get() { throw new Error('No decoration lookup is needed.'); }
+    get() {
+      throw new Error('No decoration lookup is needed.');
+    }
   });
   expect(orderedSelectedDecorations(noScan, [])).toEqual([]);
   expect(getFirstSelected(noScan, [])).toBeUndefined();

@@ -18,7 +18,9 @@ export function allocateBuffers(wasm: AutoCreateWasmExports, sizes: number[]): n
 }
 
 function freeBuffers(wasm: AutoCreateWasmExports, sizes: number[], pointers: number[]) {
-  pointers.forEach((ptr, i) => { if (ptr) wasm.wasm_dealloc(ptr, sizes[i]); });
+  pointers.forEach((ptr, i) => {
+    if (ptr) wasm.wasm_dealloc(ptr, sizes[i]);
+  });
 }
 
 export function withBuffers<T>(wasm: AutoCreateWasmExports, sizes: number[], use: (ptrs: number[]) => T): T {
@@ -30,12 +32,7 @@ export function withBuffers<T>(wasm: AutoCreateWasmExports, sizes: number[], use
   }
 }
 
-export function readWasmExportedTiles<T>(
-  wasm: AutoCreateWasmExports,
-  ptr: number,
-  count: number,
-  mapTiles: (ids: Uint32Array, params: Float64Array) => T
-): T {
+export function readWasmExportedTiles<T>(wasm: AutoCreateWasmExports, ptr: number, count: number, mapTiles: (ids: Uint32Array, params: Float64Array) => T): T {
   return withBuffers(wasm, [count * 4, count * 48], ([idsPtr, paramsPtr]) => {
     wasm.engine_export_tiles(ptr, idsPtr, paramsPtr);
     const ids = new Uint32Array(wasm.memory.buffer, idsPtr, count);
@@ -44,11 +41,7 @@ export function readWasmExportedTiles<T>(
   });
 }
 
-export function exportWasmExperienceState(
-  wasm: AutoCreateWasmExports,
-  ptr: number,
-  sources: readonly SourceTile[]
-): string {
+export function exportWasmExperienceState(wasm: AutoCreateWasmExports, ptr: number, sources: readonly SourceTile[]): string {
   const nSources = sources.length;
   const sourceStats: Record<string, MemoryStat> = {};
   if (nSources > 0) {
@@ -94,7 +87,11 @@ export function exportWasmExperienceState(
   }
 
   const sortStats = (stats: Record<string, MemoryStat>): Record<string, MemoryStat> =>
-    Object.fromEntries(Object.keys(stats).sort().map((key) => [key, stats[key]]));
+    Object.fromEntries(
+      Object.keys(stats)
+        .sort()
+        .map(key => [key, stats[key]])
+    );
 
   return JSON.stringify({
     version: MEMORY_VERSION,
@@ -143,11 +140,7 @@ export function restoreWasmEngineState(
     const r = Number(parts[0]);
     const g = Number(parts[1]);
     const b = Number(parts[2]);
-    if (
-      !Number.isInteger(r) || r < 0 || r > 15 ||
-      !Number.isInteger(g) || g < 0 || g > 15 ||
-      !Number.isInteger(b) || b < 0 || b > 15
-    ) continue;
+    if (!Number.isInteger(r) || r < 0 || r > 15 || !Number.isInteger(g) || g < 0 || g > 15 || !Number.isInteger(b) || b < 0 || b > 15) continue;
     colorEntries.push({
       lo: ((sourceIdx << 16) | (r << 8) | (g << 4) | b) >>> 0,
       stat
@@ -155,72 +148,61 @@ export function restoreWasmEngineState(
   }
 
   const nColor = colorEntries.length;
-  return withBuffers(wasm, [
-    nSources * 8, nSources * 16, nColor * 8, nColor * 8, nColor * 16, count * 4, count * 48
-  ], ([srcCountsPtr, srcFloatsPtr, colorKeysPtr, colorCountsPtr, colorFloatsPtr, tileIdsPtr, tileParamsPtr]) => {
-    if (nSources > 0) {
-      const sc = new Int32Array(wasm.memory.buffer, srcCountsPtr, nSources * 2);
-      const sf = new Float64Array(wasm.memory.buffer, srcFloatsPtr, nSources * 2);
-      sc.fill(0);
-      sf.fill(0);
-      for (let i = 0; i < nSources; i += 1) {
-        const st = restoredExperience.source_stats[sources[i].code];
-        if (st) {
-          sc[i * 2] = st.trials;
-          sc[i * 2 + 1] = st.accepted;
-          sf[i * 2] = st.gain_sum;
-          sf[i * 2 + 1] = st.ema_gain;
+  return withBuffers(
+    wasm,
+    [nSources * 8, nSources * 16, nColor * 8, nColor * 8, nColor * 16, count * 4, count * 48],
+    ([srcCountsPtr, srcFloatsPtr, colorKeysPtr, colorCountsPtr, colorFloatsPtr, tileIdsPtr, tileParamsPtr]) => {
+      if (nSources > 0) {
+        const sc = new Int32Array(wasm.memory.buffer, srcCountsPtr, nSources * 2);
+        const sf = new Float64Array(wasm.memory.buffer, srcFloatsPtr, nSources * 2);
+        sc.fill(0);
+        sf.fill(0);
+        for (let i = 0; i < nSources; i += 1) {
+          const st = restoredExperience.source_stats[sources[i].code];
+          if (st) {
+            sc[i * 2] = st.trials;
+            sc[i * 2 + 1] = st.accepted;
+            sf[i * 2] = st.gain_sum;
+            sf[i * 2 + 1] = st.ema_gain;
+          }
         }
       }
-    }
 
-    if (nColor > 0) {
-      const ck = new Uint32Array(wasm.memory.buffer, colorKeysPtr, nColor * 2);
-      const cc = new Int32Array(wasm.memory.buffer, colorCountsPtr, nColor * 2);
-      const cf = new Float64Array(wasm.memory.buffer, colorFloatsPtr, nColor * 2);
-      for (let i = 0; i < nColor; i += 1) {
-        const entry = colorEntries[i];
-        ck[i * 2] = entry.lo;
-        ck[i * 2 + 1] = 0;
-        cc[i * 2] = entry.stat.trials;
-        cc[i * 2 + 1] = entry.stat.accepted;
-        cf[i * 2] = entry.stat.gain_sum;
-        cf[i * 2 + 1] = entry.stat.ema_gain;
+      if (nColor > 0) {
+        const ck = new Uint32Array(wasm.memory.buffer, colorKeysPtr, nColor * 2);
+        const cc = new Int32Array(wasm.memory.buffer, colorCountsPtr, nColor * 2);
+        const cf = new Float64Array(wasm.memory.buffer, colorFloatsPtr, nColor * 2);
+        for (let i = 0; i < nColor; i += 1) {
+          const entry = colorEntries[i];
+          ck[i * 2] = entry.lo;
+          ck[i * 2 + 1] = 0;
+          cc[i * 2] = entry.stat.trials;
+          cc[i * 2 + 1] = entry.stat.accepted;
+          cf[i * 2] = entry.stat.gain_sum;
+          cf[i * 2 + 1] = entry.stat.ema_gain;
+        }
       }
-    }
 
-    if (count > 0) {
-      new Uint32Array(wasm.memory.buffer, tileIdsPtr, count).set(sourceIds);
-      new Float64Array(wasm.memory.buffer, tileParamsPtr, count * 6).set(params);
-    }
+      if (count > 0) {
+        new Uint32Array(wasm.memory.buffer, tileIdsPtr, count).set(sourceIds);
+        new Float64Array(wasm.memory.buffer, tileParamsPtr, count * 6).set(params);
+      }
 
-    wasm.engine_restore_memory(
-      ptr,
-      nSources,
-      srcCountsPtr,
-      srcFloatsPtr,
-      nColor,
-      colorKeysPtr,
-      colorCountsPtr,
-      colorFloatsPtr
-    );
-    const restored = wasm.engine_restore_tiles(
-      ptr,
-      count,
-      tileIdsPtr,
-      tileParamsPtr,
-      snapshot.accepted >>> 0,
-      snapshot.rejected >>> 0,
-      snapshot.pruned >>> 0,
-      snapshot.replaced >>> 0
-    ) !== 0;
-    if (!restored) return false;
-    wasm.engine_set_rng(
-      ptr,
-      snapshot.rngState >>> 0,
-      snapshot.rngSpareNormal !== null ? 1 : 0,
-      snapshot.rngSpareNormal ?? 0
-    );
-    return true;
-  });
+      wasm.engine_restore_memory(ptr, nSources, srcCountsPtr, srcFloatsPtr, nColor, colorKeysPtr, colorCountsPtr, colorFloatsPtr);
+      const restored =
+        wasm.engine_restore_tiles(
+          ptr,
+          count,
+          tileIdsPtr,
+          tileParamsPtr,
+          snapshot.accepted >>> 0,
+          snapshot.rejected >>> 0,
+          snapshot.pruned >>> 0,
+          snapshot.replaced >>> 0
+        ) !== 0;
+      if (!restored) return false;
+      wasm.engine_set_rng(ptr, snapshot.rngState >>> 0, snapshot.rngSpareNormal !== null ? 1 : 0, snapshot.rngSpareNormal ?? 0);
+      return true;
+    }
+  );
 }

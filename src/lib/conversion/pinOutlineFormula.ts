@@ -9,7 +9,11 @@ export const PIN_OUTLINE_FORMULA_PRESETS: readonly PinFormulaPreset[] = [
   { id: 'inwardArch', labelKey: 'extra.pinOutline.preset.inwardArch', expression: '-8 * sin(pi * t)' },
   { id: 'parabola', labelKey: 'extra.pinOutline.preset.parabola', expression: '32 * t * (1 - t)' },
   { id: 'wave', labelKey: 'extra.pinOutline.preset.wave', expression: '4 * sin(2 * pi * t)' },
-  { id: 'semicircle', labelKey: 'extra.pinOutline.preset.semicircle', expression: '0.5 * L * sqrt(max(0, 1 - (2 * t - 1)^2))' }
+  {
+    id: 'semicircle',
+    labelKey: 'extra.pinOutline.preset.semicircle',
+    expression: '0.5 * L * sqrt(max(0, 1 - (2 * t - 1)^2))'
+  }
 ];
 
 export const DEFAULT_PIN_FORMULA = PIN_OUTLINE_FORMULA_PRESETS[0].expression;
@@ -54,12 +58,16 @@ const FUNCTIONS: Record<string, MathFnDef> = {
   abs: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.abs(x) },
   sqrt: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.sqrt(x) },
   cbrt: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.cbrt(x) },
-  pow: { minArgs: 2, maxArgs: 2, invoke: ([a, b]) => Math.pow(a, b) },
+  pow: { minArgs: 2, maxArgs: 2, invoke: ([a, b]) => a ** b },
   exp: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.exp(x) },
   ln: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.log(x) },
-  log: { minArgs: 1, maxArgs: 2, invoke: (args) => (args.length === 2 ? Math.log(args[0]) / Math.log(args[1]) : Math.log10(args[0])) },
-  min: { minArgs: 2, maxArgs: 8, invoke: (args) => Math.min(...args) },
-  max: { minArgs: 2, maxArgs: 8, invoke: (args) => Math.max(...args) },
+  log: {
+    minArgs: 1,
+    maxArgs: 2,
+    invoke: args => (args.length === 2 ? Math.log(args[0]) / Math.log(args[1]) : Math.log10(args[0]))
+  },
+  min: { minArgs: 2, maxArgs: 8, invoke: args => Math.min(...args) },
+  max: { minArgs: 2, maxArgs: 8, invoke: args => Math.max(...args) },
   floor: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.floor(x) },
   ceil: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.ceil(x) },
   round: { minArgs: 1, maxArgs: 1, invoke: ([x]) => Math.round(x) },
@@ -300,7 +308,7 @@ class Parser {
       if (tok.name === 'L' || lower === 'l') {
         return { kind: 'var', name: 'L' };
       }
-      if (Object.prototype.hasOwnProperty.call(CONSTANTS, lower)) {
+      if (Object.hasOwn(CONSTANTS, lower)) {
         return { kind: 'number', value: CONSTANTS[lower] };
       }
       throw new Error(`Unknown identifier "${tok.name}"`);
@@ -324,24 +332,27 @@ function evalNode(node: ExprNode, t: number, chordLength: number): number {
       const left = evalNode(node.left, t, chordLength);
       const right = evalNode(node.right, t, chordLength);
       switch (node.op) {
-        case '+': return left + right;
-        case '-': return left - right;
-        case '*': return left * right;
-        case '/': return left / right;
-        case '^': return Math.pow(left, right);
+        case '+':
+          return left + right;
+        case '-':
+          return left - right;
+        case '*':
+          return left * right;
+        case '/':
+          return left / right;
+        case '^':
+          return left ** right;
       }
     }
     case 'call': {
       const fnDef = FUNCTIONS[node.fn];
-      const args = node.args.map((arg) => evalNode(arg, t, chordLength));
+      const args = node.args.map(arg => evalNode(arg, t, chordLength));
       return fnDef.invoke(args);
     }
   }
 }
 
-export type CompiledPinFormulaResult =
-  | { ok: true; evaluate(t: number, chordLength: number): number }
-  | { ok: false; error: string };
+export type CompiledPinFormulaResult = { ok: true; evaluate(t: number, chordLength: number): number } | { ok: false; error: string };
 
 export function compilePinFormula(expression: string): CompiledPinFormulaResult {
   const trimmed = expression.trim();

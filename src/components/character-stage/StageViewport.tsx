@@ -14,14 +14,7 @@ interface StageViewportProps {
   stageScale: number;
 }
 
-export const StageViewport = memo(function StageViewport({
-  viewportRef,
-  hostRef,
-  stageBgRef,
-  surfaceSize,
-  viewportSize,
-  stageScale
-}: StageViewportProps) {
+export const StageViewport = memo(function StageViewport({ viewportRef, hostRef, stageBgRef, surfaceSize, viewportSize, stageScale }: StageViewportProps) {
   const isZoomed = stageScale > 1;
 
   return (
@@ -29,10 +22,14 @@ export const StageViewport = memo(function StageViewport({
       <div ref={viewportRef} className={`stage-viewport${isZoomed ? ' stage-viewport-zoomed' : ''}`}>
         <div
           className="stage-scroll-surface"
-          style={isZoomed ? {
-            width: `${surfaceSize.width}px`,
-            height: `${surfaceSize.height}px`
-          } : undefined}
+          style={
+            isZoomed
+              ? {
+                  width: `${surfaceSize.width}px`,
+                  height: `${surfaceSize.height}px`
+                }
+              : undefined
+          }
         >
           <div
             ref={stageBgRef}

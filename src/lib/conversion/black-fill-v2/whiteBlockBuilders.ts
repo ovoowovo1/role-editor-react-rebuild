@@ -21,7 +21,7 @@ export function buildSinkBlock(
   lim: number,
   flip: 1 | -1,
   pad: number,
-  steer = false,
+  steer = false
 ): Pose[] {
   if (lim < 1) return [];
   const c = Math.cos(angle);
@@ -77,18 +77,15 @@ export function buildSinkBlock(
       if (rim && st.length) {
         const previous = st[st.length - 1];
         const priorAngle = Math.atan2(previous.sin, previous.cos);
-        const slope = Math.atan(rim.slope * dScale / (wScale * flip));
-        const oldSlope = Math.atan(rim.slope * previous.sx / previous.sy);
+        const slope = Math.atan((rim.slope * dScale) / (wScale * flip));
+        const oldSlope = Math.atan((rim.slope * previous.sx) / previous.sy);
         const theta = priorAngle + (slope - oldSlope) * 0.15;
         const edge = toWorld(previous, rim.center);
         const step = gap * rim.width * previous.sx;
         const shift = vv - lastV;
-        return place(m, {x:edge.x-step*c-shift*s, y:edge.y-step*s+shift*c},
-          dScale, wScale * flip, theta, rim.center);
+        return place(m, { x: edge.x - step * c - shift * s, y: edge.y - step * s + shift * c }, dScale, wScale * flip, theta, rim.center);
       }
-      return spec.third
-        ? place(m, at, dScale, wScale * flip, angle, spec.pivot)
-        : place(m, at, wScale * flip, dScale, angle + Math.PI / 2, spec.pivot);
+      return spec.third ? place(m, at, dScale, wScale * flip, angle, spec.pivot) : place(m, at, wScale * flip, dScale, angle + Math.PI / 2, spec.pivot);
     };
 
     let p = makePose(vUse, sx, curSy);
@@ -106,11 +103,7 @@ export function buildSinkBlock(
         const maxV = shadowHi - halfW;
         const tryVs =
           steer && maxV >= minV
-            ? [
-                Math.max(minV, Math.min(maxV, targetV)),
-                Math.max(minV, Math.min(maxV, (vUse + targetV) * 0.5)),
-                Math.max(minV, Math.min(maxV, vUse)),
-              ]
+            ? [Math.max(minV, Math.min(maxV, targetV)), Math.max(minV, Math.min(maxV, (vUse + targetV) * 0.5)), Math.max(minV, Math.min(maxV, vUse))]
             : [vUse];
         for (const tv of tryVs) {
           const q = makePose(tv, d2, nextSy);
@@ -156,10 +149,18 @@ export function buildSinkBlock(
 // Plan in paint order. The first white rim faces the boundary, and the last
 // coloured tip must fit under the pocket or an already verified white patch.
 export function outsideInBlock(
-  shape: Shape, m: Material, spec: WhiteMaterialSpec, angle: number, rect: SinkRect,
-  gap: number, limit: number, flip: 1 | -1, pad: number,
+  shape: Shape,
+  m: Material,
+  spec: WhiteMaterialSpec,
+  angle: number,
+  rect: SinkRect,
+  gap: number,
+  limit: number,
+  flip: 1 | -1,
+  pad: number
 ): Pose[] {
-  const c = Math.cos(angle), s = Math.sin(angle);
+  const c = Math.cos(angle),
+    s = Math.sin(angle);
   const mid = (rect.vHi + rect.vLo) / 2;
   const chord = polygonChordV(shape.polygon, -s, c, mid);
   if (!chord) return [];
@@ -178,10 +179,9 @@ export function outsideInBlock(
   if (reach < inner) return [];
   const pose = (size: number, span: number) => {
     const u = tip - size * depth;
-    const v = mid + flip * (width - span) * spec.effectiveLen / 2;
-    const at = {x:u*c-v*s, y:u*s+v*c};
-    return spec.third ? place(m, at, size, span * flip, angle, spec.pivot)
-      : place(m, at, span * flip, size, angle + Math.PI/2, spec.pivot);
+    const v = mid + (flip * (width - span) * spec.effectiveLen) / 2;
+    const at = { x: u * c - v * s, y: u * s + v * c };
+    return spec.third ? place(m, at, size, span * flip, angle, spec.pivot) : place(m, at, span * flip, size, angle + Math.PI / 2, spec.pivot);
   };
   for (let outer = reach; outer >= inner * 0.999; outer /= ratio) {
     const steps = Math.min(limit - 1, Math.ceil(Math.log(outer / inner) / Math.log(ratio) - 1e-8));
@@ -211,13 +211,13 @@ export function buildBaseSweep(
   gap: number,
   budget: number,
   flip: 1 | -1,
-  sideOffsetRatio = 0,
+  sideOffsetRatio = 0
 ): Pose[] {
   if (budget < 1) return [];
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const along = shape.polygon.map((p) => p.x * c + p.y * s);
-  const across = shape.polygon.map((p) => p.y * c - p.x * s);
+  const along = shape.polygon.map(p => p.x * c + p.y * s);
+  const across = shape.polygon.map(p => p.y * c - p.x * s);
   const lo = Math.min(...along);
   const hi = Math.max(...along);
   const left = Math.min(...across);
@@ -227,20 +227,18 @@ export function buildBaseSweep(
   const side = (left + right) * 0.5 + breadth * sideOffsetRatio;
   const depth = spec.bodyDepth + 1.2;
   const start = lo + (hi - lo) * 0.08;
-  const end = Math.max(start, hi - Math.max(span * 0.205 * depth, (hi - start) * Math.pow(Math.max(0.01, 1 - gap / depth), Math.max(1, budget - 1))));
+  const end = Math.max(start, hi - Math.max(span * 0.205 * depth, (hi - start) * Math.max(0.01, 1 - gap / depth) ** Math.max(1, budget - 1)));
   if (end === start && budget > 1) return [];
-  const ratio = Math.pow(Math.max(0.01, (hi - end) / (hi - start)), 1 / Math.max(1, budget - 1));
+  const ratio = Math.max(0.01, (hi - end) / (hi - start)) ** (1 / Math.max(1, budget - 1));
 
   const plan: Pose[] = [];
   const stack: Pose[] = [];
   for (let i = 0; i < budget; i++) {
-    const x = hi - (hi - start) * Math.pow(ratio, i);
+    const x = hi - (hi - start) * ratio ** i;
     const size = Math.min(4.95, span * 4.92, (hi - x) / depth, (x - lo) / (spec.third ? 2.4 : 1.1));
     if (size < 0.005) continue;
     const at = { x: x * c - side * s, y: x * s + side * c };
-    const pose = spec.third
-      ? place(m, at, size, span * flip, angle, spec.pivot)
-      : place(m, at, span * flip, size, angle + Math.PI / 2, spec.pivot);
+    const pose = spec.third ? place(m, at, size, span * flip, angle, spec.pivot) : place(m, at, span * flip, size, angle + Math.PI / 2, spec.pivot);
     plan.push(pose);
     if (contained(pose, shape)) stack.push(pose);
   }
@@ -262,21 +260,13 @@ export function buildBaseSweep(
  * Multi-band parallel sweep (for `!concentrateCyan` coverage mode and `royal`).
  * Covers wide rectangles/circles efficiently with alternating mirror flips.
  */
-export function buildMultiBandSweep(
-  shape: Shape,
-  m: Material,
-  spec: WhiteMaterialSpec,
-  angle: number,
-  rows: number,
-  gap: number,
-  budget: number,
-): Pose[] {
+export function buildMultiBandSweep(shape: Shape, m: Material, spec: WhiteMaterialSpec, angle: number, rows: number, gap: number, budget: number): Pose[] {
   const r = Math.max(2, Math.min(4, rows));
   const perRow = Math.max(2, Math.floor(budget / r));
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const along = shape.polygon.map((p) => p.x * c + p.y * s);
-  const across = shape.polygon.map((p) => p.y * c - p.x * s);
+  const along = shape.polygon.map(p => p.x * c + p.y * s);
+  const across = shape.polygon.map(p => p.y * c - p.x * s);
   const lo = Math.min(...along);
   const hi = Math.max(...along);
   const left = Math.min(...across);
@@ -301,15 +291,13 @@ export function buildMultiBandSweep(
     const vMid = left + (row + 0.5) * bandH;
     const start = lo + (hi - lo) * 0.08;
     const end = Math.max(start, hi - Math.max(span * 0.22 * depth, (hi - start) * 0.14 * stepBias));
-    const ratio = Math.pow(Math.max(0.02, (hi - end) / Math.max(0.1, hi - start)), 1 / Math.max(1, perRow - 1));
+    const ratio = Math.max(0.02, (hi - end) / Math.max(0.1, hi - start)) ** (1 / Math.max(1, perRow - 1));
     for (let i = 0; i < perRow && stack.length < budget; i++) {
-      const u = hi - (hi - start) * Math.pow(ratio, i);
+      const u = hi - (hi - start) * ratio ** i;
       const size = Math.min(4.95, span * 4.92, (hi - u) / depth, (u - lo) / (spec.third ? 2.2 : 1.0));
       if (size < 0.005) continue;
       const at = { x: u * c - vMid * s, y: u * s + vMid * c };
-      const pose = spec.third
-        ? place(m, at, size, span * flip, angle, spec.pivot)
-        : place(m, at, span * flip, size, angle + Math.PI / 2, spec.pivot);
+      const pose = spec.third ? place(m, at, size, span * flip, angle, spec.pivot) : place(m, at, span * flip, size, angle + Math.PI / 2, spec.pivot);
       if (contained(pose, shape)) stack.push(pose);
     }
   }
@@ -322,15 +310,7 @@ export function buildMultiBandSweep(
  * smoothly toward `center` (typically `shape.focus`, the orange dump centroid), placing outer
  * rings underneath inner rings so every inner ring covers the outer ring's non-white belly.
  */
-export function buildContourVortex(
-  shape: Shape,
-  m: Material,
-  spec: WhiteMaterialSpec,
-  gap: number,
-  budget: number,
-  seed: number,
-  useFocus = true,
-): Pose[] {
+export function buildContourVortex(shape: Shape, m: Material, spec: WhiteMaterialSpec, gap: number, budget: number, seed: number, useFocus = true): Pose[] {
   const poly = shape.polygon;
   if (budget < 6 || poly.length < 3) return [];
 
@@ -366,7 +346,7 @@ export function buildContourVortex(
   const ringCountChoices = [
     Math.max(4, Math.min(26, Math.round(Math.sqrt(budget) * 0.9))),
     Math.max(4, Math.min(30, Math.round(Math.sqrt(budget) * 1.15))),
-    Math.max(4, Math.min(22, Math.round(Math.sqrt(budget) * 0.72))),
+    Math.max(4, Math.min(22, Math.round(Math.sqrt(budget) * 0.72)))
   ];
   const basePerRing = Math.max(6, Math.min(32, Math.round(budget / ringCountChoices[seed % ringCountChoices.length])));
   const rings = Math.max(3, Math.floor(budget / Math.max(4, basePerRing * 0.65)));
@@ -388,7 +368,7 @@ export function buildContourVortex(
           x: a.x + (b.x - a.x) * t,
           y: a.y + (b.y - a.y) * t,
           inx: -dy * ccw,
-          iny: dx * ccw,
+          iny: dx * ccw
         };
       }
       rem -= l;
@@ -402,10 +382,7 @@ export function buildContourVortex(
 
   for (let ri = 0; ri < rings && stack.length < budget && t < 0.96; ri++) {
     const scaleRing = Math.max(0.12, 1 - t);
-    const nPts = Math.max(
-      4,
-      Math.min(budget - stack.length, Math.round(basePerRing * Math.pow(scaleRing, 0.55))),
-    );
+    const nPts = Math.max(4, Math.min(budget - stack.length, Math.round(basePerRing * scaleRing ** 0.55)));
     const ringChord = (perim * scaleRing) / Math.max(1, nPts);
     const ringFlip: 1 | -1 = ri % 2 === 0 ? flipBase : flipBase === 1 ? -1 : 1;
     let avgDepthScale = 0;
@@ -451,7 +428,7 @@ export function buildContourVortex(
           [0.06, 0.85],
           [0.04, 0.72],
           [0.08, 0.6],
-          [0.12, 0.45],
+          [0.12, 0.45]
         ] as const) {
           if (t + dtTry >= 0.97) continue;
           const q = makeAt(t + dtTry, fTry);
@@ -481,13 +458,7 @@ export function buildContourVortex(
  * Concentric rings base layout converging onto `shape.focus` (effective for circles & large squares
  * when `concentrateCyan` is disabled).
  */
-export function buildRingsBase(
-  shape: Shape,
-  m: Material,
-  spec: WhiteMaterialSpec,
-  pass: number,
-  budget: number,
-): Pose[] {
+export function buildRingsBase(shape: Shape, m: Material, spec: WhiteMaterialSpec, pass: number, budget: number): Pose[] {
   const { focus, radius } = shape;
   const stack: Pose[] = [];
   const phase = (pass * 0.6180339887) % 1;
@@ -500,7 +471,7 @@ export function buildRingsBase(
   const end = Math.min(outer * 0.8, radius * 0.94);
 
   for (let i = 0; i < rows; i++) {
-    const r = outer * Math.pow(Math.max(0.05, end / Math.max(0.1, outer)), (i + 0.5) / rows);
+    const r = outer * Math.max(0.05, end / Math.max(0.1, outer)) ** ((i + 0.5) / rows);
     const size = Math.min(4.95 / Math.max(1, stretch), r * width);
     for (let j = 0; j < count; j++) {
       const a = ((j + ((i * 0.381966 + phase) % 1)) * 2 * Math.PI) / count;
@@ -528,7 +499,7 @@ export function buildPocketSeedTrunk(
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
   verifyFine: (stack: readonly Pose[]) => boolean,
   seed: number,
-  towardEdge = false,
+  towardEdge = false
 ): { stack: Pose[]; eval: PinwheelVerifyResult } | null {
   const { focus, radius, polygon } = shape;
   if (cap < 1 || !polygon.length) return null;
@@ -544,7 +515,8 @@ export function buildPocketSeedTrunk(
   if (towardEdge) {
     let nearest = Infinity;
     for (let i = 0; i < polygon.length; i++) {
-      const a = polygon[i], b = polygon[(i + 1) % polygon.length];
+      const a = polygon[i],
+        b = polygon[(i + 1) % polygon.length];
       const hit = distancePointToSegmentSquared(focus.x, focus.y, a.x, a.y, b.x, b.y);
       if (hit.distSq < nearest) {
         nearest = hit.distSq;
@@ -559,7 +531,7 @@ export function buildPocketSeedTrunk(
   const dAngles = seed === 0 ? [0, 0.15, -0.15, 0.3, -0.3] : [0.22 * Math.sin(seed * 1.3), 0, -0.25, 0.25];
   const spans = [0.2, 0.28, 0.36, 0.44];
   if (shape.foci && shape.foci.length > 1) {
-    const fit = 2 * radius / spec.effectiveLen;
+    const fit = (2 * radius) / spec.effectiveLen;
     spans.push(fit * 0.9, fit * 0.7, fit * 0.5);
   }
 
@@ -580,9 +552,7 @@ export function buildPocketSeedTrunk(
           const sx = Math.min(4.98, curSy * 4.93, (tip - off) / 12.6);
           if (sx < curSy * 0.201 || curSy < 0.015) break;
           const at = { x: focus.x + off * c - curV * s, y: focus.y + off * s + curV * c };
-          const p = spec.third
-            ? place(m, at, sx, curSy * flip, ang, spec.pivot)
-            : place(m, at, curSy * flip, sx, ang + Math.PI / 2, spec.pivot);
+          const p = spec.third ? place(m, at, sx, curSy * flip, ang, spec.pivot) : place(m, at, curSy * flip, sx, ang + Math.PI / 2, spec.pivot);
           if (!contained(p, shape)) break;
           st.push(p);
           off -= gap * sx;
@@ -614,7 +584,7 @@ export function buildMultiPocketSeedTrunks(
   cap: number,
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
   verifyFine: (stack: readonly Pose[]) => boolean,
-  seed: number,
+  seed: number
 ): ReturnType<typeof buildPocketSeedTrunk> {
   const pockets = shape.foci;
   if (!pockets || pockets.length < 2) return null;
@@ -623,8 +593,9 @@ export function buildMultiPocketSeedTrunks(
   const trunks: Pose[][] = [];
   for (const pocket of pockets) {
     const local = { ...shape, ...pocket };
-    const trunk = buildPocketSeedTrunk(local, m, spec, budget, verifyCoarse, verifyFine, seed, true)
-      ?? buildPocketSeedTrunk(local, m, spec, budget, verifyCoarse, verifyFine, seed);
+    const trunk =
+      buildPocketSeedTrunk(local, m, spec, budget, verifyCoarse, verifyFine, seed, true) ??
+      buildPocketSeedTrunk(local, m, spec, budget, verifyCoarse, verifyFine, seed);
     if (trunk) trunks.push(trunk.stack);
   }
   return mergePocketTrunks(trunks, verifyCoarse, verifyFine);
@@ -633,9 +604,12 @@ export function buildMultiPocketSeedTrunks(
 // Let each disconnected pocket grow its own white area before the global
 // greedy search. Only the candidate generator sees the restricted mask.
 export function growPocketBranches(
-  shape: Shape, m: Material, spec: WhiteMaterialSpec, cap: number,
+  shape: Shape,
+  m: Material,
+  spec: WhiteMaterialSpec,
+  cap: number,
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
-  opts: PinwheelOptions,
+  opts: PinwheelOptions
 ) {
   const grid = shape.grid;
   const components = splitConnectedMask(grid, buildSinkMask(grid, null));
@@ -648,7 +622,11 @@ export function growPocketBranches(
     if (opts.abortCheck?.() || (opts.deadlineMs !== undefined && performance.now() >= opts.deadlineMs)) return null;
     for (const i of indices) pocketMask[i] = 1;
     const branch = runPinwheelCascade([], null, shape, m, spec, budget, verifyCoarse, {
-      ...opts, pocketMask, seedPerPocket: false, maxRounds: 2, onRound: undefined,
+      ...opts,
+      pocketMask,
+      seedPerPocket: false,
+      maxRounds: 2,
+      onRound: undefined
     });
     for (const i of indices) pocketMask[i] = 0;
     if (branch) trunks.push(branch.stack);
@@ -659,7 +637,7 @@ export function growPocketBranches(
 function mergePocketTrunks(
   trunks: Pose[][],
   verifyCoarse: (stack: readonly Pose[]) => PinwheelVerifyResult | null,
-  verifyFine: (stack: readonly Pose[]) => boolean,
+  verifyFine: (stack: readonly Pose[]) => boolean
 ) {
   if (trunks.length < 2) return null;
   let best: ReturnType<typeof buildPocketSeedTrunk> = null;
@@ -677,20 +655,12 @@ function mergePocketTrunks(
  * Binary-searches `sy` per stroke so the leading white edge spans the full local width
  * while staying strictly contained inside the target polygon.
  */
-export function buildRimSweep(
-  shape: Shape,
-  m: Material,
-  spec: WhiteMaterialSpec,
-  angle: number,
-  gap: number,
-  budget: number,
-  flip: 1 | -1,
-): Pose[] {
+export function buildRimSweep(shape: Shape, m: Material, spec: WhiteMaterialSpec, angle: number, gap: number, budget: number, flip: 1 | -1): Pose[] {
   if (budget < 1) return [];
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const xs = shape.polygon.map((p) => p.x * c + p.y * s);
-  const ys = shape.polygon.map((p) => p.y * c - p.x * s);
+  const xs = shape.polygon.map(p => p.x * c + p.y * s);
+  const ys = shape.polygon.map(p => p.y * c - p.x * s);
   const left = Math.min(...xs);
   const right = Math.max(...xs);
   const top = Math.min(...ys);
@@ -737,4 +707,3 @@ export function buildRimSweep(
   }
   return stack;
 }
-

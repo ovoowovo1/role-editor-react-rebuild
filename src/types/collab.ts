@@ -8,13 +8,7 @@ export interface CollabHistorySyncPayload {
   future: ReadonlySet<string>;
 }
 
-export type CollabConnectionStatus =
-  | 'disconnected'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'auth-required'
-  | 'error';
+export type CollabConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'auth-required' | 'error';
 
 export type CollabTransportMode = 'websocket' | 'local';
 

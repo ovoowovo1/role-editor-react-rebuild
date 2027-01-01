@@ -1,13 +1,6 @@
 import { HEAD_LAYER_ID } from '../constants/layers';
 import { makeMockAsset } from './assets';
-import {
-  actorAtlasFrames,
-  actorFallbackFrameCounts,
-  decorationAtlasFrames,
-  decorationGafSymbols,
-  gafSources,
-  type GafAtlasFrame
-} from './gafManifest';
+import { actorAtlasFrames, actorFallbackFrameCounts, decorationAtlasFrames, decorationGafSymbols, gafSources, type GafAtlasFrame } from './gafManifest';
 import type { BodyPartTab, CampOption, GenderCode, PartOption, PartTab, RoleDocument, RoleParts } from '../types/role';
 import { actorPartRuntime, defaultPartFrames, defaultPartScales, findFrameOption, parsePartFrameCode } from '../lib/runtime/twlibPartRuntime';
 
@@ -31,17 +24,10 @@ function titleFromCode(code: string): string {
     .replace(/^lib_actor_/, '')
     .replace(/^lib_/, '')
     .replace(/_/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+    .replace(/\b\w/g, char => char.toUpperCase());
 }
 
-function makeOption(
-  category: PartTab,
-  code: string,
-  index: number,
-  source: 'gaf' | 'mock',
-  atlas?: GafAtlasFrame,
-  iconLabel = code
-): PartOption {
+function makeOption(category: PartTab, code: string, index: number, source: 'gaf' | 'mock', atlas?: GafAtlasFrame, iconLabel = code): PartOption {
   const [accent, secondary] = palette[index % palette.length];
   const id = `${category}-${code.replace(/[^a-z0-9_-]/gi, '-')}`;
   const label = titleFromCode(code);
@@ -98,7 +84,7 @@ function makeActorFrameOptions(category: BodyPartTab): PartOption[] {
     options.push(option);
   }
 
-  const emptyIndex = options.findIndex((option) => option.isEmpty);
+  const emptyIndex = options.findIndex(option => option.isEmpty);
   if (category === 'cape' && emptyIndex > 0) {
     const [empty] = options.splice(emptyIndex, 1);
     options.unshift(empty);
@@ -120,13 +106,18 @@ export const partOptions: Record<PartTab, PartOption[]> = {
 export const optionById: Record<string, PartOption> = Object.assign(
   Object.create(null) as Record<string, PartOption>,
   Object.fromEntries(
-    Object.values(partOptions).flat().map((option) => [option.id, option])
+    Object.values(partOptions)
+      .flat()
+      .map(option => [option.id, option])
   )
 );
 const decoOptionByCode: Record<string, PartOption> = Object.assign(
   Object.create(null) as Record<string, PartOption>,
   Object.fromEntries(
-    partOptions.deco.flatMap((option) => [[option.code, option], [option.id, option]])
+    partOptions.deco.flatMap(option => [
+      [option.code, option],
+      [option.id, option]
+    ])
   )
 );
 
@@ -176,7 +167,7 @@ export function normalizeCampCode(raw: string | null | undefined): string | unde
   if (typeof raw !== 'string') return undefined;
   const code = raw.trim();
   if (!code) return undefined;
-  return Object.prototype.hasOwnProperty.call(legacyCampCodeMap, code) ? legacyCampCodeMap[code] : code;
+  return Object.hasOwn(legacyCampCodeMap, code) ? legacyCampCodeMap[code] : code;
 }
 
 function toPlayerCampCode(raw: string | null | undefined): PlayerCampCode | 'civil' | null {
@@ -192,7 +183,7 @@ function isAllCampDeco(code: string): boolean {
 }
 
 function decoCampRank(code: string): number {
-  const campIndex = playerCampCodes.findIndex((camp) => code.startsWith(`${camp}_`));
+  const campIndex = playerCampCodes.findIndex(camp => code.startsWith(`${camp}_`));
   if (campIndex >= 0) return campIndex;
   return isAllCampDeco(code) ? sharedDecoRank : unknownDecoRank;
 }
@@ -214,14 +205,14 @@ function filterBodyPartOptionsByCamp(tab: BodyPartTab, camp: PlayerCampCode): Pa
   const frames = legacyBodyPartFrames[tab][camp];
   const order = new Map(frames.map((frame, index) => [frame, index]));
   const filtered = partOptions[tab]
-    .filter((option) => option.frame != null && order.has(option.frame))
+    .filter(option => option.frame != null && order.has(option.frame))
     .sort((left, right) => (order.get(left.frame ?? 0) ?? 0) - (order.get(right.frame ?? 0) ?? 0));
 
-  if (tab !== 'cape' || filtered.some((option) => option.isEmpty)) {
+  if (tab !== 'cape' || filtered.some(option => option.isEmpty)) {
     return filtered;
   }
 
-  const emptyCape = partOptions.cape.find((option) => option.isEmpty);
+  const emptyCape = partOptions.cape.find(option => option.isEmpty);
   return emptyCape ? [emptyCape, ...filtered] : filtered;
 }
 
@@ -239,15 +230,13 @@ export function filterPartOptionsByCamp(tab: PartTab, campRaw: string): PartOpti
   } else if (normalizedCamp === 'civil') {
     if (tab === 'deco') {
       result = sortDecoOptions(
-        partOptions.deco.filter((option) =>
-          isAllCampDeco(option.code) || playerCampCodes.some((camp) => option.code.startsWith(`${camp}_`))
-        )
+        partOptions.deco.filter(option => isAllCampDeco(option.code) || playerCampCodes.some(camp => option.code.startsWith(`${camp}_`)))
       );
     } else {
       result = partOptions[tab];
     }
   } else if (tab === 'deco') {
-    result = sortDecoOptions(partOptions.deco.filter((option) => isAllCampDeco(option.code) || option.code.startsWith(`${normalizedCamp}_`)));
+    result = sortDecoOptions(partOptions.deco.filter(option => isAllCampDeco(option.code) || option.code.startsWith(`${normalizedCamp}_`)));
   } else {
     result = filterBodyPartOptionsByCamp(tab, normalizedCamp);
   }
@@ -292,7 +281,7 @@ export function findOptionByCode(category: PartTab, code: string): PartOption | 
   if (category === 'deco') {
     return decoOptionByCode[code];
   }
-  const direct = partOptions[category].find((item) => item.code === code || item.id === code);
+  const direct = partOptions[category].find(item => item.code === code || item.id === code);
   if (direct) return direct;
   const frame = parsePartFrameCode(code);
   if (frame != null) return findFrameOption(partOptions[category], frame);

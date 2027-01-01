@@ -17,7 +17,7 @@ import { ensureBlackFillWasm, setBlackFillWasmEnabled } from '../src/lib/convers
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');
-const baseContrastPart = parts.find((p) => p.code === 'skydow_deco_302');
+const baseContrastPart = parts.find(p => p.code === 'skydow_deco_302');
 const tick = () => undefined;
 
 function getUnderlay(caseId: string) {
@@ -59,14 +59,23 @@ async function runMicroBench() {
   shape.backdropRgba = await backdropPixels(request, shape.grid, tick);
   const pool = await materials(request, tick);
   const saved = JSON.parse(fs.readFileSync('reports/v55-strict40/v55-hat-90.json', 'utf-8'));
-  const byCode = new Map(pool.map((m) => [m.part.code, m]));
+  const byCode = new Map(pool.map(m => [m.part.code, m]));
   const stack: Pose[] = [];
   for (let i = saved.best.decorations.length - 1; i >= 0; i--) {
     const d = saved.best.decorations[i];
     const m = byCode.get(d.code);
     if (m) {
       const rad = (d.rotation * Math.PI) / 180;
-      stack.push({ m, x: d.x, y: d.y, sx: d.scaleX, sy: d.scaleY, deg: d.rotation, cos: Math.cos(rad), sin: Math.sin(rad) });
+      stack.push({
+        m,
+        x: d.x,
+        y: d.y,
+        sx: d.scaleX,
+        sy: d.scaleY,
+        deg: d.rotation,
+        cos: Math.cos(rad),
+        sin: Math.sin(rad)
+      });
     }
   }
 
@@ -151,7 +160,7 @@ async function runCase90s(caseId: string, useWasm: boolean, seconds: number) {
   let lastPass = 0;
   const res = await solveBlackFill(request, {
     stop: () => performance.now() - start >= seconds * 1000,
-    onProgress: (p) => {
+    onProgress: p => {
       lastLayouts = p.layouts;
       lastPass = p.pass;
     }
@@ -186,9 +195,7 @@ async function main() {
       const tsRow = await runCase90s(c, false, seconds);
       const wasmRow = await runCase90s(c, true, seconds);
       const throughputGain = wasmRow.layouts / Math.max(1, tsRow.layouts);
-      console.log(
-        `[${c}] TS:   layouts=${tsRow.layouts} L=${tsRow.layers} cov=${tsRow.covPct}% vis=${tsRow.vis} exp=${tsRow.exp} ln=${tsRow.lineLength}`
-      );
+      console.log(`[${c}] TS:   layouts=${tsRow.layouts} L=${tsRow.layers} cov=${tsRow.covPct}% vis=${tsRow.vis} exp=${tsRow.exp} ln=${tsRow.lineLength}`);
       console.log(
         `[${c}] WASM: layouts=${wasmRow.layouts} (${throughputGain.toFixed(2)}x) L=${wasmRow.layers} cov=${wasmRow.covPct}% vis=${wasmRow.vis} exp=${wasmRow.exp} ln=${wasmRow.lineLength}`
       );
@@ -198,7 +205,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+main().catch(err => {
   console.error(err);
   process.exit(1);
 });

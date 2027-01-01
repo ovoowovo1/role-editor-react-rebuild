@@ -10,14 +10,9 @@ import {
   writeRoleFixture
 } from './editorSmoke.helpers';
 
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=',
-  'base64'
-);
+const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=', 'base64');
 
-test('unified role history preserves camp changes across deco edits and undoes in strict chronological order', async ({
-  page
-}, testInfo) => {
+test('unified role history preserves camp changes across deco edits and undoes in strict chronological order', async ({ page }, testInfo) => {
   const monitor = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'unified-role-history-source', makeEditorSmokeRole(1));
 
@@ -26,7 +21,7 @@ test('unified role history preserves camp changes across deco edits and undoes i
   const campSelect = page.locator('.menu-selects select').first();
   const initialCamp = await campSelect.inputValue();
   const alternateCamp = await campSelect.evaluate((el: HTMLSelectElement) => {
-    const option = Array.from(el.options).find((opt) => opt.value !== el.value);
+    const option = Array.from(el.options).find(opt => opt.value !== el.value);
     return option?.value ?? el.value;
   });
   expect(alternateCamp).not.toBe(initialCamp);
@@ -79,9 +74,7 @@ test('unified role history preserves camp changes across deco edits and undoes i
   expectNoPageErrors(monitor);
 });
 
-test('unified global history interleaves role, reference image, and pin outline across tabs in strict chronological order', async ({
-  page
-}, testInfo) => {
+test('unified global history interleaves role, reference image, and pin outline across tabs in strict chronological order', async ({ page }, testInfo) => {
   const monitor = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'unified-cross-domain-source', makeEditorSmokeRole(1));
 
@@ -156,16 +149,16 @@ test('unified global history interleaves role, reference image, and pin outline 
   expectNoPageErrors(monitor);
 });
 
-test('group collapse stays local UI state (non-undoable) yet round-trips through JSON export and import', async ({
-  page,
-  context
-}, testInfo) => {
+test('group collapse stays local UI state (non-undoable) yet round-trips through JSON export and import', async ({ page, context }, testInfo) => {
   const monitor = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'collapsed-roundtrip-source', makeEditorSmokeRole(2));
 
   await importRoleFile(page, fixture, 2);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
 
   const groupRow = page.locator('[data-testid^="group-row-"]').first();

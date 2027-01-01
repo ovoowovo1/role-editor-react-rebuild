@@ -1,5 +1,5 @@
 // Packed texture is premultiplied RGBA. Pose pairs are in front-to-back order.
-export const batchShader=/* wgsl */`
+export const batchShader = /* wgsl */ `
 struct Pose {x:f32,y:f32,sx:f32,sy:f32,c:f32,s:f32}
 struct Params {x:f32,y:f32,step:f32,w:f32,h:f32,n:f32,stride:f32,seed:f32,royal:f32}
 @group(0) @binding(0) var<storage,read> poses:array<Pose>;
@@ -96,4 +96,3 @@ fn pairDelta(@builtin(global_invocation_id) id:vec3u){
   }
 }
 `;
-

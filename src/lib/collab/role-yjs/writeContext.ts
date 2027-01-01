@@ -1,11 +1,7 @@
 import * as Y from 'yjs';
 import { hasActiveDeferredReveal } from '../ungroupIntent';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
-import type {
-  DecorationGroup,
-  DecorationLayer,
-  RoleDocument
-} from '../../../types/role';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../../types/role';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
 import { generateKeyBetween, generateNKeysBetween } from '../fractionalIndex';
 import {
@@ -88,7 +84,7 @@ export function replaceYDocFromRole(doc: Y.Doc, role: RoleDocument, origin: unkn
     }
     headMap.set('orderKey', orderKeyById.get(HEAD_LAYER_ID) ?? generateKeyBetween(null, null));
 
-    const nextDecoIds = new Set(role.decorations.map((item) => item.id));
+    const nextDecoIds = new Set(role.decorations.map(item => item.id));
     for (const existingId of Array.from(decoMap.keys())) {
       if (!nextDecoIds.has(existingId)) decoMap.delete(existingId);
     }
@@ -99,7 +95,7 @@ export function replaceYDocFromRole(doc: Y.Doc, role: RoleDocument, origin: unkn
     }
 
     const groups = role.groups ?? [];
-    const nextGroupIds = new Set(groups.map((item) => item.id));
+    const nextGroupIds = new Set(groups.map(item => item.id));
     for (const existingId of Array.from(groupMap.keys())) {
       if (!nextGroupIds.has(existingId)) groupMap.delete(existingId);
     }
@@ -113,12 +109,7 @@ export function replaceYDocFromRole(doc: Y.Doc, role: RoleDocument, origin: unkn
   }, origin);
 }
 
-export function beginYDocWriteContext(
-  doc: Y.Doc,
-  before: RoleDocument,
-  after: RoleDocument,
-  origin: unknown
-) {
+export function beginYDocWriteContext(doc: Y.Doc, before: RoleDocument, after: RoleDocument, origin: unknown) {
   if (!isYDocInitialized(doc)) {
     replaceYDocFromRole(doc, after, origin);
     return { ready: false as const, mutated: true };

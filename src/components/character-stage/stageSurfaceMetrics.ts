@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useState,
-  type MutableRefObject
-} from 'react';
+import { useEffect, useLayoutEffect, useState, type MutableRefObject } from 'react';
 import { stageSurfaceMetrics } from '../../lib/stage/characterStageHelpers';
 import type { StageSceneState } from './types';
 
@@ -30,29 +25,19 @@ export function useStageSurfaceMetrics(
     if (!viewport) return;
 
     const updateSurfaceSize = () => {
-      const metrics = stageSurfaceMetrics(
-        viewport.clientWidth,
-        viewport.clientHeight,
-        stageScale
-      );
+      const metrics = stageSurfaceMetrics(viewport.clientWidth, viewport.clientHeight, stageScale);
 
       sceneRef.current?.updatePosition();
 
-      setViewportSize((current) => {
-        if (
-          current.width === metrics.viewportSize.width &&
-          current.height === metrics.viewportSize.height
-        ) {
+      setViewportSize(current => {
+        if (current.width === metrics.viewportSize.width && current.height === metrics.viewportSize.height) {
           return current;
         }
         return metrics.viewportSize;
       });
 
-      setSurfaceSize((current) => {
-        if (
-          current.width === metrics.surfaceSize.width &&
-          current.height === metrics.surfaceSize.height
-        ) {
+      setSurfaceSize(current => {
+        if (current.width === metrics.surfaceSize.width && current.height === metrics.surfaceSize.height) {
           return current;
         }
         return metrics.surfaceSize;

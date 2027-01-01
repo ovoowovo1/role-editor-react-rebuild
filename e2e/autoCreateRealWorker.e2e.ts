@@ -85,7 +85,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
     context.putImageData(new ImageData(rgba, size, size), 0, 0);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((value) => {
+      canvas.toBlob(value => {
         if (value) resolve(value);
         else reject(new Error('Could not encode the E2E target.'));
       }, 'image/png');
@@ -96,8 +96,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
     });
     // Two known-good atlas frames ensure checkpoint determinism also covers
     // the adaptive ExperienceMemory source/color statistics.
-    const decoOptions = filterPartOptionsByCamp('deco', 'skydow')
-      .filter((option) => option.code === 'skydow_deco_25' || option.code === 'skydow_deco_26');
+    const decoOptions = filterPartOptionsByCamp('deco', 'skydow').filter(option => option.code === 'skydow_deco_25' || option.code === 'skydow_deco_26');
     const settings = {
       tiles: 24,
       tileBudget: 24,
@@ -136,12 +135,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
 
     const blankRole = makeRoleDocument({ decorations: [], groups: [] });
     const preview = await renderAutoCreateWorkspacePreview({ role: blankRole, result: uninterrupted });
-    const inserted = insertDecorationBatchIntoRole(
-      blankRole,
-      uninterrupted.decorations,
-      'AutoCreate E2E',
-      DEFAULT_INSERT_SETTINGS
-    );
+    const inserted = insertDecorationBatchIntoRole(blankRole, uninterrupted.decorations, 'AutoCreate E2E', DEFAULT_INSERT_SETTINGS);
     if (!inserted) throw new Error('AutoCreate E2E did not produce any insertable decorations.');
     const workspaceRender = await renderFullRoleToDataUrl(inserted.role, {
       width: uninterrupted.targetWidth,
@@ -162,17 +156,12 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
     const previewContext = previewCanvas.getContext('2d');
     if (!previewContext) throw new Error('Could not decode the workspace preview pixels.');
     previewContext.drawImage(previewImage, 0, 0);
-    const previewPixels = previewContext.getImageData(
-      0,
-      0,
-      uninterrupted.targetWidth,
-      uninterrupted.targetHeight
-    ).data;
+    const previewPixels = previewContext.getImageData(0, 0, uninterrupted.targetWidth, uninterrupted.targetHeight).data;
     const insertedPixels = workspaceRender.imageData.data;
     const hashPixels = async (pixels: Uint8ClampedArray): Promise<string> => {
       const bytes = new Uint8Array(pixels);
       const digest = await crypto.subtle.digest('SHA-256', bytes);
-      return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
     };
     let outsideAlphaPixels = 0;
     let renderedAlphaPixels = 0;
@@ -186,7 +175,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
       insertedHash: await hashPixels(insertedPixels),
       outsideAlphaPixels,
       renderedAlphaPixels,
-      rotatedDecorationCount: uninterrupted.decorations.filter((decoration) => Math.abs(decoration.rotation) > 1.0e-6).length
+      rotatedDecorationCount: uninterrupted.decorations.filter(decoration => Math.abs(decoration.rotation) > 1.0e-6).length
     };
 
     const controller = new AbortController();
@@ -270,9 +259,7 @@ test('real Chromium Worker completes, checkpoints on stop, and resumes determini
   // Decoration layer IDs and PNG bytes are intentionally excluded. The legacy
   // export, scores and counters are the deterministic engine contract.
   expect(lifecycle.resumed).toEqual(lifecycle.uninterrupted);
-  const normalizedHash = createHash('sha256')
-    .update(JSON.stringify(lifecycle.uninterrupted))
-    .digest('hex');
+  const normalizedHash = createHash('sha256').update(JSON.stringify(lifecycle.uninterrupted)).digest('hex');
   expect(normalizedHash).toBe('1be9b22fe9c518f2454f19957d0342c8c6b288e9088e416daefc2a4b157310f0');
 });
 
@@ -312,7 +299,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
     context.putImageData(new ImageData(rgba, size, size), 0, 0);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((value) => {
+      canvas.toBlob(value => {
         if (value) resolve(value);
         else reject(new Error('Could not encode the v4 snapshot E2E target.'));
       }, 'image/png');
@@ -322,8 +309,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
       lastModified: 0
     });
 
-    const goodSource = filterPartOptionsByCamp('deco', 'skydow')
-      .find((option) => option.code === 'skydow_deco_25');
+    const goodSource = filterPartOptionsByCamp('deco', 'skydow').find(option => option.code === 'skydow_deco_25');
     if (!goodSource) throw new Error('The known-good AutoCreate E2E source is missing.');
     const badSource = {
       ...goodSource,
@@ -364,7 +350,9 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
 
     const fresh = await runAutoCreateTwroleInWorker({ targetFile, decoOptions, settings });
     const stopController = new AbortController();
-    type ResumeCheckpoint = { snapshot: NonNullable<Parameters<typeof runAutoCreateTwroleInWorker>[0]['resumeSnapshot']> };
+    type ResumeCheckpoint = {
+      snapshot: NonNullable<Parameters<typeof runAutoCreateTwroleInWorker>[0]['resumeSnapshot']>;
+    };
     let validV4Checkpoint: ResumeCheckpoint | null = null;
     try {
       await runAutoCreateTwroleInWorker({
@@ -379,9 +367,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
         }
       });
     } catch (stopped) {
-      validV4Checkpoint = validV4Checkpoint
-        ?? (stopped as { checkpoint?: ResumeCheckpoint })?.checkpoint
-        ?? null;
+      validV4Checkpoint = validV4Checkpoint ?? (stopped as { checkpoint?: ResumeCheckpoint })?.checkpoint ?? null;
     }
     if (!validV4Checkpoint) throw new Error('Could not create a valid v4 checkpoint for resume testing.');
 
@@ -532,12 +518,12 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
     expect(legacy.progressMessages).not.toContain('resumed');
     expect(legacy.result).toEqual(comparison.fresh);
   }
-  expect(comparison.legacyRuns.map((legacy) => legacy.version)).toEqual([1, 2, 3]);
+  expect(comparison.legacyRuns.map(legacy => legacy.version)).toEqual([1, 2, 3]);
   expect(comparison.malformedV4ProgressMessages).not.toContain('resumed');
   expect(comparison.fromMalformedV4).toEqual(comparison.fresh);
   expect(comparison.missingFinalPruneStepProgressMessages).not.toContain('resumed');
   expect(comparison.fromMissingFinalPruneStep).toEqual(comparison.fresh);
-  expect(comparison.invalidStateRuns.map((run) => run.kind)).toEqual([
+  expect(comparison.invalidStateRuns.map(run => run.kind)).toEqual([
     'fractional-step',
     'final-prune-before-run-finished',
     'invalid-rng-state',
@@ -550,7 +536,7 @@ test('real Chromium Worker resumes v4 but safely restarts v1-v3 and malformed v4
     expect(invalid.result).toEqual(comparison.fresh);
   }
   expect(comparison.fromMalformedV4.sourceCount).toBe(1);
-  expect(comparison.warnings.some((warning) => warning.includes('Broken E2E source'))).toBe(true);
+  expect(comparison.warnings.some(warning => warning.includes('Broken E2E source'))).toBe(true);
 });
 
 test('real Chromium Worker stops and resumes final prune without duplicate checkpoints or result drift', async ({ page }) => {
@@ -592,7 +578,7 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
     context.putImageData(new ImageData(rgba, size, size), 0, 0);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((value) => {
+      canvas.toBlob(value => {
         if (value) resolve(value);
         else reject(new Error('Could not encode the final-prune E2E target.'));
       }, 'image/png');
@@ -601,8 +587,7 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
       type: 'image/png',
       lastModified: 0
     });
-    const decoOptions = filterPartOptionsByCamp('deco', 'skydow')
-      .filter((option) => option.code === 'skydow_deco_25');
+    const decoOptions = filterPartOptionsByCamp('deco', 'skydow').filter(option => option.code === 'skydow_deco_25');
     const settings = {
       tiles: 24,
       tileBudget: 24,
@@ -732,12 +717,8 @@ test('real Chromium Worker stops and resumes final prune without duplicate check
   expect(lifecycle.resumedProgressMessages).toContain('resumed');
   expect(lifecycle.resumed).toEqual(lifecycle.uninterrupted);
 
-  const uninterruptedHash = createHash('sha256')
-    .update(JSON.stringify(lifecycle.uninterrupted))
-    .digest('hex');
-  const resumedHash = createHash('sha256')
-    .update(JSON.stringify(lifecycle.resumed))
-    .digest('hex');
+  const uninterruptedHash = createHash('sha256').update(JSON.stringify(lifecycle.uninterrupted)).digest('hex');
+  const resumedHash = createHash('sha256').update(JSON.stringify(lifecycle.resumed)).digest('hex');
   expect(resumedHash).toBe(uninterruptedHash);
 });
 
@@ -760,12 +741,11 @@ test('real Chromium Worker serializes empty and no-placement target errors', asy
     canvas.height = 8;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D is unavailable in the E2E browser.');
-    const decoOptions = filterPartOptionsByCamp('deco', 'skydow')
-      .filter((option) => option.code === 'skydow_deco_25');
+    const decoOptions = filterPartOptionsByCamp('deco', 'skydow').filter(option => option.code === 'skydow_deco_25');
 
     const runInvalidTarget = async (name: string) => {
       const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((value) => value ? resolve(value) : reject(new Error(`Could not encode ${name}.`)), 'image/png');
+        canvas.toBlob(value => (value ? resolve(value) : reject(new Error(`Could not encode ${name}.`))), 'image/png');
       });
       const targetFile = new File([blob], `${name}.png`, { type: 'image/png', lastModified: 0 });
       try {
@@ -836,7 +816,7 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
 
     for (let sourceIndex = 0; sourceIndex < codes.length; sourceIndex += 1) {
       const code = codes[sourceIndex];
-      const sourceOption = partOptions.deco.find((option) => option.code === code);
+      const sourceOption = partOptions.deco.find(option => option.code === code);
       if (!sourceOption) throw new Error(`Missing special GAF option ${code}.`);
       const source = await optionToSourceTile(sourceOption, sourceIndex, {
         ...DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
@@ -860,17 +840,14 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
         visible: true
       });
       const canvasSize = 256;
-      const rendered = await renderFullRoleToDataUrl(
-        makeRoleDocument({ decorations: [decoration], groups: [] }),
-        {
-          width: canvasSize,
-          height: canvasSize,
-          background: 'transparent',
-          stageScale: 1,
-          includeImageData: true,
-          debug: { onlyDecorations: true, hideHeadLayer: true }
-        }
-      );
+      const rendered = await renderFullRoleToDataUrl(makeRoleDocument({ decorations: [decoration], groups: [] }), {
+        width: canvasSize,
+        height: canvasSize,
+        background: 'transparent',
+        stageScale: 1,
+        includeImageData: true,
+        debug: { onlyDecorations: true, hideHeadLayer: true }
+      });
       if (!rendered.imageData) throw new Error(`Could not read Pixi output ${code}.`);
 
       const originX = source.localCenterX - source.thumbW / 2;
@@ -904,8 +881,8 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
           sourceMaxAlpha = Math.max(sourceMaxAlpha, sourceAlpha);
           pixiMaxAlpha = Math.max(pixiMaxAlpha, pixiAlpha);
           for (let channel = 0; channel < 3; channel += 1) {
-            const sourcePremultiplied = sourcePixels[sourceOffset + channel] * sourceAlpha / 255;
-            const pixiPremultiplied = rendered.imageData.data[pixiOffset + channel] * pixiAlpha / 255;
+            const sourcePremultiplied = (sourcePixels[sourceOffset + channel] * sourceAlpha) / 255;
+            const pixiPremultiplied = (rendered.imageData.data[pixiOffset + channel] * pixiAlpha) / 255;
             premultipliedError += Math.abs(sourcePremultiplied - pixiPremultiplied);
           }
           premultipliedError += Math.abs(sourceAlpha - pixiAlpha);
@@ -927,7 +904,7 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
     return output;
   });
 
-  expect(metrics.map((metric) => metric.displayItems)).toEqual([1, 3, 3]);
+  expect(metrics.map(metric => metric.displayItems)).toEqual([1, 3, 3]);
   for (const metric of metrics) {
     expect(metric.sourceAlphaPixels, metric.code).toBeGreaterThan(0);
     expect(metric.pixiAlphaPixels, metric.code).toBeGreaterThan(0);
@@ -936,7 +913,7 @@ test('native AutoCreate rasters match Pixi frame-one output for the three specia
     expect(metric.alphaSumRatio, metric.code).toBeLessThan(1.1);
     expect(metric.meanPremultipliedError, metric.code).toBeLessThan(12);
   }
-  const halfAlpha = metrics.find((metric) => metric.code === 'third_deco_05');
+  const halfAlpha = metrics.find(metric => metric.code === 'third_deco_05');
   expect(halfAlpha?.sourceMaxAlpha).toBeLessThanOrEqual(128);
   expect(halfAlpha?.pixiMaxAlpha).toBeLessThanOrEqual(128);
 });

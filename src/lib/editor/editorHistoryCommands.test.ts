@@ -36,9 +36,7 @@ describe('editor history commands', () => {
       decorations: [makeDecorationLayer('a', { x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 })]
     });
     const draft = createRoleTransactionDraft(before);
-    expect(
-      draft.setDecorationsTransform([{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }])
-    ).toBe(true);
+    expect(draft.setDecorationsTransform([{ id: 'a', x: 9, y: 8, scaleX: 2, scaleY: 3, rotation: 45 }])).toBe(true);
     const committed = draft.finalize()!;
     const entry: RoleHistoryEntry = {
       kind: 'patch',

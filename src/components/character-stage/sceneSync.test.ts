@@ -56,7 +56,6 @@ function makeScene(): StageSceneState {
   } as unknown as StageSceneState;
 }
 
-
 describe('stage scene synchronization', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -117,7 +116,7 @@ describe('stage scene synchronization', () => {
     const scene = makeScene();
     const decorations = Array.from({ length: 500 }, (_, index) => makeDecorationLayer(`deco-${index}`));
     const role = makeRoleDocument({ decorations });
-    const order = decorations.map((layer) => layer.id).reverse();
+    const order = decorations.map(layer => layer.id).reverse();
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role, order);
     const displayLookup = vi.spyOn(scene.decoDisplays, 'get');
@@ -145,17 +144,20 @@ describe('stage scene synchronization', () => {
     const role = makeRoleDocument({ decorations: [makeDecorationLayer('a'), makeDecorationLayer('b', { x: 400 })] });
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role);
-    scene.decoDisplays.get('a')!.container.getLocalBounds = () => ({ x: -3, y: -3, width: 6, height: 6 } as ReturnType<Container['getLocalBounds']>);
+    scene.decoDisplays.get('a')!.container.getLocalBounds = () => ({ x: -3, y: -3, width: 6, height: 6 }) as ReturnType<Container['getLocalBounds']>;
     const index = ensureDecorationHitIndex(scene, role);
-    const next = { ...role, decorations: editDecorationArray(role.decorations, ['a'], layer => ({ ...layer, x: 127, y: -80 })) };
+    const next = {
+      ...role,
+      decorations: editDecorationArray(role.decorations, ['a'], layer => ({ ...layer, x: 127, y: -80 }))
+    };
     syncDecorationDisplayRecords(scene, next);
     expect(ensureDecorationHitIndex(scene, next)).toBe(index);
-    expect(index.entriesById.get('a')).toMatchObject({tx:127,ty:-80});
-    expect(hitTestDecorationAt(index,127,-80)).toBe('a');
-    expect(hitTestDecorationAt(index,0,0)).not.toBe('a');
+    expect(index.entriesById.get('a')).toMatchObject({ tx: 127, ty: -80 });
+    expect(hitTestDecorationAt(index, 127, -80)).toBe('a');
+    expect(hitTestDecorationAt(index, 0, 0)).not.toBe('a');
     syncDecorationDisplayRecords(scene, role);
-    expect(ensureDecorationHitIndex(scene,role)).toBe(index);
-    expect(hitTestDecorationAt(index,0,0)).toBe('a');
+    expect(ensureDecorationHitIndex(scene, role)).toBe(index);
+    expect(hitTestDecorationAt(index, 0, 0)).toBe('a');
   });
 
   it('coalesces consecutive committed translations before the next pick, keeping only final positions', () => {
@@ -164,14 +166,22 @@ describe('stage scene synchronization', () => {
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role);
     for (const display of scene.decoDisplays.values()) {
-      display.container.getLocalBounds = () => ({ x:-3, y:-3, width:6, height:6 } as ReturnType<Container['getLocalBounds']>);
+      display.container.getLocalBounds = () => ({ x: -3, y: -3, width: 6, height: 6 }) as ReturnType<Container['getLocalBounds']>;
     }
     const index = ensureDecorationHitIndex(scene, role);
-    const first = { ...role, decorations: editDecorationArray(role.decorations, ['a'], layer => ({ ...layer, x: 128, y: -80 })) };
+    const first = {
+      ...role,
+      decorations: editDecorationArray(role.decorations, ['a'], layer => ({ ...layer, x: 128, y: -80 }))
+    };
     syncDecorationDisplayRecords(scene, first);
-    const second = { ...first, decorations: editDecorationArray(first.decorations, ['a','b'], layer => ({
-      ...layer, x: layer.id === 'a' ? 0 : -140, y: layer.id === 'a' ? 0 : 100
-    })) };
+    const second = {
+      ...first,
+      decorations: editDecorationArray(first.decorations, ['a', 'b'], layer => ({
+        ...layer,
+        x: layer.id === 'a' ? 0 : -140,
+        y: layer.id === 'a' ? 0 : 100
+      }))
+    };
     syncDecorationDisplayRecords(scene, second);
     expect(ensureDecorationHitIndex(scene, second)).toBe(index);
     expect(hitTestDecorationAt(index, 128, -80)).toBeNull();
@@ -180,43 +190,50 @@ describe('stage scene synchronization', () => {
     expect(hitTestDecorationAt(index, -140, 100)).toBe('b');
   });
 
-  it.each(['preview overwrite', 'combined cap', 'order change'] as const)(
-    'does not coalesce committed translations after a %s',
-    mode => {
-      const scene = makeScene();
-      const decorations = Array.from({length:17}, (_, i) => makeDecorationLayer(`item-${i}`));
-      const role = makeRoleDocument({decorations});
-      syncDecorationDisplayRecords(scene, role);
-      syncDisguiseChildOrder(scene, role);
-      ensureDecorationHitIndex(scene, role);
-      const firstIds = (mode === 'combined cap' ? decorations.slice(0,16) : decorations.slice(0,1)).map(d => d.id);
-      const first = { ...role, decorations: editDecorationArray(decorations, firstIds, layer => ({ ...layer, x: 128 })) };
-      syncDecorationDisplayRecords(scene, first);
-      expect(scene.decorationHitIndex).not.toBeNull();
-      if (mode === 'preview overwrite') positionPreview(scene, 'item-0', 128, 0);
-      const second = { ...first, decorations: editDecorationArray(first.decorations, ['item-16'], layer => ({ ...layer, x: 400 })),
-        layerOrder: mode === 'order change' ? [...first.layerOrder].reverse() : first.layerOrder };
-      syncDecorationDisplayRecords(scene, second);
-      expect(scene.decorationHitIndex).toBeNull();
-    }
-  );
+  it.each(['preview overwrite', 'combined cap', 'order change'] as const)('does not coalesce committed translations after a %s', mode => {
+    const scene = makeScene();
+    const decorations = Array.from({ length: 17 }, (_, i) => makeDecorationLayer(`item-${i}`));
+    const role = makeRoleDocument({ decorations });
+    syncDecorationDisplayRecords(scene, role);
+    syncDisguiseChildOrder(scene, role);
+    ensureDecorationHitIndex(scene, role);
+    const firstIds = (mode === 'combined cap' ? decorations.slice(0, 16) : decorations.slice(0, 1)).map(d => d.id);
+    const first = {
+      ...role,
+      decorations: editDecorationArray(decorations, firstIds, layer => ({ ...layer, x: 128 }))
+    };
+    syncDecorationDisplayRecords(scene, first);
+    expect(scene.decorationHitIndex).not.toBeNull();
+    if (mode === 'preview overwrite') positionPreview(scene, 'item-0', 128, 0);
+    const second = {
+      ...first,
+      decorations: editDecorationArray(first.decorations, ['item-16'], layer => ({ ...layer, x: 400 })),
+      layerOrder: mode === 'order change' ? [...first.layerOrder].reverse() : first.layerOrder
+    };
+    syncDecorationDisplayRecords(scene, second);
+    expect(scene.decorationHitIndex).toBeNull();
+  });
 
-  it.each(['rotation', 'visibility', 'preview', 'active-drag', 'order', 'unsynchronized'] as const)(
-    'keeps a full hit-index rebuild for %s',
-    mode => {
-      const scene = makeScene();
-      const role = makeRoleDocument({decorations:[makeDecorationLayer('a'),makeDecorationLayer('b')]});
-      syncDecorationDisplayRecords(scene, role);
-      syncDisguiseChildOrder(scene, role);
-      const next = { ...role, decorations:editDecorationArray(role.decorations,['a'],layer=>({
-        ...layer,x:80,rotation:mode==='rotation'?30:layer.rotation,visible:mode==='visibility'?false:layer.visible
-      })),layerOrder:mode==='order'?[...role.layerOrder].reverse():role.layerOrder };
-      ensureDecorationHitIndex(scene,mode==='unsynchronized'?next:role);
-      if(mode==='preview')scene.remoteDragPositions=new Map([['a',{x:3,y:0}]]);
-      syncDecorationDisplayRecords(scene,next,mode==='active-drag'?new Set(['a']):undefined);
-      expect(scene.decorationHitIndex).toBeNull();
-    }
-  );
+  it.each(['rotation', 'visibility', 'preview', 'active-drag', 'order', 'unsynchronized'] as const)('keeps a full hit-index rebuild for %s', mode => {
+    const scene = makeScene();
+    const role = makeRoleDocument({ decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')] });
+    syncDecorationDisplayRecords(scene, role);
+    syncDisguiseChildOrder(scene, role);
+    const next = {
+      ...role,
+      decorations: editDecorationArray(role.decorations, ['a'], layer => ({
+        ...layer,
+        x: 80,
+        rotation: mode === 'rotation' ? 30 : layer.rotation,
+        visible: mode === 'visibility' ? false : layer.visible
+      })),
+      layerOrder: mode === 'order' ? [...role.layerOrder].reverse() : role.layerOrder
+    };
+    ensureDecorationHitIndex(scene, mode === 'unsynchronized' ? next : role);
+    if (mode === 'preview') scene.remoteDragPositions = new Map([['a', { x: 3, y: 0 }]]);
+    syncDecorationDisplayRecords(scene, next, mode === 'active-drag' ? new Set(['a']) : undefined);
+    expect(scene.decorationHitIndex).toBeNull();
+  });
 
   it('does not cache a missing visual and inserts it into explicit order when it becomes available', () => {
     const scene = makeScene();
@@ -252,7 +269,10 @@ describe('stage scene synchronization', () => {
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role);
     const oldDisplay = scene.decoDisplays.get('a')!.container;
-    const replaced = { ...role, decorations: [{ ...role.decorations[0], assetId: 'replacement' }, role.decorations[1]] };
+    const replaced = {
+      ...role,
+      decorations: [{ ...role.decorations[0], assetId: 'replacement' }, role.decorations[1]]
+    };
     syncDecorationDisplayRecords(scene, replaced);
     syncDisguiseChildOrder(scene, replaced);
     expect(oldDisplay.destroyed).toBe(true);
@@ -264,7 +284,9 @@ describe('stage scene synchronization', () => {
     };
     syncDecorationDisplayRecords(scene, reordered);
     syncDisguiseChildOrder(scene, reordered);
-    expect(scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('a')!.container)).toBeLessThan(scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('b')!.container));
+    expect(scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('a')!.container)).toBeLessThan(
+      scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('b')!.container)
+    );
     const fresh = makeScene();
     syncDecorationDisplayRecords(fresh, reordered);
     syncDisguiseChildOrder(fresh, reordered);
@@ -313,17 +335,11 @@ describe('stage scene synchronization', () => {
     const destroyA = vi.spyOn(firstA, 'destroy');
     const destroyB = vi.spyOn(firstB, 'destroy');
 
-    syncDecorationDisplayRecords(
-      scene,
-      makeRoleDocument({ decorations: [{ ...a, x: 12 }, b] })
-    );
+    syncDecorationDisplayRecords(scene, makeRoleDocument({ decorations: [{ ...a, x: 12 }, b] }));
     expect(scene.decoDisplays.get('a')!.container).toBe(firstA);
     expect(mocks.createDisguiseEntryDisplay).toHaveBeenCalledTimes(2);
 
-    syncDecorationDisplayRecords(
-      scene,
-      makeRoleDocument({ decorations: [{ ...a, assetId: 'asset-a-next' }, b] })
-    );
+    syncDecorationDisplayRecords(scene, makeRoleDocument({ decorations: [{ ...a, assetId: 'asset-a-next' }, b] }));
     expect(mocks.createDisguiseEntryDisplay).toHaveBeenCalledTimes(3);
     expect(destroyA).toHaveBeenCalledOnce();
     expect(destroyB).not.toHaveBeenCalled();
@@ -333,10 +349,7 @@ describe('stage scene synchronization', () => {
   it('tracks interaction flag without touching per-decoration eventMode', () => {
     const scene = makeScene();
     setDecorationInteractionEnabled(scene, false);
-    syncDecorationDisplayRecords(
-      scene,
-      makeRoleDocument({ decorations: [makeDecorationLayer('a')] })
-    );
+    syncDecorationDisplayRecords(scene, makeRoleDocument({ decorations: [makeDecorationLayer('a')] }));
     const first = scene.decoDisplays.get('a')!.container;
     expect(scene.decorationInteractionEnabled).toBe(false);
     expect(first.eventMode).toBe('none');
@@ -413,9 +426,7 @@ describe('stage scene synchronization', () => {
     expect(scene.disguiseRoot.children.indexOf(scene.selectionDragController)).toBeGreaterThan(
       scene.disguiseRoot.children.indexOf(scene.decoDisplays.get('a')!.container)
     );
-    expect(scene.disguiseRoot.children.indexOf(scene.headLayerSelectionOverlay)).toBe(
-      scene.disguiseRoot.children.length - 1
-    );
+    expect(scene.disguiseRoot.children.indexOf(scene.headLayerSelectionOverlay)).toBe(scene.disguiseRoot.children.length - 1);
   });
 
   it('visits each decoration once for complete explicit or canonical order', () => {
@@ -423,7 +434,7 @@ describe('stage scene synchronization', () => {
     const decorations = Array.from({ length: 500 }, (_, index) => makeDecorationLayer(`deco-${index}`));
     const role = makeRoleDocument({
       decorations,
-      layerOrder: [...decorations.map((item) => item.id), HEAD_LAYER_ID]
+      layerOrder: [...decorations.map(item => item.id), HEAD_LAYER_ID]
     });
     syncDecorationDisplayRecords(scene, role);
     const lookup = vi.spyOn(scene.decoDisplays, 'get');
@@ -432,7 +443,8 @@ describe('stage scene synchronization', () => {
     syncDisguiseChildOrder(scene, role, explicit);
     expect(lookup).toHaveBeenCalledTimes(500);
     expect(scene.disguiseRoot.children.slice(0, explicit.length)).toEqual([
-      ...role.decorations.map(({ id }) => scene.decoDisplays.get(id)!.container), scene.headLayerClip
+      ...role.decorations.map(({ id }) => scene.decoDisplays.get(id)!.container),
+      scene.headLayerClip
     ]);
 
     lookup.mockClear();
@@ -444,14 +456,12 @@ describe('stage scene synchronization', () => {
   it('repairs incomplete explicit ordering with canonical layers and unlisted images', () => {
     const scene = makeScene();
     const role = makeRoleDocument({
-      decorations: ['a', 'b', 'c'].map((id) => makeDecorationLayer(id)),
+      decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
       layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c']
     });
     syncDecorationDisplayRecords(scene, role);
     const image = new Container();
-    scene.referenceImageDisplays = new Map([
-      ['ref', { container: image, sprite: new Sprite(), displayKey: 'blob:ref' }]
-    ]);
+    scene.referenceImageDisplays = new Map([['ref', { container: image, sprite: new Sprite(), displayKey: 'blob:ref' }]]);
     syncDisguiseChildOrder(scene, role, ['b', 'b', 'gone']);
 
     expect(scene.disguiseRoot.children).toEqual([
@@ -469,13 +479,11 @@ describe('stage scene synchronization', () => {
   it('moves one reference image in either direction without detaching unaffected visuals', () => {
     const scene = makeScene();
     const role = makeRoleDocument({
-      decorations: ['a', 'b', 'c', 'd'].map((id) => makeDecorationLayer(id))
+      decorations: ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id))
     });
     syncDecorationDisplayRecords(scene, role);
     const reference = new Container();
-    scene.referenceImageDisplays = new Map([
-      ['ref', { container: reference, sprite: new Sprite(), displayKey: 'blob:ref' }]
-    ]);
+    scene.referenceImageDisplays = new Map([['ref', { container: reference, sprite: new Sprite(), displayKey: 'blob:ref' }]]);
     const head = '__head_layer__';
     const original = ['reference-image:ref', 'a', 'b', head, 'c', 'd'];
     syncDisguiseChildOrder(scene, role, original);
@@ -487,9 +495,7 @@ describe('stage scene synchronization', () => {
     reference.on('removed', removed);
 
     syncDisguiseChildOrder(scene, role, ['a', 'b', head, 'c', 'd', 'reference-image:ref']);
-    expect(scene.disguiseRoot.children).toEqual([
-      ...originalChildren.slice(1, 6), reference, ...originalChildren.slice(6)
-    ]);
+    expect(scene.disguiseRoot.children).toEqual([...originalChildren.slice(1, 6), reference, ...originalChildren.slice(6)]);
     expect(move).toHaveBeenNthCalledWith(1, reference, 5);
 
     syncDisguiseChildOrder(scene, role, original);
@@ -503,7 +509,7 @@ describe('stage scene synchronization', () => {
   it('uses the full rebuild when a permutation needs multiple moves', () => {
     const scene = makeScene();
     const role = makeRoleDocument({
-      decorations: ['a', 'b', 'c', 'd'].map((id) => makeDecorationLayer(id))
+      decorations: ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id))
     });
     syncDecorationDisplayRecords(scene, role);
     syncDisguiseChildOrder(scene, role, ['a', 'b', 'c', 'd']);
@@ -512,9 +518,7 @@ describe('stage scene synchronization', () => {
     const move = vi.spyOn(scene.disguiseRoot, 'setChildIndex');
 
     syncDisguiseChildOrder(scene, role, ['d', 'c', 'b', 'a']);
-    expect(scene.disguiseRoot.children).toEqual([
-      ...originalChildren.slice(0, 4).reverse(), ...originalChildren.slice(4)
-    ]);
+    expect(scene.disguiseRoot.children).toEqual([...originalChildren.slice(0, 4).reverse(), ...originalChildren.slice(4)]);
     expect(remove).toHaveBeenCalledOnce();
     expect(move).not.toHaveBeenCalled();
   });
@@ -587,9 +591,7 @@ describe('stage scene synchronization', () => {
     syncDisguiseChildOrder(scene, role);
 
     expect(scene.disguiseRoot.children).toContain(marquee);
-    expect(scene.disguiseRoot.children.indexOf(marquee)).toBe(
-      scene.disguiseRoot.children.indexOf(scene.headLayerSelectionOverlay) - 1
-    );
+    expect(scene.disguiseRoot.children.indexOf(marquee)).toBe(scene.disguiseRoot.children.indexOf(scene.headLayerSelectionOverlay) - 1);
   });
 
   it('updates reference image interactivity when lockedReferenceImageIds changes while enabled stays true', () => {
@@ -597,9 +599,7 @@ describe('stage scene synchronization', () => {
     const refContainer = new Container();
     refContainer.eventMode = 'static';
     refContainer.cursor = 'pointer';
-    scene.referenceImageDisplays = new Map([
-      ['ref-1', { container: refContainer, sprite: new Sprite(), displayKey: 'blob:1' }]
-    ]);
+    scene.referenceImageDisplays = new Map([['ref-1', { container: refContainer, sprite: new Sprite(), displayKey: 'blob:1' }]]);
 
     setDecorationInteractionEnabled(scene, true, new Set(['ref-1']));
     expect(refContainer.eventMode).toBe('none');

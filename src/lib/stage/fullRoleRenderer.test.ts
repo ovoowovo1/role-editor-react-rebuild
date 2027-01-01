@@ -20,8 +20,12 @@ const mocked = vi.hoisted(() => {
     scale = { set: vi.fn() };
     position = { set: vi.fn() };
     visible = true;
-    addChild(...children: StubDisplay[]) { this.children.push(...children); }
-    gotoAndStop() { /* no-op */ }
+    addChild(...children: StubDisplay[]) {
+      this.children.push(...children);
+    }
+    gotoAndStop() {
+      /* no-op */
+    }
   }
   return { ...calls, StubDisplay };
 });
@@ -76,17 +80,26 @@ vi.mock('../runtime/weaponAtlasAvailability', () => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocked.normalize.mockImplementation((role) => ({ role, warnings: ['warning'] }));
-  mocked.collectUrls.mockImplementation((role) => role.decorations.map(({ assetId }: { assetId: string }) => assetId));
+  mocked.normalize.mockImplementation(role => ({ role, warnings: ['warning'] }));
+  mocked.collectUrls.mockImplementation(role => role.decorations.map(({ assetId }: { assetId: string }) => assetId));
   mocked.partition.mockImplementation(async (urls: string[]) => ({ failed: new Set<string>(), ok: new Set(urls) }));
   mocked.load.mockResolvedValue(undefined);
   mocked.weapon.mockReturnValue(null);
   mocked.encode.mockReturnValue('data:image/png;base64,rendered');
-  mocked.getImageData.mockImplementation((_x, _y, width, height) => ({ width, height, data: Uint8ClampedArray.of(12, 34, 56, 255) }));
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
-  vi.stubGlobal('document', { createElement: () => ({
-    getContext: () => ({ drawImage() {}, getImageData: mocked.getImageData })
-  }) });
+  mocked.getImageData.mockImplementation((_x, _y, width, height) => ({
+    width,
+    height,
+    data: Uint8ClampedArray.of(12, 34, 56, 255)
+  }));
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    callback(0);
+    return 1;
+  });
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      getContext: () => ({ drawImage() {}, getImageData: mocked.getImageData })
+    })
+  });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -98,11 +111,16 @@ it('normalizes and collects atlas URLs once per batch while rendering each mode 
   await expect(capture(options, 'both')).resolves.toEqual({
     dataUrl: 'data:image/png;base64,rendered',
     imageData: { width: 1, height: 1, data: Uint8ClampedArray.of(12, 34, 56, 255) },
-    width: 1, height: 1, warnings: ['warning'], missingTextureCount: 0
+    width: 1,
+    height: 1,
+    warnings: ['warning'],
+    missingTextureCount: 0
   });
   for (const part of ['head', 'hand', 'foot', 'cape'] as const) {
-    await expect(capture({ ...options, debug: { hideParts: [part] } }, 'pixels'))
-      .resolves.toMatchObject({ dataUrl: '', imageData: { data: Uint8ClampedArray.of(12, 34, 56, 255) } });
+    await expect(capture({ ...options, debug: { hideParts: [part] } }, 'pixels')).resolves.toMatchObject({
+      dataUrl: '',
+      imageData: { data: Uint8ClampedArray.of(12, 34, 56, 255) }
+    });
   }
   await capture({ ...options, debug: { hideDecorations: true } }, 'pixels');
   expect(mocked.normalize).toHaveBeenCalledExactlyOnceWith(role);

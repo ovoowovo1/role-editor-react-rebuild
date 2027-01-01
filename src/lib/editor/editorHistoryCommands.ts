@@ -20,10 +20,7 @@ function invertPatchEntry(entry: RoleHistoryEntry): RoleHistoryEntry {
   };
 }
 
-export function resolveRoleHistoryUndo(
-  currentRole: RoleDocument,
-  entry: RoleHistoryEntry
-): RoleHistoryStepResult {
+export function resolveRoleHistoryUndo(currentRole: RoleDocument, entry: RoleHistoryEntry): RoleHistoryStepResult {
   return {
     nextRole: applyRoleHistoryPatch(currentRole, entry.patch, 'before'),
     inverseEntry: invertPatchEntry(entry),
@@ -31,10 +28,7 @@ export function resolveRoleHistoryUndo(
   };
 }
 
-export function resolveRoleHistoryRedo(
-  currentRole: RoleDocument,
-  entry: RoleHistoryEntry
-): RoleHistoryStepResult {
+export function resolveRoleHistoryRedo(currentRole: RoleDocument, entry: RoleHistoryEntry): RoleHistoryStepResult {
   return {
     nextRole: applyRoleHistoryPatch(currentRole, entry.patch, 'after'),
     inverseEntry: invertPatchEntry(entry),

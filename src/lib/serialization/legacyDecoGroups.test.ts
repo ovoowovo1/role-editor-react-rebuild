@@ -58,18 +58,16 @@ describe('legacy deco groups', () => {
   });
 
   it('normalizes legacy itemIndexes using bottom-to-top virtual layer order', () => {
-    const normalized = normalizeLegacyDecoGroups(
-      [
-        { id: 'g1', name: 'Legacy', itemIndexes: [0, 2] }
-      ],
-      role()
-    );
+    const normalized = normalizeLegacyDecoGroups([{ id: 'g1', name: 'Legacy', itemIndexes: [0, 2] }], role());
 
     expect(normalized).toHaveLength(1);
     expect(normalized[0]).toMatchObject({
       id: 'g1',
       name: 'Legacy',
-      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
+      members: [
+        { type: 'layer', id: 'c' },
+        { type: 'layer', id: HEAD_LAYER_ID }
+      ]
     });
     expect('itemIds' in normalized[0]).toBe(false);
     expect('collapsed' in normalized[0]).toBe(false);
@@ -96,29 +94,45 @@ describe('legacy deco groups', () => {
   });
 
   it('keeps valid explicit IDs before index fallbacks, deduplicates, and preserves first cross-group ownership', () => {
-    const normalized = normalizeLegacyDecoGroups([
-      { id: 'g1', members: [
-        { type: 'layer', id: 'a', itemIndex: 0 },
-        { type: 'layer', id: 'invalid', itemIndex: 2 },
-        { type: 'layer', itemIndex: '3' },
-        { type: 'layer', id: HEAD_LAYER_ID },
-        { type: 'layer', itemIndex: -1 },
-        null
-      ], itemIndexes: [0, 1] },
-      { id: 'g2', items: ['3', '1', '1', '0', '99'] }
-    ], role());
+    const normalized = normalizeLegacyDecoGroups(
+      [
+        {
+          id: 'g1',
+          members: [
+            { type: 'layer', id: 'a', itemIndex: 0 },
+            { type: 'layer', id: 'invalid', itemIndex: 2 },
+            { type: 'layer', itemIndex: '3' },
+            { type: 'layer', id: HEAD_LAYER_ID },
+            { type: 'layer', itemIndex: -1 },
+            null
+          ],
+          itemIndexes: [0, 1]
+        },
+        { id: 'g2', items: ['3', '1', '1', '0', '99'] }
+      ],
+      role()
+    );
 
-    expect(normalized.map((item) => item.members.map((member) => member.id))).toEqual([['a', HEAD_LAYER_ID], ['b', 'c']]);
+    expect(normalized.map(item => item.members.map(member => member.id))).toEqual([
+      ['a', HEAD_LAYER_ID],
+      ['b', 'c']
+    ]);
   });
 
   it('handles ID-list variants and keeps empty explicit members ahead of flat fallbacks', () => {
-    const normalized = normalizeLegacyDecoGroups([
-      { id: 'ignored', members: [], itemIndexes: [0, 1] },
-      { id: 'by-id', itemIds: ['c', 'c', 'unknown', 'a'] },
-      { id: 'by-items', items: ['b', HEAD_LAYER_ID, 'c'] }
-    ], role());
+    const normalized = normalizeLegacyDecoGroups(
+      [
+        { id: 'ignored', members: [], itemIndexes: [0, 1] },
+        { id: 'by-id', itemIds: ['c', 'c', 'unknown', 'a'] },
+        { id: 'by-items', items: ['b', HEAD_LAYER_ID, 'c'] }
+      ],
+      role()
+    );
 
-    expect(normalized.map((item) => item.members.map((member) => member.id))).toEqual([['c', 'a'], ['b', HEAD_LAYER_ID]]);
+    expect(normalized.map(item => item.members.map(member => member.id))).toEqual([
+      ['c', 'a'],
+      ['b', HEAD_LAYER_ID]
+    ]);
   });
 
   it('round-trips collapsedGroupIds through legacy import and export without storing collapsed on DecorationGroup', () => {
@@ -131,15 +145,12 @@ describe('legacy deco groups', () => {
       role()
     );
 
-    expect(imported.groups.map((item) => item.id)).toEqual(['g-collapsed', 'g-open']);
+    expect(imported.groups.map(item => item.id)).toEqual(['g-collapsed', 'g-open']);
     expect(imported.collapsedGroupIds).toEqual(['g-collapsed']);
     expect('collapsed' in imported.groups[0]).toBe(false);
 
-    const exported = exportLegacyDecoGroups(
-      role({ groups: imported.groups }),
-      new Set(imported.collapsedGroupIds)
-    );
-    expect(exported.map((item) => [item.id, item.collapsed])).toEqual([
+    const exported = exportLegacyDecoGroups(role({ groups: imported.groups }), new Set(imported.collapsedGroupIds));
+    expect(exported.map(item => [item.id, item.collapsed])).toEqual([
       ['g-collapsed', true],
       ['g-open', false]
     ]);
@@ -177,7 +188,9 @@ describe('legacy deco groups', () => {
       ]
     });
 
-    expect(JSON.stringify(exportLegacyDecoGroups(current))).toBe('[{"id":"g1","name":"g1","visible":true,"collapsed":false,"members":[{"type":"layer","id":"a","itemIndex":3},{"type":"layer","id":"__head_layer__","itemIndex":2},{"type":"layer","id":"c","itemIndex":0}],"itemIndexes":[0,2,3]}]');
+    expect(JSON.stringify(exportLegacyDecoGroups(current))).toBe(
+      '[{"id":"g1","name":"g1","visible":true,"collapsed":false,"members":[{"type":"layer","id":"a","itemIndex":3},{"type":"layer","id":"__head_layer__","itemIndex":2},{"type":"layer","id":"c","itemIndex":0}],"itemIndexes":[0,2,3]}]'
+    );
   });
 
   it('exports nested, duplicate, and invalid members deterministically while preserving first order', () => {
@@ -199,7 +212,9 @@ describe('legacy deco groups', () => {
 
     const json = JSON.stringify(exportLegacyDecoGroups(current));
 
-    expect(json).toBe('[{"id":"child","name":"child","visible":true,"collapsed":false,"members":[{"type":"layer","id":"a","itemIndex":3},{"type":"layer","id":"b","itemIndex":1}],"itemIndexes":[1,3]},{"id":"parent","name":"parent","visible":true,"collapsed":false,"members":[{"type":"group","id":"child"},{"type":"layer","id":"c","itemIndex":0},{"type":"layer","id":"missing"}],"itemIndexes":[0,1,3]}]');
+    expect(json).toBe(
+      '[{"id":"child","name":"child","visible":true,"collapsed":false,"members":[{"type":"layer","id":"a","itemIndex":3},{"type":"layer","id":"b","itemIndex":1}],"itemIndexes":[1,3]},{"id":"parent","name":"parent","visible":true,"collapsed":false,"members":[{"type":"group","id":"child"},{"type":"layer","id":"c","itemIndex":0},{"type":"layer","id":"missing"}],"itemIndexes":[0,1,3]}]'
+    );
   });
 
   it('exports cyclic nested groups without recursion or duplicate descendant layers', () => {
@@ -218,14 +233,19 @@ describe('legacy deco groups', () => {
 
     const exported = exportLegacyDecoGroups(current);
 
-    expect(exported.map((item) => item.itemIndexes)).toEqual([[1, 3], [1, 3]]);
+    expect(exported.map(item => item.itemIndexes)).toEqual([
+      [1, 3],
+      [1, 3]
+    ]);
   });
 
   it('creates one group tree index for a large export', () => {
-    const groups = Array.from({ length: 500 }, (_, index) => group(`g${index}`, [
-      { type: 'layer', id: 'a' },
-      { type: 'layer', id: 'b' }
-    ]));
+    const groups = Array.from({ length: 500 }, (_, index) =>
+      group(`g${index}`, [
+        { type: 'layer', id: 'a' },
+        { type: 'layer', id: 'b' }
+      ])
+    );
 
     expect(exportLegacyDecoGroups(role({ groups }))).toHaveLength(500);
     expect(createGroupTreeIndex).toHaveBeenCalledTimes(1);

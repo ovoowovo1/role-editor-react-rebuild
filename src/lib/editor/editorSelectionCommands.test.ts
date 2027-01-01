@@ -70,7 +70,7 @@ describe('editor selection commands', () => {
   it('patches a single decoration without moving the selection', () => {
     const next = patchDecorationForSelectionDrag(role(), 'b', { x: 5 }, ['b']);
 
-    expect(next.decorations.map((item) => item.x)).toEqual([0, 5, 0]);
+    expect(next.decorations.map(item => item.x)).toEqual([0, 5, 0]);
   });
 
   it('moves the rest of a multi-selection by the dragged decoration delta', () => {

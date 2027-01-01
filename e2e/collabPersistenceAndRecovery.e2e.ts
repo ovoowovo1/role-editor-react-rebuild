@@ -1,25 +1,8 @@
 import * as Y from 'yjs';
 import { getRoleYRoots } from '../src/lib/collab/role-yjs/roots';
 import { expect, test, type Page } from '@playwright/test';
-import {
-  createWsRoom,
-  extractRoomId,
-  makeLargeCollabRole,
-  observeStage,
-  pair,
-  restoreRoomOnline,
-  takeRoomOffline,
-  xAt,
-  type Probe
-} from './collab.helpers';
-import {
-  expectNoPageErrors,
-  importRoleFile,
-  makeEditorSmokeRole,
-  visibleLayerIds,
-  watchPageErrors,
-  writeRoleFixture
-} from './editorSmoke.helpers';
+import { createWsRoom, extractRoomId, makeLargeCollabRole, observeStage, pair, restoreRoomOnline, takeRoomOffline, xAt, type Probe } from './collab.helpers';
+import { expectNoPageErrors, importRoleFile, makeEditorSmokeRole, visibleLayerIds, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
 test('a returning tab displays edits received while another tab was active', async ({ page, context }) => {
   await page.goto('/');
@@ -55,10 +38,14 @@ test('local recovery is room-scoped and a storage failure does not lose the edit
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
   await expect(page.getByText(/本機修改紀錄未能保存|Local history could not be saved/)).toBeVisible();
   // No later edit should be required to persist the failed copy.
-  await expect.poll(() => page.evaluate(async () => {
-    const { readRecovery } = await import('/src/lib/collab/recoveryStore.ts');
-    return (await readRecovery('local:' + new URL(location.href).searchParams.get('room'))).length;
-  })).toBe(1);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { readRecovery } = await import('/src/lib/collab/recoveryStore.ts');
+        return (await readRecovery('local:' + new URL(location.href).searchParams.get('room'))).length;
+      })
+    )
+    .toBe(1);
   await page.keyboard.press('ArrowRight');
   await page.getByTestId('collab-recovery').click();
   await expect(page.getByTestId('recover-x-before')).toBeEnabled();
@@ -76,8 +63,7 @@ test('immediate reload preserves a local room edit before the debounce expires',
   // Reproduce an IDB open request that is still pending when the page exits.
   await page.evaluate(() => {
     const open = indexedDB.open.bind(indexedDB);
-    indexedDB.open = (name, version) => name === 'tw-role-editor-collab-v1'
-      ? {} as IDBOpenDBRequest : open(name, version);
+    indexedDB.open = (name, version) => (name === 'tw-role-editor-collab-v1' ? ({} as IDBOpenDBRequest) : open(name, version));
   });
   await page.locator('.choice-block').nth(0).click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
@@ -85,17 +71,14 @@ test('immediate reload preserves a local room edit before the debounce expires',
   await page.reload();
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   await expect.poll(() => visibleLayerIds(page)).toEqual(order);
-  await expect.poll(() => page.evaluate(() =>
-    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
   await page.reload();
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   await expect.poll(() => visibleLayerIds(page)).toEqual(order);
   expectNoPageErrors(monitor);
 });
 
-test('7. full page reload restores room state from IndexedDB offline cache with zero peers online', async ({
-  page
-}) => {
+test('7. full page reload restores room state from IndexedDB offline cache with zero peers online', async ({ page }) => {
   const monitor = watchPageErrors(page);
   await page.goto('/');
 
@@ -107,20 +90,22 @@ test('7. full page reload restores room state from IndexedDB offline cache with 
   const expectedOrder = await visibleLayerIds(page);
 
   // Wait for both edits, not just the initial empty-room snapshot.
-  await expect.poll(async () => {
-    const bytes = await page.evaluate(async roomId => {
-      const { restoreCollabRoomCache } = await import('/src/lib/collab/roomCacheWriter.ts');
-      return Array.from(await restoreCollabRoomCache(roomId) ?? []);
-    }, room);
-    if (!bytes.length) return 0;
-    const doc = new Y.Doc();
-    try {
-      Y.applyUpdate(doc, Uint8Array.from(bytes));
-      return getRoleYRoots(doc).decorations.size;
-    } finally {
-      doc.destroy();
-    }
-  }).toBe(2);
+  await expect
+    .poll(async () => {
+      const bytes = await page.evaluate(async roomId => {
+        const { restoreCollabRoomCache } = await import('/src/lib/collab/roomCacheWriter.ts');
+        return Array.from((await restoreCollabRoomCache(roomId)) ?? []);
+      }, room);
+      if (!bytes.length) return 0;
+      const doc = new Y.Doc();
+      try {
+        Y.applyUpdate(doc, Uint8Array.from(bytes));
+        return getRoleYRoots(doc).decorations.size;
+      } finally {
+        doc.destroy();
+      }
+    })
+    .toBe(2);
   await page.reload();
 
   await expect(page.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
@@ -130,7 +115,10 @@ test('7. full page reload restores room state from IndexedDB offline cache with 
 });
 
 for (const stalled of [false, true]) {
-  test(`an idle local room persists a pending edit after ${stalled ? 'one stalled IndexedDB write open' : 'two IndexedDB write failures'}`, async ({ page, context }) => {
+  test(`an idle local room persists a pending edit after ${stalled ? 'one stalled IndexedDB write open' : 'two IndexedDB write failures'}`, async ({
+    page,
+    context
+  }) => {
     await page.goto('/');
     const url = await createWsRoom(page, { nickname: 'CacheRetry', local: true });
     const room = new URL(url).searchParams.get('room')!;
@@ -168,17 +156,33 @@ for (const stalled of [false, true]) {
 
     // Check the journal before closing, reloading or making another edit: those
     // actions could flush the queue and mask the missing idle retry.
-    await expect.poll(() => page.evaluate(roomId => new Promise<number>((resolve, reject) => {
-      const request = indexedDB.open('tw-role-editor-collab-v1', 1);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('rooms', 'readonly');
-        const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
-        tx.oncomplete = () => { db.close(); resolve(count.result); };
-        tx.onabort = () => { db.close(); reject(tx.error); };
-      };
-    }), room), { timeout: stalled ? 14_000 : 7000 }).toBeGreaterThan(0);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            roomId =>
+              new Promise<number>((resolve, reject) => {
+                const request = indexedDB.open('tw-role-editor-collab-v1', 1);
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                  const db = request.result;
+                  const tx = db.transaction('rooms', 'readonly');
+                  const count = tx.objectStore('rooms').count(IDBKeyRange.bound([roomId], [roomId, []], true, true));
+                  tx.oncomplete = () => {
+                    db.close();
+                    resolve(count.result);
+                  };
+                  tx.onabort = () => {
+                    db.close();
+                    reject(tx.error);
+                  };
+                };
+              }),
+            room
+          ),
+        { timeout: stalled ? 14_000 : 7000 }
+      )
+      .toBeGreaterThan(0);
 
     await page.close();
     const restored = await context.newPage();
@@ -219,12 +223,9 @@ test('a small unsaved local edit warns only when reload backup is unavailable', 
     return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
   });
   expect(blocked).toBe(true);
-  await expect.poll(() => page.evaluate(() =>
-    window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
-  )).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await page.reload();
-  await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().name))
-    .toBe('small unsaved rename');
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().name)).toBe('small unsaved rename');
 });
 
 test('local page cache restoration immediately shows stationary peers', async ({ page, context }) => {
@@ -248,8 +249,12 @@ for (const action of ['leave', 'new-room', 'stale-error'] as const) {
   test(`later user room selection wins (${action})`, async ({ page }) => {
     let requestStarted!: () => void;
     let release!: () => void;
-    const started = new Promise<void>(resolve => { requestStarted = resolve; });
-    const delayed = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => {
+      requestStarted = resolve;
+    });
+    const delayed = new Promise<void>(resolve => {
+      release = resolve;
+    });
     let first = true;
     await page.route('**/api/collab/rooms', async route => {
       if (route.request().method() !== 'POST') return route.continue();
@@ -259,11 +264,16 @@ for (const action of ['leave', 'new-room', 'stale-error'] as const) {
       expect(response.status()).toBe(201);
       requestStarted();
       await delayed;
-      await route.fulfill(action === 'stale-error' ? {
-        status: 503, contentType: 'application/json',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: JSON.stringify({ error: 'late test response' })
-      } : { response });
+      await route.fulfill(
+        action === 'stale-error'
+          ? {
+              status: 503,
+              contentType: 'application/json',
+              headers: { 'Access-Control-Allow-Origin': '*' },
+              body: JSON.stringify({ error: 'late test response' })
+            }
+          : { response }
+      );
     });
     try {
       await page.goto('/');
@@ -283,8 +293,7 @@ for (const action of ['leave', 'new-room', 'stale-error'] as const) {
       }
       const expectedRoom = new URL(page.url()).searchParams.get('room');
       if (action !== 'leave') expect(expectedRoom).toBeTruthy();
-      const response = page.waitForResponse(r =>
-        new URL(r.url()).pathname === '/api/collab/rooms' && r.request().method() === 'POST');
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/collab/rooms' && r.request().method() === 'POST');
       release();
       await (await response).finished();
       await page.evaluate(async () => {
@@ -308,7 +317,11 @@ test('local room creation reports a failed snapshot write and can be retried', a
   // A failed IndexedDB open means a room cannot be recovered on reload.
   await page.evaluate(() => {
     const open = indexedDB.open.bind(indexedDB);
-    Object.defineProperty(window, 'restoreCollabTestDb', { value: () => { indexedDB.open = open; } });
+    Object.defineProperty(window, 'restoreCollabTestDb', {
+      value: () => {
+        indexedDB.open = open;
+      }
+    });
     indexedDB.open = (name, version) => {
       if (name === 'tw-role-editor-collab-v1') throw new DOMException('Storage unavailable', 'QuotaExceededError');
       return open(name, version);
@@ -336,7 +349,7 @@ test('a corrupt IndexedDB journal cannot be mistaken for a new empty room', asyn
     await store.saveCollabRoomState(room, Uint8Array.of(0, 0));
     await store.appendCollabRoomUpdate(room, Uint8Array.of(255));
     try {
-      return await cache.restoreCollabRoomCache(room) ? 'loaded' : 'empty';
+      return (await cache.restoreCollabRoomCache(room)) ? 'loaded' : 'empty';
     } catch {
       return 'damaged';
     } finally {
@@ -348,48 +361,51 @@ test('a corrupt IndexedDB journal cannot be mistaken for a new empty room', asyn
 
 test('an aborted IndexedDB read is not an empty room and a retry restores offline edits', async ({ page }) => {
   await page.goto('/');
-  const result = await page.evaluate(async ({ room, snapshot, edit }) => {
-    const store = await import('/src/lib/collab/indexedDbStore.ts');
-    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
-    const initial = await store.saveCollabRoomState(room, Uint8Array.from(snapshot));
-    const count = await store.appendCollabRoomUpdate(room, Uint8Array.from(edit));
-    const transaction = IDBDatabase.prototype.transaction;
-    let aborted = false;
-    let failed = false;
-    try {
-      IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
-        const tx = transaction.apply(this, args);
-        if (!aborted && this.name === 'tw-role-editor-collab-v1' && args[1] === 'readonly') {
-          aborted = true;
-          queueMicrotask(() => tx.abort());
-        }
-        return tx;
-      };
+  const result = await page.evaluate(
+    async ({ room, snapshot, edit }) => {
+      const store = await import('/src/lib/collab/indexedDbStore.ts');
+      const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+      const initial = await store.saveCollabRoomState(room, Uint8Array.from(snapshot));
+      const count = await store.appendCollabRoomUpdate(room, Uint8Array.from(edit));
+      const transaction = IDBDatabase.prototype.transaction;
+      let aborted = false;
+      let failed = false;
       try {
-        await cache.restoreCollabRoomCache(room);
-      } catch {
-        failed = true;
+        IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+          const tx = transaction.apply(this, args);
+          if (!aborted && this.name === 'tw-role-editor-collab-v1' && args[1] === 'readonly') {
+            aborted = true;
+            queueMicrotask(() => tx.abort());
+          }
+          return tx;
+        };
+        try {
+          await cache.restoreCollabRoomCache(room);
+        } catch {
+          failed = true;
+        } finally {
+          IDBDatabase.prototype.transaction = transaction;
+        }
+        const retry = await cache.restoreCollabRoomCache(room);
+        return { initial, count, aborted, failed, retry: retry && Array.from(retry) };
       } finally {
-        IDBDatabase.prototype.transaction = transaction;
+        await store.deleteCollabRoomState(room);
       }
-      const retry = await cache.restoreCollabRoomCache(room);
-      return { initial, count, aborted, failed, retry: retry && Array.from(retry) };
-    } finally {
-      await store.deleteCollabRoomState(room);
-    }
-  }, (() => {
-    const doc = new Y.Doc();
-    try {
-      doc.getMap('test').set('base', 1);
-      const snapshot = Y.encodeStateAsUpdate(doc);
-      const vector = Y.encodeStateVector(doc);
-      doc.getMap('test').set('offline', 2);
-      const edit = Y.encodeStateAsUpdate(doc, vector);
-      return { room: 'aborted-' + crypto.randomUUID(), snapshot: Array.from(snapshot), edit: Array.from(edit) };
-    } finally {
-      doc.destroy();
-    }
-  })());
+    },
+    (() => {
+      const doc = new Y.Doc();
+      try {
+        doc.getMap('test').set('base', 1);
+        const snapshot = Y.encodeStateAsUpdate(doc);
+        const vector = Y.encodeStateVector(doc);
+        doc.getMap('test').set('offline', 2);
+        const edit = Y.encodeStateAsUpdate(doc, vector);
+        return { room: 'aborted-' + crypto.randomUUID(), snapshot: Array.from(snapshot), edit: Array.from(edit) };
+      } finally {
+        doc.destroy();
+      }
+    })()
+  );
   expect(result).toMatchObject({ initial: true, count: 1, aborted: true, failed: true });
   expect(result.retry).not.toBeNull();
   const restored = new Y.Doc();
@@ -420,16 +436,23 @@ test('27. IndexedDB restores concurrent journal writes after snapshot compaction
     };
     const leftDeltas = emit(left, 'left');
     const rightDeltas = emit(right, 'right');
-    await page.evaluate(async ({ room, snapshot }) => {
-      const store = await import('/src/lib/collab/indexedDbStore.ts');
-      await store.saveCollabRoomState(room, Uint8Array.from(snapshot));
-    }, { room, snapshot: [...snapshot] });
-    const write = (tab: Page, deltas: number[][]) => tab.evaluate(async ({ room, deltas }) => {
-      const store = await import('/src/lib/collab/roomCacheWriter.ts');
-      for (const delta of deltas) {
-        if (!await store.writeCollabRoomUpdate(room, Uint8Array.from(delta))) throw new Error('Cache write failed');
-      }
-    }, { room, deltas });
+    await page.evaluate(
+      async ({ room, snapshot }) => {
+        const store = await import('/src/lib/collab/indexedDbStore.ts');
+        await store.saveCollabRoomState(room, Uint8Array.from(snapshot));
+      },
+      { room, snapshot: [...snapshot] }
+    );
+    const write = (tab: Page, deltas: number[][]) =>
+      tab.evaluate(
+        async ({ room, deltas }) => {
+          const store = await import('/src/lib/collab/roomCacheWriter.ts');
+          for (const delta of deltas) {
+            if (!(await store.writeCollabRoomUpdate(room, Uint8Array.from(delta)))) throw new Error('Cache write failed');
+          }
+        },
+        { room, deltas }
+      );
     await Promise.all([write(page, leftDeltas), write(secondTab, rightDeltas)]);
     await secondTab.reload();
     const recovered = await secondTab.evaluate(async room => {
@@ -442,17 +465,27 @@ test('27. IndexedDB restores concurrent journal writes after snapshot compaction
     expect(reopened.getMap('base').get('legacy')).toBe(true);
     expect(reopened.getArray('left').toArray()).toEqual(Array.from({ length: 35 }, (_, i) => i));
     expect(reopened.getArray('right').toArray()).toEqual(Array.from({ length: 35 }, (_, i) => i));
-    const journalCount = await secondTab.evaluate(room => new Promise<number>((resolve, reject) => {
-      const request = indexedDB.open('tw-role-editor-collab-v1', 1);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('rooms', 'readonly');
-        const count = tx.objectStore('rooms').count(IDBKeyRange.bound([room], [room, []], true, true));
-        tx.oncomplete = () => { db.close(); resolve(count.result); };
-        tx.onerror = () => { db.close(); reject(tx.error); };
-      };
-    }), room);
+    const journalCount = await secondTab.evaluate(
+      room =>
+        new Promise<number>((resolve, reject) => {
+          const request = indexedDB.open('tw-role-editor-collab-v1', 1);
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction('rooms', 'readonly');
+            const count = tx.objectStore('rooms').count(IDBKeyRange.bound([room], [room, []], true, true));
+            tx.oncomplete = () => {
+              db.close();
+              resolve(count.result);
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error);
+            };
+          };
+        }),
+      room
+    );
     expect(journalCount).toBeLessThanOrEqual(5);
   } finally {
     left.destroy();
@@ -479,36 +512,47 @@ test('29. restores a large cached room through the Worker and falls back if Work
   let update: Uint8Array | undefined;
   try {
     Y.applyUpdate(edited, Uint8Array.from(source!));
-    edited.on('update', bytes => { update = bytes; });
+    edited.on('update', bytes => {
+      update = bytes;
+    });
     edited.getMap('meta').set('name', 'Restored from large cache');
-    await page.evaluate(async ({ room, delta }) => {
-      const cache = await import('/src/lib/collab/indexedDbStore.ts');
-      await cache.appendCollabRoomUpdate(room!, Uint8Array.from(delta));
-    }, { room: roomId, delta: [...update!] });
+    await page.evaluate(
+      async ({ room, delta }) => {
+        const cache = await import('/src/lib/collab/indexedDbStore.ts');
+        await cache.appendCollabRoomUpdate(room!, Uint8Array.from(delta));
+      },
+      { room: roomId, delta: [...update!] }
+    );
   } finally {
     edited.destroy();
   }
 
-  const restore = (disableWorker: boolean) => page.evaluate(async ({ room, disableWorker }) => {
-    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
-    const WorkerConstructor = window.Worker;
-    let launches = 0;
-    let completed = 0;
-    window.Worker = class extends WorkerConstructor {
-      constructor(...args: ConstructorParameters<typeof Worker>) {
-        if (disableWorker) throw new Error('Worker disabled by test');
-        super(...args);
-        launches++;
-        this.addEventListener('message', event => { if (event.data instanceof Uint8Array) completed++; });
-      }
-    };
-    try {
-      const bytes = await cache.restoreCollabRoomCache(room!);
-      return { launches, completed, bytes: Array.from(bytes ?? []) };
-    } finally {
-      window.Worker = WorkerConstructor;
-    }
-  }, { room: roomId, disableWorker });
+  const restore = (disableWorker: boolean) =>
+    page.evaluate(
+      async ({ room, disableWorker }) => {
+        const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+        const WorkerConstructor = window.Worker;
+        let launches = 0;
+        let completed = 0;
+        window.Worker = class extends WorkerConstructor {
+          constructor(...args: ConstructorParameters<typeof Worker>) {
+            if (disableWorker) throw new Error('Worker disabled by test');
+            super(...args);
+            launches++;
+            this.addEventListener('message', event => {
+              if (event.data instanceof Uint8Array) completed++;
+            });
+          }
+        };
+        try {
+          const bytes = await cache.restoreCollabRoomCache(room!);
+          return { launches, completed, bytes: Array.from(bytes ?? []) };
+        } finally {
+          window.Worker = WorkerConstructor;
+        }
+      },
+      { room: roomId, disableWorker }
+    );
 
   for (const blocked of [false, true]) {
     const result = await restore(blocked);
@@ -532,8 +576,10 @@ for (const { failure, local } of [
   { failure: 'error event', local: false },
   { failure: 'exception', local: false }
 ] as const) {
-  const title = failure === 'stalled' ? 'a stalled IndexedDB open reports a cache error and later restores the saved role'
-    : `a failed IndexedDB open (${failure}, ${local ? 'local' : 'online'}) reports a cache error and later restores the saved role`;
+  const title =
+    failure === 'stalled'
+      ? 'a stalled IndexedDB open reports a cache error and later restores the saved role'
+      : `a failed IndexedDB open (${failure}, ${local ? 'local' : 'online'}) reports a cache error and later restores the saved role`;
   test(title, async ({ page, context }) => {
     await page.goto('/');
     const url = await createWsRoom(page, { local });
@@ -542,10 +588,11 @@ for (const { failure, local } of [
       await expect(page.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
     }
     const room = new URL(url).searchParams.get('room')!;
-    const cacheBytes = () => page.evaluate(async (id) => {
-      const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
-      return Array.from((await loadCollabRoomState(id)) ?? []);
-    }, room);
+    const cacheBytes = () =>
+      page.evaluate(async id => {
+        const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
+        return Array.from((await loadCollabRoomState(id)) ?? []);
+      }, room);
     await expect.poll(async () => (await cacheBytes()).length).toBeGreaterThan(0);
     const before = await cacheBytes();
     await page.locator('.choice-block').nth(0).click();
@@ -596,10 +643,14 @@ test('a recovered same-tab local room checkpoint survives closing without a new 
   const room = new URL(url).searchParams.get('room');
   if (!room) throw new Error('local room URL missing room ID');
   const recoveredName = 'Recovered checkpoint survives a second close';
-  await expect.poll(() => page.evaluate(async roomId => {
-    const cache = await import('/src/lib/collab/roomCacheWriter.ts');
-    return Boolean((await cache.restoreCollabRoomCache(roomId))?.length);
-  }, room)).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(async roomId => {
+        const cache = await import('/src/lib/collab/roomCacheWriter.ts');
+        return Boolean((await cache.restoreCollabRoomCache(roomId))?.length);
+      }, room)
+    )
+    .toBe(true);
   const blockDatabaseWrites = () => {
     const transaction = IDBDatabase.prototype.transaction;
     IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
@@ -641,33 +692,45 @@ test('a recovered same-tab local room checkpoint survives closing without a new 
 for (const mode of ['idle', 'recovered-leave', 'ordinary-leave'] as const) {
   const recovered = mode !== 'ordinary-leave';
   const leaveRoom = mode !== 'idle';
-  const title = mode === 'idle' ? 'a recovered large checkpoint retries a transient disk failure while idle'
-    : recovered ? 'a recovered large checkpoint retries after leaving a room' : 'a large ordinary import retries after leaving a room';
+  const title =
+    mode === 'idle'
+      ? 'a recovered large checkpoint retries a transient disk failure while idle'
+      : recovered
+        ? 'a recovered large checkpoint retries after leaving a room'
+        : 'a large ordinary import retries after leaving a room';
   test(title, async ({ page, context }, info) => {
     await observeStage(page);
     await importRoleFile(page, await writeRoleFixture(info, 'recovery-initial', makeEditorSmokeRole(2)), 2);
     const url = await createWsRoom(page, { local: true });
     const room = new URL(url).searchParams.get('room')!;
-    const readDiskBytes = (tab: Page) => tab.evaluate(async roomId => {
-      const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
-      return Array.from(await loadCollabRoomState(roomId) ?? []);
-    }, room);
+    const readDiskBytes = (tab: Page) =>
+      tab.evaluate(async roomId => {
+        const { loadCollabRoomState } = await import('/src/lib/collab/indexedDbStore.ts');
+        return Array.from((await loadCollabRoomState(roomId)) ?? []);
+      }, room);
     const before = await readDiskBytes(page);
     expect(before.length).toBeGreaterThan(0);
     const installFault = ({ roomId, leaveRoom }: { roomId: string; leaveRoom: boolean }) => {
       const original = IDBDatabase.prototype.transaction;
       let blocked = true;
       let failures = 0;
-      Object.defineProperty(window, 'restoreRecoveryDiskWrites', { value: () => { blocked = false; } });
+      Object.defineProperty(window, 'restoreRecoveryDiskWrites', {
+        value: () => {
+          blocked = false;
+        }
+      });
       IDBDatabase.prototype.transaction = function (...args) {
         if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite' && blocked) {
           if (!leaveRoom) blocked = false;
           failures += 1;
           if (failures === 1) {
-            sessionStorage.setItem('fixture-recovery-write-failed', JSON.stringify({
-              encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
-              closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
-            }));
+            sessionStorage.setItem(
+              'fixture-recovery-write-failed',
+              JSON.stringify({
+                encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
+                closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
+              })
+            );
           }
           sessionStorage.setItem('fixture-recovery-failures', String(failures));
           throw new Error('temporary recovery write failure');
@@ -675,13 +738,14 @@ for (const mode of ['idle', 'recovered-leave', 'ordinary-leave'] as const) {
         return original.apply(this, args);
       };
     };
-    if (recovered) await page.evaluate(() => {
-      const original = IDBDatabase.prototype.transaction;
-      IDBDatabase.prototype.transaction = function (...args) {
-        if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite') throw new Error('disk writes initially denied');
-        return original.apply(this, args);
-      };
-    });
+    if (recovered)
+      await page.evaluate(() => {
+        const original = IDBDatabase.prototype.transaction;
+        IDBDatabase.prototype.transaction = function (...args) {
+          if (this.name === 'tw-role-editor-collab-v1' && args[1] === 'readwrite') throw new Error('disk writes initially denied');
+          return original.apply(this, args);
+        };
+      });
     else await page.evaluate(installFault, { roomId: room, leaveRoom });
     await page.getByTestId('import-file-input').setInputFiles(await writeRoleFixture(info, 'recovery-large', makeLargeCollabRole(500)));
     await expect.poll(() => page.evaluate(() => (window as Probe).engine?.committedRole().decorations.length)).toBe(500);
@@ -698,11 +762,12 @@ for (const mode of ['idle', 'recovered-leave', 'ordinary-leave'] as const) {
       await expect.poll(marker).not.toBeNull();
       checkBackup(JSON.parse((await marker())!));
     }
-    const canClose = () => page.evaluate(() => {
-      const event = new Event('beforeunload', { cancelable: true });
-      Object.defineProperty(event, 'returnValue', { value: false, writable: true });
-      return window.dispatchEvent(event);
-    });
+    const canClose = () =>
+      page.evaluate(() => {
+        const event = new Event('beforeunload', { cancelable: true });
+        Object.defineProperty(event, 'returnValue', { value: false, writable: true });
+        return window.dispatchEvent(event);
+      });
     if (leaveRoom) {
       if (recovered) expect(await canClose()).toBe(false);
       await page.getByTestId('collab-leave-button').click();
@@ -711,10 +776,16 @@ for (const mode of ['idle', 'recovered-leave', 'ordinary-leave'] as const) {
       // old implementation would abandon the captured update.
       await expect.poll(() => page.evaluate(() => Number(sessionStorage.getItem('fixture-recovery-failures')))).toBeGreaterThanOrEqual(2);
       await page.waitForTimeout(1800);
-      if (!recovered) checkBackup(await page.evaluate(roomId => ({
-        encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
-        closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
-      }), room));
+      if (!recovered)
+        checkBackup(
+          await page.evaluate(
+            roomId => ({
+              encodedLength: sessionStorage.getItem('tw-collab-pending:' + roomId)?.length ?? 0,
+              closing: Object.keys(localStorage).filter(key => key.startsWith('tw-collab-closing:' + roomId + ':')).length
+            }),
+            room
+          )
+        );
       expect(await canClose()).toBe(false);
       await page.evaluate(() => {
         const { restoreRecoveryDiskWrites } = window as Window & { restoreRecoveryDiskWrites?: () => void };

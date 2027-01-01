@@ -5,9 +5,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../../src/lib/collab/compactTransformProtocol';
 import { compactRelay } from '../../src/lib/collab/compactTransformRelay';
-import {
-  COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom
-} from '../../src/lib/collab/placementRoomProtocol';
+import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom } from '../../src/lib/collab/placementRoomProtocol';
 import { isQueueableMotion } from '../../src/lib/collab/liveBatch';
 import {
   base64ToBytes,
@@ -21,19 +19,11 @@ import {
   MSG_SYNC,
   QUEUED_LIVE
 } from '../../src/lib/collab/collabFrameProtocol';
-import {
-  encodePendingStoreUpdate,
-  getPendingDeleteSet,
-  getPendingStructsUpdate
-} from '../../src/lib/collab/yjsInternals';
+import { encodePendingStoreUpdate, getPendingDeleteSet, getPendingStructsUpdate } from '../../src/lib/collab/yjsInternals';
 import { generateSaltHex, hashRoomPassword } from './collabProtocol';
 import { createLiveMotionRelay } from './liveMotionRelay';
 import { FULL_SYNC_BURST_MS, fullSyncReplyCache } from './fullSyncReplyCache';
-import {
-  CollabRoomAuth,
-  MAX_FAILED_WS_AUTH_ATTEMPTS,
-  type AuthenticateRoomResult
-} from './roomAuth';
+import { CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type AuthenticateRoomResult } from './roomAuth';
 import { asUint8Array, CollabRoomStorage, initRoomTables } from './roomStorage';
 
 export type { AuthenticateRoomResult };
@@ -88,9 +78,8 @@ function readAttachment(ws: WebSocket): SocketAttachment {
   for (const [k, v] of Object.entries(rawClocks)) {
     if (typeof v === 'number' && Number.isFinite(v)) clientClocks[k] = v;
   }
-  const failedAuthAttempts = typeof raw?.failedAuthAttempts === 'number' && Number.isFinite(raw.failedAuthAttempts)
-    ? Math.max(0, Math.floor(raw.failedAuthAttempts))
-    : 0;
+  const failedAuthAttempts =
+    typeof raw?.failedAuthAttempts === 'number' && Number.isFinite(raw.failedAuthAttempts) ? Math.max(0, Math.floor(raw.failedAuthAttempts)) : 0;
   return {
     authed: Boolean(raw?.authed),
     liveBatch: raw?.liveBatch === true,
@@ -128,11 +117,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     // Password hashing yields; use the metadata that exists at commit time.
     const existing = this.auth.getRoomMeta();
     const now = Date.now();
-    const initial = input.initialState
-      ? asUint8Array(input.initialState)
-      : input.initialStateBase64
-        ? base64ToBytes(input.initialStateBase64)
-        : null;
+    const initial = input.initialState ? asUint8Array(input.initialState) : input.initialStateBase64 ? base64ToBytes(input.initialStateBase64) : null;
     const doc = initial?.length ? this.storage.ensureDocLoaded() : null;
 
     try {
@@ -142,7 +127,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         Y.applyUpdate(doc, initial, 'init');
         merged = Y.encodeStateAsUpdate(doc);
       }
-      const authToken = this.storage.commitWithSnapshot(merged, now, (write) => {
+      const authToken = this.storage.commitWithSnapshot(merged, now, write => {
         if (!existing) {
           this.auth.insertRoomMeta(salt, hash, now);
         }
@@ -160,7 +145,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   async getRoomInfo(): Promise<RoomInfoResult> {
     const meta = this.auth.getRoomMeta();
     const sockets = this.ctx.getWebSockets();
-    const peerCount = sockets.filter((ws) => readSocketFlags(ws).authed).length;
+    const peerCount = sockets.filter(ws => readSocketFlags(ws).authed).length;
     return {
       exists: Boolean(meta),
       hasPassword: Boolean(meta?.password_hash),
@@ -173,14 +158,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   private sendAuthOk(ws: WebSocket, hasPassword: boolean): void {
-    this.safeSend(ws, encodeControlFrame({
-      type: 'auth-ok',
-      live: 1,
-      liveBatch: true,
-      compactTransform: true,
-      hasPassword,
-      placementProtocol: COMPACT_PLACEMENT_PROTOCOL
-    }));
+    this.safeSend(
+      ws,
+      encodeControlFrame({
+        type: 'auth-ok',
+        live: 1,
+        liveBatch: true,
+        compactTransform: true,
+        hasPassword,
+        placementProtocol: COMPACT_PLACEMENT_PROTOCOL
+      })
+    );
   }
 
   private sendSyncStep1(ws: WebSocket): void {
@@ -191,10 +179,11 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   private readonly motionRelay = createLiveMotionRelay(
-    () => this.ctx.getWebSockets().flatMap(socket => {
-      const state = readSocketFlags(socket);
-      return state.authed ? [{ socket, batch: state.liveBatch }] : [];
-    }),
+    () =>
+      this.ctx.getWebSockets().flatMap(socket => {
+        const state = readSocketFlags(socket);
+        return state.authed ? [{ socket, batch: state.liveBatch }] : [];
+      }),
     (socket, frame) => this.safeSend(socket, frame),
     () => this.ctx.getWebSockets().length
   );
@@ -260,9 +249,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    const bytes = typeof message === 'string'
-      ? new TextEncoder().encode(message)
-      : new Uint8Array(message);
+    const bytes = typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message);
     if (bytes.length < 1) return;
 
     const frameType = bytes[0];
@@ -292,11 +279,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
   }
 
-  private async handleControlMessage(
-    ws: WebSocket,
-    payload: Uint8Array,
-    attachment: SocketAttachment
-  ): Promise<void> {
+  private async handleControlMessage(ws: WebSocket, payload: Uint8Array, attachment: SocketAttachment): Promise<void> {
     const control = decodeControlFrame(payload);
     if (control?.type === 'compact-transform-ready' && attachment.authed) {
       writeAttachment(ws, { ...attachment, compactTransform: true });
@@ -335,13 +318,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     this.sendSyncStep1(ws);
   }
 
-  private handleLiveMessage(
-    ws: WebSocket,
-    frameType: number,
-    bytes: Uint8Array,
-    payload: Uint8Array,
-    attachment: SocketAttachment
-  ): void {
+  private handleLiveMessage(ws: WebSocket, frameType: number, bytes: Uint8Array, payload: Uint8Array, attachment: SocketAttachment): void {
     if (bytes.length > LIVE_MOTION_LIMIT) return;
     try {
       const decoder = decoding.createDecoder(payload);
@@ -369,7 +346,9 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
         this.motionRelay.discard(ws);
         this.broadcastToOthers(ws, bytes);
       }
-    } catch { /* Ignore malformed presence frames. */ }
+    } catch {
+      /* Ignore malformed presence frames. */
+    }
   }
 
   private handleSyncMessage(ws: WebSocket, payload: Uint8Array): void {
@@ -377,8 +356,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     const doc = this.storage.ensureDocLoaded();
     // Canonical Step1 with an empty state vector. All other frames still
     // go through the regular decoder (including alternate encodings).
-    const fullSync = payload.length === 3 && payload[0] === syncProtocol.messageYjsSyncStep1 &&
-      payload[1] === 1 && payload[2] === 0;
+    const fullSync = payload.length === 3 && payload[0] === syncProtocol.messageYjsSyncStep1 && payload[1] === 1 && payload[2] === 0;
     let burst = false;
     if (fullSync) {
       const now = Date.now();
@@ -405,13 +383,15 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
 
     doc.on('update', onUpdate);
     try {
-      syncProtocol.readSyncMessage(decoder, replyEncoder, doc, ws, error => { throw error; });
+      syncProtocol.readSyncMessage(decoder, replyEncoder, doc, ws, error => {
+        throw error;
+      });
       // Yjs does not emit an update event for missing dependencies. Store
       // just that unresolved state in one row rather than logging resends.
-      const pending = oldStructs !== getPendingStructsUpdate(doc.store) ||
-        oldDeletions !== getPendingDeleteSet(doc.store)
-        ? encodePendingStoreUpdate(doc.store)
-        : this.storage.durablePending;
+      const pending =
+        oldStructs !== getPendingStructsUpdate(doc.store) || oldDeletions !== getPendingDeleteSet(doc.store)
+          ? encodePendingStoreUpdate(doc.store)
+          : this.storage.durablePending;
       this.storage.persistSyncUpdates(doc, applied, pending, payload);
     } catch (error) {
       // The in-memory clocks may be ahead of SQL after a failed write.
@@ -437,12 +417,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     }
   }
 
-  private handleAwarenessMessage(
-    ws: WebSocket,
-    bytes: Uint8Array,
-    payload: Uint8Array,
-    attachment: SocketAttachment
-  ): void {
+  private handleAwarenessMessage(ws: WebSocket, bytes: Uint8Array, payload: Uint8Array, attachment: SocketAttachment): void {
     if (bytes.length > MAX_AWARENESS_BYTES) return;
     this.motionRelay.discard(ws);
     // Track client IDs + clocks announced on this socket so we can remove them on disconnect.
@@ -487,13 +462,17 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   private safeSend(ws: WebSocket, frame: Uint8Array): void {
     try {
       ws.send(frame);
-    } catch { /* Closed socket. */ }
+    } catch {
+      /* Closed socket. */
+    }
   }
 
   private safeClose(ws: WebSocket, code: number, reason: string): void {
     try {
       ws.close(code, reason);
-    } catch { /* Closed socket. */ }
+    } catch {
+      /* Closed socket. */
+    }
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -502,7 +481,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (Object.keys(attachment.clientClocks).length > 0) {
       this.broadcastAwarenessRemoval(ws, attachment.clientClocks);
     }
-    if (this.ctx.getWebSockets().some((peer) => peer !== ws)) return;
+    if (this.ctx.getWebSockets().some(peer => peer !== ws)) return;
     this.lastFullSyncAt = -Infinity;
     this.storage.maybeCompactOnIdle();
   }

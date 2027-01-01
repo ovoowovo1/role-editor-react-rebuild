@@ -25,11 +25,7 @@ export interface ShowcaseLayout {
   height: number;
 }
 
-export function computePngOutputDimensions(
-  mode: PngExportMode,
-  scale: PngExportScale,
-  background: PngExportBackground
-): { width: number; height: number } {
+export function computePngOutputDimensions(mode: PngExportMode, scale: PngExportScale, background: PngExportBackground): { width: number; height: number } {
   if (mode === 'single') {
     const size = BASE_PNG_SIZE * scale;
     return { width: size, height: size };
@@ -38,10 +34,7 @@ export function computePngOutputDimensions(
   return { width: layout.width, height: layout.height };
 }
 
-export function computeShowcaseLayout(
-  scale: PngExportScale,
-  background: PngExportBackground
-): ShowcaseLayout {
+export function computeShowcaseLayout(scale: PngExportScale, background: PngExportBackground): ShowcaseLayout {
   const cellSize = BASE_PNG_SIZE * scale;
   const gap = background === 'dark' ? 16 * scale : 0;
   const padX = background === 'dark' ? 24 * scale : 0;

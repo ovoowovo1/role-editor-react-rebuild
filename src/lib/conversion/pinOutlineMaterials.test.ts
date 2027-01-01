@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { filterPartOptionsByCamp, partOptions } from '../../mock/options';
-import {
-  PIN_OUTLINE_CAMP_MATERIALS,
-  PIN_OUTLINE_CURATED_LIST,
-  resolvePinOutlineMaterial
-} from './pinOutlineMaterials';
+import { PIN_OUTLINE_CAMP_MATERIALS, PIN_OUTLINE_CURATED_LIST, resolvePinOutlineMaterial } from './pinOutlineMaterials';
 
 describe('pinOutlineMaterials', () => {
   it('ensures every curated flat-edge camp material exists in partOptions and has a valid hull', () => {
     for (const spec of PIN_OUTLINE_CURATED_LIST) {
-      expect(partOptions.deco.some((opt) => opt.code === spec.code)).toBe(true);
-      expect(filterPartOptionsByCamp('deco', spec.camp).some((opt) => opt.code === spec.code)).toBe(true);
-      expect(filterPartOptionsByCamp('deco', 'civil').some((opt) => opt.code === spec.code)).toBe(true);
+      expect(partOptions.deco.some(opt => opt.code === spec.code)).toBe(true);
+      expect(filterPartOptionsByCamp('deco', spec.camp).some(opt => opt.code === spec.code)).toBe(true);
+      expect(filterPartOptionsByCamp('deco', 'civil').some(opt => opt.code === spec.code)).toBe(true);
       expect(spec.flatLength).toBeGreaterThan(10);
       expect(spec.localHull.length).toBeGreaterThanOrEqual(8);
     }

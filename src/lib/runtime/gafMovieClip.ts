@@ -1,21 +1,11 @@
 import { ColorMatrixFilter, Container, Matrix, Rectangle, Sprite, Texture, type IDestroyOptions } from 'pixi.js';
 import { clamp01 } from '../math';
-import type {
-  GafRuntimeManifest,
-  GafElementSerialized,
-  GafFrameInstanceSerialized,
-  GafSequenceSerialized,
-  GafTimeline
-} from '../../types/gafRuntime';
+import type { GafRuntimeManifest, GafElementSerialized, GafFrameInstanceSerialized, GafSequenceSerialized, GafTimeline } from '../../types/gafRuntime';
 import type { GafAtlasFrame } from '../../types/role';
 import { applyGafAtlasToSprite } from './gafAtlasSprite';
 import { resolveGafFrameOneGeometry } from './gafFrameOneGeometry';
 import { gafFrameInstances } from './gafFrameInstances';
-import {
-  elementPivotMatrix,
-  resolveGafTimelineId,
-  timelineRenderOrder
-} from './gafTimelineUtils';
+import { elementPivotMatrix, resolveGafTimelineId, timelineRenderOrder } from './gafTimelineUtils';
 
 export { resolveGafTimelineId };
 
@@ -27,7 +17,6 @@ const EMPTY_HIDDEN_NAMED_PARTS: ReadonlySet<string> = new Set();
 const scratchInstMatrix = new Matrix();
 const scratchPivotMatrix = new Matrix();
 const scratchWorldMatrix = new Matrix();
-
 
 export type GafMovieClipSpec =
   | { kind: 'atlas'; frames: readonly GafAtlasFrame[]; initialFrame?: number }
@@ -60,12 +49,7 @@ export interface CreateGafClipOptions {
 
 function createAlphaMaskColorFilter(): ColorMatrixFilter {
   const filter = new ColorMatrixFilter();
-  filter.matrix = [
-    0, 0, 0, 1, 0,
-    0, 0, 0, 1, 0,
-    0, 0, 0, 1, 0,
-    0, 0, 0, 1, 0
-  ];
+  filter.matrix = [0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   return filter;
 }
 
@@ -102,11 +86,8 @@ export function applyMatrixToDisplayObject(target: Container, m: Matrix): void {
   }
 }
 
-export function resolveOwnedSubTextureDestroyOptions(
-  options?: boolean | IDestroyOptions
-): IDestroyOptions {
-  const destroyChildren =
-    options === undefined ? true : typeof options === 'boolean' ? options : Boolean(options.children);
+export function resolveOwnedSubTextureDestroyOptions(options?: boolean | IDestroyOptions): IDestroyOptions {
+  const destroyChildren = options === undefined ? true : typeof options === 'boolean' ? options : Boolean(options.children);
   return options === undefined
     ? { children: true, texture: true, baseTexture: false }
     : typeof options === 'boolean'
@@ -508,14 +489,7 @@ export function drawGafFrameOne(
     if (!sprite) continue;
     sprite.alpha = item.alpha;
     if (alphaMask) sprite.filters = [getAlphaMaskColorFilter()];
-    scratchWorldMatrix.set(
-      item.matrix.a,
-      item.matrix.b,
-      item.matrix.c,
-      item.matrix.d,
-      item.matrix.tx,
-      item.matrix.ty
-    );
+    scratchWorldMatrix.set(item.matrix.a, item.matrix.b, item.matrix.c, item.matrix.d, item.matrix.tx, item.matrix.ty);
     applyMatrixToDisplayObject(sprite, scratchWorldMatrix);
     target.addChild(sprite);
   }
@@ -524,10 +498,7 @@ export function drawGafFrameOne(
 function makeTextureSprite(textureUrl: string, el: GafElementSerialized): Sprite | null {
   try {
     const baseTexture = Texture.from(textureUrl).baseTexture;
-    const tex = new Texture(
-      baseTexture,
-      new Rectangle(el.region.x, el.region.y, el.region.width, el.region.height)
-    );
+    const tex = new Texture(baseTexture, new Rectangle(el.region.x, el.region.y, el.region.width, el.region.height));
     const sprite = new Sprite(tex);
     sprite.anchor.set(0, 0);
     return sprite;

@@ -5,27 +5,31 @@
 function packRuntime(manifest) {
   const matrixPool = [];
   const matrixIndices = new Map();
-  const timelinesById = Object.fromEntries(Object.entries(manifest.timelinesById).map(([id, timeline]) => {
-    const { frames, ...metadata } = timeline;
-    const packedFrames = Object.fromEntries(Object.entries(frames).map(([frame, instances]) => [
-      frame,
-      instances.map(({ objectId, zIndex, alpha, matrix, maskId, colorTransform }) => {
-        const components = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty];
-        const key = JSON.stringify(components);
-        let matrixIndex = matrixIndices.get(key);
-        if (matrixIndex === undefined) {
-          matrixIndex = matrixPool.length;
-          matrixIndices.set(key, matrixIndex);
-          matrixPool.push(components);
-        }
-        const instance = [objectId, zIndex, alpha, matrixIndex];
-        if (colorTransform != null) instance.push(maskId ?? null, colorTransform);
-        else if (maskId != null) instance.push(maskId);
-        return instance;
-      })
-    ]));
-    return [id, { ...metadata, packedFrames }];
-  }));
+  const timelinesById = Object.fromEntries(
+    Object.entries(manifest.timelinesById).map(([id, timeline]) => {
+      const { frames, ...metadata } = timeline;
+      const packedFrames = Object.fromEntries(
+        Object.entries(frames).map(([frame, instances]) => [
+          frame,
+          instances.map(({ objectId, zIndex, alpha, matrix, maskId, colorTransform }) => {
+            const components = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty];
+            const key = JSON.stringify(components);
+            let matrixIndex = matrixIndices.get(key);
+            if (matrixIndex === undefined) {
+              matrixIndex = matrixPool.length;
+              matrixIndices.set(key, matrixIndex);
+              matrixPool.push(components);
+            }
+            const instance = [objectId, zIndex, alpha, matrixIndex];
+            if (colorTransform != null) instance.push(maskId ?? null, colorTransform);
+            else if (maskId != null) instance.push(maskId);
+            return instance;
+          })
+        ])
+      );
+      return [id, { ...metadata, packedFrames }];
+    })
+  );
   return { ...manifest, timelinesById, matrixPool };
 }
 

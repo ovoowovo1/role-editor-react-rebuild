@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  COLOR_BLOCK_ALL_CAMPS,
-  COLOR_BLOCK_API_BASE,
-  COLOR_BLOCK_SPECIFIC_CAMPS
-} from './colorBlocks';
+import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_API_BASE, COLOR_BLOCK_SPECIFIC_CAMPS } from './colorBlocks';
 
 describe('color block constants', () => {
   it('keeps frontend and worker camp rules in one shared source', () => {

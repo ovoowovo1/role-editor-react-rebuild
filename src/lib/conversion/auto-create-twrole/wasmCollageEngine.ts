@@ -1,10 +1,5 @@
 import type { DecorationLayer } from '../../../types/role';
-import {
-  DEFAULT_ROLE_EXPORT_MAX_SIDE,
-  type AutoCreateTwroleLegacyDecoEntry,
-  type AutoCreateTwroleSettings,
-  type AutoCreateTwroleSnapshot
-} from './contracts';
+import { DEFAULT_ROLE_EXPORT_MAX_SIDE, type AutoCreateTwroleLegacyDecoEntry, type AutoCreateTwroleSettings, type AutoCreateTwroleSnapshot } from './contracts';
 import type { AutoCreateCanvas, BBox, SourceTile, TargetImageData } from './internalTypes';
 import { buildDecoDraft, decorationFromDraft } from './candidateSearch';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
@@ -12,28 +7,14 @@ import { ExperienceMemory } from './experienceMemory';
 import { canvasToDataUrl, createCanvas, get2d } from './platform';
 import { variantGeometry } from './variantCache';
 import { buildCollageSnapshot, validateAndBuildRestoredTiles } from './collageSnapshot';
-import {
-  allocateBuffers,
-  withBuffers,
-  exportWasmExperienceState,
-  readWasmExportedTiles,
-  restoreWasmEngineState
-} from './wasmMemoryBridge';
+import { allocateBuffers, withBuffers, exportWasmExperienceState, readWasmExportedTiles, restoreWasmEngineState } from './wasmMemoryBridge';
 import wasmUrl from './wasm/auto_create_wasm.wasm?url';
 
 export interface AutoCreateWasmExports {
   memory: WebAssembly.Memory;
   wasm_alloc(bytes: number): number;
   wasm_dealloc(ptr: number, bytes: number): void;
-  engine_create(
-    width: number,
-    height: number,
-    seed: number,
-    targetStraightPtr: number,
-    maskPtr: number,
-    placementMaskPtr: number,
-    settingsPtr: number
-  ): number;
+  engine_create(width: number, height: number, seed: number, targetStraightPtr: number, maskPtr: number, placementMaskPtr: number, settingsPtr: number): number;
   engine_destroy(ptr: number): void;
   engine_add_source(
     ptr: number,
@@ -339,16 +320,7 @@ export class WasmCollageEngine {
         const left = Math.round(centerX - geom.width / 2);
         const top = Math.round(centerY - geom.height / 2);
         const bbox: BBox = [left, top, left + geom.width, top + geom.height];
-        const draft = buildDecoDraft(
-          source,
-          centerX,
-          centerY,
-          sxInternal,
-          syInternal,
-          rDeg,
-          this.width,
-          this.height
-        );
+        const draft = buildDecoDraft(source, centerX, centerY, sxInternal, syInternal, rDeg, this.width, this.height);
         out.push({
           active: true,
           sourceId,
@@ -393,16 +365,7 @@ export class WasmCollageEngine {
       for (let i = 0; i < count; i += 1) {
         const source = this.sources[ids[i]];
         const p = i * 6;
-        const draft = buildDecoDraft(
-          source,
-          params[p],
-          params[p + 1],
-          params[p + 2],
-          params[p + 3],
-          params[p + 4],
-          this.width,
-          this.height
-        );
+        const draft = buildDecoDraft(source, params[p], params[p + 1], params[p + 2], params[p + 3], params[p + 4], this.width, this.height);
         decorations.push(decorationFromDraft(draft));
         legacy.push(draft.legacy);
       }
@@ -417,14 +380,7 @@ export class WasmCollageEngine {
     const restoredTiles = validateAndBuildRestoredTiles(snapshot, this.sources, this.width, this.height);
     if (!restoredTiles) return false;
 
-    const restored = restoreWasmEngineState(
-      this.wasm,
-      this.ptr,
-      this.sources,
-      restoredExperience,
-      restoredTiles,
-      snapshot
-    );
+    const restored = restoreWasmEngineState(this.wasm, this.ptr, this.sources, restoredExperience, restoredTiles, snapshot);
     if (!restored) return false;
     this.canvasRevision += 1;
     this.refreshStats();
@@ -445,9 +401,7 @@ export class WasmCollageEngine {
     const tiles = precomputedTiles ?? this.decodeSnapshotTiles();
 
     const rngState = this.wasm.engine_rng_state(this.ptr) >>> 0;
-    const rngSpareNormal = this.wasm.engine_rng_has_spare(this.ptr) !== 0
-      ? this.wasm.engine_rng_spare(this.ptr)
-      : null;
+    const rngSpareNormal = this.wasm.engine_rng_has_spare(this.ptr) !== 0 ? this.wasm.engine_rng_spare(this.ptr) : null;
 
     return buildCollageSnapshot({
       tiles,

@@ -28,9 +28,10 @@ class FakeCanvasContext {
 
   getImageData(..._values: number[]): ImageData {
     return {
-      data: FakeOffscreenCanvas.imageData?.length === this.canvas.width * this.canvas.height * 4
-        ? new Uint8ClampedArray(FakeOffscreenCanvas.imageData)
-        : new Uint8ClampedArray(this.canvas.width * this.canvas.height * 4),
+      data:
+        FakeOffscreenCanvas.imageData?.length === this.canvas.width * this.canvas.height * 4
+          ? new Uint8ClampedArray(FakeOffscreenCanvas.imageData)
+          : new Uint8ClampedArray(this.canvas.width * this.canvas.height * 4),
       width: this.canvas.width,
       height: this.canvas.height,
       colorSpace: 'srgb'
@@ -45,7 +46,10 @@ class FakeOffscreenCanvas {
   readonly context = new FakeCanvasContext(this);
   getContextCount = 0;
 
-  constructor(public width: number, public height: number) {
+  constructor(
+    public width: number,
+    public height: number
+  ) {
     FakeOffscreenCanvas.created.push(this);
   }
 
@@ -88,8 +92,8 @@ describe('auto-create variant cache', () => {
 
     const rotated = variantGeometry(input, 1, 1, 12.3456789);
     expect(rotated.rotation).toBe(12.3456789);
-    expect(rotated.width).toBe(Math.ceil(10 * Math.abs(Math.cos(12.3456789 * Math.PI / 180)) + 6 * Math.abs(Math.sin(12.3456789 * Math.PI / 180))));
-    expect(rotated.height).toBe(Math.ceil(10 * Math.abs(Math.sin(12.3456789 * Math.PI / 180)) + 6 * Math.abs(Math.cos(12.3456789 * Math.PI / 180))));
+    expect(rotated.width).toBe(Math.ceil(10 * Math.abs(Math.cos((12.3456789 * Math.PI) / 180)) + 6 * Math.abs(Math.sin((12.3456789 * Math.PI) / 180))));
+    expect(rotated.height).toBe(Math.ceil(10 * Math.abs(Math.sin((12.3456789 * Math.PI) / 180)) + 6 * Math.abs(Math.cos((12.3456789 * Math.PI) / 180))));
   });
 
   it('reuses canvas contexts and only clears an unchanged backing store', () => {

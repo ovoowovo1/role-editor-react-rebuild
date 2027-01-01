@@ -5,12 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { filterPartOptionsByCamp } from '../../mock/options';
 import type { DecorationLayer } from '../../types/role';
 import type { PinOutlineDraft } from '../../types/pinOutline';
-import {
-  distancePointToSegmentSquared,
-  pointInPolygon,
-  samplePinOutlineBoundary,
-  type Vec2
-} from './pinOutlineGeometry';
+import { distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type Vec2 } from './pinOutlineGeometry';
 import { resolvePinOutlineMaterial, type PinOutlinePlayerCamp } from './pinOutlineMaterials';
 import { generatePinOutlineDecos } from './pinOutlineToDeco';
 
@@ -156,11 +151,7 @@ interface PixelProofMetrics {
   outsideOpaqueCount: number;
 }
 
-function sampleAtlasBilinear(
-  sprite: AtlasSpriteInfo,
-  px: number,
-  py: number
-): [number, number, number, number] {
+function sampleAtlasBilinear(sprite: AtlasSpriteInfo, px: number, py: number): [number, number, number, number] {
   if (px < -0.5 || py < -0.5 || px >= sprite.width - 0.5 || py >= sprite.height - 0.5) {
     return [0, 0, 0, 0];
   }
@@ -208,10 +199,7 @@ function minDistanceToPolygon(p: Vec2, poly: readonly Vec2[]): number {
   return Math.sqrt(bestSq);
 }
 
-function rasterizeAndVerifyOutline(
-  draft: PinOutlineDraft,
-  decorations: readonly DecorationLayer[]
-): PixelProofMetrics {
+function rasterizeAndVerifyOutline(draft: PinOutlineDraft, decorations: readonly DecorationLayer[]): PixelProofMetrics {
   const sampled = samplePinOutlineBoundary(draft, 0.35);
   const poly = sampled.polygon;
 

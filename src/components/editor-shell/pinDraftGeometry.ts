@@ -15,12 +15,7 @@ export function samePinGeometry(a: PinOutlineDraft, b: PinOutlineDraft): boolean
     const ea = a.edgesByPinId[key];
     const eb = b.edgesByPinId[key];
     if (!eb) return false;
-    if (
-      ea.mode !== eb.mode ||
-      ea.controlX !== eb.controlX ||
-      ea.controlY !== eb.controlY ||
-      ea.formula !== eb.formula
-    ) {
+    if (ea.mode !== eb.mode || ea.controlX !== eb.controlX || ea.controlY !== eb.controlY || ea.formula !== eb.formula) {
       return false;
     }
   }
@@ -41,7 +36,7 @@ export function sameBlackAreaFillGeometry(a: BlackAreaFillDraft, b: BlackAreaFil
 export function removeSelectedPinFromDraft(draft: PinOutlineDraft): PinOutlineDraft | null {
   const targetId = draft.selectedPinId ?? draft.pins[draft.pins.length - 1]?.id;
   if (!targetId) return null;
-  const pins = draft.pins.filter((pin) => pin.id !== targetId);
+  const pins = draft.pins.filter(pin => pin.id !== targetId);
   const edgesByPinId = { ...draft.edgesByPinId };
   delete edgesByPinId[targetId];
   return {
@@ -52,11 +47,7 @@ export function removeSelectedPinFromDraft(draft: PinOutlineDraft): PinOutlineDr
   };
 }
 
-export function updateActiveZoneDraft(
-  draft: BlackAreaFillDraft,
-  next: PinOutlineDraft,
-  zone = draft.activeZone
-): BlackAreaFillDraft {
+export function updateActiveZoneDraft(draft: BlackAreaFillDraft, next: PinOutlineDraft, zone = draft.activeZone): BlackAreaFillDraft {
   if (zone === 'target') return { ...draft, target: next };
   const dumps = getDumpDrafts(draft).slice();
   const index = getActiveDumpIndex(draft);

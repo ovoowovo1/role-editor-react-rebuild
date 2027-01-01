@@ -74,8 +74,11 @@ export function splitConnectedMask(grid: Grid, sink: Uint8Array): number[][] {
 }
 
 export function findPerPocketSinkRects(
-  grid: Grid, sink: Uint8Array, cells: Uint8Array | null, angle: number,
-  components = cells ? [] : splitConnectedMask(grid, sink),
+  grid: Grid,
+  sink: Uint8Array,
+  cells: Uint8Array | null,
+  angle: number,
+  components = cells ? [] : splitConnectedMask(grid, sink)
 ): SinkRect[] {
   if (cells || components.length < 2) return findSinkRects(grid, sink, cells, angle);
   const mask = new Uint8Array(sink.length);
@@ -96,12 +99,7 @@ export function findPerPocketSinkRects(
  * Project the safe sink along `angle` (`u = x*c + y*s`, `v = y*c - x*s`) and return up to
  * 3 strong inscribed rectangles: max area, max width (depth >= 1.5), and max uncovered red behind.
  */
-export function findSinkRects(
-  grid: Grid,
-  sink: Uint8Array,
-  cells: Uint8Array | null,
-  angle: number,
-): SinkRect[] {
+export function findSinkRects(grid: Grid, sink: Uint8Array, cells: Uint8Array | null, angle: number): SinkRect[] {
   const { width, height, x: gx0, y: gy0, step, zone } = grid;
   const wasmOut = findSinkRectsWasm(width, height, gx0, gy0, step, zone, sink, cells, angle);
   if (wasmOut) return wasmOut;
@@ -184,7 +182,7 @@ export function findSinkRects(
         width: w,
         depth,
         area,
-        red,
+        red
       };
       if (!bestArea || area > bestArea.area) bestArea = r;
       if (depth >= 1.5 && (!bestWide || w > bestWide.width)) bestWide = r;
@@ -214,11 +212,7 @@ export interface GapCluster {
  * bridges before connected-component extraction, so top & bottom lobes connected only by a
  * hairline perimeter rim are separated cleanly.
  */
-export function extractGapClusters(
-  grid: Grid,
-  cells: Uint8Array | null,
-  maxClusters = 5,
-): GapCluster[] {
+export function extractGapClusters(grid: Grid, cells: Uint8Array | null, maxClusters = 5): GapCluster[] {
   const { width, height, x: gx0, y: gy0, step, zone } = grid;
   const n = zone.length;
   const raw = new Uint8Array(n);
@@ -302,7 +296,7 @@ export function extractGapClusters(
         minX,
         maxX,
         minY,
-        maxY,
+        maxY
       });
     }
   }
@@ -314,12 +308,7 @@ export function extractGapClusters(
 /**
  * Intersect the line `x*c + y*s = u` with `polygon` and return its `[vMin, vMax]` chord bounds.
  */
-export function polygonChordV(
-  polygon: readonly Vec2[],
-  c: number,
-  s: number,
-  u: number,
-): [number, number] | null {
+export function polygonChordV(polygon: readonly Vec2[], c: number, s: number, u: number): [number, number] | null {
   let vMin = Infinity;
   let vMax = -Infinity;
   const n = polygon.length;
@@ -356,12 +345,7 @@ export function polygonChordV(
  * Find gap-cluster-targeted `(angle, rect)` pairs that aim directly from the largest
  * uncovered red lobes/corners into the adjacent safe white sink.
  */
-export function findGapSinkTargets(
-  grid: Grid,
-  sink: Uint8Array,
-  cells: Uint8Array | null,
-  maxClusters = 4,
-): Array<{ angle: number; rect: SinkRect }> {
+export function findGapSinkTargets(grid: Grid, sink: Uint8Array, cells: Uint8Array | null, maxClusters = 4): Array<{ angle: number; rect: SinkRect }> {
   const clusters = extractGapClusters(grid, cells, maxClusters);
   if (!clusters.length) return [];
 
@@ -407,7 +391,7 @@ export function findGapSinkTargets(
         [cl.minX, cl.minY],
         [cl.maxX, cl.minY],
         [cl.maxX, cl.maxY],
-        [cl.minX, cl.maxY],
+        [cl.minX, cl.maxY]
       ];
       let clVLo = Infinity;
       let clVHi = -Infinity;
@@ -435,8 +419,8 @@ export function findGapSinkTargets(
                   vLo: tLo,
                   vHi: tHi,
                   width: tHi - tLo,
-                  area: (tHi - tLo) * r.depth,
-                },
+                  area: (tHi - tLo) * r.depth
+                }
               });
             }
           }
@@ -448,4 +432,3 @@ export function findGapSinkTargets(
 
   return out;
 }
-

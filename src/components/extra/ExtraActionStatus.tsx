@@ -27,7 +27,7 @@ export function ExtraActionBar({
   brushFilling,
   onConvert,
   onInsert,
-  onBrushFill,
+  onBrushFill
 }: ExtraActionBarProps) {
   if (toolMode === 'image') {
     return (
@@ -79,7 +79,7 @@ export function ExtraStatsView({ items }: ExtraStatsViewProps) {
   if (!items) return null;
   return (
     <div className="extra-stats">
-      {items.map((item) => (
+      {items.map(item => (
         <div key={item.label}>
           <span>{item.label}</span>
           <strong>{item.value}</strong>
@@ -97,7 +97,7 @@ export function ExtraWarnings({ warnings }: ExtraWarningsProps) {
   if (!warnings?.length) return null;
   return (
     <div className="extra-message warning">
-      {warnings.map((warning) => (
+      {warnings.map(warning => (
         <p key={warning}>{warning}</p>
       ))}
     </div>

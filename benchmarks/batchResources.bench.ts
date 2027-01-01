@@ -4,7 +4,10 @@ import { makeEditorSmokeRole } from '../e2e/editorSmoke.helpers';
 
 test('report repeated PNG batch throughput and retained JS heap', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
-  await page.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => route.abort());
+  await page.route(
+    url => /^https?:$/.test(url.protocol) && url.origin !== origin,
+    route => route.abort()
+  );
   const cdp = await page.context().newCDPSession(page);
   await page.goto('/batch-render.html');
   await expect(page.locator('body')).toHaveAttribute('data-twrole-batch-renderer', 'ready');

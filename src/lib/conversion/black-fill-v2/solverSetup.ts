@@ -7,40 +7,23 @@ export interface SolverLayerCap {
   cap: number;
 }
 
-export function resolveSolverLayerCap(
-  options: Pick<FillRequest['options'], 'maxLayerCount' | 'preferredLayerCount'>
-): SolverLayerCap | null {
+export function resolveSolverLayerCap(options: Pick<FillRequest['options'], 'maxLayerCount' | 'preferredLayerCount'>): SolverLayerCap | null {
   const { maxLayerCount, preferredLayerCount } = options;
   if (maxLayerCount !== undefined && (!Number.isInteger(maxLayerCount) || maxLayerCount < 1)) {
     return null;
   }
   const unlimited = maxLayerCount === undefined && !Number.isFinite(preferredLayerCount);
-  const cap =
-    maxLayerCount !== undefined
-      ? maxLayerCount
-      : unlimited
-        ? Infinity
-        : Math.max(160, Math.round(preferredLayerCount));
+  const cap = maxLayerCount !== undefined ? maxLayerCount : unlimited ? Infinity : Math.max(160, Math.round(preferredLayerCount));
   return { unlimited, cap };
 }
 
-export async function refineSolverShape(
-  request: FillRequest,
-  shape: Shape,
-  resolution: number,
-  tick: Checkpoint
-): Promise<Shape> {
+export async function refineSolverShape(request: FillRequest, shape: Shape, resolution: number, tick: Checkpoint): Promise<Shape> {
   const step = Math.max(1e-4, shape.extent / resolution);
   const grid = makeGrid(shape.polygon, shape.dumps ?? shape.dump, step);
   return buildResampledFineShape(request, shape, grid, tick);
 }
 
-export async function buildResampledFineShape(
-  request: FillRequest,
-  shape: Shape,
-  grid: Grid,
-  tick: Checkpoint
-): Promise<Shape> {
+export async function buildResampledFineShape(request: FillRequest, shape: Shape, grid: Grid, tick: Checkpoint): Promise<Shape> {
   const srcG = shape.grid;
   const distance = Float32Array.from(grid.zone, (_, i) => {
     const p = cell(grid, i);
@@ -90,7 +73,7 @@ export function createSolverProgressRunner(
     if (now - lastUpdate >= 140) report(phase);
     if (now - last >= 45) {
       last = now;
-      return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      return new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => {
         if (control.signal?.aborted || control.stop?.()) throw stop;
       });
     }

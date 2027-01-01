@@ -3,11 +3,7 @@ import type { createPeerGlowLayer } from './peerSelectionGlow';
 import type { MutableRefObject } from 'react';
 import type { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
-import type {
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode
-} from '../../types/pinOutline';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { ActorClip } from '../../lib/runtime/actorClip';
 import type { GafMovieClip } from '../../lib/runtime/gafMovieClip';

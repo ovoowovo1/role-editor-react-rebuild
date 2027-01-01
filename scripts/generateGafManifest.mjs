@@ -65,10 +65,7 @@ function writeGeneratedManifests(payload) {
   const { startupRuntime, weaponRuntime } = splitPackedWeaponRuntime(packedRuntime);
   const runtimeChanged = writeIfChanged(RUNTIME_OUT, `${JSON.stringify(startupRuntime)}\n`);
   const weaponRuntimeChanged = writeIfChanged(WEAPON_RUNTIME_OUT, `${JSON.stringify(weaponRuntime)}\n`);
-  const decorationRuntimeChanged = writeIfChanged(
-    DECORATION_RUNTIME_OUT,
-    `${JSON.stringify(runtime.decorationRuntime ?? null)}\n`
-  );
+  const decorationRuntimeChanged = writeIfChanged(DECORATION_RUNTIME_OUT, `${JSON.stringify(runtime.decorationRuntime ?? null)}\n`);
   const actions = [
     `${metadataChanged ? 'Wrote' : 'Unchanged'} ${path.relative(root, METADATA_OUT)}`,
     `${runtimeChanged ? 'Wrote' : 'Unchanged'} ${path.relative(root, RUNTIME_OUT)}`,
@@ -89,8 +86,8 @@ async function loadGafPayload(absPath, label) {
       if (!entry.dir) names.push(relPath);
     });
 
-    const binNames = names.filter((n) => /\.bin$/i.test(n));
-    const candidates = binNames.length ? binNames : names.filter((n) => !/\.(png|jpe?g|gif|webp|txt|md)$/i.test(n));
+    const binNames = names.filter(n => /\.bin$/i.test(n));
+    const candidates = binNames.length ? binNames : names.filter(n => !/\.(png|jpe?g|gif|webp|txt|md)$/i.test(n));
 
     let best = /** @type {Buffer | null} */ (null);
     let bestLen = 0;
@@ -119,9 +116,7 @@ async function main() {
   }
 
   if (!fs.existsSync(DEC_GAF) || !fs.existsSync(ACT_GAF) || !fs.existsSync(ASSETS_GAF)) {
-    copyFallback(
-      `Missing ${path.relative(root, DEC_GAF)}, ${path.relative(root, ACT_GAF)}, or ${path.relative(root, ASSETS_GAF)}`
-    );
+    copyFallback(`Missing ${path.relative(root, DEC_GAF)}, ${path.relative(root, ACT_GAF)}, or ${path.relative(root, ASSETS_GAF)}`);
     return;
   }
 
@@ -157,7 +152,7 @@ async function main() {
     const dims = readPngDimensions(fs.readFileSync(ASSETS_PNG));
     validateAtlasAgainstPng(
       'twassests.png',
-      Object.values(assetsRuntime.elements).map((el) => ({
+      Object.values(assetsRuntime.elements).map(el => ({
         x: el.region.x,
         y: el.region.y,
         width: el.region.width,
@@ -195,7 +190,7 @@ async function main() {
   writeGeneratedManifests(payload);
 }
 
-main().catch((err) => {
+main().catch(err => {
   console.error('[generate:gaf] Failed:', err);
   process.exit(1);
 });

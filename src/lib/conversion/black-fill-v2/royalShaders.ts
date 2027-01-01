@@ -22,7 +22,9 @@ fn local(q:Pose, point:vec2f)->vec2f {
 fn outside(uv:vec2f)->bool {return any(uv<=vec2f(-1))||any(uv>=vec2f(21,17));}
 `;
 
-const tiled = common + /* wgsl */ `
+const tiled =
+  common +
+  /* wgsl */ `
 // One 64-word visibility bitset per tile, up to 2048 layers.
 @compute @workgroup_size(64)
 fn tile(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane:u32){
@@ -39,7 +41,9 @@ fn tile(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane
   bins[group.x*64+lane]=bits;
 }
 `;
-export const gradients = tiled + /* wgsl */ `
+export const gradients =
+  tiled +
+  /* wgsl */ `
 fn loss(t:f32,c:f32,fill:bool)->f32{
   let e=max(0.,c-select(.021,.012,params.penalty>500.));
   return select(0.,log(1.+40.*max(0.,t-.017))*.025,fill)+params.penalty*e*e;

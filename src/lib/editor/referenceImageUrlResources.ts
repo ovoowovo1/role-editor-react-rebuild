@@ -87,18 +87,12 @@ export function createReferenceImageUrlOwner(revoke = (src: string) => URL.revok
       }
       return generation;
     },
-    collect(
-      reachable: ReadonlySet<string>,
-      clearedGeneration = 0,
-      committedSubmissions: ReadonlySet<string> = new Set()
-    ): void {
+    collect(reachable: ReadonlySet<string>, clearedGeneration = 0, committedSubmissions: ReadonlySet<string> = new Set()): void {
       for (const src of owned) {
         const upload = pending.get(src);
         if (reachable.has(src)) {
           if (upload?.submitted) pending.delete(src);
-        } else if (!upload || (
-          upload.submitted && (upload.generation < clearedGeneration || committedSubmissions.has(src))
-        )) {
+        } else if (!upload || (upload.submitted && (upload.generation < clearedGeneration || committedSubmissions.has(src)))) {
           release(src);
         }
       }

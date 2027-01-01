@@ -2,12 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import {
-  applyRolePatchToYDoc,
-  LOCAL_YJS_ORIGIN,
-  replaceYDocFromRole,
-  yDocToRoleDocument
-} from '../lib/collab/roleYjsSchema';
+import { applyRolePatchToYDoc, LOCAL_YJS_ORIGIN, replaceYDocFromRole, yDocToRoleDocument } from '../lib/collab/roleYjsSchema';
 import { createRoleUndoManager } from '../lib/collab/roleUndo';
 import { createHistoryIdPool } from '../lib/editor/editorRoleHistoryPatch';
 import { createRoleTransactionDraft } from '../lib/editor/roleTransactionDraft';
@@ -28,30 +23,22 @@ describe('useRoleDragCommands', () => {
     const undoManager = createRoleUndoManager(doc);
 
     const recordedCoords: Array<{ x: number; y: number }> = [];
-    const commitDirectTranslate = vi.fn(
-      (ids: readonly string[], dx: number, dy: number, _selectionIds: string[]) => {
-        const draft = createRoleTransactionDraft(roleRef.current, idPool);
-        expect(draft.translateDecorations(ids, dx, dy)).toBe(true);
-        const committed = draft.finalize();
-        expect(committed).not.toBeNull();
-        if (!committed) return;
-        expect(committed.directYjsEligible).toBe(true);
-        roleRef.current = committed.after;
-        recordedCoords.push({
-          x: roleRef.current.decorations[0].x,
-          y: roleRef.current.decorations[0].y
-        });
-        const mutated = applyRolePatchToYDoc(
-          doc,
-          committed.before,
-          committed.after,
-          committed.patch,
-          LOCAL_YJS_ORIGIN
-        );
-        expect(mutated).toBe(true);
-        undoManager.stopCapturing();
-      }
-    );
+    const commitDirectTranslate = vi.fn((ids: readonly string[], dx: number, dy: number, _selectionIds: string[]) => {
+      const draft = createRoleTransactionDraft(roleRef.current, idPool);
+      expect(draft.translateDecorations(ids, dx, dy)).toBe(true);
+      const committed = draft.finalize();
+      expect(committed).not.toBeNull();
+      if (!committed) return;
+      expect(committed.directYjsEligible).toBe(true);
+      roleRef.current = committed.after;
+      recordedCoords.push({
+        x: roleRef.current.decorations[0].x,
+        y: roleRef.current.decorations[0].y
+      });
+      const mutated = applyRolePatchToYDoc(doc, committed.before, committed.after, committed.patch, LOCAL_YJS_ORIGIN);
+      expect(mutated).toBe(true);
+      undoManager.stopCapturing();
+    });
 
     let commitDrag!: (draggedIds: readonly string[], dx: number, dy: number) => void;
     function Harness() {

@@ -4,11 +4,7 @@ import { BODY_ANIMATION_FRAME_MS } from '../../constants/stage';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import { isPixiAppUsable, requestStageRender } from './stageApplicationLifecycle';
 import type { StageSceneState } from './types';
-import {
-  clearLoadedWeaponAtlasFailure,
-  prepareWeaponAtlasForAnimation,
-  recordWeaponAtlasResult
-} from '../../lib/runtime/weaponAtlasAvailability';
+import { clearLoadedWeaponAtlasFailure, prepareWeaponAtlasForAnimation, recordWeaponAtlasResult } from '../../lib/runtime/weaponAtlasAvailability';
 
 interface PlaybackResetState {
   sceneVersion: number;
@@ -31,29 +27,20 @@ export interface BodyAnimationAdvance {
  * through every intermediate frame. The returned remainder keeps sub-frame
  * timing intact for the next RAF callback.
  */
-export function calculateBodyAnimationAdvance(
-  currentFrame: number,
-  range: BodyAnimationFrameRange,
-  accumulatedMs: number
-): BodyAnimationAdvance {
+export function calculateBodyAnimationAdvance(currentFrame: number, range: BodyAnimationFrameRange, accumulatedMs: number): BodyAnimationAdvance {
   if (!Number.isFinite(accumulatedMs) || accumulatedMs < 0) {
     return { nextFrame: null, remainingMs: 0 };
   }
 
   const elapsedFrames = Math.floor(accumulatedMs / BODY_ANIMATION_FRAME_MS);
   const remainingMs = accumulatedMs - elapsedFrames * BODY_ANIMATION_FRAME_MS;
-  const validRange =
-    Number.isInteger(range.startFrame) &&
-    Number.isInteger(range.endFrame) &&
-    range.startFrame <= range.endFrame;
+  const validRange = Number.isInteger(range.startFrame) && Number.isInteger(range.endFrame) && range.startFrame <= range.endFrame;
   if (!validRange || elapsedFrames <= 0) {
     return { nextFrame: null, remainingMs };
   }
 
   const frameCount = range.endFrame - range.startFrame + 1;
-  const currentOffset = Number.isFinite(currentFrame)
-    ? ((currentFrame - range.startFrame) % frameCount + frameCount) % frameCount
-    : frameCount - 1;
+  const currentOffset = Number.isFinite(currentFrame) ? (((currentFrame - range.startFrame) % frameCount) + frameCount) % frameCount : frameCount - 1;
   const nextOffset = (currentOffset + elapsedFrames) % frameCount;
 
   return {
@@ -105,11 +92,7 @@ export function useBodyAnimationPlayback({
       lastTime = time;
       const range = scene.actorClip.getBodyFrameRange(bodyAnimationLabel);
       if (range.endFrame <= range.startFrame) return;
-      const advance = calculateBodyAnimationAdvance(
-        scene.actorClip.body.currentFrame,
-        range,
-        accumulated
-      );
+      const advance = calculateBodyAnimationAdvance(scene.actorClip.body.currentFrame, range, accumulated);
       if (advance.nextFrame !== null && advance.nextFrame !== scene.actorClip.body.currentFrame) {
         scene.actorClip.setBodyFrame(advance.nextFrame);
         scene.peerCursors?.refresh();
@@ -138,8 +121,7 @@ export function useBodyAnimationPlayback({
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const host = hostRef.current;
-    const supportsContentVisibility =
-      typeof document !== 'undefined' && 'contentVisibility' in document.documentElement.style;
+    const supportsContentVisibility = typeof document !== 'undefined' && 'contentVisibility' in document.documentElement.style;
     let intersectionObserver: IntersectionObserver | null = null;
     const handleContentVisibilityStateChange = (event: Event) => {
       const skipped = Boolean((event as Event & { skipped?: boolean }).skipped);
@@ -151,7 +133,7 @@ export function useBodyAnimationPlayback({
         host.addEventListener('contentvisibilityautostatechange', handleContentVisibilityStateChange);
       } else if (typeof IntersectionObserver !== 'undefined') {
         intersectionObserver = new IntersectionObserver(
-          (entries) => {
+          entries => {
             const entry = entries[0];
             if (!entry) return;
             contentSkipped = !entry.isIntersecting;

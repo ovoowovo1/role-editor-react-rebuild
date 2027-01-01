@@ -1,24 +1,8 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import type {
-  DecorationGroup,
-  DecorationLayer,
-  RoleDocument
-} from '../../types/role';
-import {
-  applyPartialDecorationPatch,
-  decorationTransformsBetween,
-  editDecorations,
-  layerIndex
-} from './decorationEdits';
-import {
-  roleWithSelectedVisibility,
-  roleWithToggledDecorationVisibility
-} from './editorDecorationMutations';
-import type {
-  DecorationTransformTarget,
-  HistoryIdPool,
-  RoleHistoryPatch
-} from './editorHistoryTypes';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
+import { applyPartialDecorationPatch, decorationTransformsBetween, editDecorations, layerIndex } from './decorationEdits';
+import { roleWithSelectedVisibility, roleWithToggledDecorationVisibility } from './editorDecorationMutations';
+import type { DecorationTransformTarget, HistoryIdPool, RoleHistoryPatch } from './editorHistoryTypes';
 import { applyBaseRoleAppearanceUpdate, type BaseRoleAppearanceUpdate } from './editorRoleCommands';
 import {
   createDecorationDiffCollector,
@@ -32,12 +16,7 @@ import { touch } from './editorRoleUtils';
 import { patchDecorationForSelectionDrag as applySelectionDragPatch } from './editorSelectionCommands';
 import { applyDecorationTransformTarget, applyTranslateDelta } from './editorTransformUtils';
 import { applyTransformUpdate } from './editorTransformUpdates';
-import {
-  diffHeadLayerIntoPatch,
-  diffRoleMetaIntoPatch,
-  setGroupPatchField,
-  type GroupFieldKey
-} from './roleFieldKeys';
+import { diffHeadLayerIntoPatch, diffRoleMetaIntoPatch, setGroupPatchField, type GroupFieldKey } from './roleFieldKeys';
 
 const DRAFT_GROUP_FIELD_KEYS: readonly GroupFieldKey[] = ['name', 'visible'];
 
@@ -61,17 +40,10 @@ export interface RoleTransactionDraft {
   readonly base: RoleDocument;
   readonly current: RoleDocument;
   patchDecorationFields(id: string, fields: Partial<Omit<DecorationLayer, 'id'>>): boolean;
-  patchDecorationForSelectionDrag(
-    id: string,
-    fields: Partial<DecorationLayer>,
-    selectedIds: string[]
-  ): boolean;
+  patchDecorationForSelectionDrag(id: string, fields: Partial<DecorationLayer>, selectedIds: string[]): boolean;
   translateDecorations(ids: readonly string[], dx: number, dy: number): boolean;
   setDecorationsTransform(targets: readonly DecorationTransformTarget[]): boolean;
-  applyTransformUpdater(
-    updater: (current: RoleDocument) => RoleDocument,
-    touchedIds: readonly string[]
-  ): boolean;
+  applyTransformUpdater(updater: (current: RoleDocument) => RoleDocument, touchedIds: readonly string[]): boolean;
   setDecorationsVisibility(ids: readonly string[], visible: boolean): boolean;
   toggleDecorationVisibility(id: string): boolean;
   patchBaseAppearance(update: BaseRoleAppearanceUpdate): boolean;
@@ -79,10 +51,7 @@ export interface RoleTransactionDraft {
   finalize(): RoleDraftCommit | null;
 }
 
-export function createRoleTransactionDraft(
-  base: RoleDocument,
-  idPool: HistoryIdPool = createHistoryIdPool()
-): RoleTransactionDraft {
+export function createRoleTransactionDraft(base: RoleDocument, idPool: HistoryIdPool = createHistoryIdPool()): RoleTransactionDraft {
   let current = base;
   const touchedDecorationIds = new Set<string>();
   const touchedGroupIds = new Set<string>();
@@ -106,7 +75,7 @@ export function createRoleTransactionDraft(
     },
 
     patchDecorationFields(id, fields) {
-      const next = editDecorations(current, [id], (layer) => applyPartialDecorationPatch(layer, fields));
+      const next = editDecorations(current, [id], layer => applyPartialDecorationPatch(layer, fields));
       if (next === current) return false;
       current = next;
       markDecorations([id]);
@@ -180,9 +149,7 @@ export function createRoleTransactionDraft(
         current = next;
         return true;
       }
-      const next = editDecorations(current, ids, (layer) =>
-        layer.visible === visible ? layer : { ...layer, visible }
-      );
+      const next = editDecorations(current, ids, layer => (layer.visible === visible ? layer : { ...layer, visible }));
       if (next === current) return false;
       current = next;
       markDecorations(ids);
@@ -204,7 +171,7 @@ export function createRoleTransactionDraft(
         current = next;
         return true;
       }
-      const next = editDecorations(current, [id], (layer) => ({
+      const next = editDecorations(current, [id], layer => ({
         ...layer,
         visible: !layer.visible
       }));
@@ -228,7 +195,7 @@ export function createRoleTransactionDraft(
 
     patchGroupFields(groupId, fields) {
       const groups = current.groups ?? [];
-      const index = groups.findIndex((group) => group.id === groupId);
+      const index = groups.findIndex(group => group.id === groupId);
       if (index === -1) return false;
       const existing = groups[index];
       const nextName = fields.name !== undefined ? fields.name.trim() || existing.name : existing.name;
@@ -288,8 +255,8 @@ export function createRoleTransactionDraft(
       if (touchedGroupIds.size > 0) {
         const baseGroups = base.groups ?? [];
         const currentGroups = current.groups ?? [];
-        const baseGroupMap = new Map(baseGroups.map((group) => [group.id, group]));
-        const currentGroupMap = new Map(currentGroups.map((group) => [group.id, group]));
+        const baseGroupMap = new Map(baseGroups.map(group => [group.id, group]));
+        const currentGroupMap = new Map(currentGroups.map(group => [group.id, group]));
 
         for (const groupId of touchedGroupIds) {
           const beforeGroup = baseGroupMap.get(groupId);

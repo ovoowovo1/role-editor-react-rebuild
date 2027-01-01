@@ -27,10 +27,7 @@ export function makeCenteredDecoration(option: PartOption): DecorationLayer {
   };
 }
 
-export function copyDecoration(
-  item: DecorationLayer | EditorClipboardItem,
-  patch: Partial<DecorationLayer> = {}
-): DecorationLayer {
+export function copyDecoration(item: DecorationLayer | EditorClipboardItem, patch: Partial<DecorationLayer> = {}): DecorationLayer {
   return { ...item, id: createId('deco'), ...patch };
 }
 
@@ -42,20 +39,19 @@ function remapImportedGroupsWithCollapsed(
 ): { groups: DecorationGroup[]; collapsedGroupIds: string[] } {
   const incomingGroups = incoming.groups ?? [];
   if (!incomingGroups.length) return { groups: [], collapsedGroupIds: [] };
-  const groupIdMap = new Map(incomingGroups.map((group) => [group.id, nextGroupId()]));
+  const groupIdMap = new Map(incomingGroups.map(group => [group.id, nextGroupId()]));
   // Count only original layer IDs which will actually be copied. Preserve
   // distinct original IDs even if two map to the same destination ID.
   const eligibleGroups = incomingGroups.map(group => ({
     ...group,
-    members: membersForGroup(group).filter(member => member.type === 'group'
-      ? groupIdMap.has(member.id) : Boolean(idMap.get(member.id)))
+    members: membersForGroup(group).filter(member => (member.type === 'group' ? groupIdMap.has(member.id) : Boolean(idMap.get(member.id))))
   }));
   const eligibleTree = createGroupTreeIndex(eligibleGroups, 2);
   const collapsedGroupIds: string[] = [];
   const groups = eligibleGroups
     .map((group): DecorationGroup | null => {
       const members = group.members
-        .map((member) => {
+        .map(member => {
           if (member.type === 'group') {
             const mappedGroupId = groupIdMap.get(member.id);
             return mappedGroupId ? { type: 'group' as const, id: mappedGroupId } : null;
@@ -78,11 +74,7 @@ function remapImportedGroupsWithCollapsed(
   return { groups, collapsedGroupIds };
 }
 
-export function remapImportedGroups(
-  incoming: RoleDocument,
-  idMap: Map<string, string>,
-  fallbackName: (group: DecorationGroup) => string
-): DecorationGroup[] {
+export function remapImportedGroups(incoming: RoleDocument, idMap: Map<string, string>, fallbackName: (group: DecorationGroup) => string): DecorationGroup[] {
   return remapImportedGroupsWithCollapsed(incoming, idMap, fallbackName).groups;
 }
 
@@ -135,7 +127,7 @@ export function mergeImportedDecorationsIntoRole(
   incomingCollapsedGroupIds?: ReadonlySet<string>
 ): { role: RoleDocument; copiedIds: string[]; collapsedGroupIds: string[] } | null {
   const idMap = new Map<string, string>();
-  const copied = incoming.decorations.map((item) => {
+  const copied = incoming.decorations.map(item => {
     const next = copyDecoration(item);
     idMap.set(item.id, next.id);
     return next;
@@ -143,24 +135,18 @@ export function mergeImportedDecorationsIntoRole(
   if (!copied.length) return null;
 
   const baseRole = insertDecorations(role, copied, settings);
-  const remapped = remapImportedGroupsWithCollapsed(incoming, idMap, (group) => group.name, incomingCollapsedGroupIds);
+  const remapped = remapImportedGroupsWithCollapsed(incoming, idMap, group => group.name, incomingCollapsedGroupIds);
   const importedGroups = remapped.groups;
   const wrapperGroup = wrapImportedGroups(baseRole, incoming, copied, importedGroups, idMap);
-  const groups = wrapperGroup
-    ? [...(baseRole.groups ?? []), wrapperGroup, ...importedGroups]
-    : [...(baseRole.groups ?? []), ...importedGroups];
-  const collapsedGroupIds = wrapperGroup
-    ? [wrapperGroup.id, ...remapped.collapsedGroupIds]
-    : remapped.collapsedGroupIds;
+  const groups = wrapperGroup ? [...(baseRole.groups ?? []), wrapperGroup, ...importedGroups] : [...(baseRole.groups ?? []), ...importedGroups];
+  const collapsedGroupIds = wrapperGroup ? [wrapperGroup.id, ...remapped.collapsedGroupIds] : remapped.collapsedGroupIds;
 
   const incomingRange =
     typeof incoming.positionRange === 'number' && Number.isFinite(incoming.positionRange) && incoming.positionRange > 0
       ? Math.min(MAX_POSITION_RANGE, incoming.positionRange)
       : undefined;
   const rangeBaseline =
-    incomingRange !== undefined && (baseRole.positionRange === undefined || incomingRange > baseRole.positionRange)
-      ? incomingRange
-      : baseRole.positionRange;
+    incomingRange !== undefined && (baseRole.positionRange === undefined || incomingRange > baseRole.positionRange) ? incomingRange : baseRole.positionRange;
   const nextPositionRange = expandedPositionRangeForDecorations(rangeBaseline, copied);
 
   return {
@@ -170,19 +156,13 @@ export function mergeImportedDecorationsIntoRole(
       groups,
       updatedAt: new Date().toISOString()
     }),
-    copiedIds: copied.map((item) => item.id),
+    copiedIds: copied.map(item => item.id),
     collapsedGroupIds
   };
 }
 
-function expandedPositionRangeForDecorations(
-  currentRange: number | undefined,
-  decorations: readonly DecorationLayer[]
-): number | undefined {
-  const effectiveCurrent =
-    typeof currentRange === 'number' && Number.isFinite(currentRange) && currentRange > 0
-      ? currentRange
-      : DEFAULT_POSITION_RANGE;
+function expandedPositionRangeForDecorations(currentRange: number | undefined, decorations: readonly DecorationLayer[]): number | undefined {
+  const effectiveCurrent = typeof currentRange === 'number' && Number.isFinite(currentRange) && currentRange > 0 ? currentRange : DEFAULT_POSITION_RANGE;
   let maxDist = 0;
   for (const deco of decorations) {
     const dist = Math.hypot(deco.x, deco.y);
@@ -198,11 +178,11 @@ export function insertDecorationBatchIntoRole(
   groupName: string,
   settings: InsertDraftSettings
 ): { role: RoleDocument; copiedIds: string[]; groupId: string | null } | null {
-  const copied = decorations.map((item) => copyDecoration(item));
+  const copied = decorations.map(item => copyDecoration(item));
   if (!copied.length) return null;
 
   const baseRole = insertDecorations(role, copied, settings);
-  const copiedIds = copied.map((item) => item.id);
+  const copiedIds = copied.map(item => item.id);
   const groups: DecorationGroup[] = [...(baseRole.groups ?? [])];
   let groupId: string | null = null;
 
@@ -211,7 +191,7 @@ export function insertDecorationBatchIntoRole(
     groups.push({
       id: groupId,
       name: groupName.trim() || nextGroupName(baseRole),
-      members: copiedIds.map((id) => ({ type: 'layer', id })),
+      members: copiedIds.map(id => ({ type: 'layer', id })),
       visible: true
     });
   }
@@ -239,7 +219,7 @@ export function replaceDecorationGroupBatchIntoRole(
 ): { role: RoleDocument; copiedIds: string[]; groupId: string | null } | null {
   if (!decorations.length) return null;
   const existingGroups = role.groups ?? [];
-  const targetGroup = replaceGroupId ? existingGroups.find((group) => group.id === replaceGroupId) : undefined;
+  const targetGroup = replaceGroupId ? existingGroups.find(group => group.id === replaceGroupId) : undefined;
   if (!targetGroup) {
     return insertDecorationBatchIntoRole(role, decorations, groupName, settings);
   }
@@ -262,14 +242,10 @@ export function replaceDecorationGroupBatchIntoRole(
   // Group visibility is stored on both the group and its member layers.
   // Replacing a hidden result must not reveal freshly generated layers.
   const visibilityPatch = targetGroup.visible === false ? { visible: false } : undefined;
-  const copied = decorations.map((item) => copyDecoration(item, visibilityPatch));
-  const copiedIds = copied.map((item) => item.id);
-  const nextLayerOrder = [
-    ...remainingOrder.slice(0, insertOrderIndex),
-    ...copiedIds,
-    ...remainingOrder.slice(insertOrderIndex)
-  ];
-  const remainingDecorations = role.decorations.filter((item) => !removeLayerIds.has(item.id));
+  const copied = decorations.map(item => copyDecoration(item, visibilityPatch));
+  const copiedIds = copied.map(item => item.id);
+  const nextLayerOrder = [...remainingOrder.slice(0, insertOrderIndex), ...copiedIds, ...remainingOrder.slice(insertOrderIndex)];
+  const remainingDecorations = role.decorations.filter(item => !removeLayerIds.has(item.id));
   const nextDecorations = syncDecorationsWithLayerOrder([...remainingDecorations, ...copied], nextLayerOrder);
   const nextRole: RoleDocument = {
     ...role,
@@ -278,13 +254,11 @@ export function replaceDecorationGroupBatchIntoRole(
   };
 
   const groupId = copiedIds.length >= 2 ? createId('group') : null;
-  const replacementMember: DecorationGroup['members'][number] = groupId
-    ? { type: 'group', id: groupId }
-    : { type: 'layer', id: copiedIds[0] };
+  const replacementMember: DecorationGroup['members'][number] = groupId ? { type: 'group', id: groupId } : { type: 'layer', id: copiedIds[0] };
 
   const survivingGroups: DecorationGroup[] = existingGroups
-    .filter((group) => group.id !== targetGroup.id)
-    .map((group) => {
+    .filter(group => group.id !== targetGroup.id)
+    .map(group => {
       const members: DecorationGroup['members'] = [];
       for (const member of membersForGroup(group)) {
         // Preserve the old direct parent's membership slot, even if the
@@ -299,7 +273,7 @@ export function replaceDecorationGroupBatchIntoRole(
     survivingGroups.push({
       id: groupId,
       name: groupName.trim() || targetGroup.name || nextGroupName(nextRole),
-      members: copiedIds.map((id) => ({ type: 'layer', id })),
+      members: copiedIds.map(id => ({ type: 'layer', id })),
       visible: targetGroup.visible !== false
     });
   }

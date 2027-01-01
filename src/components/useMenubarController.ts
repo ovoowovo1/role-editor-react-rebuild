@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FocusEvent as ReactFocusEvent,
-  type KeyboardEvent as ReactKeyboardEvent
-} from 'react';
+import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useCommittedRef } from '../hooks/useCommittedRef';
 
 export function useMenubarController<MenuId extends string>(menuOrder: readonly MenuId[]) {
@@ -82,9 +76,7 @@ export function useMenubarController<MenuId extends string>(menuOrder: readonly 
     const nextFocused = event.relatedTarget;
     if (nextFocused === null) return;
     const activeTrigger = triggerRefs.current[activeMenu];
-    const staysInActiveMenu =
-      nextFocused instanceof Node &&
-      (nextFocused === activeTrigger || Boolean(dropdownRef.current?.contains(nextFocused)));
+    const staysInActiveMenu = nextFocused instanceof Node && (nextFocused === activeTrigger || Boolean(dropdownRef.current?.contains(nextFocused)));
     if (!staysInActiveMenu) {
       openMenuRef.current = null;
       setOpenMenu(null);

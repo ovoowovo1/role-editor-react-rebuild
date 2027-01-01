@@ -40,9 +40,8 @@ export function placementOverlay(groups: YEntities, layers: YEntities, head?: Y.
       if (claim.timestamp && (!timestamp || claim.timestamp > timestamp)) timestamp = claim.timestamp;
       // Two-field slots in an older snapshot still need a raw membership.
       const dest = claim.parent === null ? undefined : groups.get(claim.parent);
-      const order = dest && (claim.order === undefined
-        ? memberships.get(claim.parent!)?.get(key)
-        : claim.generation === groupGeneration(dest) ? claim.order : undefined);
+      const order =
+        dest && (claim.order === undefined ? memberships.get(claim.parent!)?.get(key) : claim.generation === groupGeneration(dest) ? claim.order : undefined);
       if (claim.parent !== null && order === undefined) continue;
       if (claim.sequence < rank) continue;
       if (!winners || claim.sequence > rank) {
@@ -66,8 +65,15 @@ export function placementOverlay(groups: YEntities, layers: YEntities, head?: Y.
   return { memberships, timestamp };
 }
 
-export function writeOverlayPlacement(doc: Y.Doc, entity: Y.Map<unknown>,
-  groups: YEntities, parent: string | null, order: string | null, timestamp: string | null, frontier?: number) {
+export function writeOverlayPlacement(
+  doc: Y.Doc,
+  entity: Y.Map<unknown>,
+  groups: YEntities,
+  parent: string | null,
+  order: string | null,
+  timestamp: string | null,
+  frontier?: number
+) {
   const group = parent === null ? undefined : groups.get(parent);
   if (parent !== null && !group) return;
   setPlacement(doc, entity, parent, { order, generation: group ? groupGeneration(group) : '', timestamp }, frontier);

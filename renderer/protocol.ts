@@ -29,12 +29,7 @@ export const VALID_SCORE_METRICS = [
 
 export type ScoreMetricName = (typeof VALID_SCORE_METRICS)[number];
 
-export type EvaluateMethod =
-  | 'renderRole'
-  | 'renderRoleBatch'
-  | 'scoreRole'
-  | 'renderAblation'
-  | 'getRendererInfo';
+export type EvaluateMethod = 'renderRole' | 'renderRoleBatch' | 'scoreRole' | 'renderAblation' | 'getRendererInfo';
 
 export interface RendererInfo {
   ok: true;

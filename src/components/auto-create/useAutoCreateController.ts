@@ -11,10 +11,7 @@ import {
 import { canRunAutoCreateTwroleWorker, runAutoCreateTwroleInWorker } from '../../lib/conversion/autoCreateTwroleWorkerClient';
 import { settingsForScope, type InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
 import { insertDecorationBatchIntoRole } from '../../lib/editor/editorImportMerge';
-import {
-  preloadAutoCreateMseChartCanvas,
-  shouldRecordMseProgress
-} from './AutoCreateMseChart';
+import { preloadAutoCreateMseChartCanvas, shouldRecordMseProgress } from './AutoCreateMseChart';
 import {
   downloadBlob,
   isAutoCreateEmptyTargetError,
@@ -24,10 +21,7 @@ import {
   withAutoCreateLogEvery,
   withAutoCreateProcessPreview
 } from './autoCreatePanelUtils';
-import {
-  autoCreateRunReducer,
-  INITIAL_AUTO_CREATE_RUN_STATE
-} from './autoCreateRunState';
+import { autoCreateRunReducer, INITIAL_AUTO_CREATE_RUN_STATE } from './autoCreateRunState';
 import { useAutoCreateSourceFilter } from './useAutoCreateSourceFilter';
 import { useAutoCreateWorkspacePreview } from './useAutoCreateWorkspacePreview';
 
@@ -47,29 +41,12 @@ function preloadChartIfNeeded(progress: AutoCreateTwroleProgress): void {
   }
 }
 
-export function useAutoCreateController({
-  decoOptions,
-  role,
-  insertDraftSettings,
-  onInsert,
-  onStatus
-}: UseAutoCreateControllerOptions) {
+export function useAutoCreateController({ decoOptions, role, insertDraftSettings, onInsert, onStatus }: UseAutoCreateControllerOptions) {
   const [settings, setSettings] = useState<AutoCreateTwroleSettings>(DEFAULT_AUTO_CREATE_TWROLE_SETTINGS);
   const [file, setFile] = useState<File | null>(null);
   const [targetPreviewUrl, setTargetPreviewUrl] = useState<string | null>(null);
   const [runState, dispatchRun] = useReducer(autoCreateRunReducer, INITIAL_AUTO_CREATE_RUN_STATE);
-  const {
-    result,
-    progress,
-    mseHistory,
-    checkpoint,
-    running,
-    stopping,
-    inserted,
-    error,
-    workspacePreviewUrl,
-    workspacePreviewWarning
-  } = runState;
+  const { result, progress, mseHistory, checkpoint, running, stopping, inserted, error, workspacePreviewUrl, workspacePreviewWarning } = runState;
   const workerAvailable = useMemo(() => canRunAutoCreateTwroleWorker(), []);
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
@@ -132,7 +109,7 @@ export function useAutoCreateController({
   };
 
   const patchNumber = (key: AutoCreateNumericSettingKey, rawValue: string) => {
-    setSettings((current) => {
+    setSettings(current => {
       const nextValue = toSafeInteger(rawValue, current[key]);
       if (key === 'tiles') return { ...current, tiles: Math.max(1, nextValue) };
       if (key === 'tileBudget') return { ...current, tileBudget: Math.max(0, nextValue) };
@@ -142,7 +119,7 @@ export function useAutoCreateController({
   };
 
   const patchSavePreview = (checked: boolean) => {
-    setSettings((current) => withAutoCreateProcessPreview(current, checked));
+    setSettings(current => withAutoCreateProcessPreview(current, checked));
   };
 
   const convert = async () => {
@@ -185,7 +162,7 @@ export function useAutoCreateController({
         resumeSnapshot,
         signal: controller.signal,
         onProgress: recordProgress,
-        onCheckpoint: (nextCheckpoint) => {
+        onCheckpoint: nextCheckpoint => {
           if (!mountedRef.current) return;
           preloadChartIfNeeded(nextCheckpoint.progress);
           dispatchRun({ type: 'checkpoint', checkpoint: nextCheckpoint });
@@ -240,10 +217,7 @@ export function useAutoCreateController({
 
   const downloadExportJson = () => {
     if (!result) return;
-    downloadBlob(
-      new Blob([JSON.stringify(result.exportJson, null, 2)], { type: 'application/json' }),
-      'export2.json'
-    );
+    downloadBlob(new Blob([JSON.stringify(result.exportJson, null, 2)], { type: 'application/json' }), 'export2.json');
   };
 
   const downloadTwrole = async () => {

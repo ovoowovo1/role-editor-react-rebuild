@@ -8,17 +8,8 @@ import { createBackdropSampler } from './backdrop';
 import { computeBoundarySpec, markUnreachableBoundary } from './reachability';
 import { screenFan } from './whiteFan';
 import { boxesOverlap, poseBounds, posesIntersectingTile, tileIntersectsAny } from './poseBounds';
-import {
-  computeDirtyBoxes,
-  selectDirtyTilePoses,
-  sliceGridTiles,
-  type GridTileBlock
-} from './precisionGridTiles';
-import {
-  evaluatePrecisionTile,
-  rankRedundancyTs,
-  type PrecisionTileResult
-} from './precisionTileEval';
+import { computeDirtyBoxes, selectDirtyTilePoses, sliceGridTiles, type GridTileBlock } from './precisionGridTiles';
+import { evaluatePrecisionTile, rankRedundancyTs, type PrecisionTileResult } from './precisionTileEval';
 import type { BlackFillV2Result, FillRequest, Grid, Material, Pose, Shape } from './types';
 
 export function precisionGrid(shape: Shape, scale: 1 | 2 | 4 | 8) {
@@ -77,13 +68,7 @@ export function shouldPreferCoarseSeed(
   bestCoverage: number | undefined,
   pendingCoverage: number | undefined
 ): boolean {
-  return (
-    !white &&
-    previousIncomingImproved &&
-    bestCoverage !== undefined &&
-    pendingCoverage !== undefined &&
-    pendingCoverage > bestCoverage + 0.03
-  );
+  return !white && previousIncomingImproved && bestCoverage !== undefined && pendingCoverage !== undefined && pendingCoverage > bestCoverage + 0.03;
 }
 
 export function improves(
@@ -99,10 +84,7 @@ export function improves(
   if (!old) return true;
   if (next.largestLeakArea > old.largestLeakArea && next.largestLeakArea >= MAX_PATCH) return false;
   const locked = compact || old.coveredRatio >= target;
-  const minRatio =
-    locked && compactFloorRatio !== undefined
-      ? Math.min(old.coveredRatio, compactFloorRatio)
-      : old.coveredRatio;
+  const minRatio = locked && compactFloorRatio !== undefined ? Math.min(old.coveredRatio, compactFloorRatio) : old.coveredRatio;
   if (next.coveredRatio < minRatio) return false;
   if (locked) {
     const allowLeakHeadroom = !next.white && maxLeakRatio > 0;
@@ -142,17 +124,11 @@ export function improves(
     };
     const addedTiny = Math.max(0, countTinyStub(next.decorations) - countTinyStub(old.decorations));
     const gainedCells = next.verification.covered - (old.verification?.covered ?? 0);
-    const leakImproved =
-      next.leakSamples < old.leakSamples ||
-      (!next.white && (next.visibleColorSamples ?? 0) < (old.visibleColorSamples ?? 0));
+    const leakImproved = next.leakSamples < old.leakSamples || (!next.white && (next.visibleColorSamples ?? 0) < (old.visibleColorSamples ?? 0));
     const requiredGain = (addedLayers + addedTiny) * minLayerGainCells;
     if (!leakImproved && gainedCells < requiredGain) return false;
   }
-  return (
-    next.coveredRatio > old.coveredRatio ||
-    next.decorations.length < old.decorations.length ||
-    next.leakSamples < old.leakSamples
-  );
+  return next.coveredRatio > old.coveredRatio || next.decorations.length < old.decorations.length || next.leakSamples < old.leakSamples;
 }
 
 export function createVerifier(
@@ -160,20 +136,15 @@ export function createVerifier(
   shape: Shape,
   tileSize = 128,
   pool?: readonly Material[],
-  yieldTask: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 0))
+  yieldTask: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 0))
 ) {
   const grid = precisionGrid(shape, 8);
   const threshold = request.options.blackThreshold;
   const white = !!request.whiteCamp;
   const transparentThreshold = Number.isFinite(threshold) && threshold >= 0 && threshold <= 0x7fffffff;
-  const cyan = resolveMaxOutsideCyan(
-    threshold,
-    request.whiteCamp === 'third' && request.options.concentrateCyan !== false
-  );
+  const cyan = resolveMaxOutsideCyan(threshold, request.whiteCamp === 'third' && request.options.concentrateCyan !== false);
   const maxLeakRatio = Math.max(0, request.options.maxLeakRatio ?? MAX_LEAK);
-  const boundarySpec = pool?.length
-    ? computeBoundarySpec(pool, white, threshold, request.options.minDecoScale, shape.extent)
-    : null;
+  const boundarySpec = pool?.length ? computeBoundarySpec(pool, white, threshold, request.options.minDecoScale, shape.extent) : null;
   const excludedBoundary = boundarySpec ? markUnreachableBoundary(grid, shape, boundarySpec) : 0;
   const { step, width, height, zone, total } = grid;
   const cacheSolid =
@@ -224,12 +195,7 @@ export function createVerifier(
         const end = Math.min(right, spans[i + 1]);
         for (let x = Math.max(left, spans[i]); x < end; x++) {
           const dx = grid.x + (x + 0.5) * step - p.x;
-          sample(
-            p.m,
-            (dx * p.cos + dy * p.sin) / p.sx - p.m.originX - 0.5,
-            (dy * p.cos - dx * p.sin) / p.sy - p.m.originY - 0.5,
-            rgba
-          );
+          sample(p.m, (dx * p.cos + dy * p.sin) / p.sx - p.m.originX - 0.5, (dy * p.cos - dx * p.sin) / p.sy - p.m.originY - 0.5, rgba);
           if (rgba[3] > 0) return true;
         }
       }
@@ -253,12 +219,8 @@ export function createVerifier(
         safe.add(p);
       }
     }
-    const lockCoverage = !!(
-      prior && (compact || (!white && prior.result.coveredRatio >= request.options.targetCoverage))
-    );
-    const effectiveFloorCells = lockCoverage
-      ? (compactFloorCells ?? (prior!.result.verification?.covered ?? 0))
-      : undefined;
+    const lockCoverage = !!(prior && (compact || (!white && prior.result.coveredRatio >= request.options.targetCoverage)));
+    const effectiveFloorCells = lockCoverage ? (compactFloorCells ?? prior!.result.verification?.covered ?? 0) : undefined;
     if (lockCoverage && stack.length >= prior!.stack.length) return 'noGain';
 
     const dirtyBoxes = prior ? computeDirtyBoxes(prior.stack, stack) : null;
@@ -274,9 +236,7 @@ export function createVerifier(
     const allowedLeaks = maxLeakRatio <= 0 ? 0 : Math.floor(total * maxLeakRatio);
     const preserveWhiteArtifacts = white && strictWhiteArtifacts && !!prior;
     const leakBudget =
-      !preserveWhiteArtifacts && (!lockCoverage || allowLeakHeadroom) && prior
-        ? Math.max(prior.result.leakSamples, allowedLeaks)
-        : prior?.result.leakSamples;
+      !preserveWhiteArtifacts && (!lockCoverage || allowLeakHeadroom) && prior ? Math.max(prior.result.leakSamples, allowedLeaks) : prior?.result.leakSamples;
     const visibleBudget =
       !white && (!lockCoverage || allowLeakHeadroom) && prior
         ? Math.max(prior.result.visibleColorSamples ?? 0, allowedLeaks)
@@ -421,7 +381,7 @@ export function createVerifier(
     const allBlocks = ensureBlocks2();
     const boxes = checked.stack.map(poseBounds);
     const prefix = prefixCount < boxes.length ? boxes.slice(0, prefixCount) : null;
-    const useBlocks = prefix ? allBlocks.filter((b) => tileIntersectsAny(b.grid, g2Step, prefix)) : allBlocks;
+    const useBlocks = prefix ? allBlocks.filter(b => tileIntersectsAny(b.grid, g2Step, prefix)) : allBlocks;
     const useTiles: { stack: Pose[] }[] = new Array(useBlocks.length);
     for (let t = 0; t < useBlocks.length; t++) {
       useTiles[t] = { stack: posesIntersectingTile(checked.stack, boxes, useBlocks[t].grid, g2Step) };
@@ -436,20 +396,15 @@ export function createVerifier(
 
   function rankCandidateRedundancy(checked: Checked, indices: readonly number[]): RedundancyReport | null {
     const wasm = getBlackFillWasmSync();
-    if (
-      !wasm ||
-      !indices.length ||
-      indices.length > 16 ||
-      indices.some((index) => !Number.isInteger(index) || index < 0 || index >= checked.stack.length)
-    ) {
+    if (!wasm || !indices.length || indices.length > 16 || indices.some(index => !Number.isInteger(index) || index < 0 || index >= checked.stack.length)) {
       return null;
     }
-    const candidates = new Set(indices.map((index) => checked.stack[index]));
+    const candidates = new Set(indices.map(index => checked.stack[index]));
     const localBlocks: GridTileBlock[] = [];
     const localTiles: Tile[] = [];
     for (let t = 0; t < checked.tiles.length; t++) {
       const tile = checked.tiles[t];
-      if (!tile.stack.some((pose) => candidates.has(pose))) continue;
+      if (!tile.stack.some(pose => candidates.has(pose))) continue;
       localBlocks.push(blocks[t]);
       localTiles.push(tile);
       if (localTiles.length > 128) return null;
@@ -473,16 +428,9 @@ export function createVerifier(
     const initial = await check(stack, prior, compact, undefined, strictWhiteArtifacts);
     if (prior || !stack.length || !cyan || initial !== 'color') return initial;
     for (const scale of [0.985, 0.94, 0.84, 0.7]) {
-      const trial = stack.map((p) => {
+      const trial = stack.map(p => {
         const f = nearestFocus(p, shape);
-        return place(
-          p.m,
-          { x: f.x + scale * (p.x - f.x), y: f.y + scale * (p.y - f.y) },
-          p.sx * scale,
-          p.sy * scale,
-          (p.deg * Math.PI) / 180,
-          { x: 0, y: 0 }
-        );
+        return place(p.m, { x: f.x + scale * (p.x - f.x), y: f.y + scale * (p.y - f.y) }, p.sx * scale, p.sy * scale, (p.deg * Math.PI) / 180, { x: 0, y: 0 });
       });
       const verified = await check(trial, prior, compact);
       if (typeof verified !== 'string') return verified;
@@ -563,12 +511,7 @@ export function createVerifier(
     return { stack, tiles, covered, leaks, visible };
   }
 
-  async function prescreenCompact(
-    stack: Pose[],
-    prior: Checked,
-    compactMaxDropRatio = 0,
-    compactFloorRatio?: number
-  ): Promise<boolean> {
+  async function prescreenCompact(stack: Pose[], prior: Checked, compactMaxDropRatio = 0, compactFloorRatio?: number): Promise<boolean> {
     if (!stack.length || stack.length >= prior.stack.length) return false;
     for (const p of stack) {
       if (!safe.has(p)) {
@@ -591,12 +534,9 @@ export function createVerifier(
     let visibleCap4: number | undefined;
     if (compactMaxDropRatio > 0) {
       const targetRatio =
-        compactFloorRatio !== undefined
-          ? Math.min(prior.result.coveredRatio, compactFloorRatio)
-          : prior.result.coveredRatio - compactMaxDropRatio;
+        compactFloorRatio !== undefined ? Math.min(prior.result.coveredRatio, compactFloorRatio) : prior.result.coveredRatio - compactMaxDropRatio;
       const allowedDrop4 = Math.ceil(s4.grid.total * (compactMaxDropRatio * 1.15)) + 8;
-      const floorFromPeak =
-        Math.floor(s4.grid.total * targetRatio) - Math.ceil(s4.grid.total * compactMaxDropRatio * 0.15) - 8;
+      const floorFromPeak = Math.floor(s4.grid.total * targetRatio) - Math.ceil(s4.grid.total * compactMaxDropRatio * 0.15) - 8;
       floorCells4 = Math.max(1, Math.min(s4.prior.covered - allowedDrop4, floorFromPeak));
     } else {
       floorCells4 = Math.max(1, s4.prior.covered - 8);

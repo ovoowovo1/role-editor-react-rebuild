@@ -2,16 +2,20 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { computeRenderMetrics, compositeScore, contributionFromAblations, imageDeltaMagnitude } from './lib/stage/renderMetrics';
 
 const { render, capture, createCapture } = vi.hoisted(() => ({
-  render: vi.fn(), capture: vi.fn(), createCapture: vi.fn()
+  render: vi.fn(),
+  capture: vi.fn(),
+  createCapture: vi.fn()
 }));
 vi.mock('pixi.js', () => ({ Assets: { load: vi.fn(async () => undefined) } }));
-vi.mock('./lib/stage/fullRoleRenderer', () => ({ renderFullRoleToDataUrl: render, captureFullRoleForBatch: capture, createBatchRoleCapture: createCapture }));
+vi.mock('./lib/stage/fullRoleRenderer', () => ({
+  renderFullRoleToDataUrl: render,
+  captureFullRoleForBatch: capture,
+  createBatchRoleCapture: createCapture
+}));
 vi.mock('./mock/gafManifest', () => ({ defaultGafAssetManifest: {}, gafSources: {} }));
 
 beforeEach(() => {
-  createCapture.mockImplementation((payload: unknown) =>
-    (options: unknown, mode: unknown) => capture(payload, options, mode)
-  );
+  createCapture.mockImplementation((payload: unknown) => (options: unknown, mode: unknown) => capture(payload, options, mode));
 });
 
 afterEach(() => {
@@ -36,21 +40,31 @@ it('reuses the full render for scoring without changing the per-part or overall 
     body: { style: {}, dataset: {} },
     createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => target }) })
   });
-  vi.stubGlobal('Image', class {
-    naturalWidth = 1;
-    naturalHeight = 1;
-    async decode() { return undefined; }
-  });
+  vi.stubGlobal(
+    'Image',
+    class {
+      naturalWidth = 1;
+      naturalHeight = 1;
+      async decode() {
+        return undefined;
+      }
+    }
+  );
   await import('./batchRender');
 
   const metrics = ['fake_part_score', 'full_role_rgba_mse_alpha_weighted'] as const;
-  const expected = computeRenderMetrics(target, candidate, [...metrics], contributionFromAblations({
-    head: imageDeltaMagnitude(candidate, ablated.head),
-    hand: imageDeltaMagnitude(candidate, ablated.hand),
-    foot: imageDeltaMagnitude(candidate, ablated.foot),
-    cape: imageDeltaMagnitude(candidate, ablated.cape),
-    deco: imageDeltaMagnitude(candidate, ablated.deco)
-  }));
+  const expected = computeRenderMetrics(
+    target,
+    candidate,
+    [...metrics],
+    contributionFromAblations({
+      head: imageDeltaMagnitude(candidate, ablated.head),
+      hand: imageDeltaMagnitude(candidate, ablated.hand),
+      foot: imageDeltaMagnitude(candidate, ablated.foot),
+      cape: imageDeltaMagnitude(candidate, ablated.cape),
+      deco: imageDeltaMagnitude(candidate, ablated.deco)
+    })
+  );
   const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
   const response = await api.scoreRole({ targetPngBase64: 'test', candidate: {}, metrics: [...metrics] });
   expect(response).toMatchObject({ ok: true, metrics: expected, score: compositeScore(expected, 1, 1) });
@@ -79,29 +93,30 @@ it('encodes only the requested ablation PNGs, with unchanged contribution metric
   await import('./batchRender');
 
   const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
-  await expect(api.renderAblation({ payload: {}, modes: ['without_head', 'full'], width: 1, height: 1 }))
-    .resolves.toEqual({
-      ok: true,
-      renders: { without_head: 'head', full: 'full' },
-      partContribution: contributionFromAblations({
-        head: imageDeltaMagnitude(full, ablated.head),
-        hand: imageDeltaMagnitude(full, ablated.hand),
-        foot: imageDeltaMagnitude(full, ablated.foot),
-        cape: imageDeltaMagnitude(full, ablated.cape),
-        deco: imageDeltaMagnitude(full, ablated.deco)
-      })
-    });
+  await expect(api.renderAblation({ payload: {}, modes: ['without_head', 'full'], width: 1, height: 1 })).resolves.toEqual({
+    ok: true,
+    renders: { without_head: 'head', full: 'full' },
+    partContribution: contributionFromAblations({
+      head: imageDeltaMagnitude(full, ablated.head),
+      hand: imageDeltaMagnitude(full, ablated.hand),
+      foot: imageDeltaMagnitude(full, ablated.foot),
+      cape: imageDeltaMagnitude(full, ablated.cape),
+      deco: imageDeltaMagnitude(full, ablated.deco)
+    })
+  });
   expect(createCapture).toHaveBeenCalledExactlyOnceWith({});
-  expect(capture.mock.calls.map(([, , mode]) => mode))
-    .toEqual(['both', 'both', 'pixels', 'pixels', 'pixels', 'pixels']);
+  expect(capture.mock.calls.map(([, , mode]) => mode)).toEqual(['both', 'both', 'pixels', 'pixels', 'pixels', 'pixels']);
 });
 
 it('preserves batch PNG output, dimensions, failure isolation, and input order without pixel readback', async () => {
-  capture.mockImplementation(async (payload) => {
+  capture.mockImplementation(async payload => {
     if (payload === 'bad') throw new Error('failed item');
     return {
       dataUrl: `data:image/png;base64,${payload}`,
-      width: 64, height: 32, warnings: [], missingTextureCount: 0
+      width: 64,
+      height: 32,
+      warnings: [],
+      missingTextureCount: 0
     };
   });
   vi.stubGlobal('window', {});
@@ -109,10 +124,17 @@ it('preserves batch PNG output, dimensions, failure isolation, and input order w
   await import('./batchRender');
 
   const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
-  expect(await api.renderRoleBatch({
-    items: [{ id: 'a', payload: 'first' }, { id: 'b', payload: 'bad' }, { id: 'c', payload: 'last' }],
-    width: 64, height: 32
-  })).toMatchObject({
+  expect(
+    await api.renderRoleBatch({
+      items: [
+        { id: 'a', payload: 'first' },
+        { id: 'b', payload: 'bad' },
+        { id: 'c', payload: 'last' }
+      ],
+      width: 64,
+      height: 32
+    })
+  ).toMatchObject({
     ok: false,
     items: [
       { id: 'a', ok: true, pngBase64: 'first', width: 64, height: 32 },
@@ -129,15 +151,29 @@ it('rejects oversized target PNG dimensions and mismatched score dimensions befo
   vi.stubGlobal('window', {});
   vi.stubGlobal('document', {
     body: { style: {}, dataset: {} },
-    createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256) }) }) })
+    createElement: () => ({
+      getContext: () => ({
+        drawImage() {},
+        getImageData: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256) })
+      })
+    })
   });
   let naturalWidth = 5000;
   let naturalHeight = 5000;
-  vi.stubGlobal('Image', class {
-    get naturalWidth() { return naturalWidth; }
-    get naturalHeight() { return naturalHeight; }
-    async decode() { return undefined; }
-  });
+  vi.stubGlobal(
+    'Image',
+    class {
+      get naturalWidth() {
+        return naturalWidth;
+      }
+      get naturalHeight() {
+        return naturalHeight;
+      }
+      async decode() {
+        return undefined;
+      }
+    }
+  );
   await import('./batchRender');
 
   const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
@@ -146,7 +182,6 @@ it('rejects oversized target PNG dimensions and mismatched score dimensions befo
 
   naturalWidth = 8;
   naturalHeight = 8;
-  await expect(api.scoreRole({ targetPngBase64: 'small', candidate: {}, metrics: [], width: 16, height: 16 }))
-    .rejects.toThrow(/size mismatch/i);
+  await expect(api.scoreRole({ targetPngBase64: 'small', candidate: {}, metrics: [], width: 16, height: 16 })).rejects.toThrow(/size mismatch/i);
   expect(createCapture).not.toHaveBeenCalled();
 });

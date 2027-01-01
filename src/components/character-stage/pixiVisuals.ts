@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js';
+import type { Container } from 'pixi.js';
 import type { DecorationLayer } from '../../types/role';
 import { createDecorationVisual } from '../../lib/stage/decorationVisual';
 import { applyDisplayTransform } from '../../lib/stage/actorVisuals';
@@ -6,10 +6,7 @@ import { displayTransformPatchForDecoration } from '../../lib/stage/characterSta
 
 export { applyDisplayTransform, createDecorationVisual };
 
-export function createDisguiseEntryDisplay(
-  deco: DecorationLayer,
-  failedTextures: Set<string>
-): Container | null {
+export function createDisguiseEntryDisplay(deco: DecorationLayer, failedTextures: Set<string>): Container | null {
   const wrapper = createDecorationVisual(deco, failedTextures);
   if (!wrapper) return null;
   // Stage-level spatial hit-testing handles decoration clicks in O(1),

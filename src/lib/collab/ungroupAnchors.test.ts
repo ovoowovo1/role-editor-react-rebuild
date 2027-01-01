@@ -35,13 +35,11 @@ it.each([false, true])('keeps live and deleted promotion anchors in their origin
     const marker = Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID));
     unrelated.members.set('l:z', 'K'); // A later edit must never become an anchor.
     const identity = (item: Y.Item) => `${item.id.client.toString(36)}:${item.id.clock.toString(36)}`;
-    doc.transact(() => stampDeferredGroupMembers(latent.group, groups.values(), [
-      { generation: 'a:1', start, marker }
-    ]));
-    expect(latent.group.get('!d.l:x')).toBe([
-      identity(requireEdge(latent.members, 'l:x')), identity(deleted), identity(moved)
-    ].join('/'));
+    doc.transact(() => stampDeferredGroupMembers(latent.group, groups.values(), [{ generation: 'a:1', start, marker }]));
+    expect(latent.group.get('!d.l:x')).toBe([identity(requireEdge(latent.members, 'l:x')), identity(deleted), identity(moved)].join('/'));
     expect(latent.group.get('!d.l:y')).toBe([identity(requireEdge(latent.members, 'l:y')), identity(y)].join('/'));
     expect(latent.group.has('!d.l:z')).toBe(false);
-  } finally { doc.destroy(); }
+  } finally {
+    doc.destroy();
+  }
 });

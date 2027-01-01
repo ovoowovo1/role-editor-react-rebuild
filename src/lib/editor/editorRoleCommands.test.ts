@@ -48,11 +48,7 @@ describe('editor role commands', () => {
       decorations: [makeDecorationLayer('a'), makeDecorationLayer('b')]
     });
 
-    expect(selectionIdsToRestoreForRole(role, ['missing', 'a', 'a', HEAD_LAYER_ID, 'b'])).toEqual([
-      'a',
-      HEAD_LAYER_ID,
-      'b'
-    ]);
+    expect(selectionIdsToRestoreForRole(role, ['missing', 'a', 'a', HEAD_LAYER_ID, 'b'])).toEqual(['a', HEAD_LAYER_ID, 'b']);
   });
 
   it('copies and mirrors clipboard decorations without mutating the source', () => {
@@ -115,10 +111,7 @@ describe('editor role commands', () => {
   });
 
   it('mirrors a multi-selection around its arithmetic centre without moving originals', () => {
-    const selected = [
-      makeDecorationLayer('a', { x: 10, y: 4 }),
-      makeDecorationLayer('b', { x: 30, y: 14, scaleX: 2, scaleY: 3, rotation: 45 })
-    ];
+    const selected = [makeDecorationLayer('a', { x: 10, y: 4 }), makeDecorationLayer('b', { x: 30, y: 14, scaleX: 2, scaleY: 3, rotation: 45 })];
 
     const copiedX = centeredMirroredCopiedDecorations(selected, 'horizontal');
     const copiedY = centeredMirroredCopiedDecorations(selected, 'vertical');
@@ -142,10 +135,7 @@ describe('editor role commands', () => {
   });
 
   it('places a mirrored multi-selection around the head origin while preserving source positions', () => {
-    const selected = [
-      makeDecorationLayer('a', { x: -75.3, y: -42.66 }),
-      makeDecorationLayer('b', { x: -61.3, y: -39.66 })
-    ];
+    const selected = [makeDecorationLayer('a', { x: -75.3, y: -42.66 }), makeDecorationLayer('b', { x: -61.3, y: -39.66 })];
 
     const copies = centeredMirroredCopiedDecorations(selected, 'horizontal');
 
@@ -185,17 +175,14 @@ describe('editor role commands', () => {
 
   it('pastes base clipboard with incremental offsets after the current selection', () => {
     const role = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { x: 1, y: 2 }),
-        makeDecorationLayer('b', { x: 10, y: 20 })
-      ]
+      decorations: [makeDecorationLayer('a', { x: 1, y: 2 }), makeDecorationLayer('b', { x: 10, y: 20 })]
     });
     const { id: _id, ...clipboardItem } = makeDecorationLayer('copy', { x: 3, y: 4 });
     const clipboard = [clipboardItem];
 
     const first = roleWithPastedBaseClipboard(role, clipboard, ['a'], 8)!;
     expect(first.pastedIds).toHaveLength(1);
-    expect(first.role.decorations.map((item) => item.id)).toEqual(['a', first.pastedIds[0], 'b']);
+    expect(first.role.decorations.map(item => item.id)).toEqual(['a', first.pastedIds[0], 'b']);
     expect(first.role.decorations[1]).toMatchObject({ x: 11, y: 12 });
 
     const second = roleWithPastedBaseClipboard(first.role, clipboard, first.pastedIds, 16)!;
@@ -229,23 +216,24 @@ describe('editor role commands', () => {
     expect(roleWithChosenBodyPart(roleWithoutExistingFrame, 'head', optionWithoutFrame).partFrames.head).toBe(1);
   });
 
-
   describe('base role appearance commands', () => {
     it('shares decorations while preserving group normalization', () => {
       const decoration = makeDecorationLayer('a', { x: 25, rotation: 65, visible: false });
       const role = makeRoleDocument({
         decorations: [decoration],
-        groups: [{
-          id: 'g',
-          name: 'Legacy',
-          members: [
-            { type: 'layer', id: 'a' },
-            { type: 'layer', id: HEAD_LAYER_ID },
-            { type: 'layer', id: 'a' },
-            { type: 'layer', id: 'missing' }
-          ],
-          visible: true
-        }]
+        groups: [
+          {
+            id: 'g',
+            name: 'Legacy',
+            members: [
+              { type: 'layer', id: 'a' },
+              { type: 'layer', id: HEAD_LAYER_ID },
+              { type: 'layer', id: 'a' },
+              { type: 'layer', id: 'missing' }
+            ],
+            visible: true
+          }
+        ]
       });
       const old = syncGroups(touch({ ...cloneRole(role), camp: 'third' }));
       const actual = applyBaseRoleAppearanceUpdate(role, { type: 'camp', camp: 'third' });
@@ -253,7 +241,10 @@ describe('editor role commands', () => {
       expect(actual.decorations).toBe(role.decorations);
       expect(actual.decorations[0]).toBe(decoration);
       expect(actual.groups).toEqual(old.groups);
-      expect(actual.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: HEAD_LAYER_ID }]);
+      expect(actual.groups[0].members).toEqual([
+        { type: 'layer', id: 'a' },
+        { type: 'layer', id: HEAD_LAYER_ID }
+      ]);
       expect(selectionIdsToRestoreForRole(actual, [HEAD_LAYER_ID, 'a'])).toEqual([HEAD_LAYER_ID, 'a']);
     });
 
@@ -263,7 +254,10 @@ describe('editor role commands', () => {
       const future = createRoleHistoryPatch(role, changed)!;
       const undone = applyRoleHistoryPatch(changed, future, 'before');
 
-      for (const command of [{ type: 'camp', camp: 'royal' }, { type: 'gender', gender: 'male' }] as const) {
+      for (const command of [
+        { type: 'camp', camp: 'royal' },
+        { type: 'gender', gender: 'male' }
+      ] as const) {
         const unchanged = applyBaseRoleAppearanceUpdate(undone, command);
         // These are the exact equality and codec guards used in useEditorState.
         expect(sameRole(undone, unchanged)).toBe(true);
@@ -317,9 +311,7 @@ describe('editor role commands', () => {
 
     const transformSession = beginTransientSession(role, ['a'], []);
     expect(transformSession.selectionIds).toEqual(['a']);
-    expect(transformSession.transformBefore).toEqual([
-      { id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }
-    ]);
+    expect(transformSession.transformBefore).toEqual([{ id: 'a', x: 1, y: 2, scaleX: 1, scaleY: 1, rotation: 0 }]);
     expect(transformSession.roleBefore).toBeNull();
 
     const snapshotSession = beginTransientSession(role, [], []);

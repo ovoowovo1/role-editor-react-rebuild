@@ -1,17 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  EDITOR_STAGE_MAX_SCALE,
-  EDITOR_STAGE_MIN_SCALE,
-  EDITOR_STAGE_SCALE_STEP
-} from '../constants/editor';
+import { EDITOR_STAGE_MAX_SCALE, EDITOR_STAGE_MIN_SCALE, EDITOR_STAGE_SCALE_STEP } from '../constants/editor';
 import { createDefaultRole } from '../mock/options';
 import type { PartTab, RoleDocument } from '../types/role';
 import { clamp } from '../lib/math';
-import {
-  DEFAULT_INSERT_SETTINGS,
-  sanitizeInsertDraftSettings,
-  type InsertDraftSettings
-} from '../lib/editor/editorInsertSettings';
+import { DEFAULT_INSERT_SETTINGS, sanitizeInsertDraftSettings, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 
 export function useEditorState() {
   const [role, setRoleState] = useState<RoleDocument>(() => createDefaultRole());

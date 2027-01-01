@@ -7,7 +7,9 @@ afterEach(() => vi.unstubAllGlobals());
 it('keeps the displayed pause state consistent with the latest user request', () => {
   const workers: FillWorker[] = [];
   class FillWorker {
-    constructor() { workers.push(this); }
+    constructor() {
+      workers.push(this);
+    }
     postMessage = vi.fn();
     terminate = vi.fn();
     onmessage = vi.fn();
@@ -35,5 +37,7 @@ it('keeps the displayed pause state consistent with the latest user request', ()
     expect(verifier.postMessage).toHaveBeenLastCalledWith({ control: 'resume' });
     stats(true);
     expect(displayed()).toBe(false);
-  } finally { session.cancel(); }
+  } finally {
+    session.cancel();
+  }
 });

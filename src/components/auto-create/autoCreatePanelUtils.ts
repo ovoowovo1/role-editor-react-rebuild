@@ -24,19 +24,11 @@ export function isImageFile(file: Pick<File, 'type' | 'name'>): boolean {
 }
 
 export function isAutoCreateEmptyTargetError(error: unknown): boolean {
-  return Boolean(
-    error
-      && typeof error === 'object'
-      && (error as { name?: unknown }).name === 'AutoCreateEmptyTargetError'
-  );
+  return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AutoCreateEmptyTargetError');
 }
 
 export function isAutoCreateNoPlacementAreaError(error: unknown): boolean {
-  return Boolean(
-    error
-      && typeof error === 'object'
-      && (error as { name?: unknown }).name === 'AutoCreateNoPlacementAreaError'
-  );
+  return Boolean(error && typeof error === 'object' && (error as { name?: unknown }).name === 'AutoCreateNoPlacementAreaError');
 }
 
 export function toSafeInteger(value: string, fallback: number): number {
@@ -44,17 +36,11 @@ export function toSafeInteger(value: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function withAutoCreateLogEvery(
-  settings: AutoCreateTwroleSettings,
-  logEvery: number
-): AutoCreateTwroleSettings {
+export function withAutoCreateLogEvery(settings: AutoCreateTwroleSettings, logEvery: number): AutoCreateTwroleSettings {
   return { ...settings, logEvery };
 }
 
-export function withAutoCreateProcessPreview(
-  settings: AutoCreateTwroleSettings,
-  enabled: boolean
-): AutoCreateTwroleSettings {
+export function withAutoCreateProcessPreview(settings: AutoCreateTwroleSettings, enabled: boolean): AutoCreateTwroleSettings {
   return {
     ...settings,
     exportEvery: enabled ? AUTO_CREATE_PROCESS_PREVIEW_EXPORT_EVERY : 0

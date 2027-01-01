@@ -62,7 +62,10 @@ describe('pinOutlineGeometry', () => {
   it('simplifies dense polylines via Douglas-Peucker while preserving endpoints', () => {
     const linePts = Array.from({ length: 20 }, (_, i) => ({ x: i * 2, y: 0 }));
     const simplified = simplifyPolylineDouglasPeucker(linePts, 0.2);
-    expect(simplified).toEqual([{ x: 0, y: 0 }, { x: 38, y: 0 }]);
+    expect(simplified).toEqual([
+      { x: 0, y: 0 },
+      { x: 38, y: 0 }
+    ]);
 
     const archPts = Array.from({ length: 21 }, (_, i) => {
       const t = i / 20;

@@ -30,12 +30,7 @@ function option(id: string, label: string, code = id): PartOption {
 
 describe('AutoCreate panel utilities', () => {
   it('groups source titles and sorts them naturally', () => {
-    const result = buildSourceTitleItems([
-      option('a', 'Asset 10'),
-      option('b', 'Asset 2'),
-      option('c', 'Asset 2'),
-      option('d', 'Asset 1')
-    ]);
+    const result = buildSourceTitleItems([option('a', 'Asset 10'), option('b', 'Asset 2'), option('c', 'Asset 2'), option('d', 'Asset 1')]);
 
     expect(result).toEqual([
       { title: 'Asset 1', count: 1 },
@@ -106,10 +101,6 @@ describe('AutoCreate panel utilities', () => {
   });
 
   it('sorts numeric suffixes in human-readable order', () => {
-    expect(['Layer 10', 'layer 2', 'Layer 1'].sort(sortTitles)).toEqual([
-      'Layer 1',
-      'layer 2',
-      'Layer 10'
-    ]);
+    expect(['Layer 10', 'layer 2', 'Layer 1'].sort(sortTitles)).toEqual(['Layer 1', 'layer 2', 'Layer 10']);
   });
 });

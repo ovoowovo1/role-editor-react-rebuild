@@ -12,7 +12,13 @@ const member = (id: string) => ({ type: 'layer' as const, id });
 
 describe('standard CRDT grouped-role deletion', () => {
   it.each([
-    [1, false], [1, true], [2, false], [4, true], [64, false], [64, true], [65, false]
+    [1, false],
+    [1, true],
+    [2, false],
+    [4, true],
+    [64, false],
+    [64, true],
+    [65, false]
   ] as const)('preserves concurrent layer order and publishes group edits (%i deletions, group edit: %s)', (count, editGroup) => {
     const doc = new Y.Doc();
     const peer = new Y.Doc();
@@ -20,11 +26,14 @@ describe('standard CRDT grouped-role deletion', () => {
     try {
       const ids = Array.from({ length: count }, (_, i) => `delete-${i}`);
       const decorations = ['a', 'b', 'c', 'e', ...ids].map(id => makeDecorationLayer(id));
-      replaceYDocFromRole(doc, makeRoleDocument({
-        decorations,
-        groups: [makeDecorationGroup('g', { members: [member('a'), member('b')] })],
-        layerOrder: buildLayerOrder(decorations, 2)
-      }));
+      replaceYDocFromRole(
+        doc,
+        makeRoleDocument({
+          decorations,
+          groups: [makeDecorationGroup('g', { members: [member('a'), member('b')] })],
+          layerOrder: buildLayerOrder(decorations, 2)
+        })
+      );
       const before = yDocToRoleDocument(doc);
       const beforeRoots = getRoleYRoots(doc);
       Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
@@ -67,12 +76,17 @@ describe('standard CRDT grouped-role deletion', () => {
       const peer = new Y.Doc();
       try {
         const decorations = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => makeDecorationLayer(id));
-        replaceYDocFromRole(doc, makeRoleDocument({
-          decorations,
-          groups: [makeDecorationGroup('g', { members: [member('a'), member('b')] }),
-            makeDecorationGroup('parent', { members: [{ type: 'group', id: 'g' }, member('c')] })],
-          layerOrder: buildLayerOrder(decorations, 2)
-        }));
+        replaceYDocFromRole(
+          doc,
+          makeRoleDocument({
+            decorations,
+            groups: [
+              makeDecorationGroup('g', { members: [member('a'), member('b')] }),
+              makeDecorationGroup('parent', { members: [{ type: 'group', id: 'g' }, member('c')] })
+            ],
+            layerOrder: buildLayerOrder(decorations, 2)
+          })
+        );
         const roots = getRoleYRoots(doc);
         if (mode === 'hidden claim') {
           const hidden = new Y.Map<unknown>();
@@ -87,12 +101,15 @@ describe('standard CRDT grouped-role deletion', () => {
         if (mode === 'replacement') {
           const entries = getRoleYRoots(peer).decorations;
           const copy = entries.get('d')?.clone();
-          if (copy) { copy.set('x', 88); entries.set('d', copy); }
+          if (copy) {
+            copy.set('x', 88);
+            entries.set('d', copy);
+          }
           Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)));
         }
         const deleting = mode === 'nested claim' ? ['a', 'd'] : ['d', 'e'];
         const after = removeSelectedDecos(before, deleting)!;
-        if (mode === 'changed survivor') after.decorations = after.decorations.map(item => item.id === 'f' ? { ...item, x: 42 } : item);
+        if (mode === 'changed survivor') after.decorations = after.decorations.map(item => (item.id === 'f' ? { ...item, x: 42 } : item));
         if (mode === 'changed order') {
           after.layerOrder = after.layerOrder.filter(id => id !== 'f');
           after.layerOrder.unshift('f');
@@ -112,72 +129,94 @@ describe('standard CRDT grouped-role deletion', () => {
         if (mode === 'changed survivor') expect(final.decorations.find(l => l.id === 'f')?.x).toBe(42);
         if (mode === 'changed order' || mode === 'head order') expect(final.layerOrder).toEqual(after.layerOrder);
         if (mode === 'nested claim') expect(final.groups?.some(group => group.id === 'g')).toBe(false);
-      } finally { doc.destroy(); peer.destroy(); }
+      } finally {
+        doc.destroy();
+        peer.destroy();
+      }
     }
   );
 
-  it.each(['equal clone', 'same reference', 'peer name', 'peer visibility', 'peer order', 'peer replacement',
-    'local name', 'local visibility', 'local group order', 'local member order', 'local remove group', 'slots', 'compact'] as const)(
-    'preserves local and remote group intent during layer deletion (%s)',
-    mode => {
-      const doc = new Y.Doc();
-      const peer = new Y.Doc();
-      const undo = createRoleUndoManager(doc);
-      try {
-        if (mode === 'slots' || mode === 'compact') {
-          for (const editor of [doc, peer]) enablePlacementSlots(editor, mode === 'compact');
-        }
-        const decorations = ['a', 'b', 'c', 'd', 'e', 'f', 'x', 'y'].map(id => makeDecorationLayer(id));
-        replaceYDocFromRole(doc, makeRoleDocument({
-          decorations, layerOrder: buildLayerOrder(decorations, 3),
+  it.each([
+    'equal clone',
+    'same reference',
+    'peer name',
+    'peer visibility',
+    'peer order',
+    'peer replacement',
+    'local name',
+    'local visibility',
+    'local group order',
+    'local member order',
+    'local remove group',
+    'slots',
+    'compact'
+  ] as const)('preserves local and remote group intent during layer deletion (%s)', mode => {
+    const doc = new Y.Doc();
+    const peer = new Y.Doc();
+    const undo = createRoleUndoManager(doc);
+    try {
+      if (mode === 'slots' || mode === 'compact') {
+        for (const editor of [doc, peer]) enablePlacementSlots(editor, mode === 'compact');
+      }
+      const decorations = ['a', 'b', 'c', 'd', 'e', 'f', 'x', 'y'].map(id => makeDecorationLayer(id));
+      replaceYDocFromRole(
+        doc,
+        makeRoleDocument({
+          decorations,
+          layerOrder: buildLayerOrder(decorations, 3),
           groups: [
             makeDecorationGroup('g', { members: [member('a'), member('b')] }),
             makeDecorationGroup('parent', { members: [{ type: 'group', id: 'g' }, member('c')] }),
             makeDecorationGroup('other', { members: [member('d'), member('e')] })
           ]
-        }));
-        const before = yDocToRoleDocument(doc);
-        Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
-        const groups = getRoleYRoots(peer).groups;
-        const g = groups.get('g');
-        if (mode === 'peer name') g?.set('name', 'Remote name');
-        if (mode === 'peer visibility') g?.set('visible', false);
-        if (mode === 'peer order') g?.set('orderKey', 'zz');
-        if (mode === 'peer replacement' && g) {
-          const replacement = g.clone();
-          replacement.set('name', 'Remote replacement');
-          groups.set('g', replacement);
-        }
-        Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)));
-        const liveBefore = yDocToRoleDocument(doc);
-        const after = removeSelectedDecos(before, ['x', 'y'])!;
-        if (mode === 'same reference') after.groups = before.groups;
-        else if (mode === 'local name') after.groups = after.groups?.map(group => group.id === 'g' ? { ...group, name: 'Local name' } : group);
-        else if (mode === 'local visibility') after.groups = after.groups?.map(group => group.id === 'g' ? { ...group, visible: false } : group);
-        else if (mode === 'local group order') after.groups = after.groups?.slice().reverse();
-        else if (mode === 'local member order') after.groups = after.groups?.map(group => group.id === 'g' ? { ...group, members: group.members.slice().reverse() } : group);
-        else if (mode === 'local remove group') after.groups = after.groups?.filter(group => group.id !== 'other');
-        const sync = () => {
-          Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(peer)));
-          const projected = yDocToRoleDocument(doc);
-          expect(yDocToRoleDocument(peer)).toEqual(projected);
-          return projected;
-        };
-        undo.beginTaggedTransaction('remove');
-        expect(applyRoleDiffToYDoc(doc, before, after)).toBe(true);
-        undo.endTaggedTransaction();
-        const deleted = sync();
-        expect(deleted.decorations).toHaveLength(6);
-        expect(deleted.groups).toEqual(mode.startsWith('local') ? after.groups : liveBefore.groups);
-        expect(undo.undoByTxId('remove')).toBe('applied');
-        const restored = sync();
-        expect(restored.groups).toEqual(liveBefore.groups);
-        expect(restored.decorations).toHaveLength(8);
-        expect(undo.redoByTxId('remove')).toBe('applied');
-        expect(sync()).toEqual(deleted);
-      } finally { undo.destroy(); doc.destroy(); peer.destroy(); }
+        })
+      );
+      const before = yDocToRoleDocument(doc);
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+      const groups = getRoleYRoots(peer).groups;
+      const g = groups.get('g');
+      if (mode === 'peer name') g?.set('name', 'Remote name');
+      if (mode === 'peer visibility') g?.set('visible', false);
+      if (mode === 'peer order') g?.set('orderKey', 'zz');
+      if (mode === 'peer replacement' && g) {
+        const replacement = g.clone();
+        replacement.set('name', 'Remote replacement');
+        groups.set('g', replacement);
+      }
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(doc)));
+      const liveBefore = yDocToRoleDocument(doc);
+      const after = removeSelectedDecos(before, ['x', 'y'])!;
+      if (mode === 'same reference') after.groups = before.groups;
+      else if (mode === 'local name') after.groups = after.groups?.map(group => (group.id === 'g' ? { ...group, name: 'Local name' } : group));
+      else if (mode === 'local visibility') after.groups = after.groups?.map(group => (group.id === 'g' ? { ...group, visible: false } : group));
+      else if (mode === 'local group order') after.groups = after.groups?.slice().reverse();
+      else if (mode === 'local member order')
+        after.groups = after.groups?.map(group => (group.id === 'g' ? { ...group, members: group.members.slice().reverse() } : group));
+      else if (mode === 'local remove group') after.groups = after.groups?.filter(group => group.id !== 'other');
+      const sync = () => {
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(peer)));
+        const projected = yDocToRoleDocument(doc);
+        expect(yDocToRoleDocument(peer)).toEqual(projected);
+        return projected;
+      };
+      undo.beginTaggedTransaction('remove');
+      expect(applyRoleDiffToYDoc(doc, before, after)).toBe(true);
+      undo.endTaggedTransaction();
+      const deleted = sync();
+      expect(deleted.decorations).toHaveLength(6);
+      expect(deleted.groups).toEqual(mode.startsWith('local') ? after.groups : liveBefore.groups);
+      expect(undo.undoByTxId('remove')).toBe('applied');
+      const restored = sync();
+      expect(restored.groups).toEqual(liveBefore.groups);
+      expect(restored.decorations).toHaveLength(8);
+      expect(undo.redoByTxId('remove')).toBe('applied');
+      expect(sync()).toEqual(deleted);
+    } finally {
+      undo.destroy();
+      doc.destroy();
+      peer.destroy();
     }
-  );
+  });
 });
 
 it('distinguishes live hidden membership claims from many historical deleted keys', () => {
@@ -185,10 +224,13 @@ it('distinguishes live hidden membership claims from many historical deleted key
   const peer = new Y.Doc();
   try {
     const ids = Array.from({ length: 64 }, (_, i) => 'old-member-' + i);
-    replaceYDocFromRole(doc, makeRoleDocument({
-      decorations: ['a', 'b', ...ids].map(id => makeDecorationLayer(id)),
-      groups: [makeDecorationGroup('g', { members: [member('a'), member('b')] })]
-    }));
+    replaceYDocFromRole(
+      doc,
+      makeRoleDocument({
+        decorations: ['a', 'b', ...ids].map(id => makeDecorationLayer(id)),
+        groups: [makeDecorationGroup('g', { members: [member('a'), member('b')] })]
+      })
+    );
     const { groups } = getRoleYRoots(doc);
     const members = groups.get('g')?.get('members');
     if (!(members instanceof Y.Map)) throw new Error('Missing group members');

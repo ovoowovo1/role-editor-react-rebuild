@@ -3,16 +3,7 @@ import { decodeControlFrame, MSG_CONTROL, MSG_LIVE } from '../src/lib/collab/col
 import { isCompactTransformFlags } from '../src/lib/collab/compactTransformProtocol';
 import { createDecoder, readUint8, readVarUint } from 'lib0/decoding';
 import { decodeMotion, type Motion } from '../src/lib/collab/livePresence';
-import {
-  createWsRoom,
-  decorationTransforms,
-  isCollabSocketUrl,
-  makeLargeCollabRole,
-  observeStage,
-  pair,
-  xAt,
-  type Probe
-} from './collab.helpers';
+import { createWsRoom, decorationTransforms, isCollabSocketUrl, makeLargeCollabRole, observeStage, pair, xAt, type Probe } from './collab.helpers';
 import {
   downloadJsonExport,
   findDecoEntry,
@@ -34,11 +25,17 @@ test('local inspector previews still reach the other tab after page-cache restor
   await expect(peer.getByTestId('layer-row-' + id)).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => xAt(peer, id), { timeout: 15_000 }).toBe(0);
 
-  const sendPreview = (dx: number) => page.evaluate(dx => {
-    const engine = (window as Probe).engine;
-    if (!engine) throw new Error('Missing collaboration engine');
-    engine.setLocalTransformPreview({ dragId: 'local-inspector', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 0 });
-  }, dx);
+  const sendPreview = (dx: number) =>
+    page.evaluate(dx => {
+      const engine = (window as Probe).engine;
+      if (!engine) throw new Error('Missing collaboration engine');
+      engine.setLocalTransformPreview({
+        dragId: 'local-inspector',
+        items: [{ id: 'e2e-deco-1', x: 0, y: 0 }],
+        dx,
+        dy: 0
+      });
+    }, dx);
   await expect.poll(() => page.evaluate(() => (window as Probe).engine?.awareness.getStates().size)).toBe(2);
   await sendPreview(5);
   await expect.poll(() => xAt(peer, id)).toBe(5);
@@ -56,8 +53,7 @@ test('local inspector previews still reach the other tab after page-cache restor
 test('30. held transform and X/Y sliders preview in Pixi and each commit exactly one Undo', async ({ page }, info) => {
   const { b } = await pair(page, info);
   const readExport = async (target: Page, label: string) =>
-    findDecoEntry(await readLegacyPayload(await downloadJsonExport(target, info, label + '.json')),
-      makeEditorSmokeRole(1).decorations[0].code);
+    findDecoEntry(await readLegacyPayload(await downloadJsonExport(target, info, label + '.json')), makeEditorSmokeRole(1).decorations[0].code);
   const original = await readExport(b, 'before-transform');
   for (const control of ['rotate', 'scale', 'ratio', 'pos-x', 'pos-y']) {
     const slider = page.getByTestId('transform-' + control + '-range');
@@ -75,11 +71,14 @@ test('30. held transform and X/Y sliders preview in Pixi and each commit exactly
     const latest = await decorationTransforms(page);
     expect(latest).not.toEqual(first);
     await expect.poll(() => decorationTransforms(b)).toEqual(latest);
-    await expect.poll(() => b.evaluate(() => {
-      const mask = (window as Probe).scene?.peerGlowLayer?.byId.get('e2e-deco-1')?.[0];
-      return mask && [mask.rotation * 180 / Math.PI, mask.scale.x, mask.scale.y]
-        .map(value => Math.round(value * 1e8) / 1e8);
-    })).toEqual(latest[0]?.slice(2));
+    await expect
+      .poll(() =>
+        b.evaluate(() => {
+          const mask = (window as Probe).scene?.peerGlowLayer?.byId.get('e2e-deco-1')?.[0];
+          return mask && [(mask.rotation * 180) / Math.PI, mask.scale.x, mask.scale.y].map(value => Math.round(value * 1e8) / 1e8);
+        })
+      )
+      .toEqual(latest[0]?.slice(2));
     await expect.poll(() => decorationTransforms(b, undefined, true)).toEqual(initial);
     expect(await readExport(b, control + '-preview-viewer')).toEqual(original);
     if (control === 'rotate' || control === 'pos-x') {
@@ -92,8 +91,7 @@ test('30. held transform and X/Y sliders preview in Pixi and each commit exactly
       expect(findDecoEntry(await readLegacyPayload(file), original.c)).toEqual(original);
     }
     await page.mouse.up();
-    await expect.poll(() => decorationTransforms(b, undefined, true))
-      .toEqual(await decorationTransforms(page, undefined, true));
+    await expect.poll(() => decorationTransforms(b, undefined, true)).toEqual(await decorationTransforms(page, undefined, true));
     await expect.poll(() => decorationTransforms(b)).toEqual(latest);
     expect(await readExport(b, control + '-committed')).not.toEqual(original);
     await page.keyboard.press('Control+z');
@@ -114,7 +112,10 @@ test('31. grouped and multi-selected keyboard and number changes preview before 
   const initial = role.decorations.map(deco => [deco.x, deco.y || 0, deco.rotation, deco.scaleX, deco.scaleY]);
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(initial);
   const groupId = await firstGroupId(page);
-  await page.getByTestId('group-row-' + groupId).locator('.group-meta').click();
+  await page
+    .getByTestId('group-row-' + groupId)
+    .locator('.group-meta')
+    .click();
   const rotation = page.getByTestId('transform-rotate-range');
   await rotation.focus();
   await rotation.press('ArrowRight');
@@ -124,8 +125,7 @@ test('31. grouped and multi-selected keyboard and number changes preview before 
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(rotated);
   await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(initial);
   await rotation.press('Tab');
-  await expect.poll(() => decorationTransforms(b, ids, true))
-    .toEqual(await decorationTransforms(page, ids, true));
+  await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(await decorationTransforms(page, ids, true));
   await page.getByTestId('transform-rotate-number').blur();
   await page.keyboard.press('Control+z');
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(initial);
@@ -144,8 +144,7 @@ test('31. grouped and multi-selected keyboard and number changes preview before 
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(scaled);
   await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(initial);
   await scale.press('Tab');
-  await expect.poll(() => decorationTransforms(b, ids, true))
-    .toEqual(await decorationTransforms(page, ids, true));
+  await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(await decorationTransforms(page, ids, true));
 
   const ratio = page.getByTestId('transform-ratio-range');
   const box = (await ratio.boundingBox())!;
@@ -256,7 +255,10 @@ test('34. group and multi-selection X/Y previews preserve the hit index and clea
   const initial = role.decorations.map(deco => [deco.x, deco.y || 0, deco.rotation, deco.scaleX, deco.scaleY]);
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(initial);
   const groupId = await firstGroupId(page);
-  await page.getByTestId('group-row-' + groupId).locator('.group-meta').click();
+  await page
+    .getByTestId('group-row-' + groupId)
+    .locator('.group-meta')
+    .click();
   const x = page.getByTestId('transform-pos-x-range');
   const canvas = b.locator('.pixi-host canvas').first();
   await x.focus();
@@ -275,15 +277,19 @@ test('34. group and multi-selection X/Y previews preserve the hit index and clea
     (await decorationTransforms(viewer, ids, committed)).map(deco => deco?.map(value => Math.round(value * 1e8) / 1e8));
   await expect.poll(() => decorationTransforms(b, ids)).toEqual(moved);
   await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(initial);
-  await expect.poll(() => b.evaluate(() => {
-    const probe = window as Probe;
-    const index = probe.scene?.decorationHitIndex;
-    const coordinate = index?.pending?.get('e2e-deco-1')?.x ?? index?.entriesById.get('e2e-deco-1')?.tx;
-    return {
-      reused: index === probe.saved,
-      moved: coordinate !== undefined && Math.abs(coordinate - 0.2) < 1e-8
-    };
-  })).toEqual({ reused: true, moved: true });
+  await expect
+    .poll(() =>
+      b.evaluate(() => {
+        const probe = window as Probe;
+        const index = probe.scene?.decorationHitIndex;
+        const coordinate = index?.pending?.get('e2e-deco-1')?.x ?? index?.entriesById.get('e2e-deco-1')?.tx;
+        return {
+          reused: index === probe.saved,
+          moved: coordinate !== undefined && Math.abs(coordinate - 0.2) < 1e-8
+        };
+      })
+    )
+    .toEqual({ reused: true, moved: true });
   await x.blur();
   await expect.poll(() => rounded(page, true)).toEqual(moved);
   await expect.poll(() => decorationTransforms(b, ids, true)).toEqual(await decorationTransforms(page, ids, true));
@@ -343,7 +349,8 @@ test('compact transform handshake relays exact live geometry without committing 
   }
 
   const guest = await context.newPage();
-  const sender = observeWire(page), receiver = observeWire(guest);
+  const sender = observeWire(page),
+    receiver = observeWire(guest);
   await observeStage(page);
   await observeStage(guest);
   const role = makeLargeCollabRole(40);
@@ -360,8 +367,7 @@ test('compact transform handshake relays exact live geometry without committing 
   await page.evaluate(() => {
     const { engine } = window as Probe;
     if (!engine) throw new Error('Missing collaboration engine');
-    const items = engine.committedRole().decorations.map(({ id, x, y, scaleX, scaleY }) =>
-      ({ id, x: x + 7, y, scaleX, scaleY, rotation: 45 }));
+    const items = engine.committedRole().decorations.map(({ id, x, y, scaleX, scaleY }) => ({ id, x: x + 7, y, scaleX, scaleY, rotation: 45 }));
     engine.setLocalTransformPreview({ dragId: 'transform:compact-wire', transform: true, items, dx: 0, dy: 0 });
   });
   await expect.poll(() => sender.sent).not.toBe('');
@@ -376,25 +382,29 @@ test('35. large inspector X moves use one origin list, support late join and cle
     const actual = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'bufferedAmount')!.get!;
     Object.defineProperty(WebSocket.prototype, 'bufferedAmount', {
       configurable: true,
-      get() { return probe.inspectorBuffered ?? actual.call(this); }
+      get() {
+        return probe.inspectorBuffered ?? actual.call(this);
+      }
     });
   });
   const frames: { bytes: number; items: unknown; id: string }[] = [];
   const decoded = new Map<number, Motion>();
-  page.on('websocket', ws => ws.on('framesent', ({ payload }) => {
-    if (!Buffer.isBuffer(payload) || (payload[0] !== 3 && payload[0] !== 5)) return;
-    const packet = decodeMotion(payload.subarray(1), decoded);
-    if (!packet) return;
-    decoded.set(packet.client, packet);
-    const drag = packet.dragPreview;
-    if (drag?.dragId.startsWith('transform:')) frames.push({ bytes: payload.length, items: drag.items, id: drag.dragId });
-  }));
+  page.on('websocket', ws =>
+    ws.on('framesent', ({ payload }) => {
+      if (!Buffer.isBuffer(payload) || (payload[0] !== 3 && payload[0] !== 5)) return;
+      const packet = decodeMotion(payload.subarray(1), decoded);
+      if (!packet) return;
+      decoded.set(packet.client, packet);
+      const drag = packet.dragPreview;
+      if (drag?.dragId.startsWith('transform:')) frames.push({ bytes: payload.length, items: drag.items, id: drag.dragId });
+    })
+  );
   const { b, url } = await pair(page, info, true);
   const origins = makeLargeCollabRole(600).decorations;
-  const first = origins[0], last = origins[599];
+  const first = origins[0],
+    last = origins[599];
   const lastAt = (x: number) => last.x + x - first.x;
-  const committed = (p: Page) => p.evaluate(id =>
-    (window as Probe).engine?.committedRole().decorations.find(deco => deco.id === id)?.x, last.id);
+  const committed = (p: Page) => p.evaluate(id => (window as Probe).engine?.committedRole().decorations.find(deco => deco.id === id)?.x, last.id);
   await page.keyboard.press('Control+a');
   const x = page.getByTestId('transform-pos-x-number');
   await x.fill('-10.1');
@@ -430,7 +440,9 @@ test('35. large inspector X moves use one origin list, support late join and cle
 
   await x.fill('-3');
   await expect.poll(() => xAt(b, last.id)).toBeCloseTo(lastAt(-3));
-  await page.evaluate(() => { (window as Window & { inspectorBuffered?: number }).inspectorBuffered = 70_000; });
+  await page.evaluate(() => {
+    (window as Window & { inspectorBuffered?: number }).inspectorBuffered = 70_000;
+  });
   await x.fill('0');
   const beforeCancel = frames.length;
   await x.press('Escape');
@@ -459,7 +471,12 @@ test('36. inspector previews fall back to exact per-layer coordinates for non-un
     const engine = (window as Probe).engine;
     if (!engine) throw new Error('Missing collaboration engine');
     const baseline = engine.committedRole().decorations;
-    const compact = nextTransformPreview(null, baseline.map(d => ({ ...d, x: d.x + 5 })), baseline, () => 'transform:compact-e2e');
+    const compact = nextTransformPreview(
+      null,
+      baseline.map(d => ({ ...d, x: d.x + 5 })),
+      baseline,
+      () => 'transform:compact-e2e'
+    );
     engine.setLocalTransformPreview(compact);
   });
   await expect.poll(() => xAt(b, ids[1])).toBe(13);
@@ -468,15 +485,29 @@ test('36. inspector previews fall back to exact per-layer coordinates for non-un
     const engine = (window as Probe).engine;
     if (!engine) throw new Error('Missing collaboration engine');
     const baseline = engine.committedRole().decorations;
-    const compact = nextTransformPreview(null, baseline.map(d => ({ ...d, x: d.x + 5 })), baseline, () => 'transform:compact-e2e');
+    const compact = nextTransformPreview(
+      null,
+      baseline.map(d => ({ ...d, x: d.x + 5 })),
+      baseline,
+      () => 'transform:compact-e2e'
+    );
     const uneven = baseline.map((d, i) => ({ ...d, x: d.x + 6 + i * 0.125 }));
     engine.setLocalTransformPreview(nextTransformPreview(compact, uneven, baseline, () => 'transform:snapshot-e2e'));
   });
-  await expect.poll(() => decorationTransforms(b, ids))
-    .toEqual([[6, 0, 0, 1, 1], [14.125, -6, 7, 1, 1]]);
+  await expect
+    .poll(() => decorationTransforms(b, ids))
+    .toEqual([
+      [6, 0, 0, 1, 1],
+      [14.125, -6, 7, 1, 1]
+    ]);
   await expect.poll(() => b.evaluate(() => (window as Probe).scene?.remoteTransformPositions?.size)).toBe(2);
   await page.close();
-  await expect.poll(() => decorationTransforms(b, ids)).toEqual([[0, 0, 0, 1, 1], [8, -6, 7, 1, 1]]);
+  await expect
+    .poll(() => decorationTransforms(b, ids))
+    .toEqual([
+      [0, 0, 0, 1, 1],
+      [8, -6, 7, 1, 1]
+    ]);
 });
 
 test('37. older cursor motion cannot overwrite a newer overlapping preview in the same frame', async ({ page, context }, info) => {
@@ -499,10 +530,17 @@ test('37. older cursor motion cannot overwrite a newer overlapping preview in th
     const [a, b, c] = peers;
     const [shared, separate] = ['e2e-deco-1', 'e2e-deco-2'];
     const emit = (client: number, sequence: number, id: string, x: number, dx: number | null, start = false, cursorX = 0) => {
-      engine['handleIncomingFrame'](encodeMotion(client, {
-        sequence, cursor: { x: cursorX, y: 0 },
-        dragPreview: dx === null ? null : { dragId: String(client), items: [{ id, x, y: 0 }], dx, dy: 0 }
-      }, start));
+      engine['handleIncomingFrame'](
+        encodeMotion(
+          client,
+          {
+            sequence,
+            cursor: { x: cursorX, y: 0 },
+            dragPreview: dx === null ? null : { dragId: String(client), items: [{ id, x, y: 0 }], dx, dy: 0 }
+          },
+          start
+        )
+      );
     };
     const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     const read = () => ({
@@ -532,21 +570,32 @@ test('37. older cursor motion cannot overwrite a newer overlapping preview in th
     const { engine } = window as Probe;
     if (!engine) throw new Error('Missing collaboration engine');
     const [, b] = [...engine.awareness.getStates().keys()].filter(id => id !== engine.doc.clientID);
-    engine['handleIncomingFrame'](encodeMotion(b, {
-      sequence: 10_002, cursor: { x: 0, y: 0 }, dragPreview: null
-    }, false));
+    engine['handleIncomingFrame'](
+      encodeMotion(
+        b,
+        {
+          sequence: 10_002,
+          cursor: { x: 0, y: 0 },
+          dragPreview: null
+        },
+        false
+      )
+    );
   });
   await expect.poll(() => xAt(observer)).toBe(10);
-  await expect.poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2'], true))
-    .toEqual([[0, 0, 0, 1, 1], [8, -6, 7, 1, 1]]);
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2'], true))
+    .toEqual([
+      [0, 0, 0, 1, 1],
+      [8, -6, 7, 1, 1]
+    ]);
 });
 
 test('38. escaping a held slider stops that gesture until the next input', async ({ page }, info) => {
   const { b } = await pair(page, info);
   const range = page.getByTestId('transform-rotate-range');
   const number = page.getByTestId('transform-rotate-number');
-  const angles = async (target: Page, committed = false) =>
-    (await decorationTransforms(target, undefined, committed))[0]?.[2];
+  const angles = async (target: Page, committed = false) => (await decorationTransforms(target, undefined, committed))[0]?.[2];
   await number.fill('10');
   await number.press('Enter');
   await expect.poll(() => angles(b, true)).toBe(10);
@@ -622,11 +671,13 @@ test('focused fill slider adjusts coverage without moving a selected layer on ei
   await expect(preferred).toBeEnabled();
   await expect(preferred).toHaveValue('40');
   await coverage.press('ArrowLeft');
-  await expect.poll(async () => ({
-    coverage: Number(await coverage.inputValue()),
-    localX: await xAt(page),
-    peerX: await xAt(b)
-  })).toEqual({ coverage: 99, localX: x, peerX: x });
+  await expect
+    .poll(async () => ({
+      coverage: Number(await coverage.inputValue()),
+      localX: await xAt(page),
+      peerX: await xAt(b)
+    }))
+    .toEqual({ coverage: 99, localX: x, peerX: x });
   await expect(preferred).toHaveValue('40');
   await coverage.blur();
   await page.keyboard.press('ArrowRight');

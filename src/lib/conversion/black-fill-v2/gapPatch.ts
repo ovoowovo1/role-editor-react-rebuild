@@ -96,7 +96,7 @@ function findUncoveredComponents(stack: Pose[], shape: Shape, threshold: number)
       cy,
       w: Math.max(g.step, (maxX - minX + 1) * g.step),
       h: Math.max(g.step, (maxY - minY + 1) * g.step),
-      cells: count,
+      cells: count
     });
   }
 
@@ -114,9 +114,7 @@ export async function insertMicroDotPatches(
   let current = opts.stack.slice();
   if (!pool.length || current.length >= budget) return current;
 
-  const materials = pool
-    .slice(0, Math.max(1, materialLimit))
-    .filter((m) => m.width > 0 && m.height > 0);
+  const materials = pool.slice(0, Math.max(1, materialLimit)).filter(m => m.width > 0 && m.height > 0);
   if (!materials.length) return current;
 
   const scales = [1.0, 0.72, 0.52, 0.36, 0.25];
@@ -167,18 +165,7 @@ export async function insertMicroDotPatches(
  * followed by `insertMicroDotPatches` for remaining corner/tip gaps.
  */
 export async function insertGapPatches(opts: GapPatchOptions): Promise<Pose[]> {
-  const {
-    shape,
-    pool,
-    threshold,
-    budget,
-    tick,
-    accept,
-    maxRounds = 6,
-    samplesPerRound = 120,
-    materialLimit = 10,
-    seed = 7919,
-  } = opts;
+  const { shape, pool, threshold, budget, tick, accept, maxRounds = 6, samplesPerRound = 120, materialLimit = 10, seed = 7919 } = opts;
   let current = opts.stack.slice();
   if (!pool.length || current.length >= budget) return current;
 
@@ -213,7 +200,7 @@ export async function insertGapPatches(opts: GapPatchOptions): Promise<Pose[]> {
       budget,
       tick,
       accept,
-      materialLimit: Math.min(6, Math.max(1, materialLimit)),
+      materialLimit: Math.min(6, Math.max(1, materialLimit))
     });
   }
 

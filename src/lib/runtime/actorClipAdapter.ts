@@ -49,11 +49,25 @@ export const actorPreviewSlots = {
 
   // Extracted from actor01_feet normal frame placeholders in twactor.gaf.
   rightFoot: {
-    matrix: { a: -0.0610198974609375, b: 0.996734619140625, c: 0.996734619140625, d: 0.0610198974609375, tx: 5.0, ty: 8.2 },
+    matrix: {
+      a: -0.0610198974609375,
+      b: 0.996734619140625,
+      c: 0.996734619140625,
+      d: 0.0610198974609375,
+      tx: 5.0,
+      ty: 8.2
+    },
     fallbackSize: 32
   },
   leftFoot: {
-    matrix: { a: 0.057342529296875, b: -0.9974822998046875, c: 0.9974822998046875, d: 0.057342529296875, tx: -4.8, ty: -7.05 },
+    matrix: {
+      a: 0.057342529296875,
+      b: -0.9974822998046875,
+      c: 0.9974822998046875,
+      d: 0.057342529296875,
+      tx: -4.8,
+      ty: -7.05
+    },
     fallbackSize: 32
   }
 } satisfies Record<string, ActorPreviewSlot>;

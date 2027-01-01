@@ -81,7 +81,6 @@ export function createLayerDragGroupQueries(groups: DecorationGroup[]): LayerDra
   };
 }
 
-
 // A short ancestor walk is cheaper with direct lookup. Deep walks reuse the
 // same indexed parent resolution as dragging instead of scanning every group
 // once per ancestor. Match the first-parent semantics of directParentGroup.

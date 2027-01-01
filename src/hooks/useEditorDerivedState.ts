@@ -27,7 +27,7 @@ export function useEditorDerivedState({
   );
   const headLayerSelected = selectedLayerIds.includes(HEAD_LAYER_ID);
   const canGroupSelected = useMemo(() => {
-    if (lockedLayerIds?.size && selectedLayerIds.some((id) => lockedLayerIds.has(id))) {
+    if (lockedLayerIds?.size && selectedLayerIds.some(id => lockedLayerIds.has(id))) {
       return false;
     }
     return hasGroupableSelectedLayerIds(role.groups ?? [], selectedDecorationIds, headLayerSelected);

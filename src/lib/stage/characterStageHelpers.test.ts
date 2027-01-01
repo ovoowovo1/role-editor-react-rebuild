@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  LIVE_MULTI_DRAG_ITEM_LIMIT,
-  STAGE_MAX_RESOLUTION
-} from '../../constants/stage';
+import { LIVE_MULTI_DRAG_ITEM_LIMIT, STAGE_MAX_RESOLUTION } from '../../constants/stage';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import {
   actorSceneKey,
@@ -27,7 +24,17 @@ import {
 
 describe('character stage helpers', () => {
   it('builds stable display and transform keys', () => {
-    const deco = makeDecorationLayer('a', { assetId: 'asset', code: 'code', x: 1, y: 2, rotation: 3, scaleX: 4, scaleY: 5, opacity: 0.5, visible: false });
+    const deco = makeDecorationLayer('a', {
+      assetId: 'asset',
+      code: 'code',
+      x: 1,
+      y: 2,
+      rotation: 3,
+      scaleX: 4,
+      scaleY: 5,
+      opacity: 0.5,
+      visible: false
+    });
 
     expect(decorationDisplayKey(deco)).toBe('asset\u0000code');
     expect(decorationTransformKey(deco)).toBe('1\u00002\u00003\u00004\u00005\u00000.5\u0000false');
@@ -90,15 +97,19 @@ describe('character stage helpers', () => {
   });
 
   it('creates display transform patches for decorations and head layers', () => {
-    expect(displayTransformPatchForDecoration(makeDecorationLayer('a', {
-      x: 1,
-      y: 2,
-      rotation: 90,
-      scaleX: 1.5,
-      scaleY: -2,
-      opacity: 2,
-      visible: true
-    }))).toEqual({
+    expect(
+      displayTransformPatchForDecoration(
+        makeDecorationLayer('a', {
+          x: 1,
+          y: 2,
+          rotation: 90,
+          scaleX: 1.5,
+          scaleY: -2,
+          opacity: 2,
+          visible: true
+        })
+      )
+    ).toEqual({
       x: 1,
       y: 2,
       rotationRadians: Math.PI / 2,
@@ -107,15 +118,20 @@ describe('character stage helpers', () => {
       alpha: 1,
       visible: true
     });
-    expect(displayTransformPatchForHeadLayer({
-      x: 0,
-      y: 0,
-      rotation: 0,
-      scaleX: 1,
-      scaleY: 1,
-      opacity: -1,
-      visible: true
-    }, true)).toMatchObject({ alpha: 0, visible: false });
+    expect(
+      displayTransformPatchForHeadLayer(
+        {
+          x: 0,
+          y: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: -1,
+          visible: true
+        },
+        true
+      )
+    ).toMatchObject({ alpha: 0, visible: false });
   });
 
   it('interpolates brush points using radius-based spacing', () => {
@@ -131,9 +147,7 @@ describe('character stage helpers', () => {
       { x: 15, y: 0, radius: 10 },
       { x: 20, y: 0, radius: 10 }
     ]);
-    expect(interpolatedBrushPoints(undefined, { x: 1, y: 2, radius: 3 })).toEqual([
-      { x: 1, y: 2, radius: 3 }
-    ]);
+    expect(interpolatedBrushPoints(undefined, { x: 1, y: 2, radius: 3 })).toEqual([{ x: 1, y: 2, radius: 3 }]);
   });
 
   it('combines committed and draft brush fill points', () => {
@@ -157,11 +171,13 @@ describe('character stage helpers', () => {
   });
 
   it('summarizes and classifies multi-drag selections', () => {
-    expect(summarizeMultiDragPositions([
-      { id: 'a', x: 0, y: 4 },
-      { id: 'b', x: 10, y: 20 },
-      { id: 'c', x: -4, y: 2 }
-    ])).toEqual({
+    expect(
+      summarizeMultiDragPositions([
+        { id: 'a', x: 0, y: 4 },
+        { id: 'b', x: 10, y: 20 },
+        { id: 'c', x: -4, y: 2 }
+      ])
+    ).toEqual({
       count: 3,
       centerX: 2,
       centerY: 26 / 3,

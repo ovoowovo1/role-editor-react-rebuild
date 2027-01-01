@@ -6,31 +6,23 @@ import { layerIdsForRole } from './layerOrdering';
 import { roundPosition } from './editorTransformUtils';
 
 export function selectedLayerIdsForGroup(role: RoleDocument, groupId: string): string[] {
-  const group = role.groups?.find((item) => item.id === groupId);
+  const group = role.groups?.find(item => item.id === groupId);
   if (!group) return [];
   const groupIds = new Set(descendantLayerIdsForGroup(role.groups ?? [], group.id));
   // Start from the complete role order so HEAD is included only when it is
   // actually a member of this group. Calling layerIdsForRole on a filtered
   // decoration list would reinsert HEAD for every group.
-  return layerIdsForRole(role).filter((id) => groupIds.has(id));
+  return layerIdsForRole(role).filter(id => groupIds.has(id));
 }
 
 function patchDecoration(current: RoleDocument, id: string, patch: Partial<DecorationLayer>): RoleDocument {
-  return editDecorations(current, [id], (item) => applyPartialDecorationPatch(item, patch));
+  return editDecorations(current, [id], item => applyPartialDecorationPatch(item, patch));
 }
 
-export function patchDecorationForSelectionDrag(
-  current: RoleDocument,
-  id: string,
-  patch: Partial<DecorationLayer>,
-  selectedIds: string[]
-): RoleDocument {
-  const selectedDecoIds = selectedIds.filter((itemId) => itemId !== HEAD_LAYER_ID);
+export function patchDecorationForSelectionDrag(current: RoleDocument, id: string, patch: Partial<DecorationLayer>, selectedIds: string[]): RoleDocument {
+  const selectedDecoIds = selectedIds.filter(itemId => itemId !== HEAD_LAYER_ID);
   const selectedDecoIdSet = new Set(selectedDecoIds);
-  const shouldMoveSelection =
-    selectedDecoIds.length > 1 &&
-    selectedDecoIdSet.has(id) &&
-    (typeof patch.x === 'number' || typeof patch.y === 'number');
+  const shouldMoveSelection = selectedDecoIds.length > 1 && selectedDecoIdSet.has(id) && (typeof patch.x === 'number' || typeof patch.y === 'number');
 
   if (!shouldMoveSelection) return patchDecoration(current, id, patch);
 
@@ -43,7 +35,7 @@ export function patchDecorationForSelectionDrag(
   const hasDx = Math.abs(dx) > Number.EPSILON;
   const hasDy = Math.abs(dy) > Number.EPSILON;
 
-  return editDecorations(current, selectedDecoIdSet, (item) => {
+  return editDecorations(current, selectedDecoIdSet, item => {
     if (item.id === id) return applyPartialDecorationPatch(item, patch);
     if (!hasDx && !hasDy) return item;
     const nextPatch: Partial<DecorationLayer> = {};

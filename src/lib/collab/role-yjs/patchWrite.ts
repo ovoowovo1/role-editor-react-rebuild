@@ -2,24 +2,14 @@ import * as Y from 'yjs';
 import type { HeadLayerTransform, RoleDocument } from '../../../types/role';
 import type { RoleHistoryPatch } from '../../editor/editorHistoryTypes';
 import { isDirectYjsPatch } from '../../editor/editorRoleHistoryPatch';
-import {
-  BODY_PARTS,
-  ensureHeadLayerMap,
-  isYDocInitialized
-} from './roots';
+import { BODY_PARTS, ensureHeadLayerMap, isYDocInitialized } from './roots';
 import { beginYDocWriteContext, replaceYDocFromRole } from './writeContext';
 
 /**
  * Direct O(k) Yjs writer for field/visibility/scalar RoleHistoryPatch updates.
  * Returns null when the patch requires the structural diff writer.
  */
-export function tryApplyDirectRolePatchToYDoc(
-  doc: Y.Doc,
-  before: RoleDocument,
-  after: RoleDocument,
-  patch: RoleHistoryPatch,
-  origin: unknown
-): boolean | null {
+export function tryApplyDirectRolePatchToYDoc(doc: Y.Doc, before: RoleDocument, after: RoleDocument, patch: RoleHistoryPatch, origin: unknown): boolean | null {
   if (!isYDocInitialized(doc)) {
     replaceYDocFromRole(doc, after, origin);
     return true;

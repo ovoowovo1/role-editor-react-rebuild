@@ -36,9 +36,12 @@ interface BenchmarkOptions {
 function parseOptions(argv: string[]): BenchmarkOptions {
   const value = (name: string, fallback: string): string => {
     const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] ?? fallback : fallback;
+    return index >= 0 ? (argv[index + 1] ?? fallback) : fallback;
   };
-  const layers = value('layers', '100,1000,5000').split(',').map(Number).filter((count) => Number.isInteger(count) && count > 0);
+  const layers = value('layers', '100,1000,5000')
+    .split(',')
+    .map(Number)
+    .filter(count => Number.isInteger(count) && count > 0);
   return {
     layers: layers.length ? layers : [100, 1000, 5000],
     warmup: Math.max(0, Number(value('warmup', '1')) || 1),
@@ -51,7 +54,7 @@ function parseOptions(argv: string[]): BenchmarkOptions {
 
 function fixture(count: number): RoleDocument {
   const role = createDefaultRole();
-  const option = partOptions.deco.find((candidate) => candidate.atlas) ?? partOptions.deco[0];
+  const option = partOptions.deco.find(candidate => candidate.atlas) ?? partOptions.deco[0];
   const decorations: DecorationLayer[] = Array.from({ length: count }, (_, index) => ({
     id: `bench-${index}`,
     code: option.code,
@@ -68,13 +71,15 @@ function fixture(count: number): RoleDocument {
   return {
     ...role,
     decorations,
-    groups: [{
-      id: 'bench-group',
-      name: 'Benchmark group',
-      members: decorations.slice(0, Math.min(20, count)).map((item) => ({ type: 'layer', id: item.id })),
-      visible: true
-    }],
-    layerOrder: [...decorations.map((item) => item.id), HEAD_LAYER_ID]
+    groups: [
+      {
+        id: 'bench-group',
+        name: 'Benchmark group',
+        members: decorations.slice(0, Math.min(20, count)).map(item => ({ type: 'layer', id: item.id })),
+        visible: true
+      }
+    ],
+    layerOrder: [...decorations.map(item => item.id), HEAD_LAYER_ID]
   };
 }
 
@@ -88,11 +93,12 @@ function makeScenario(role: RoleDocument, scenario: ScenarioName, selectedIds: s
       case 'patch-create':
         createRoleHistoryPatch(role, changed, pool);
         return;
-      case 'patch-undo-redo':
+      case 'patch-undo-redo': {
         if (!patch) return;
         const undone = applyRoleHistoryPatch(changed, patch, 'before');
         applyRoleHistoryPatch(undone, patch, 'after');
         return;
+      }
       case 'transform-snapshot':
         captureDecorationTransforms(changed, selectedIds);
         return;
@@ -110,9 +116,8 @@ function runLayerBenchmark(count: number, options: BenchmarkOptions): BenchmarkR
   const role = fixture(count);
   // Use the center layer for the sparse edit and snapshot, not an early-exit edge case.
   // Whole-document equality and import normalization still measure the full role in either mode.
-  const selectedIds = options.editScope === 'single-layer'
-    ? [role.decorations[Math.floor(role.decorations.length / 2)].id]
-    : role.decorations.map((item) => item.id);
+  const selectedIds =
+    options.editScope === 'single-layer' ? [role.decorations[Math.floor(role.decorations.length / 2)].id] : role.decorations.map(item => item.id);
   const scenarios: ScenarioName[] = ['patch-create', 'patch-undo-redo', 'transform-snapshot', 'no-op-equality', 'import-normalization'];
   const result = {} as Record<ScenarioName, Summary>;
   for (const scenario of scenarios) {
@@ -126,7 +131,9 @@ function runLayerBenchmark(count: number, options: BenchmarkOptions): BenchmarkR
   let commit = 'unknown';
   try {
     const repositoryPath = process.cwd().replaceAll('\\', '/');
-    commit = execFileSync('git', ['-c', `safe.directory=${repositoryPath}`, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    commit = execFileSync('git', ['-c', `safe.directory=${repositoryPath}`, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8'
+    }).trim();
   } catch {
     // Benchmark output remains useful when Git metadata is unavailable.
   }
@@ -143,7 +150,7 @@ function runLayerBenchmark(count: number, options: BenchmarkOptions): BenchmarkR
 }
 
 const options = parseOptions(process.argv.slice(2));
-const results = options.layers.map((count) => runLayerBenchmark(count, options));
+const results = options.layers.map(count => runLayerBenchmark(count, options));
 const output = JSON.stringify({ options, results }, null, 2);
 if (options.output) {
   await writeFile(options.output, `${output}\n`, 'utf8');

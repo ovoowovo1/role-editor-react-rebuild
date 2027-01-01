@@ -56,7 +56,10 @@ export function useEditorShellShortcuts(
       nudge: (dx: number, dy: number) => {
         if (reference?.selectedImage) {
           if (lockedReferenceImageIds?.has(reference.selectedImage.id)) return;
-          reference.updateImage(reference.selectedImage.id, { x: reference.selectedImage.x + dx, y: reference.selectedImage.y + dy });
+          reference.updateImage(reference.selectedImage.id, {
+            x: reference.selectedImage.x + dx,
+            y: reference.selectedImage.y + dy
+          });
         } else editor.nudgeSelected(dx, dy);
       },
       rotateBy: editor.rotateSelectedBy,

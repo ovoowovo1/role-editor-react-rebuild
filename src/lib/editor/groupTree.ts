@@ -19,7 +19,7 @@ export function membersForGroup(group: DecorationGroup): DecorationGroupMember[]
 }
 
 export function groupById(groups: DecorationGroup[]): Map<string, DecorationGroup> {
-  return new Map(groups.map((group) => [group.id, group]));
+  return new Map(groups.map(group => [group.id, group]));
 }
 
 // Explicit DFS frames preserve member order without consuming the JS call
@@ -70,10 +70,10 @@ export interface GroupTreeIndex {
 // Omit it when callers need the entire ordered descendant list.
 export function createGroupTreeIndex(groups: DecorationGroup[], descendantLimit = Infinity): GroupTreeIndex {
   const byId = groupById(groups);
-  const membersById = new Map(groups.map((group) => [group.id, groupMembers(group)]));
+  const membersById = new Map(groups.map(group => [group.id, groupMembers(group)]));
   const nestedGroupIds = new Set<string>();
-  membersById.forEach((members) => {
-    members.forEach((member) => {
+  membersById.forEach(members => {
+    members.forEach(member => {
       if (member.type === 'group') nestedGroupIds.add(member.id);
     });
   });
@@ -107,8 +107,7 @@ export function createGroupTreeIndex(groups: DecorationGroup[], descendantLimit 
       pushCycle(member.id);
     }
   }
-  const traverse = (rootGroupId: string): string[] =>
-    collectDescendantLayers([rootGroupId], id => membersById.get(id), descendantLimit);
+  const traverse = (rootGroupId: string): string[] => collectDescendantLayers([rootGroupId], id => membersById.get(id), descendantLimit);
 
   const descendantCache = new Map<string, readonly string[]>();
   type ResolveFrame = {
@@ -119,7 +118,11 @@ export function createGroupTreeIndex(groups: DecorationGroup[], descendantLimit 
     seenLayers: Set<string>;
   };
   const frameFor = (id: string): ResolveFrame => ({
-    id, members: membersById.get(id) ?? [], next: 0, ids: [], seenLayers: new Set()
+    id,
+    members: membersById.get(id) ?? [],
+    next: 0,
+    ids: [],
+    seenLayers: new Set()
   });
   const resolveAcyclicDescendants = (groupId: string): readonly string[] => {
     const cached = descendantCache.get(groupId);
@@ -156,7 +159,7 @@ export function createGroupTreeIndex(groups: DecorationGroup[], descendantLimit 
 
   return {
     byId,
-    topLevelGroupIds: new Set(groups.filter((group) => !nestedGroupIds.has(group.id)).map((group) => group.id)),
+    topLevelGroupIds: new Set(groups.filter(group => !nestedGroupIds.has(group.id)).map(group => group.id)),
     members(group) {
       return membersById.get(group.id) ?? groupMembers(group);
     },
@@ -180,7 +183,7 @@ export function directParentGroupId(groups: DecorationGroup[], member: Decoratio
 
 export function directParentGroup(groups: DecorationGroup[], member: DecorationGroupMember): DecorationGroup | undefined {
   const parentId = directParentGroupId(groups, member);
-  return parentId ? groups.find((group) => group.id === parentId) : undefined;
+  return parentId ? groups.find(group => group.id === parentId) : undefined;
 }
 
 export function groupForLayer(groups: DecorationGroup[], layerId: string): DecorationGroup | undefined {
@@ -216,13 +219,10 @@ export function descendantLayerIdsForGroup(groups: DecorationGroup[], groupId: s
 
 /** Reuse the lookup across roots without retaining every root's result. */
 export function descendantLayerIdsFromIndex(byId: ReadonlyMap<string, DecorationGroup>, groupId: string | readonly string[]): string[] {
-  return collectDescendantLayers(
-    typeof groupId === 'string' ? [groupId] : groupId,
-    id => {
-      const group = byId.get(id);
-      return group ? groupMembers(group) : undefined;
-    }
-  );
+  return collectDescendantLayers(typeof groupId === 'string' ? [groupId] : groupId, id => {
+    const group = byId.get(id);
+    return group ? groupMembers(group) : undefined;
+  });
 }
 
 export function topLevelGroupIds(groups: DecorationGroup[]): Set<string> {
@@ -232,17 +232,13 @@ export function topLevelGroupIds(groups: DecorationGroup[]): Set<string> {
       if (member.type === 'group') nested.add(member.id);
     }
   }
-  return new Set(groups.filter((group) => !nested.has(group.id)).map((group) => group.id));
+  return new Set(groups.filter(group => !nested.has(group.id)).map(group => group.id));
 }
 
-export function withGroupMembers(
-  group: DecorationGroup,
-  members: DecorationGroupMember[],
-  _groups?: DecorationGroup[]
-): DecorationGroup {
+export function withGroupMembers(group: DecorationGroup, members: DecorationGroupMember[], _groups?: DecorationGroup[]): DecorationGroup {
   return {
     ...group,
-    members: members.map((member) => ({ ...member }))
+    members: members.map(member => ({ ...member }))
   };
 }
 
@@ -258,12 +254,12 @@ export function removeMembersFromAllGroups(
     else if (member.type === 'group') movingGroups.add(member.id);
   }
 
-  return groups.map((group) => {
+  return groups.map(group => {
     const members = groupMembers(group);
     if (keepGroupIds.has(group.id)) return { ...group, members };
     return {
       ...group,
-      members: members.filter((member) => !(member.type === 'layer' ? movingLayers : movingGroups).has(member.id))
+      members: members.filter(member => !(member.type === 'layer' ? movingLayers : movingGroups).has(member.id))
     };
   });
 }
@@ -271,7 +267,7 @@ export function removeMembersFromAllGroups(
 export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
   const rawGroups = role.groups ?? [];
   if (rawGroups.length === 0) return [];
-  const validLayerIds = new Set(role.decorations.map((item) => item.id));
+  const validLayerIds = new Set(role.decorations.map(item => item.id));
   validLayerIds.add(HEAD_LAYER_ID);
   const byId = groupById(rawGroups);
   const claimedLayers = new Set<string>();
@@ -292,7 +288,14 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
   };
   const makeFrame = (group: DecorationGroup): NormalizeFrame => {
     normalizing.add(group.id);
-    return { group, rawMembers: groupMembers(group), next: 0, members: [], localLayerIds: new Set(), descendantCount: 0 };
+    return {
+      group,
+      rawMembers: groupMembers(group),
+      next: 0,
+      members: [],
+      localLayerIds: new Set(),
+      descendantCount: 0
+    };
   };
   const acceptChild = (frame: NormalizeFrame, member: DecorationGroupMember, child: NormalizedGroup | null) => {
     if (!child || invalidGroups.has(member.id)) return;
@@ -348,7 +351,7 @@ export function normalizeGroupsForRole(role: RoleDocument): DecorationGroup[] {
   };
 
   return rawGroups
-    .map((group) => normalizeGroup(group)?.group ?? null)
+    .map(group => normalizeGroup(group)?.group ?? null)
     .filter((group): group is DecorationGroup => group !== null && !invalidGroups.has(group.id));
 }
 

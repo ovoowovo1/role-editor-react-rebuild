@@ -4,14 +4,7 @@ import { boxesOverlap, poseBounds, type PoseBox as Box } from './poseBounds';
 import type { Checked, RedundancyReport } from './precision';
 import type { Material, Pose, Shape } from './types';
 import { proposeAbsorbMerge, proposeCoalesce } from './mergeProposals';
-import {
-  buildFallbackChunks,
-  buildRebuildTrials,
-  collectDupeGroups,
-  hasStaircaseSide,
-  packDisjointBatches,
-  type RebuildEntry
-} from './rimRebuildTrials';
+import { buildFallbackChunks, buildRebuildTrials, collectDupeGroups, hasStaircaseSide, packDisjointBatches, type RebuildEntry } from './rimRebuildTrials';
 
 type Stage = 'trim_dupes' | 'ranked_prune' | 'rebuild_rim' | 'coalesce' | 'absorb' | 'idle';
 
@@ -28,14 +21,12 @@ export interface CompactDropBudget {
   maxSingleLayerDrop2x?: number;
 }
 
-
 interface DupeTask {
   key: string;
   dropCount: number;
   maxTriedFail: number;
   minTriedOk: number;
 }
-
 
 function countPoseKeys(stack: readonly Pose[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -165,11 +156,18 @@ export function createCompactor(
     // Pass 1B: silhouette-guarded micro-drop (protects structural outer-edge strips from being chewed away)
     const budget = getDropBudget?.();
     if (budget?.allowDrop && budget.remainingCells4x > 0) {
-      const perLayerCap = budget.maxSingleLayerDrop2x !== undefined
-        ? Math.min(budget.remainingCells4x, budget.maxSingleLayerDrop2x)
-        : Math.min(budget.remainingCells4x, 45);
+      const perLayerCap =
+        budget.maxSingleLayerDrop2x !== undefined ? Math.min(budget.remainingCells4x, budget.maxSingleLayerDrop2x) : Math.min(budget.remainingCells4x, 45);
       const structuralCap = Math.max(4, Math.floor(perLayerCap * 0.35));
-      const soft: { p: Pose; cost: number; mask: number; score: number; isDup: number; sizeTier: number; scale: number }[] = [];
+      const soft: {
+        p: Pose;
+        cost: number;
+        mask: number;
+        score: number;
+        isDup: number;
+        sizeTier: number;
+        scale: number;
+      }[] = [];
       for (let i = 0; i < stack.length; i++) {
         const p = stack[i];
         if (triedBudgetDrop.has(p)) continue;
@@ -210,7 +208,10 @@ export function createCompactor(
               const existing = batchBoxes[bi];
               let overlaps = false;
               for (let j = 0; j < existing.length; j++) {
-                if (boxesOverlap(b, existing[j])) { overlaps = true; break; }
+                if (boxesOverlap(b, existing[j])) {
+                  overlaps = true;
+                  break;
+                }
               }
               if (!overlaps) {
                 batches[bi].push(item.p);
@@ -396,12 +397,14 @@ export function createCompactor(
         if (!dupesLoaded) {
           dupesLoaded = true;
           const allowDrop = !!getDropBudget?.().allowDrop;
-          dupeQueue = collectDupeGroups(stack).map(({ key, count }) => ({
-            key,
-            dropCount: allowDrop ? count - 1 : Math.max(1, Math.ceil((count - 1) / 2)),
-            maxTriedFail: count,
-            minTriedOk: 0
-          })).reverse();
+          dupeQueue = collectDupeGroups(stack)
+            .map(({ key, count }) => ({
+              key,
+              dropCount: allowDrop ? count - 1 : Math.max(1, Math.ceil((count - 1) / 2)),
+              maxTriedFail: count,
+              minTriedOk: 0
+            }))
+            .reverse();
         }
         while (activeDupe || dupeQueue.length > 0) {
           if (!activeDupe) activeDupe = dupeQueue.pop()!;
@@ -527,4 +530,3 @@ export function createCompactor(
     }
   };
 }
-

@@ -1,18 +1,9 @@
-import {
-  GROUP_ROW_PREFIX,
-  HEAD_ATOM,
-  HEAD_LAYER_ID,
-  HEAD_ROW_ID,
-  ITEM_ROW_PREFIX
-} from '../../constants/layers';
+import { GROUP_ROW_PREFIX, HEAD_ATOM, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroupMember, DecorationLayer, RoleDocument } from '../../types/role';
 import { descendantLayerIdsForGroup } from './groupTree';
 import { clamp } from '../math';
 
-export type LayerDragTarget =
-  | { kind: 'head' }
-  | { kind: 'group'; id: string }
-  | { kind: 'item'; id: string };
+export type LayerDragTarget = { kind: 'head' } | { kind: 'group'; id: string } | { kind: 'item'; id: string };
 
 export function moveOrderedBlock(
   order: readonly string[],
@@ -22,10 +13,10 @@ export function moveOrderedBlock(
   forceBefore = false
 ): string[] | null {
   const movingSet = new Set(movingIds);
-  const moving = order.filter((id) => movingSet.has(id));
+  const moving = order.filter(id => movingSet.has(id));
   if (!moving.length) return null;
 
-  const overSet = new Set(overIds.filter((id) => !movingSet.has(id)));
+  const overSet = new Set(overIds.filter(id => !movingSet.has(id)));
   let sourceStart = -1;
   let targetStart = -1;
   let firstRemainingTarget = -1;
@@ -59,11 +50,7 @@ export function moveOrderedBlock(
           ? lastRemainingTarget + 1
           : firstRemainingTarget;
 
-  return [
-    ...remaining.slice(0, targetIndex),
-    ...moving,
-    ...remaining.slice(targetIndex)
-  ];
+  return [...remaining.slice(0, targetIndex), ...moving, ...remaining.slice(targetIndex)];
 }
 
 export function insertMembersAtAnchor(
@@ -74,13 +61,11 @@ export function insertMembersAtAnchor(
   placement?: 'before' | 'after'
 ): DecorationGroupMember[] {
   const anchorIndex = anchorGroupId
-    ? members.findIndex((member) => member.type === 'group' && member.id === anchorGroupId)
+    ? members.findIndex(member => member.type === 'group' && member.id === anchorGroupId)
     : anchorId
-      ? members.findIndex((member) => member.type === 'layer' && member.id === anchorId)
+      ? members.findIndex(member => member.type === 'layer' && member.id === anchorId)
       : -1;
-  const insertIndex = anchorIndex >= 0
-    ? anchorIndex + (placement === 'after' ? 1 : 0)
-    : 0;
+  const insertIndex = anchorIndex >= 0 ? anchorIndex + (placement === 'after' ? 1 : 0) : 0;
   return [...members.slice(0, insertIndex), ...movingMembers, ...members.slice(insertIndex)];
 }
 
@@ -91,20 +76,14 @@ export function parseLayerDragTarget(rawId: string): LayerDragTarget {
   return { kind: 'item', id: rawId };
 }
 
-export function buildLayerOrder(
-  decorations: readonly Pick<DecorationLayer, 'id'>[],
-  headIndex = decorations.length
-): string[] {
-  const order = decorations.map((item) => item.id);
+export function buildLayerOrder(decorations: readonly Pick<DecorationLayer, 'id'>[], headIndex = decorations.length): string[] {
+  const order = decorations.map(item => item.id);
   const clamped = clamp(Number.isFinite(headIndex) ? Math.round(headIndex) : order.length, 0, order.length);
   order.splice(clamped, 0, HEAD_LAYER_ID);
   return order;
 }
 
-export function normalizeLayerOrder(
-  layerOrder: readonly string[] | undefined,
-  decorations: readonly Pick<DecorationLayer, 'id'>[]
-): string[] {
+export function normalizeLayerOrder(layerOrder: readonly string[] | undefined, decorations: readonly Pick<DecorationLayer, 'id'>[]): string[] {
   if (Array.isArray(layerOrder) && layerOrder.length === decorations.length + 1) {
     let headSeen = false;
     let decoIndex = 0;
@@ -173,10 +152,7 @@ export function normalizeLayerOrder(
   return normalized;
 }
 
-export function syncDecorationsWithLayerOrder(
-  decorations: readonly DecorationLayer[],
-  layerOrder: readonly string[]
-): DecorationLayer[] {
+export function syncDecorationsWithLayerOrder(decorations: readonly DecorationLayer[], layerOrder: readonly string[]): DecorationLayer[] {
   let alreadySynced = true;
   let decoIndex = 0;
   for (let index = 0; index < layerOrder.length; index += 1) {
@@ -235,7 +211,9 @@ export function atomsForRole(role: RoleDocument): string[] {
 
 export function orderedLayerIds(role: RoleDocument, ids: string[]): string[] {
   const wanted = new Set(ids.map(layerIdToAtom));
-  return atomsForRole(role).filter((atom) => wanted.has(atom)).map(atomToLayerId);
+  return atomsForRole(role)
+    .filter(atom => wanted.has(atom))
+    .map(atomToLayerId);
 }
 
 export function rowIdToAtoms(role: RoleDocument, rowId: string): string[] {
@@ -243,7 +221,7 @@ export function rowIdToAtoms(role: RoleDocument, rowId: string): string[] {
   if (rowId.startsWith(ITEM_ROW_PREFIX)) return [rowId.slice(ITEM_ROW_PREFIX.length)];
   if (rowId.startsWith(GROUP_ROW_PREFIX)) {
     const groupId = rowId.slice(GROUP_ROW_PREFIX.length);
-    const group = role.groups?.find((item) => item.id === groupId);
+    const group = role.groups?.find(item => item.id === groupId);
     return group ? orderedLayerIds(role, descendantLayerIdsForGroup(role.groups ?? [], group.id)).map(layerIdToAtom) : [];
   }
   return [rowId];
@@ -254,7 +232,7 @@ export function deriveRoleFromLayerOrder(
   nextLayerOrder: readonly string[],
   extraDecorations: Map<string, DecorationLayer> = new Map()
 ): RoleDocument {
-  const decorationById = new Map(role.decorations.map((item) => [item.id, item] as const));
+  const decorationById = new Map(role.decorations.map(item => [item.id, item] as const));
   extraDecorations.forEach((item, id) => decorationById.set(id, item));
   const decorations: DecorationLayer[] = [];
   const layerOrder: string[] = [];
@@ -286,12 +264,8 @@ export function deriveRoleFromLayerOrder(
   };
 }
 
-export function deriveRoleFromAtoms(
-  role: RoleDocument,
-  atoms: string[],
-  extraDecorations: Map<string, DecorationLayer> = new Map()
-): RoleDocument {
-  const decorationById = new Map(role.decorations.map((item) => [item.id, item] as const));
+export function deriveRoleFromAtoms(role: RoleDocument, atoms: string[], extraDecorations: Map<string, DecorationLayer> = new Map()): RoleDocument {
+  const decorationById = new Map(role.decorations.map(item => [item.id, item] as const));
   extraDecorations.forEach((item, id) => decorationById.set(id, item));
   const decorations: DecorationLayer[] = [];
   const layerOrder: string[] = [];

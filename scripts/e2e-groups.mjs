@@ -9,8 +9,7 @@ const require = createRequire(import.meta.url);
 // Reuse the exact spec paths Nx excludes from sibling targets.
 const { namedInputs } = require('../nx.json');
 function specPaths(inputs) {
-  return inputs.filter(input => input.endsWith('.e2e.ts'))
-    .map(input => input.replace('!{workspaceRoot}/e2e/', ''));
+  return inputs.filter(input => input.endsWith('.e2e.ts')).map(input => input.replace('!{workspaceRoot}/e2e/', ''));
 }
 const groups = {
   collab: specPaths(namedInputs.excludeCollab),
@@ -23,9 +22,9 @@ if (new Set(known).size !== known.length) throw new Error('Duplicate E2E spec in
 const [groupArg, ...args] = process.argv.slice(2);
 const requested = (groupArg ?? '')
   .split(',')
-  .map((item) => item.trim().replace(/^e2e-/, ''))
+  .map(item => item.trim().replace(/^e2e-/, ''))
   .filter(Boolean);
-if (!requested.length || requested.some((g) => g !== 'tools' && !Object.hasOwn(groups, g))) {
+if (!requested.length || requested.some(g => g !== 'tools' && !Object.hasOwn(groups, g))) {
   console.error('Expected one or more E2E groups (comma-separated): collab, transform, files, or tools.');
   process.exit(2);
 }
@@ -49,8 +48,13 @@ if (!specs.length) {
   process.exit(0);
 }
 
-const filters = specs.map(spec => `[/\\\\]e2e[/\\\\]${spec.split('/')
-  .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]')}$`);
+const filters = specs.map(
+  spec =>
+    `[/\\\\]e2e[/\\\\]${spec
+      .split('/')
+      .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[/\\\\]')}$`
+);
 const playwrightManifest = require.resolve('playwright/package.json');
 const playwright = resolve(dirname(playwrightManifest), require(playwrightManifest).bin.playwright);
 

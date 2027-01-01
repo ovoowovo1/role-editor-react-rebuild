@@ -22,7 +22,7 @@ export function encodeMotion(client: number, motion: Motion, start: boolean) {
   enc.writeVarUint(e, motion.sequence);
   // A transform is an absolute snapshot. Legacy decoders ignore bit 8.
   const full = start || !!drag?.transform;
-  enc.writeUint8(e, (cursor ? 1 : 0) | (drag ? full ? 4 : 2 : 0) | (drag?.transform ? 8 : 0));
+  enc.writeUint8(e, (cursor ? 1 : 0) | (drag ? (full ? 4 : 2) : 0) | (drag?.transform ? 8 : 0));
   if (cursor) {
     enc.writeFloat64(e, cursor.x);
     enc.writeFloat64(e, cursor.y);
@@ -72,7 +72,8 @@ export function decodeMotion(payload: Uint8Array, previous: ReadonlyMap<number, 
     let dragPreview: DragPreview | null = null;
     if (flags & 6) {
       const dragId = dec.readVarString(d);
-      const dx = number(), dy = number();
+      const dx = number(),
+        dy = number();
       if (flags & 4) {
         const count = dec.readVarUint(d);
         if (!count || count > (payload.length - d.pos) / (transform ? 41 : 17)) return;

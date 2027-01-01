@@ -2,11 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import { settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
-import {
-  insertDecorationBatchIntoRole,
-  mergeImportedDecorationsIntoRole,
-  replaceDecorationGroupBatchIntoRole
-} from '../lib/editor/editorImportMerge';
+import { insertDecorationBatchIntoRole, mergeImportedDecorationsIntoRole, replaceDecorationGroupBatchIntoRole } from '../lib/editor/editorImportMerge';
 
 interface UseRoleMergeCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
@@ -16,13 +12,7 @@ interface UseRoleMergeCommandsOptions {
   addCollapsedGroupIds(ids?: readonly string[]): void;
 }
 
-export function useRoleMergeCommands({
-  roleRef,
-  collapsedGroupIdsRef,
-  insertDraftSettings,
-  commitRole,
-  addCollapsedGroupIds
-}: UseRoleMergeCommandsOptions) {
+export function useRoleMergeCommands({ roleRef, collapsedGroupIdsRef, insertDraftSettings, commitRole, addCollapsedGroupIds }: UseRoleMergeCommandsOptions) {
   const mergeImportedRole = useCallback(
     (incoming: RoleDocument, incomingCollapsedGroupIds?: readonly string[]) => {
       const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.mergeBatch);
@@ -53,13 +43,7 @@ export function useRoleMergeCommands({
   const replaceDecorationGroupBatch = useCallback(
     (replaceGroupId: string | null, decorations: DecorationLayer[], groupName: string) => {
       const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.mergeBatch);
-      const result = replaceDecorationGroupBatchIntoRole(
-        roleRef.current,
-        replaceGroupId,
-        decorations,
-        groupName,
-        settings
-      );
+      const result = replaceDecorationGroupBatchIntoRole(roleRef.current, replaceGroupId, decorations, groupName, settings);
       if (!result) return { count: 0, groupId: null };
       if (replaceGroupId && result.groupId && collapsedGroupIdsRef.current.has(replaceGroupId)) {
         addCollapsedGroupIds([result.groupId]);

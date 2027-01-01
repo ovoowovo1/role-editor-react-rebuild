@@ -24,7 +24,14 @@ export function hasPlacementSlot(keys: Iterable<string | null>): boolean {
   return false;
 }
 
-export type Placement = { sequence: number; parent: string | null; slot: string; order?: string; generation?: string; timestamp?: string };
+export type Placement = {
+  sequence: number;
+  parent: string | null;
+  slot: string;
+  order?: string;
+  generation?: string;
+  timestamp?: string;
+};
 
 export function parsePlacement(slot: string, value: unknown): Placement | undefined {
   if (!Array.isArray(value) || (value.length !== 2 && value.length !== 5)) return;
@@ -33,9 +40,12 @@ export function parsePlacement(slot: string, value: unknown): Placement | undefi
   if (value[1] !== null && typeof value[2] !== 'string') return;
   if (typeof value[3] !== 'string') return;
   const encodedTime: unknown = value[4];
-  const timestamp = typeof encodedTime === 'string' ? encodedTime
-    : typeof encodedTime === 'number' && Number.isSafeInteger(encodedTime) && Math.abs(encodedTime) <= 8.64e15
-      ? new Date(encodedTime).toISOString() : undefined;
+  const timestamp =
+    typeof encodedTime === 'string'
+      ? encodedTime
+      : typeof encodedTime === 'number' && Number.isSafeInteger(encodedTime) && Math.abs(encodedTime) <= 8.64e15
+        ? new Date(encodedTime).toISOString()
+        : undefined;
   if (encodedTime !== null && timestamp === undefined) return;
   return { sequence: value[0], parent: value[1], slot, order: value[2] ?? undefined, generation: value[3], timestamp };
 }
@@ -66,8 +76,8 @@ const SLOT_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456
 
 function placementSlotForWrite(doc: Y.Doc, entity: Y.Map<unknown>): string {
   const legacy = SLOT_PREFIX + doc.clientID;
-  if (!hasCompactPlacementMode(doc) || !Number.isInteger(doc.clientID) ||
-      doc.clientID < 0 || doc.clientID > 0xffffffff || yMapRaw(entity).has(legacy)) return legacy;
+  if (!hasCompactPlacementMode(doc) || !Number.isInteger(doc.clientID) || doc.clientID < 0 || doc.clientID > 0xffffffff || yMapRaw(entity).has(legacy))
+    return legacy;
 
   // Yjs's client IDs are 32-bit integers. The marker makes a packed alias
   // disjoint from decimal client IDs. An existing decimal slot (including
@@ -101,7 +111,13 @@ export function createLocalPlacementFrontier(doc: Y.Doc): () => number {
   };
 }
 
-export function setPlacement(doc: Y.Doc, entity: Y.Map<unknown>, parent: string | null, detail?: { order: string | null; generation: string; timestamp: string | null }, frontier = placementFrontier(doc)): void {
+export function setPlacement(
+  doc: Y.Doc,
+  entity: Y.Map<unknown>,
+  parent: string | null,
+  detail?: { order: string | null; generation: string; timestamp: string | null },
+  frontier = placementFrontier(doc)
+): void {
   // The local frontier never goes backwards on Undo. An observed live
   // slot may carry a greater sequence than the partially replayed frontier.
   const sequence = Math.max(frontier, (latestPlacement(entity, () => true)?.sequence ?? 0) + 1);
@@ -113,7 +129,6 @@ export function setPlacement(doc: Y.Doc, entity: Y.Map<unknown>, parent: string 
   }
   entity.set(placementSlotForWrite(doc, entity), detail ? [sequence, parent, detail.order, detail.generation, time] : [sequence, parent]);
 }
-
 
 export function initializeRecreatedPlacement(doc: Y.Doc, entity: Y.Map<unknown>, parent: string | null, frontier?: () => number): void {
   // Keep a baseline distinct from editable per-client slots. If the destination

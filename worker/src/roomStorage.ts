@@ -83,15 +83,11 @@ export class CollabRoomStorage {
   ensureDocLoaded(): Y.Doc {
     if (this.doc) return this.doc;
     const doc = new Y.Doc();
-    const snapshotRows = this.ctx.storage.sql
-      .exec<SnapshotRow>('SELECT state FROM y_snapshots WHERE id = 1')
-      .toArray();
+    const snapshotRows = this.ctx.storage.sql.exec<SnapshotRow>('SELECT state FROM y_snapshots WHERE id = 1').toArray();
     const snapshot = snapshotRows[0]?.state;
     this.snapshotBytes = snapshot?.byteLength ?? 0;
     if (snapshot) Y.applyUpdate(doc, asUint8Array(snapshot), 'storage');
-    const updateRows = this.ctx.storage.sql
-      .exec<JournalRow>('SELECT seq, payload FROM y_updates ORDER BY seq ASC')
-      .toArray();
+    const updateRows = this.ctx.storage.sql.exec<JournalRow>('SELECT seq, payload FROM y_updates ORDER BY seq ASC').toArray();
     this.pendingUpdateBytes = 0;
     this.pendingUpdateCount = 0;
     for (const row of updateRows) {
@@ -123,10 +119,7 @@ export class CollabRoomStorage {
       for (const update of applied) this.persistUpdate(update);
       if (!pendingChanged) return;
       if (pending) {
-        this.ctx.storage.sql.exec(
-          'INSERT INTO y_pending (id, payload) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload',
-          pending
-        );
+        this.ctx.storage.sql.exec('INSERT INTO y_pending (id, payload) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload', pending);
       } else {
         this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
       }
@@ -143,16 +136,19 @@ export class CollabRoomStorage {
       // A large import may exceed one SQLite row even when it is entirely
       // pending on missing dependencies. Both kinds of state can be kept
       // in a verified, atomically installed split V1 snapshot.
-      const oversized = (pending?.byteLength ?? 0) > SNAPSHOT_PART_BYTES ||
-        applied.some(update => update.byteLength > SNAPSHOT_PART_BYTES);
+      const oversized = (pending?.byteLength ?? 0) > SNAPSHOT_PART_BYTES || applied.some(update => update.byteLength > SNAPSHOT_PART_BYTES);
       if (!isOversizedSqliteWrite(error) || !oversized) throw error;
       // The preceding unresolved state is already durable. The original
       // V1 increment replays both applied and pending changes; avoid
       // rewriting the oversized checkpoint or duplicating the applied rows.
       // Bound this journal tail using the existing idle replay limits.
-      if (pendingChanged && pending && this._durablePending &&
-          this.pendingUpdateCount < IDLE_REPLAY_UPDATES &&
-          this.pendingUpdateBytes + payload.byteLength <= IDLE_REPLAY_BYTES) {
+      if (
+        pendingChanged &&
+        pending &&
+        this._durablePending &&
+        this.pendingUpdateCount < IDLE_REPLAY_UPDATES &&
+        this.pendingUpdateBytes + payload.byteLength <= IDLE_REPLAY_BYTES
+      ) {
         const decoder = decoding.createDecoder(payload);
         const type = decoding.readVarUint(decoder);
         if (type === syncProtocol.messageYjsUpdate || type === syncProtocol.messageYjsSyncStep2) {
@@ -167,33 +163,31 @@ export class CollabRoomStorage {
   }
 
   scheduleCompaction(): void {
-    if (this.pendingUpdateCount < COMPACT_UPDATE_THRESHOLD || this.compactionScheduled ||
-        Date.now() < this.compactionRetryAfter) return;
+    if (this.pendingUpdateCount < COMPACT_UPDATE_THRESHOLD || this.compactionScheduled || Date.now() < this.compactionRetryAfter) return;
     this.compactionScheduled = true;
-    this.ctx.waitUntil(new Promise<void>(resolve => {
-      setTimeout(() => {
-        this.compactionScheduled = false;
-        try {
-          if (this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) this.compactPersistedRoom();
-        } catch (error) {
-          console.error('Collaboration snapshot compaction failed', error);
-        } finally {
-          resolve();
-        }
-      }, 0);
-    }));
+    this.ctx.waitUntil(
+      new Promise<void>(resolve => {
+        setTimeout(() => {
+          this.compactionScheduled = false;
+          try {
+            if (this.pendingUpdateCount >= COMPACT_UPDATE_THRESHOLD) this.compactPersistedRoom();
+          } catch (error) {
+            console.error('Collaboration snapshot compaction failed', error);
+          } finally {
+            resolve();
+          }
+        }, 0);
+      })
+    );
   }
 
-  commitWithSnapshot<T>(
-    snapshot: Uint8Array | null,
-    now: number,
-    operation: (write: () => void) => T,
-    allowSplit = true
-  ): T {
+  commitWithSnapshot<T>(snapshot: Uint8Array | null, now: number, operation: (write: () => void) => T, allowSplit = true): T {
     const commit = (first: Uint8Array | null, tail?: readonly Uint8Array[]) =>
-      this.ctx.storage.transactionSync(() => operation(() => {
-        if (first) this.writeSnapshot(first, now, tail);
-      }));
+      this.ctx.storage.transactionSync(() =>
+        operation(() => {
+          if (first) this.writeSnapshot(first, now, tail);
+        })
+      );
 
     let result: T;
     try {
@@ -224,9 +218,7 @@ export class CollabRoomStorage {
 
     if (!this.doc) {
       const journal = this.ctx.storage.sql
-        .exec<{ count: number; bytes: number }>(
-          'SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(payload)), 0) AS bytes FROM y_updates WHERE seq > 0'
-        )
+        .exec<{ count: number; bytes: number }>('SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(payload)), 0) AS bytes FROM y_updates WHERE seq > 0')
         .one();
       if (journal.count === 0) return;
       pendingCount = journal.count;
@@ -256,12 +248,7 @@ export class CollabRoomStorage {
   }
 
   private appendUpdateRow(update: Uint8Array, now: number, seq: number | null = null): void {
-    this.ctx.storage.sql.exec(
-      'INSERT INTO y_updates (payload, created_at, seq) VALUES (?, ?, ?)',
-      update,
-      now,
-      seq
-    );
+    this.ctx.storage.sql.exec('INSERT INTO y_updates (payload, created_at, seq) VALUES (?, ?, ?)', update, now, seq);
   }
 
   private persistUpdate(update: Uint8Array): void {
@@ -275,7 +262,7 @@ export class CollabRoomStorage {
     this.retrySplitOnClose = false;
     try {
       const merged = Y.encodeStateAsUpdate(this.ensureDocLoaded());
-      this.commitWithSnapshot(merged, Date.now(), (write) => write(), idle);
+      this.commitWithSnapshot(merged, Date.now(), write => write(), idle);
     } catch (error) {
       if (!isOversizedSqliteWrite(error)) throw error;
       // The failed transaction leaves the journal intact. Give edits (such as Undo)
@@ -294,7 +281,9 @@ export class CollabRoomStorage {
     this.ctx.storage.sql.exec('DELETE FROM y_updates');
     // Negative sequence IDs sort before ordinary positive journal rows. Old
     // readers already replay them in sequence; new readers count only edits.
-    tail.forEach((part, index) => { this.appendUpdateRow(part, now, index - tail.length); });
+    tail.forEach((part, index) => {
+      this.appendUpdateRow(part, now, index - tail.length);
+    });
     // The snapshot already includes unresolved structs and deletions.
     if (this._durablePending) this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
     this.ctx.storage.sql.exec('UPDATE room_meta SET updated_at = ? WHERE id = 1', now);
@@ -308,17 +297,7 @@ export class CollabRoomStorage {
     this.retrySplitOnClose = false;
   }
 
-  private canSkipIdleCompaction(
-    hasPending: boolean,
-    pendingCount: number,
-    pendingBytes: number,
-    snapshotBytes: number
-  ): boolean {
-    return (
-      !hasPending &&
-      snapshotBytes >= LARGE_SNAPSHOT_BYTES &&
-      pendingCount <= IDLE_REPLAY_UPDATES &&
-      pendingBytes <= IDLE_REPLAY_BYTES
-    );
+  private canSkipIdleCompaction(hasPending: boolean, pendingCount: number, pendingBytes: number, snapshotBytes: number): boolean {
+    return !hasPending && snapshotBytes >= LARGE_SNAPSHOT_BYTES && pendingCount <= IDLE_REPLAY_UPDATES && pendingBytes <= IDLE_REPLAY_BYTES;
   }
 }

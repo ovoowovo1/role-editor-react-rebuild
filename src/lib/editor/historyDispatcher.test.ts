@@ -13,10 +13,7 @@ describe('historyDispatcher', () => {
   it('dispatches composite multi-domain entries in reverse on undo and forward on redo', () => {
     const order: string[] = [];
     let role = makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 10 })] });
-    const roleEntry = makeRoleHistoryEntry(
-      makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 0 })] }),
-      role
-    )!;
+    const roleEntry = makeRoleHistoryEntry(makeRoleDocument({ decorations: [makeDecorationLayer('a', { x: 0 })] }), role)!;
     const pinAfter = {
       ...EMPTY_PIN_OUTLINE_DRAFT,
       pins: [{ id: 'p1', x: 1, y: 2 }]
@@ -58,17 +55,25 @@ describe('historyDispatcher', () => {
     expect(role.decorations[0].x).toBe(0);
 
     order.length = 0;
-    const redoRes = dispatchGlobalHistoryRedo(
-      undoRes.status === 'applied' ? undoRes.inverse : composite,
-      handlers
-    );
+    const redoRes = dispatchGlobalHistoryRedo(undoRes.status === 'applied' ? undoRes.inverse : composite, handlers);
     expect(redoRes.status).toBe('applied');
     expect(order).toEqual(['role-redo', 'pin-redo']);
     expect(role.decorations[0].x).toBe(10);
   });
 
   it('carries reference image order intent in both history directions', () => {
-    const image = { id: 'ref', name: 'ref.png', src: 'blob:ref', width: 1, height: 1, x: 0, y: 0, scale: 1, opacity: 1, visible: true };
+    const image = {
+      id: 'ref',
+      name: 'ref.png',
+      src: 'blob:ref',
+      width: 1,
+      height: 1,
+      x: 0,
+      y: 0,
+      scale: 1,
+      opacity: 1,
+      visible: true
+    };
     const before = { images: [image], selectedId: 'ref', layerOrder: ['a', 'reference-image:ref', 'b'] };
     const after = { ...before, images: [{ ...image, visible: false }] };
     const applySnapshot = vi.fn();
@@ -97,8 +102,8 @@ describe('historyDispatcher', () => {
       commitDiff: () => true,
       replaceDocument: () => undefined,
       committedRole: () => currentRole,
-      undo: (txId) => (txId === 'tx-ok' ? 'applied' : 'missing'),
-      redo: (txId) => (txId === 'tx-ok' ? 'applied' : 'missing')
+      undo: txId => (txId === 'tx-ok' ? 'applied' : 'missing'),
+      redo: txId => (txId === 'tx-ok' ? 'applied' : 'missing')
     };
 
     const handlers = {
@@ -109,9 +114,7 @@ describe('historyDispatcher', () => {
       }
     };
 
-    expect(
-      dispatchGlobalHistoryUndo({ domain: 'role-crdt', txId: 'tx-stale' }, handlers)
-    ).toEqual({ status: 'skip' });
+    expect(dispatchGlobalHistoryUndo({ domain: 'role-crdt', txId: 'tx-stale' }, handlers)).toEqual({ status: 'skip' });
 
     const applied = dispatchGlobalHistoryUndo(
       {
@@ -171,9 +174,9 @@ describe('historyDispatcher', () => {
       ]
     };
 
-    expect(
-      dispatchGlobalHistoryRedo(composite, { pinOutline: { applyDraft: applyPinDraft } })
-    ).toEqual({ status: 'abort' });
+    expect(dispatchGlobalHistoryRedo(composite, { pinOutline: { applyDraft: applyPinDraft } })).toEqual({
+      status: 'abort'
+    });
     expect(applyPinDraft).not.toHaveBeenCalled();
   });
 });

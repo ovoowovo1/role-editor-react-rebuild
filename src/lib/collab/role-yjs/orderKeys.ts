@@ -46,15 +46,11 @@ export function computeAnchorIndices(targetOrder: string[], original: Map<string
  * Computes minimal orderKey assignments for `targetOrder` given existing keys.
  * Returns a Map of ONLY the IDs whose `orderKey` must be written/updated.
  */
-export function computeMinimalOrderKeyUpdates(
-  targetOrder: readonly string[],
-  currentKeyById: ReadonlyMap<string, string>
-): Map<string, string> {
+export function computeMinimalOrderKeyUpdates(targetOrder: readonly string[], currentKeyById: ReadonlyMap<string, string>): Map<string, string> {
   const updates = new Map<string, string>();
   if (!targetOrder.length) return updates;
 
-  const resolvedKey = (id: string | undefined): string | null =>
-    id === undefined ? null : (updates.get(id) ?? currentKeyById.get(id) ?? null);
+  const resolvedKey = (id: string | undefined): string | null => (id === undefined ? null : (updates.get(id) ?? currentKeyById.get(id) ?? null));
 
   let index = 0;
   while (index < targetOrder.length) {
@@ -130,8 +126,7 @@ function currentOrderMatches(order: readonly string[], current: ReadonlyMap<stri
   for (let i = 0; i < order.length; i++) {
     const key = current.get(order[i]);
     if (key === undefined) return false;
-    if (previousKey !== undefined &&
-        (compareOrderKeys(previousKey, key) || compareOrderKeys(order[i - 1], order[i])) >= 0) return false;
+    if (previousKey !== undefined && (compareOrderKeys(previousKey, key) || compareOrderKeys(order[i - 1], order[i])) >= 0) return false;
     previousKey = key;
   }
   return true;
@@ -149,14 +144,11 @@ function denseNewBatchKeys(before: string[], after: string[], current: Map<strin
   if (!mayUseBounded && left !== null && right !== null) return;
   let keys: string[] | undefined;
   try {
-    keys = left !== null && right !== null
-      ? tryDenseLayerBoundedBatch(left, right, count)
-      : tryDenseLayerEdgeBatch(left, right, count);
+    keys = left !== null && right !== null ? tryDenseLayerBoundedBatch(left, right, count) : tryDenseLayerEdgeBatch(left, right, count);
   } catch (error) {
     if (!(error instanceof UnsplittableFractionalBoundsError)) throw error;
   }
-  if (!keys || !before.every((id, i) => after[i < start ? i : i + count] === id) ||
-      !currentOrderMatches(before, current)) return;
+  if (!keys || !before.every((id, i) => after[i < start ? i : i + count] === id) || !currentOrderMatches(before, current)) return;
   const additions = after.slice(start, start + count);
   if (new Set(additions).size !== count || additions.some(id => current.has(id))) return;
   return new Map(additions.map((id, i) => [id, keys[i]]));
@@ -165,7 +157,11 @@ function denseNewBatchKeys(before: string[], after: string[], current: Map<strin
 // Only a local insertion or move needs new keys. Stale snapshots can still
 // contain remote deletions and an obsolete order for the surviving entries.
 export function localOrderUpdates(
-  before: string[], after: string[], current: Map<string, string>, compactSingleOrder?: CompactOrder, recordMaintenance?: (id: string) => void
+  before: string[],
+  after: string[],
+  current: Map<string, string>,
+  compactSingleOrder?: CompactOrder,
+  recordMaintenance?: (id: string) => void
 ) {
   if (before.length === after.length && before.every((id, i) => id === after[i])) return new Map<string, string>();
   if (compactSingleOrder === 'edge-batch' || compactSingleOrder === 'member-batch') {
@@ -183,16 +179,24 @@ export function localOrderUpdates(
   }
   // Another client may already have applied this move. Preserve its keys
   // and any inserts between the requested anchors without writing history.
-  if (target.every((id, i) => {
-    if (!current.has(id)) return false;
-    if (!i) return true;
-    const prev = target[i - 1];
-    return (compareOrderKeys(current.get(prev)!, current.get(id)!) || compareOrderKeys(prev, id)) < 0;
-  })) return new Map<string, string>();
+  if (
+    target.every((id, i) => {
+      if (!current.has(id)) return false;
+      if (!i) return true;
+      const prev = target[i - 1];
+      return (compareOrderKeys(current.get(prev)!, current.get(id)!) || compareOrderKeys(prev, id)) < 0;
+    })
+  )
+    return new Map<string, string>();
   // With no missing or remote entries and the same initial key order,
   // a one-entry move is equivalent to keeping all other LIS anchors.
-  if (compactSingleOrder === 'move' && before.length === target.length &&
-      original.length === target.length && retained.size === target.length && current.size === target.length) {
+  if (
+    compactSingleOrder === 'move' &&
+    before.length === target.length &&
+    original.length === target.length &&
+    retained.size === target.length &&
+    current.size === target.length
+  ) {
     const index = singleMovedIndex(original, target);
     if (index > 0 && index + 1 < target.length) {
       const left = current.get(target[index - 1]);
@@ -226,8 +230,7 @@ export function localOrderUpdates(
 
   // Keep current order, including remote additions. Insert each changed run
   // after its predecessor, or before its successor when it has no predecessor.
-  const ordered = [...fixed.keys()].sort((a, b) =>
-    compareOrderKeys(fixed.get(a)!, fixed.get(b)!) || compareOrderKeys(a, b));
+  const ordered = [...fixed.keys()].sort((a, b) => compareOrderKeys(fixed.get(a)!, fixed.get(b)!) || compareOrderKeys(a, b));
   const merged: string[] = [];
   for (const id of ordered) {
     if (id === first) merged.push(...prefix);

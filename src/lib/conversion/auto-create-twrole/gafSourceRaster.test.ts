@@ -13,7 +13,7 @@ const canvasFixture = vi.hoisted(() => ({
   canvases: [] as Array<{ width: number; height: number; draws: RecordedDraw[] }>
 }));
 
-vi.mock('./platform', async (importOriginal) => {
+vi.mock('./platform', async importOriginal => {
   const original = await importOriginal<typeof import('./platform')>();
   return {
     ...original,
@@ -56,13 +56,10 @@ vi.mock('./platform', async (importOriginal) => {
   };
 });
 
-import {
-  gafFrameOneDisplayListSignature,
-  rasterizeDecorationFrameOne
-} from './gafSourceRaster';
+import { gafFrameOneDisplayListSignature, rasterizeDecorationFrameOne } from './gafSourceRaster';
 
 function option(code: string) {
-  const found = partOptions.deco.find((candidate) => candidate.code === code);
+  const found = partOptions.deco.find(candidate => candidate.code === code);
   if (!found) throw new Error(`Missing test decoration ${code}`);
   return found;
 }
@@ -90,21 +87,9 @@ describe('AutoCreate exact GAF source raster', () => {
       for (let index = 0; index < displayList.length; index += 1) {
         const item = displayList[index];
         const draw = canvas.draws[index];
-        expect(draw.region).toEqual([
-          item.region.x,
-          item.region.y,
-          item.region.width,
-          item.region.height
-        ]);
+        expect(draw.region).toEqual([item.region.x, item.region.y, item.region.width, item.region.height]);
         expect(draw.alpha).toBeCloseTo(item.alpha, 7);
-        expect(draw.matrix).toEqual([
-          item.matrix.a,
-          item.matrix.b,
-          item.matrix.c,
-          item.matrix.d,
-          item.matrix.tx - originX,
-          item.matrix.ty - originY
-        ]);
+        expect(draw.matrix).toEqual([item.matrix.a, item.matrix.b, item.matrix.c, item.matrix.d, item.matrix.tx - originX, item.matrix.ty - originY]);
       }
     });
   }

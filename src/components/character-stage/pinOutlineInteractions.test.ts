@@ -1,18 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
-import {
-  beginPinOutlinePointerDown,
-  commitPinOutlinePointerUp,
-  updatePinOutlineHover,
-  updatePinOutlinePointerMove
-} from './pinOutlineInteractions';
+import { beginPinOutlinePointerDown, commitPinOutlinePointerUp, updatePinOutlineHover, updatePinOutlinePointerMove } from './pinOutlineInteractions';
 import type { StageRuntimeRefs } from './types';
 
-function makeMockRefs(
-  initialDraft: PinOutlineDraft,
-  mode: PinOutlineInteractionMode = 'add',
-  stageScale = 1
-) {
+function makeMockRefs(initialDraft: PinOutlineDraft, mode: PinOutlineInteractionMode = 'add', stageScale = 1) {
   const onPinOutlineDraftChange = vi.fn();
   const mockCanvas = { style: { cursor: '' } } as unknown as HTMLCanvasElement;
   const mockGraphic = {
@@ -60,12 +51,15 @@ function makeMockRefs(
 
 describe('pinOutlineInteractions V2', () => {
   it('places a new pin on empty stage click in add mode and allows immediate press-and-drag', () => {
-    const { refs, onPinOutlineDraftChange } = makeMockRefs({
-      pins: [],
-      edgesByPinId: {},
-      selectedPinId: null,
-      selectedEdgePinId: null
-    }, 'add');
+    const { refs, onPinOutlineDraftChange } = makeMockRefs(
+      {
+        pins: [],
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
+      },
+      'add'
+    );
 
     const handled = beginPinOutlinePointerDown({ button: 0, shiftKey: false }, { x: 12.34, y: -8.5 }, refs);
     expect(handled).toBe(true);
@@ -83,16 +77,20 @@ describe('pinOutlineInteractions V2', () => {
   });
 
   it('uses screen-space 16px grab radius at high zoom and records history only when moved', () => {
-    const { refs, onPinOutlineDraftChange } = makeMockRefs({
-      pins: [
-        { id: 'p1', x: 10, y: 10 },
-        { id: 'p2', x: 30, y: 10 },
-        { id: 'p3', x: 20, y: 30 }
-      ],
-      edgesByPinId: {},
-      selectedPinId: null,
-      selectedEdgePinId: null
-    }, 'edit', 4);
+    const { refs, onPinOutlineDraftChange } = makeMockRefs(
+      {
+        pins: [
+          { id: 'p1', x: 10, y: 10 },
+          { id: 'p2', x: 30, y: 10 },
+          { id: 'p3', x: 20, y: 30 }
+        ],
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
+      },
+      'edit',
+      4
+    );
 
     // p1 is at screen (40, 40). Clicking at (52, 40) is 12px away (< 16px grab radius!)
     beginPinOutlinePointerDown({ button: 0, shiftKey: false }, { x: 52, y: 40 }, refs);
@@ -113,12 +111,15 @@ describe('pinOutlineInteractions V2', () => {
   });
 
   it('ignores empty canvas clicks in edit mode so users never spawn stray pins', () => {
-    const { refs, onPinOutlineDraftChange } = makeMockRefs({
-      pins: [{ id: 'p1', x: 0, y: 0 }],
-      edgesByPinId: {},
-      selectedPinId: null,
-      selectedEdgePinId: null
-    }, 'edit');
+    const { refs, onPinOutlineDraftChange } = makeMockRefs(
+      {
+        pins: [{ id: 'p1', x: 0, y: 0 }],
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
+      },
+      'edit'
+    );
 
     beginPinOutlinePointerDown({ button: 0, shiftKey: false }, { x: 100, y: 100 }, refs);
     commitPinOutlinePointerUp(refs);
@@ -127,16 +128,19 @@ describe('pinOutlineInteractions V2', () => {
   });
 
   it('updates hover target and cursor over pins, edges, and empty stage', () => {
-    const { refs, mockCanvas } = makeMockRefs({
-      pins: [
-        { id: 'p1', x: 0, y: 0 },
-        { id: 'p2', x: 60, y: 0 },
-        { id: 'p3', x: 30, y: 60 }
-      ],
-      edgesByPinId: {},
-      selectedPinId: null,
-      selectedEdgePinId: null
-    }, 'add');
+    const { refs, mockCanvas } = makeMockRefs(
+      {
+        pins: [
+          { id: 'p1', x: 0, y: 0 },
+          { id: 'p2', x: 60, y: 0 },
+          { id: 'p3', x: 30, y: 60 }
+        ],
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
+      },
+      'add'
+    );
 
     updatePinOutlineHover({ x: 4, y: 4 }, refs);
     expect(refs.pinOutlineRef?.current.hoveredTarget).toEqual({ kind: 'pin', pinId: 'p1' });
@@ -152,16 +156,19 @@ describe('pinOutlineInteractions V2', () => {
   });
 
   it('inserts a pin on Shift+Click edge and deletes a pin on right-click', () => {
-    const { refs, onPinOutlineDraftChange } = makeMockRefs({
-      pins: [
-        { id: 'p1', x: 0, y: 0 },
-        { id: 'p2', x: 60, y: 0 },
-        { id: 'p3', x: 30, y: 60 }
-      ],
-      edgesByPinId: {},
-      selectedPinId: null,
-      selectedEdgePinId: null
-    }, 'add');
+    const { refs, onPinOutlineDraftChange } = makeMockRefs(
+      {
+        pins: [
+          { id: 'p1', x: 0, y: 0 },
+          { id: 'p2', x: 60, y: 0 },
+          { id: 'p3', x: 30, y: 60 }
+        ],
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
+      },
+      'add'
+    );
 
     // Shift+Click on edge p1 -> p2
     beginPinOutlinePointerDown({ button: 0, shiftKey: true }, { x: 30, y: 0 }, refs);
@@ -173,7 +180,7 @@ describe('pinOutlineInteractions V2', () => {
     // Right-click on p1 deletes p1
     beginPinOutlinePointerDown({ button: 2, shiftKey: false }, { x: 0, y: 0 }, refs);
     const afterDelete = onPinOutlineDraftChange.mock.calls[1][0] as PinOutlineDraft;
-    expect(afterDelete.pins.some((p) => p.id === 'p1')).toBe(false);
+    expect(afterDelete.pins.some(p => p.id === 'p1')).toBe(false);
     expect(onPinOutlineDraftChange.mock.calls[1][1]).toEqual({ recordHistory: true });
   });
 });

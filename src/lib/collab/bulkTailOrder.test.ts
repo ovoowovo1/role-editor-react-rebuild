@@ -16,11 +16,14 @@ function orderKeys(doc: Y.Doc, ids: string[]) {
 function seed(depth: number, prefix: boolean, grouped: boolean) {
   const doc = new Y.Doc();
   doc.clientID = 101;
-  replaceYDocFromRole(doc, makeRoleDocument({
-    decorations: [makeDecorationLayer('existing')],
-    layerOrder: [HEAD_LAYER_ID, 'existing'],
-    groups: grouped ? [makeDecorationGroup('fixed', { members: [{ type: 'layer', id: 'existing' }] })] : []
-  }));
+  replaceYDocFromRole(
+    doc,
+    makeRoleDocument({
+      decorations: [makeDecorationLayer('existing')],
+      layerOrder: [HEAD_LAYER_ID, 'existing'],
+      groups: grouped ? [makeDecorationGroup('fixed', { members: [{ type: 'layer', id: 'existing' }] })] : []
+    })
+  );
   const tail = prefix ? '0'.repeat(depth) + '1' : 'z'.repeat(depth);
   const { meta, decorations } = getRoleYRoots(doc);
   const edge = prefix ? meta.get('headLayer') : decorations.get('existing');
@@ -33,20 +36,24 @@ function addAtEdge(doc: Y.Doc, ids: string[], prefix: boolean) {
   const before = yDocToRoleDocument(doc);
   const added = ids.map(id => makeDecorationLayer(id));
   const previousOrder = before.layerOrder ?? [];
-  expect(applyRoleDiffToYDoc(doc, before, {
-    ...before,
-    decorations: prefix ? [...added, ...before.decorations] : [...before.decorations, ...added],
-    layerOrder: prefix ? [...ids, ...previousOrder] : [...previousOrder, ...ids],
-    updatedAt: '2026-12-19T00:00:00.000Z'
-  })).toBe(true);
+  expect(
+    applyRoleDiffToYDoc(doc, before, {
+      ...before,
+      decorations: prefix ? [...added, ...before.decorations] : [...before.decorations, ...added],
+      layerOrder: prefix ? [...ids, ...previousOrder] : [...previousOrder, ...ids],
+      updatedAt: '2026-12-19T00:00:00.000Z'
+    })
+  ).toBe(true);
 }
 
 describe.each([
-  { prefix: false, grouped: false }, { prefix: true, grouped: false },
-  { prefix: false, grouped: true }, { prefix: true, grouped: true }
+  { prefix: false, grouped: false },
+  { prefix: true, grouped: false },
+  { prefix: false, grouped: true },
+  { prefix: true, grouped: true }
 ])('batch insertion at an edge ($prefix prefix, $grouped grouped)', ({ prefix, grouped }) => {
-  const bounds = (edge: string): [string | null, string | null] => prefix ? [null, edge] : [edge, null];
-  const spread = (ids: string[]) => prefix ? [...ids, HEAD_LAYER_ID, 'existing'] : [HEAD_LAYER_ID, 'existing', ...ids];
+  const bounds = (edge: string): [string | null, string | null] => (prefix ? [null, edge] : [edge, null]);
+  const spread = (ids: string[]) => (prefix ? [...ids, HEAD_LAYER_ID, 'existing'] : [HEAD_LAYER_ID, 'existing', ...ids]);
   it('uses ordinary keys on a shallow edge', () => {
     const { doc, tail } = seed(4, prefix, grouped);
     addAtEdge(doc, ['new-a', 'new-b'], prefix);
@@ -95,8 +102,7 @@ describe.each([
     expect(yDocToRoleDocument(second)).toEqual(current);
     expect(current.layerOrder?.filter(id => localIds.includes(id))).toEqual(localIds);
     expect(current.layerOrder?.filter(id => ordinaryIds.includes(id))).toEqual(ordinaryIds);
-    expect(yDocToRoleDocument(local).layerOrder?.filter(id => ![...localIds, ...ordinaryIds].includes(id)))
-      .toEqual([HEAD_LAYER_ID, 'existing']);
+    expect(yDocToRoleDocument(local).layerOrder?.filter(id => ![...localIds, ...ordinaryIds].includes(id))).toEqual([HEAD_LAYER_ID, 'existing']);
     const edge = prefix ? getRoleYRoots(local).meta.get('headLayer') : getRoleYRoots(local).decorations.get('existing');
     expect(edge instanceof Y.Map && edge.get('orderKey')).toBe(tail);
 
@@ -111,9 +117,22 @@ describe.each([
 });
 
 it.each([
-  { remote: [['a','z0'], ['b','zzzzzzzzzz'], ['remote','zzzzzzzzzzV']], reason: 'remote addition' },
-  { remote: [['a','z0']], reason: 'remote deletion' },
-  { remote: [['a','zzzzzzzzzzz'], ['b','zzzzzzzzzz']], reason: 'remote reorder' }
+  {
+    remote: [
+      ['a', 'z0'],
+      ['b', 'zzzzzzzzzz'],
+      ['remote', 'zzzzzzzzzzV']
+    ],
+    reason: 'remote addition'
+  },
+  { remote: [['a', 'z0']], reason: 'remote deletion' },
+  {
+    remote: [
+      ['a', 'zzzzzzzzzzz'],
+      ['b', 'zzzzzzzzzz']
+    ],
+    reason: 'remote reorder'
+  }
 ])('keeps the original planner fallback after $reason', ({ remote }) => {
   const before = ['a', 'b'];
   const after = ['a', 'b', 'x', 'y'];

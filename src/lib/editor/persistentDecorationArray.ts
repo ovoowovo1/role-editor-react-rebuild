@@ -121,10 +121,7 @@ function createPersistentProxy(state: VectorState): DecorationLayer[] {
   return proxy;
 }
 
-export function updateDecorationArray(
-  items: DecorationLayer[],
-  updates: ReadonlyMap<number, DecorationLayer>
-): DecorationLayer[] {
+export function updateDecorationArray(items: DecorationLayer[], updates: ReadonlyMap<number, DecorationLayer>): DecorationLayer[] {
   if (updates.size === 0) return items;
   if (items.length <= PERSISTENT_VECTOR_THRESHOLD) {
     const next = items.slice();
@@ -167,8 +164,7 @@ function diffTrie(
     const a = left as TrieNode[];
     const b = right as TrieNode[];
     for (let index = 0; index < a.length; index++) {
-      if (a[index] !== b[index] &&
-          !diffTrie(a[index], b[index], shift - BITS, onDiff, offset + index * 2 ** shift)) return false;
+      if (a[index] !== b[index] && !diffTrie(a[index], b[index], shift - BITS, onDiff, offset + index * 2 ** shift)) return false;
     }
   }
   return true;

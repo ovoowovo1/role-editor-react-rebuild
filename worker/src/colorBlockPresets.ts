@@ -7,11 +7,7 @@ import { jsonResponseWithCors, type CorsHeaders } from './http';
 
 const PRESETS_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 
-export async function listColorBlockPresets(
-  request: Request,
-  env: { HYPERDRIVE: Hyperdrive },
-  corsHeaders: CorsHeaders
-): Promise<Response> {
+export async function listColorBlockPresets(request: Request, env: { HYPERDRIVE: Hyperdrive }, corsHeaders: CorsHeaders): Promise<Response> {
   const url = new URL(request.url);
   const camp = url.searchParams.get('camp')?.trim();
   const allCamps = !camp || COLOR_BLOCK_ALL_CAMPS.has(camp);
@@ -34,10 +30,7 @@ export async function listColorBlockPresets(
     };
 
     if (allCamps) {
-      const rows = await db
-        .select(columns)
-        .from(colorBlockPresets)
-        .orderBy(asc(colorBlockPresets.sortOrder), asc(colorBlockPresets.id));
+      const rows = await db.select(columns).from(colorBlockPresets).orderBy(asc(colorBlockPresets.sortOrder), asc(colorBlockPresets.id));
       return jsonResponseWithCors(corsHeaders, rows, { headers: cacheHeaders });
     }
 

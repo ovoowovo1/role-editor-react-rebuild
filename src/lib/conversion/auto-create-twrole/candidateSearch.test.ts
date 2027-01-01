@@ -8,12 +8,7 @@ import type { SourceTile, TransformedImage, Vec3 } from './internalTypes';
 import { SeededRandom } from './numericCore';
 import type { VariantCache } from './variantCache';
 
-function source(
-  idx: number,
-  meanRgb: Vec3 = [100, 100, 100],
-  stdRgb: Vec3 = [0, 0, 0],
-  alphaRatio = 1
-): SourceTile {
+function source(idx: number, meanRgb: Vec3 = [100, 100, 100], stdRgb: Vec3 = [0, 0, 0], alphaRatio = 1): SourceTile {
   const option = makePartOption(`source-${idx}`);
   return {
     idx,
@@ -41,49 +36,33 @@ describe('auto-create candidate search', () => {
     const sources = Array.from({ length: 6 }, (_, index) => source(index));
     const memory = new ExperienceMemory('', sources, true);
 
-    expect(chooseSourceIds(
-      sources,
-      [100, 100, 100],
-      memory,
-      new SeededRandom(123),
-      DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-      undefined,
-      3,
-      0,
-      [0.5, 0.9, 0.9, 0.1, 0.9, 0.8]
-    )).toEqual([1, 2, 4]);
+    expect(
+      chooseSourceIds(
+        sources,
+        [100, 100, 100],
+        memory,
+        new SeededRandom(123),
+        DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
+        undefined,
+        3,
+        0,
+        [0.5, 0.9, 0.9, 0.1, 0.9, 0.8]
+      )
+    ).toEqual([1, 2, 4]);
   });
 
   it('clamps top-k and handles an empty source set', () => {
     const sources = [source(0), source(1), source(2)];
     const memory = new ExperienceMemory('', sources, true);
 
-    expect(chooseSourceIds(
-      sources,
-      [0, 0, 0],
-      memory,
-      new SeededRandom(1),
-      DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-      undefined,
-      99,
-      0,
-      [2, 1, 3]
-    )).toEqual([2, 0, 1]);
-    expect(chooseSourceIds(
-      [],
-      [0, 0, 0],
-      new ExperienceMemory('', [], true),
-      new SeededRandom(1),
-      DEFAULT_AUTO_CREATE_TWROLE_SETTINGS
-    )).toEqual([]);
+    expect(chooseSourceIds(sources, [0, 0, 0], memory, new SeededRandom(1), DEFAULT_AUTO_CREATE_TWROLE_SETTINGS, undefined, 99, 0, [2, 1, 3])).toEqual([
+      2, 0, 1
+    ]);
+    expect(chooseSourceIds([], [0, 0, 0], new ExperienceMemory('', [], true), new SeededRandom(1), DEFAULT_AUTO_CREATE_TWROLE_SETTINGS)).toEqual([]);
   });
 
   it('prefers matching mean color and, for complex targets, matching color variation', () => {
-    const sources = [
-      source(0, [98, 102, 101], [60, 60, 60]),
-      source(1, [220, 30, 20], [60, 60, 60]),
-      source(2, [98, 102, 101], [2, 2, 2])
-    ];
+    const sources = [source(0, [98, 102, 101], [60, 60, 60]), source(1, [220, 30, 20], [60, 60, 60]), source(2, [98, 102, 101], [2, 2, 2])];
     const memory = new ExperienceMemory('', sources, true);
     const settings = {
       ...DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
@@ -143,16 +122,35 @@ describe('auto-create candidate search', () => {
       flipProb: 0
     };
     const first = proposeCandidate(
-      [tile], 0, 100, 100, 200, 200, 0.5,
-      new SeededRandom(123), cache, settings,
-      { desiredPx: 10, maxRenderedPx: 20 }, diagnostics
+      [tile],
+      0,
+      100,
+      100,
+      200,
+      200,
+      0.5,
+      new SeededRandom(123),
+      cache,
+      settings,
+      { desiredPx: 10, maxRenderedPx: 20 },
+      diagnostics
     );
     expect(first).not.toBeNull();
 
     const second = proposeCandidate(
-      [tile], 0, 100, 100, 200, 200, 0.5,
-      new SeededRandom(456), cache, settings,
-      { desiredPx: 10, maxRenderedPx: 20 }, diagnostics, first
+      [tile],
+      0,
+      100,
+      100,
+      200,
+      200,
+      0.5,
+      new SeededRandom(456),
+      cache,
+      settings,
+      { desiredPx: 10, maxRenderedPx: 20 },
+      diagnostics,
+      first
     );
 
     expect(second).toBe(first);

@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makePartOption } from '../../../test/roleFixtures';
 import { makeRgbaPixels, referencePremultiply } from '../../../test/autoCreateFixtures';
-import {
-  localCenterOffsetForOption,
-  premultToStraightImageData,
-  premultiply,
-  visualSizeForOption
-} from './sourcePipeline';
+import { localCenterOffsetForOption, premultToStraightImageData, premultiply, visualSizeForOption } from './sourcePipeline';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -14,11 +9,7 @@ afterEach(() => {
 
 describe('auto-create source pipeline', () => {
   it('premultiplies transparent, partial-alpha, and opaque pixels', () => {
-    const straight = new Uint8ClampedArray([
-      200, 100, 50, 0,
-      200, 100, 50, 128,
-      200, 100, 50, 255
-    ]);
+    const straight = new Uint8ClampedArray([200, 100, 50, 0, 200, 100, 50, 128, 200, 100, 50, 255]);
 
     expect(premultiply(straight)).toEqual(referencePremultiply(straight));
   });
@@ -32,7 +23,7 @@ describe('auto-create source pipeline', () => {
       ) {}
     }
     vi.stubGlobal('ImageData', FakeImageData);
-    const straight = makeRgbaPixels(2, 1, (x) => x === 0 ? [180, 90, 30, 128] : [44, 55, 66, 0]);
+    const straight = makeRgbaPixels(2, 1, x => (x === 0 ? [180, 90, 30, 128] : [44, 55, 66, 0]));
     const premult = referencePremultiply(straight);
     const output = new Uint8ClampedArray(straight.length);
 

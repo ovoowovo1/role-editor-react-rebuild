@@ -1,9 +1,5 @@
 import { clamp, clampToDisc, createId } from '../math';
-import {
-  referenceImageLayerToken,
-  type ReferenceImageLayer,
-  type ReferenceImageTransformPatch
-} from '../../types/referenceImage';
+import { referenceImageLayerToken, type ReferenceImageLayer, type ReferenceImageTransformPatch } from '../../types/referenceImage';
 
 export const REFERENCE_IMAGE_MAX_SCALE = 8;
 export const REFERENCE_IMAGE_MIN_SCALE = 0.05;
@@ -43,11 +39,7 @@ export function createReferenceImageLayer(
   };
 }
 
-export function patchReferenceImageLayer(
-  image: ReferenceImageLayer,
-  patch: ReferenceImageTransformPatch,
-  positionRange: number
-): ReferenceImageLayer {
+export function patchReferenceImageLayer(image: ReferenceImageLayer, patch: ReferenceImageTransformPatch, positionRange: number): ReferenceImageLayer {
   let next = image;
   if (patch.x !== undefined || patch.y !== undefined) {
     const x = Number.isFinite(patch.x) ? patch.x! : image.x;
@@ -74,16 +66,10 @@ export interface ReferenceImageHistorySnapshot {
 }
 
 function normalizedLayerOrder(snapshot: ReferenceImageHistorySnapshot): string[] {
-  return snapshot.layerOrder
-    ? [...snapshot.layerOrder]
-    : snapshot.images.map((image) => referenceImageLayerToken(image.id));
+  return snapshot.layerOrder ? [...snapshot.layerOrder] : snapshot.images.map(image => referenceImageLayerToken(image.id));
 }
 
-export function reconcileReferenceImageLayerOrder(
-  currentOrder: readonly string[],
-  roleLayerOrder: readonly string[],
-  imageIds: ReadonlySet<string>
-): string[] {
+export function reconcileReferenceImageLayerOrder(currentOrder: readonly string[], roleLayerOrder: readonly string[], imageIds: ReadonlySet<string>): string[] {
   if (!imageIds.size) return [...roleLayerOrder];
 
   const imageTokens = new Set(Array.from(imageIds, referenceImageLayerToken));
@@ -117,9 +103,7 @@ export function reconcileReferenceImageLayerOrder(
   let previousRoleIndex: number | undefined;
   for (const token of existing) {
     if (imageTokens.has(token)) {
-      const slot = previousRoleIndex === undefined
-        ? nextRoleIndexByImage.get(token) ?? roleLayerOrder.length
-        : previousRoleIndex + 1;
+      const slot = previousRoleIndex === undefined ? (nextRoleIndexByImage.get(token) ?? roleLayerOrder.length) : previousRoleIndex + 1;
       const bucket = buckets.get(slot);
       if (bucket) bucket.push(token);
       else buckets.set(slot, [token]);
@@ -163,6 +147,6 @@ export function sameReferenceImageSnapshot(a: ReferenceImageHistorySnapshot, b: 
   if (aOrder.some((token, index) => token !== bOrder[index])) return false;
   return a.images.every((image, index) => {
     const other = b.images[index];
-    return Boolean(other) && Object.keys(image).every((key) => image[key as keyof ReferenceImageLayer] === other[key as keyof ReferenceImageLayer]);
+    return Boolean(other) && Object.keys(image).every(key => image[key as keyof ReferenceImageLayer] === other[key as keyof ReferenceImageLayer]);
   });
 }

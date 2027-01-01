@@ -42,11 +42,11 @@ export function ImageDropzone({
       aria-disabled={disabled}
       onClick={openPicker}
       onKeyDown={handleKeyDown}
-      onDragOver={(event) => {
+      onDragOver={event => {
         event.preventDefault();
         event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
       }}
-      onDrop={(event) => {
+      onDrop={event => {
         event.preventDefault();
         if (disabled) return;
         onSelect(event.dataTransfer.files?.[0]);
@@ -58,8 +58,8 @@ export function ImageDropzone({
         accept={accept}
         hidden
         disabled={disabled}
-        onClick={(event) => event.stopPropagation()}
-        onChange={(event) => {
+        onClick={event => event.stopPropagation()}
+        onChange={event => {
           onSelect(event.currentTarget.files?.[0]);
           event.currentTarget.value = '';
         }}

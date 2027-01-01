@@ -1,11 +1,6 @@
 import { BaseTexture, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import {
-  ALPHA_HIT_THRESHOLD,
-  extractContainerSpriteShapes,
-  sampleShapesAlphaAt,
-  type AlphaSampler
-} from './atlasAlphaMap';
+import { ALPHA_HIT_THRESHOLD, extractContainerSpriteShapes, sampleShapesAlphaAt, type AlphaSampler } from './atlasAlphaMap';
 
 function makeSprite(frame: Rectangle): { sprite: Sprite; baseTexture: BaseTexture } {
   const baseTexture = new BaseTexture();

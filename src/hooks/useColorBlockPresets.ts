@@ -9,10 +9,7 @@ export interface ColorBlockPresetState {
   error: string | null;
 }
 
-export type ColorBlockPresetAction =
-  | { type: 'loading' }
-  | { type: 'success'; presets: ColorBlockPreset[] }
-  | { type: 'failure'; error: string };
+export type ColorBlockPresetAction = { type: 'loading' } | { type: 'success'; presets: ColorBlockPreset[] } | { type: 'failure'; error: string };
 
 export const initialColorBlockPresetState: ColorBlockPresetState = {
   presets: [],
@@ -20,10 +17,7 @@ export const initialColorBlockPresetState: ColorBlockPresetState = {
   error: null
 };
 
-export function colorBlockPresetReducer(
-  state: ColorBlockPresetState,
-  action: ColorBlockPresetAction
-): ColorBlockPresetState {
+export function colorBlockPresetReducer(state: ColorBlockPresetState, action: ColorBlockPresetAction): ColorBlockPresetState {
   if (action.type === 'loading') {
     return { ...state, loading: true, error: null };
   }
@@ -45,11 +39,11 @@ export function useColorBlockPresets(camp: string, onStatus: (message: string) =
     dispatch({ type: 'loading' });
 
     fetchColorBlockPresets(camp)
-      .then((presets) => {
+      .then(presets => {
         if (!isCurrentCamp) return;
         dispatch({ type: 'success', presets });
       })
-      .catch((error) => {
+      .catch(error => {
         if (!isCurrentCamp) return;
         const message = colorBlockPresetErrorMessage(error);
         dispatch({ type: 'failure', error: t('colorBlock.loadFailed', { message }) });

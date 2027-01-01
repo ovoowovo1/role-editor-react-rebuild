@@ -39,14 +39,9 @@ test('applies palette insertion settings and rejects an invalid visible-row inde
   await page.locator('.choice-block').first().click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(initialIds.length + 1);
   const afterIndexedInsert = await visibleLayerIds(page);
-  const indexedLayerId = afterIndexedInsert.find((id) => !initialIds.includes(id));
+  const indexedLayerId = afterIndexedInsert.find(id => !initialIds.includes(id));
   if (!indexedLayerId) throw new Error('Expected the palette choice to create a deco layer.');
-  expect(afterIndexedInsert).toEqual([
-    initialIds[0],
-    initialIds[1],
-    indexedLayerId,
-    ...initialIds.slice(2)
-  ]);
+  expect(afterIndexedInsert).toEqual([initialIds[0], initialIds[1], indexedLayerId, ...initialIds.slice(2)]);
 
   await openInsertSettings(page);
   const paletteScope = page.locator('.dialog-form input[type="checkbox"]').first();
@@ -57,7 +52,7 @@ test('applies palette insertion settings and rejects an invalid visible-row inde
   await page.locator('.choice-block').nth(1).click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(afterIndexedInsert.length + 1);
   const afterBottomInsert = await visibleLayerIds(page);
-  const bottomLayerId = afterBottomInsert.find((id) => !afterIndexedInsert.includes(id));
+  const bottomLayerId = afterBottomInsert.find(id => !afterIndexedInsert.includes(id));
   if (!bottomLayerId) throw new Error('Expected a second palette choice to create a deco layer.');
   expect(afterBottomInsert.at(-1)).toBe(bottomLayerId);
   expectNoPageErrors(monitor);

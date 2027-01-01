@@ -1,27 +1,10 @@
 import { useCommittedRef } from '../../hooks/useCommittedRef';
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type MutableRefObject,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { DecorationGroup } from '../../types/role';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import { createLayerDragGroupQueries } from './layerDragGroupQueries';
-import {
-  canJoinTargetGroup,
-  closestDraggableTarget,
-  dropStateForTarget,
-  type DraggableTarget,
-  type LayerDragState
-} from './layerListVirtualization';
-import {
-  dragDropStateMatches,
-  reorderOptionsForDragState
-} from './layerListDragHelpers';
+import { canJoinTargetGroup, closestDraggableTarget, dropStateForTarget, type DraggableTarget, type LayerDragState } from './layerListVirtualization';
+import { dragDropStateMatches, reorderOptionsForDragState } from './layerListDragHelpers';
 
 export function useLayerListPointerDrag({
   scrollRef,
@@ -243,7 +226,9 @@ export function useLayerListPointerDrag({
     },
     [dragStateRef, flushPointerMove, onReorder, setDragState, stopPointerDragEffects]
   );
-  useLayoutEffect(() => { finishPointerDragRef.current = finishPointerDrag; }, [finishPointerDrag]);
+  useLayoutEffect(() => {
+    finishPointerDragRef.current = finishPointerDrag;
+  }, [finishPointerDrag]);
 
   const startPointerDrag = useCallback(
     (rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {

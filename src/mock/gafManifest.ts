@@ -60,13 +60,8 @@ function withTextureMap(frames: Record<string, GafAtlasFrameData>, texture: stri
   return Object.fromEntries(Object.entries(frames).map(([key, frame]) => [key, withTexture(frame, texture)]));
 }
 
-function withTextureLists(
-  frames: Record<string, GafAtlasFrameData[]>,
-  texture: string
-): Record<string, GafAtlasFrame[]> {
-  return Object.fromEntries(
-    Object.entries(frames).map(([key, list]) => [key, list.map((frame) => withTexture(frame, texture))])
-  );
+function withTextureLists(frames: Record<string, GafAtlasFrameData[]>, texture: string): Record<string, GafAtlasFrame[]> {
+  return Object.fromEntries(Object.entries(frames).map(([key, list]) => [key, list.map(frame => withTexture(frame, texture))]));
 }
 
 export const decorationGafSymbols = manifest.decorationGafSymbols;
@@ -74,14 +69,8 @@ export const decorationGafSymbols = manifest.decorationGafSymbols;
 const decorationAtlasFrameData = manifest.decorationAtlasFrameData;
 const actorAtlasFrameData = manifest.actorAtlasFrameData;
 
-export const decorationAtlasFrames: Record<string, GafAtlasFrame> = withTextureMap(
-  decorationAtlasFrameData,
-  gafSources.decorationsTexture
-);
-export const actorAtlasFrames: Record<string, GafAtlasFrame[]> = withTextureLists(
-  actorAtlasFrameData,
-  gafSources.actorTexture
-);
+export const decorationAtlasFrames: Record<string, GafAtlasFrame> = withTextureMap(decorationAtlasFrameData, gafSources.decorationsTexture);
+export const actorAtlasFrames: Record<string, GafAtlasFrame[]> = withTextureLists(actorAtlasFrameData, gafSources.actorTexture);
 
 export const actorFallbackFrameCounts = manifest.actorFallbackFrameCounts;
 export const actorBodyAnimationSequences = manifest.actorBodyAnimationSequences ?? {};

@@ -11,15 +11,13 @@ const systemChromePath =
         `${process.env.ProgramFiles ?? 'C:\\Program Files'}\\Google\\Chrome\\Application\\chrome.exe`,
         `${process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'}\\Google\\Chrome\\Application\\chrome.exe`,
         `${process.env.LOCALAPPDATA ?? ''}\\Google\\Chrome\\Application\\chrome.exe`
-      ].find((candidate) => candidate && fs.existsSync(candidate))
+      ].find(candidate => candidate && fs.existsSync(candidate))
     : undefined;
 
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
-  testIgnore: process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1'
-    ? ['**/blackFill*.e2e.ts', '**/editorBlackAreaFill.e2e.ts']
-    : [],
+  testIgnore: process.env.SKIP_BLACK_WHITE_FILL_TESTS === '1' ? ['**/blackFill*.e2e.ts', '**/editorBlackAreaFill.e2e.ts'] : [],
   outputDir: './test-results/playwright',
   fullyParallel: true,
   workers: process.env.CI ? 2 : 4,
@@ -39,9 +37,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(systemChromePath
-          ? { launchOptions: { executablePath: systemChromePath } }
-          : {})
+        ...(systemChromePath ? { launchOptions: { executablePath: systemChromePath } } : {})
       }
     }
   ],

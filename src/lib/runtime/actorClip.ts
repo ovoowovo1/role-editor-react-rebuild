@@ -4,19 +4,8 @@ import { actorRuntimeManifest } from './gafRuntimeManifest';
 import { getLoadedWeaponRuntimeManifest } from './weaponRuntimeManifest';
 import { actorPreviewSlots, type ActorPreviewSlot } from './actorClipAdapter';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
-import {
-  applyMatrixToDisplayObject,
-  createGafClip,
-  GafMovieClip
-} from './gafMovieClip';
-import {
-  ActorCape,
-  ActorFoot,
-  ActorHand,
-  ActorHead,
-  ActorPart,
-  makeActorPartClip
-} from './actorParts';
+import { applyMatrixToDisplayObject, createGafClip, type GafMovieClip } from './gafMovieClip';
+import { ActorCape, ActorFoot, ActorHand, ActorHead, ActorPart, makeActorPartClip } from './actorParts';
 import {
   actorAnimationUsesWeaponAtlas,
   findWeaponPreviewConfig,
@@ -25,28 +14,14 @@ import {
   type WeaponPreviewClipConfig
 } from './weaponPreviewConfig';
 
-export {
-  ActorCape,
-  ActorFoot,
-  ActorHand,
-  ActorHead,
-  ActorPart,
-  actorAnimationUsesWeaponAtlas
-};
+export { ActorCape, ActorFoot, ActorHand, ActorHead, ActorPart, actorAnimationUsesWeaponAtlas };
 
 const ACTOR_BODY_LIBRARY = 'actor01_body';
 const scratchSlotMatrix = new Matrix();
 
 function applySlotMatrix(target: Container, slot: ActorPreviewSlot): void {
   if (slot.matrix) {
-    scratchSlotMatrix.set(
-      slot.matrix.a,
-      slot.matrix.b,
-      slot.matrix.c,
-      slot.matrix.d,
-      slot.matrix.tx,
-      slot.matrix.ty
-    );
+    scratchSlotMatrix.set(slot.matrix.a, slot.matrix.b, slot.matrix.c, slot.matrix.d, slot.matrix.tx, slot.matrix.ty);
     applyMatrixToDisplayObject(target, scratchSlotMatrix);
   } else {
     const scale = slot.scale ?? 1;
@@ -252,12 +227,7 @@ export class ActorClip extends Container {
     this.pruneUnusedWeaponClips(activeKeys);
   }
 
-  private attachWeaponClip(
-    slot: Container,
-    config: WeaponPreviewClipConfig | null,
-    frame: number,
-    activeKeys: Set<string>
-  ): void {
+  private attachWeaponClip(slot: Container, config: WeaponPreviewClipConfig | null, frame: number, activeKeys: Set<string>): void {
     if (!config) {
       clearSlotChildren(slot);
       return;
@@ -286,23 +256,11 @@ export class ActorClip extends Container {
 
   private createWeaponClip(config: WeaponPreviewClipConfig, initialFrame: number): GafMovieClip {
     if (config.source === 'actor') {
-      return createGafClip(
-        this._failedTextures,
-        config.linkage,
-        actorRuntimeManifest,
-        gafSources.actorTexture,
-        actorAtlasFrames[config.linkage] ?? [],
-        { initialFrame }
-      );
+      return createGafClip(this._failedTextures, config.linkage, actorRuntimeManifest, gafSources.actorTexture, actorAtlasFrames[config.linkage] ?? [], {
+        initialFrame
+      });
     }
-    return createGafClip(
-      this._failedTextures,
-      config.linkage,
-      getLoadedWeaponRuntimeManifest(),
-      gafSources.assetsTexture,
-      [],
-      { initialFrame }
-    );
+    return createGafClip(this._failedTextures, config.linkage, getLoadedWeaponRuntimeManifest(), gafSources.assetsTexture, [], { initialFrame });
   }
 
   override destroy(options?: Parameters<Container['destroy']>[0]): void {

@@ -30,8 +30,7 @@ export function conflictingMemberships(
     for (const key of members.keys()) {
       const child = parseMemberKey(key);
       if (!child) continue;
-      if (child.type === 'group' ? groups.has(child.id) && child.id !== parent
-        : (child.id === HEAD_LAYER_ID || layers.has(child.id)) && ++count >= 2) {
+      if (child.type === 'group' ? groups.has(child.id) && child.id !== parent : (child.id === HEAD_LAYER_ID || layers.has(child.id)) && ++count >= 2) {
         viable.set(parent, true);
         return true;
       }
@@ -44,8 +43,7 @@ export function conflictingMemberships(
     if (!enabled) return true;
     if (!preferred.has(key)) {
       const member = parseMemberKey(key);
-      const entity = member?.type === 'group' ? groups.get(member.id)
-        : member?.id === HEAD_LAYER_ID ? head : member && layers.get(member.id);
+      const entity = member?.type === 'group' ? groups.get(member.id) : member?.id === HEAD_LAYER_ID ? head : member && layers.get(member.id);
       let winners: Set<string> | undefined;
       let sequence = 0;
       if (entity instanceof Y.Map) {
@@ -136,11 +134,7 @@ export function conflictingMemberships(
 // The full resolver is only needed if a projected forest
 // could actually change: missing or multiply owned members, cycles, or
 // groups with fewer than two descendant layers.
-export function groupsAlreadyCanonical(
-  groups: DecorationGroup[],
-  layers: LayerProjection,
-  source?: Pick<RoleRoots['decorations'], 'get'>
-): boolean {
+export function groupsAlreadyCanonical(groups: DecorationGroup[], layers: LayerProjection, source?: Pick<RoleRoots['decorations'], 'get'>): boolean {
   if (groups.length === 0) return true;
   // In sparse forests, looking up just the claimed members avoids building
   // a Set from every unrelated layer. Dense forests retain the original path.

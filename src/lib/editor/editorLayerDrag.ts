@@ -1,21 +1,8 @@
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import { groupForItem } from './editorGroupMutations';
 import { syncGroups, touch } from './editorRoleUtils';
-import {
-  insertMembersAtAnchor,
-  moveOrderedBlock,
-  normalizeLayerOrder,
-  parseLayerDragTarget,
-  syncDecorationsWithLayerOrder
-} from './layerOrdering';
-import {
-  descendantLayerIdsForGroup,
-  groupById,
-  isGroupDescendant,
-  membersForGroup,
-  removeMembersFromAllGroups,
-  withGroupMembers
-} from './groupTree';
+import { insertMembersAtAnchor, moveOrderedBlock, normalizeLayerOrder, parseLayerDragTarget, syncDecorationsWithLayerOrder } from './layerOrdering';
+import { descendantLayerIdsForGroup, groupById, isGroupDescendant, membersForGroup, removeMembersFromAllGroups, withGroupMembers } from './groupTree';
 
 export type LayerDropIntent = 'sort' | 'join-group';
 export type LayerDropPlacement = 'before' | 'after';
@@ -30,7 +17,7 @@ export interface LayerReorderOptions {
 
 function orderedIds(role: RoleDocument, ids: string[]): string[] {
   const wanted = new Set(ids);
-  return role.decorations.filter((item) => wanted.has(item.id)).map((item) => item.id);
+  return role.decorations.filter(item => wanted.has(item.id)).map(item => item.id);
 }
 
 function groupLayerIds(role: RoleDocument, group: DecorationGroup): string[] {
@@ -56,11 +43,14 @@ function moveLayerBlock(current: RoleDocument, movingIds: string[], overIds: str
 
 function hasMoveTarget(movingIds: string[], overIds: string[]): boolean {
   const movingSet = new Set(movingIds);
-  return overIds.some((id) => !movingSet.has(id));
+  return overIds.some(id => !movingSet.has(id));
 }
 
 function removeMovingIdsFromGroups(groups: DecorationGroup[], movingIds: string[]): DecorationGroup[] {
-  return removeMembersFromAllGroups(groups, movingIds.map(id => ({ type: 'layer', id })));
+  return removeMembersFromAllGroups(
+    groups,
+    movingIds.map(id => ({ type: 'layer', id }))
+  );
 }
 
 function ungroupedSelectedIds(current: RoleDocument, groups: DecorationGroup[], selectedDecorationIds: string[]): string[] {
@@ -74,9 +64,7 @@ function ungroupedSelectedIds(current: RoleDocument, groups: DecorationGroup[], 
     }
     if (selectedSet.size === 0) return [];
   }
-  return current.decorations
-    .filter((item) => selectedSet.has(item.id))
-    .map((item) => item.id);
+  return current.decorations.filter(item => selectedSet.has(item.id)).map(item => item.id);
 }
 
 function insertLayerIdsInGroup(
@@ -88,13 +76,9 @@ function insertLayerIdsInGroup(
   anchorGroupId?: string
 ): DecorationGroup {
   const movingSet = new Set(movingIds);
-  const members = membersForGroup(group).filter((member) => !(member.type === 'layer' && movingSet.has(member.id)));
+  const members = membersForGroup(group).filter(member => !(member.type === 'layer' && movingSet.has(member.id)));
   const idsToInsert = movingIds.map(id => ({ type: 'layer' as const, id }));
-  return withGroupMembers(
-    group,
-    insertMembersAtAnchor(members, idsToInsert, anchorId, anchorGroupId, placement),
-    groups
-  );
+  return withGroupMembers(group, insertMembersAtAnchor(members, idsToInsert, anchorId, anchorGroupId, placement), groups);
 }
 
 function insertGroupInGroup(
@@ -105,12 +89,8 @@ function insertGroupInGroup(
   placement?: LayerDropPlacement,
   anchorGroupId?: string
 ): DecorationGroup {
-  const members = membersForGroup(group).filter((member) => !(member.type === 'group' && member.id === movingGroupId));
-  return withGroupMembers(
-    group,
-    insertMembersAtAnchor(members, [{ type: 'group', id: movingGroupId }], anchorId, anchorGroupId, placement),
-    groups
-  );
+  const members = membersForGroup(group).filter(member => !(member.type === 'group' && member.id === movingGroupId));
+  return withGroupMembers(group, insertMembersAtAnchor(members, [{ type: 'group', id: movingGroupId }], anchorId, anchorGroupId, placement), groups);
 }
 
 export function reorderBaseEditorLayers(
@@ -126,19 +106,16 @@ export function reorderBaseEditorLayers(
   const active = parseLayerDragTarget(activeRowId);
   const over = parseLayerDragTarget(overRowId);
 
-  const activeGroup = active.kind === 'group' ? groups.find((group) => group.id === active.id) : undefined;
-  const overGroupFromHeader = over.kind === 'group' ? groups.find((group) => group.id === over.id) : undefined;
+  const activeGroup = active.kind === 'group' ? groups.find(group => group.id === active.id) : undefined;
+  const overGroupFromHeader = over.kind === 'group' ? groups.find(group => group.id === over.id) : undefined;
   const overGroupFromItem = over.kind === 'item' ? groupForItem(groups, over.id) : undefined;
-  const parentGapGroup = options.parentGroupId ? groups.find((group) => group.id === options.parentGroupId) : undefined;
+  const parentGapGroup = options.parentGroupId ? groups.find(group => group.id === options.parentGroupId) : undefined;
   const requestedJoinGroup = parentGapGroup ?? overGroupFromHeader ?? overGroupFromItem;
-  let joinTargetGroup = options.intent === 'join-group' && requestedJoinGroup && !options.collapsedGroupIds?.has(requestedJoinGroup.id)
-    ? requestedJoinGroup
-    : undefined;
-  const joinAnchorId = joinTargetGroup && !options.anchorGroupId && over.kind === 'item' && overGroupFromItem?.id === joinTargetGroup.id
-    ? over.id
-    : undefined;
+  const joinTargetGroup =
+    options.intent === 'join-group' && requestedJoinGroup && !options.collapsedGroupIds?.has(requestedJoinGroup.id) ? requestedJoinGroup : undefined;
+  const joinAnchorId = joinTargetGroup && !options.anchorGroupId && over.kind === 'item' && overGroupFromItem?.id === joinTargetGroup.id ? over.id : undefined;
   const joinAnchorGroupId = joinTargetGroup && options.anchorGroupId ? options.anchorGroupId : undefined;
-  const joinAnchorGroup = joinAnchorGroupId ? groups.find((group) => group.id === joinAnchorGroupId) : undefined;
+  const joinAnchorGroup = joinAnchorGroupId ? groups.find(group => group.id === joinAnchorGroupId) : undefined;
 
   let movingIds: string[] = [];
   let overIds: string[] = [];
@@ -149,29 +126,25 @@ export function reorderBaseEditorLayers(
     const originalOverIds = overGroupFromHeader
       ? groupLayerIds(current, overGroupFromHeader)
       : over.kind === 'item'
-        ? overGroupFromItem ? groupLayerIds(current, overGroupFromItem) : [over.id]
+        ? overGroupFromItem
+          ? groupLayerIds(current, overGroupFromItem)
+          : [over.id]
         : [];
 
     if (joinTargetGroup) {
       if (joinTargetGroup.id === activeGroup.id || isGroupDescendant(groups, activeGroup.id, joinTargetGroup.id)) return;
       const baseGroups = removeMembersFromAllGroups(groups, [{ type: 'group', id: activeGroup.id }]);
-      current.groups = baseGroups.map((group) =>
-        group.id === joinTargetGroup.id
-          ? insertGroupInGroup(group, baseGroups, activeGroup.id, joinAnchorId, options.placement, joinAnchorGroupId)
-          : group
+      current.groups = baseGroups.map(group =>
+        group.id === joinTargetGroup.id ? insertGroupInGroup(group, baseGroups, activeGroup.id, joinAnchorId, options.placement, joinAnchorGroupId) : group
       );
-      overIds = joinAnchorGroup
-        ? groupLayerIds(current, joinAnchorGroup)
-        : joinAnchorId
-          ? [joinAnchorId]
-          : groupLayerIds(current, joinTargetGroup);
+      overIds = joinAnchorGroup ? groupLayerIds(current, joinAnchorGroup) : joinAnchorId ? [joinAnchorId] : groupLayerIds(current, joinTargetGroup);
     } else if (overGroupFromHeader) {
       overIds = originalOverIds;
     } else if (over.kind === 'item') {
       overIds = originalOverIds;
     }
   } else if (active.kind === 'item') {
-    const activeItemExists = current.decorations.some((item) => item.id === active.id);
+    const activeItemExists = current.decorations.some(item => item.id === active.id);
     if (!activeItemExists) return;
 
     const sourceGroup = groupForItem(groups, active.id);
@@ -181,25 +154,20 @@ export function reorderBaseEditorLayers(
       return;
     }
 
-    movingIds = joinTargetGroup && !draggingSingleGroupedItem && selectedSet.has(active.id)
-      ? ungroupedSelectedIds(current, groups, selectedDecorationIds)
-      : !draggingSingleGroupedItem && selectedSet.has(active.id)
-        ? current.decorations.filter((item) => selectedSet.has(item.id)).map((item) => item.id)
-        : [active.id];
+    movingIds =
+      joinTargetGroup && !draggingSingleGroupedItem && selectedSet.has(active.id)
+        ? ungroupedSelectedIds(current, groups, selectedDecorationIds)
+        : !draggingSingleGroupedItem && selectedSet.has(active.id)
+          ? current.decorations.filter(item => selectedSet.has(item.id)).map(item => item.id)
+          : [active.id];
 
     if (joinTargetGroup) {
-      overIds = joinAnchorGroup
-        ? groupLayerIds(current, joinAnchorGroup)
-        : joinAnchorId
-          ? [joinAnchorId]
-          : groupLayerIds(current, joinTargetGroup);
+      overIds = joinAnchorGroup ? groupLayerIds(current, joinAnchorGroup) : joinAnchorId ? [joinAnchorId] : groupLayerIds(current, joinTargetGroup);
     } else if (overGroupFromHeader) {
       overIds = groupLayerIds(current, overGroupFromHeader);
     } else if (over.kind === 'item') {
       const sameGroupMove = sourceGroup && overGroupFromItem && sourceGroup.id === overGroupFromItem.id;
-      overIds = overGroupFromItem && !sameGroupMove
-        ? groupLayerIds(current, overGroupFromItem)
-        : [over.id];
+      overIds = overGroupFromItem && !sameGroupMove ? groupLayerIds(current, overGroupFromItem) : [over.id];
     }
 
     if (!movingIds.length || !overIds.length || !hasMoveTarget(movingIds, overIds)) return;
@@ -209,10 +177,8 @@ export function reorderBaseEditorLayers(
       if (joinTargetGroup) {
         const joinTargetGroupId = joinTargetGroup.id;
         const baseGroups = removeMovingIdsFromGroups(groups, movingIds);
-        current.groups = baseGroups.map((group) =>
-          group.id === joinTargetGroupId
-            ? insertLayerIdsInGroup(group, baseGroups, movingIds, joinAnchorId, options.placement, joinAnchorGroupId)
-            : group
+        current.groups = baseGroups.map(group =>
+          group.id === joinTargetGroupId ? insertLayerIdsInGroup(group, baseGroups, movingIds, joinAnchorId, options.placement, joinAnchorGroupId) : group
         );
       } else if (!sameGroupMove) {
         current.groups = removeMovingIdsFromGroups(groups, movingIds);
@@ -263,7 +229,7 @@ export function reorderBaseEditorLayersImmutable(
     ...role,
     decorations: role.decorations,
     layerOrder: role.layerOrder,
-    groups: (role.groups ?? []).map((group) => ({
+    groups: (role.groups ?? []).map(group => ({
       ...group,
       members: membersForGroup(group)
     }))

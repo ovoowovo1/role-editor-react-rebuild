@@ -19,26 +19,29 @@ export function useDeferredStageSync(): {
     deferredStageSyncRef.current = null;
   }, []);
 
-  const scheduleDeferredStageSync = useCallback((run: () => void) => {
-    cancelDeferredStageSync();
-    if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(
-        () => {
-          deferredStageSyncRef.current = null;
-          run();
-        },
-        { timeout: 120 }
-      );
-      deferredStageSyncRef.current = { type: 'idle', id };
-      return;
-    }
+  const scheduleDeferredStageSync = useCallback(
+    (run: () => void) => {
+      cancelDeferredStageSync();
+      if ('requestIdleCallback' in window) {
+        const id = window.requestIdleCallback(
+          () => {
+            deferredStageSyncRef.current = null;
+            run();
+          },
+          { timeout: 120 }
+        );
+        deferredStageSyncRef.current = { type: 'idle', id };
+        return;
+      }
 
-    const id = requestAnimationFrame(() => {
-      deferredStageSyncRef.current = null;
-      run();
-    });
-    deferredStageSyncRef.current = { type: 'raf', id };
-  }, [cancelDeferredStageSync]);
+      const id = requestAnimationFrame(() => {
+        deferredStageSyncRef.current = null;
+        run();
+      });
+      deferredStageSyncRef.current = { type: 'raf', id };
+    },
+    [cancelDeferredStageSync]
+  );
 
   useEffect(() => cancelDeferredStageSync, [cancelDeferredStageSync]);
 

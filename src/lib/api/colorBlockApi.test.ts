@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ColorBlockPreset } from '../../mock/colorBlocks';
-import {
-  clearColorBlockPresetCache,
-  fetchColorBlockPresets,
-  getColorBlockPresetCacheKey,
-  isColorBlockPreset
-} from './colorBlockApi';
+import { clearColorBlockPresetCache, fetchColorBlockPresets, getColorBlockPresetCacheKey, isColorBlockPreset } from './colorBlockApi';
 
 const preset: ColorBlockPreset = {
   id: 'p1',
@@ -49,10 +44,7 @@ describe('color block API helpers', () => {
     const fetchMock = vi.fn(async () => jsonResponse([preset]));
     vi.stubGlobal('fetch', fetchMock);
 
-    const [first, second] = await Promise.all([
-      fetchColorBlockPresets('third'),
-      fetchColorBlockPresets('third')
-    ]);
+    const [first, second] = await Promise.all([fetchColorBlockPresets('third'), fetchColorBlockPresets('third')]);
     const third = await fetchColorBlockPresets('third');
 
     expect(first).toEqual([preset]);
@@ -89,7 +81,9 @@ describe('color block API helpers', () => {
 
   it('prevents an in-flight fetch started before clearColorBlockPresetCache from poisoning the cache', async () => {
     let resolveFirst!: (res: Response) => void;
-    const firstPromise = new Promise<Response>((resolve) => { resolveFirst = resolve; });
+    const firstPromise = new Promise<Response>(resolve => {
+      resolveFirst = resolve;
+    });
     const freshPreset: ColorBlockPreset = { ...preset, id: 'p-fresh', name: 'Fresh' };
     const fetchMock = vi
       .fn()

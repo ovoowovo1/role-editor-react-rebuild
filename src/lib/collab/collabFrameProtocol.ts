@@ -13,7 +13,14 @@ export type CollabControlMessage =
   | { type: 'auth'; token?: string; password?: string }
   | { type: 'live-batch-ready' }
   | { type: 'compact-transform-ready' }
-  | { type: 'auth-ok'; live?: number; liveBatch?: boolean; compactTransform?: true; hasPassword: boolean; placementProtocol?: PlacementProtocol }
+  | {
+      type: 'auth-ok';
+      live?: number;
+      liveBatch?: boolean;
+      compactTransform?: true;
+      hasPassword: boolean;
+      placementProtocol?: PlacementProtocol;
+    }
   | { type: 'auth-required' }
   | { type: 'auth-error'; message: string }
   | { type: 'error'; message: string };

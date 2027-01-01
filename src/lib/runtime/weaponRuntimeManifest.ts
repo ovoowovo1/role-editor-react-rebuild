@@ -15,11 +15,21 @@ export function getLoadedWeaponRuntimeManifest(): GafRuntimeManifest | undefined
 }
 
 function readWeaponRuntimeManifest(value: unknown): GafRuntimeManifest {
-  if (typeof value !== 'object' || value === null ||
-      !('timelinesById' in value) || !value.timelinesById || typeof value.timelinesById !== 'object' ||
-      !('timelinesByLinkage' in value) || !value.timelinesByLinkage || typeof value.timelinesByLinkage !== 'object' ||
-      !('elements' in value) || !value.elements || typeof value.elements !== 'object' ||
-      !('matrixPool' in value) || !Array.isArray(value.matrixPool)) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('timelinesById' in value) ||
+    !value.timelinesById ||
+    typeof value.timelinesById !== 'object' ||
+    !('timelinesByLinkage' in value) ||
+    !value.timelinesByLinkage ||
+    typeof value.timelinesByLinkage !== 'object' ||
+    !('elements' in value) ||
+    !value.elements ||
+    typeof value.elements !== 'object' ||
+    !('matrixPool' in value) ||
+    !Array.isArray(value.matrixPool)
+  ) {
     throw new Error('Invalid GAF weapon runtime manifest.');
   }
   return value as GafRuntimeManifest;
@@ -30,11 +40,13 @@ export function loadWeaponRuntimeManifest(): Promise<GafRuntimeManifest> {
   if (loaded) return Promise.resolve(loaded);
   pending ??= Promise.resolve()
     .then(() => fetch(manifestAssetUrl))
-    .then(async (response) => {
+    .then(async response => {
       if (!response.ok) throw new Error(`GAF weapon runtime request failed (${response.status}).`);
-      loaded = readWeaponRuntimeManifest(await response.json() as unknown);
+      loaded = readWeaponRuntimeManifest((await response.json()) as unknown);
       return loaded;
     })
-    .finally(() => { pending = undefined; });
+    .finally(() => {
+      pending = undefined;
+    });
   return pending;
 }

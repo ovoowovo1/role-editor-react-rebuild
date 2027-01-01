@@ -5,11 +5,7 @@
   "analytics": false,
   "parallel": 1,
   "namedInputs": {
-    "e2eWorkspace": [
-      "{workspaceRoot}/**/*",
-      "!{workspaceRoot}/**/*.md",
-      "!{workspaceRoot}/docs/**"
-    ],
+    "e2eWorkspace": ["{workspaceRoot}/**/*", "!{workspaceRoot}/**/*.md", "!{workspaceRoot}/docs/**"],
     "excludeCollab": [
       "!{workspaceRoot}/e2e/collabTransformPreviews.e2e.ts",
       "!{workspaceRoot}/src/hooks/collabProfileStorage.ts",

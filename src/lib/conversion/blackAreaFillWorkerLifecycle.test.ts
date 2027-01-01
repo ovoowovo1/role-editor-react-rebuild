@@ -108,14 +108,18 @@ it('fails immediately if no lane starts and terminates workers with a failed fir
   for (const worker of workers.values()) expect(worker.terminate).toHaveBeenCalledTimes(1);
 });
 
-it.each(['pause', 'mode'] as const)('reports total worker failure on resume via %s', (kind) => {
+it.each(['pause', 'mode'] as const)('reports total worker failure on resume via %s', kind => {
   const workers = mockWorkers({ 4: 'construct', 5: 'send', 6: 'construct' });
   const failed = vi.fn();
   const onProgress = vi.fn();
-  const session = startBlackFillV2({
-    ...request,
-    options: { ...request.options, precisionSearch: true }
-  }, onProgress, failed);
+  const session = startBlackFillV2(
+    {
+      ...request,
+      options: { ...request.options, precisionSearch: true }
+    },
+    onProgress,
+    failed
+  );
   try {
     if (kind === 'pause') session.setPaused?.(true);
     else session.setMode?.('compact');

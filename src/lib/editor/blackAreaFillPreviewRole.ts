@@ -15,10 +15,7 @@ export interface BlackAreaFillStageOverlayConfig {
   outOfBoundsEdgePinIds: ReadonlySet<string> | undefined;
 }
 
-export function buildBlackAreaFillStageOverlay(
-  blackFillActive: boolean,
-  draft: BlackAreaFillDraft
-): BlackAreaFillStageOverlayConfig {
+export function buildBlackAreaFillStageOverlay(blackFillActive: boolean, draft: BlackAreaFillDraft): BlackAreaFillStageOverlayConfig {
   if (!blackFillActive) {
     return {
       theme: 'outline',
@@ -70,9 +67,7 @@ export function buildBlackAreaFillStageOverlay(
   return {
     theme,
     secondaryOverlay,
-    constrainPolygon: editingDumpZone
-      ? (multiContainment.targetClosed ? multiContainment.targetPolygon : [])
-      : null,
+    constrainPolygon: editingDumpZone ? (multiContainment.targetClosed ? multiContainment.targetPolygon : []) : null,
     outOfBoundsPinIds: editingDumpZone ? activeDumpContainment?.outOfBoundsPinIds : undefined,
     outOfBoundsEdgePinIds: editingDumpZone ? activeDumpContainment?.outOfBoundsEdgePinIds : undefined
   };

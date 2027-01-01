@@ -11,10 +11,7 @@ export interface MarqueeSelectionState {
   moved: boolean;
 }
 
-export function drawMarqueeSelectionBox(
-  refs: StageRuntimeRefs,
-  marquee: MarqueeSelectionState | null
-): void {
+export function drawMarqueeSelectionBox(refs: StageRuntimeRefs, marquee: MarqueeSelectionState | null): void {
   const graphic = refs.sceneRef.current?.marqueeSelectionGraphic;
   if (!graphic) return;
   if (!marquee || !marquee.moved) {
@@ -37,11 +34,7 @@ export function drawMarqueeSelectionBox(
   graphic.visible = true;
 }
 
-export function beginMarqueeSelection(
-  localX: number,
-  localY: number,
-  additive: boolean
-): MarqueeSelectionState {
+export function beginMarqueeSelection(localX: number, localY: number, additive: boolean): MarqueeSelectionState {
   return {
     startX: localX,
     startY: localY,
@@ -66,9 +59,7 @@ export function updateMarqueeSelection(
   if (!marquee.moved) {
     const wt = scene.disguiseRoot.worldTransform;
     const disguiseScale = wt ? Math.hypot(wt.a, wt.b) : 1;
-    const localTolSq = disguiseScale > 1e-6
-      ? moveToleranceSquared / (disguiseScale * disguiseScale)
-      : moveToleranceSquared;
+    const localTolSq = disguiseScale > 1e-6 ? moveToleranceSquared / (disguiseScale * disguiseScale) : moveToleranceSquared;
     const dx = local.x - marquee.startX;
     const dy = local.y - marquee.startY;
     if (dx * dx + dy * dy > localTolSq) {
@@ -79,10 +70,7 @@ export function updateMarqueeSelection(
   return true;
 }
 
-export function commitMarqueeSelection(
-  marquee: MarqueeSelectionState | null,
-  refs: StageRuntimeRefs
-): boolean {
+export function commitMarqueeSelection(marquee: MarqueeSelectionState | null, refs: StageRuntimeRefs): boolean {
   drawMarqueeSelectionBox(refs, null);
   if (!marquee || !marquee.moved) return false;
 
@@ -97,16 +85,9 @@ export function commitMarqueeSelection(
     marquee.currentY,
     refs.lockedLayerIdsRef?.current
   );
-  const nextIds = marquee.additive
-    ? Array.from(new Set([...refs.selectedIdsRef.current, ...boxedIds]))
-    : boxedIds;
+  const nextIds = marquee.additive ? Array.from(new Set([...refs.selectedIdsRef.current, ...boxedIds])) : boxedIds;
   refs.selectedIdsRef.current = nextIds;
-  syncSelectionControllerForIds(
-    scene,
-    nextIds,
-    false,
-    refs.headGlowAlwaysOnRef?.current ?? false
-  );
+  syncSelectionControllerForIds(scene, nextIds, false, refs.headGlowAlwaysOnRef?.current ?? false);
   refs.callbacksRef.current.onSelectMultipleDecorations?.(nextIds);
   return true;
 }

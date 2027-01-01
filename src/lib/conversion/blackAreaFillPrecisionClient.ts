@@ -29,15 +29,14 @@ export function startPrecisionSession(
 
   function needsCoverageSearch() {
     if (request.whiteCamp && precision?.thirdGpu && precision.thirdGpu !== 'fallback') return false;
-    return !best || (best.coveredRatio < request.options.targetCoverage &&
-      (!!request.whiteCamp || best.coveredRatio < 0.94 || best.spillSamples !== 0));
+    return !best || (best.coveredRatio < request.options.targetCoverage && (!!request.whiteCamp || best.coveredRatio < 0.94 || best.spillSamples !== 0));
   }
 
   function startSearchIfNeeded() {
     if (closed || search || isPaused || currentMode === 'compact' || !needsCoverageSearch()) return;
     search = startCoarseFill(
       { ...request, options: { ...request.options, precisionSearch: false } },
-      (progress) => {
+      progress => {
         if (closed) return;
         latest = progress;
         if (progress.best && submitted !== progress.best) {
@@ -76,8 +75,8 @@ export function startPrecisionSession(
 
   function publish() {
     if (closed) return;
-    const isCompact = currentMode === 'compact' || precision?.mode === 'compact' ||
-      !!(!request.whiteCamp && best && best.coveredRatio >= request.options.targetCoverage);
+    const isCompact =
+      currentMode === 'compact' || precision?.mode === 'compact' || !!(!request.whiteCamp && best && best.coveredRatio >= request.options.targetCoverage);
     // The UI represents the requested pause state. An older stats packet
     // (or the immediate publish from the click itself) must not flip it back.
     const controlStats = precision ? { ...precision, paused: isPaused } : undefined;
@@ -93,7 +92,7 @@ export function startPrecisionSession(
   }
 
   verifier.onmessageerror = () => fail('Cannot decode precision worker response.');
-  verifier.onerror = (e) => fail(e.message);
+  verifier.onerror = e => fail(e.message);
   verifier.onmessage = ({ data }: MessageEvent<PrecisionOutput>) => {
     if (closed) return;
     if ('error' in data) {
@@ -159,7 +158,10 @@ export function startPrecisionSession(
     },
     setCompactDropBudget(maxDropRatio: number) {
       if (closed) return;
-      verifier.postMessage({ control: 'setCompactDropBudget', maxDropRatio: Number.isFinite(maxDropRatio) ? Math.max(0, maxDropRatio) : 0 });
+      verifier.postMessage({
+        control: 'setCompactDropBudget',
+        maxDropRatio: Number.isFinite(maxDropRatio) ? Math.max(0, maxDropRatio) : 0
+      });
     },
     setPaused(paused: boolean) {
       if (closed) return;

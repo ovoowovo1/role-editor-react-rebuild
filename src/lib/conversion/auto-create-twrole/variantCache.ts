@@ -1,5 +1,5 @@
 import type { AutoCreateCanvas, SourceTile, TransformedImage } from './internalTypes';
-import { AutoCreateDiagnosticsCollector } from './diagnostics';
+import type { AutoCreateDiagnosticsCollector } from './diagnostics';
 import { createCanvas, get2d } from './platform';
 
 export interface VariantGeometry {
@@ -22,12 +22,7 @@ interface VariantCacheNode {
   newer: VariantCacheNode | null;
 }
 
-export function variantGeometry(
-  source: SourceTile,
-  sxInternal: number,
-  syInternal: number,
-  rDeg: number
-): VariantGeometry {
+export function variantGeometry(source: SourceTile, sxInternal: number, syInternal: number, rDeg: number): VariantGeometry {
   const resizedWidth = Math.max(1, Math.round(source.thumbW * Math.max(1.0e-6, Math.abs(sxInternal))));
   const resizedHeight = Math.max(1, Math.round(source.thumbH * Math.max(1.0e-6, Math.abs(syInternal))));
   const rotation = Number.isFinite(rDeg) && Math.abs(rDeg) > 1.0e-9 ? rDeg : 0;
@@ -62,13 +57,7 @@ export class VariantCache {
     this.capacity = Math.max(16, maxItems);
   }
 
-  get(
-    source: SourceTile,
-    sxInternal: number,
-    syInternal: number,
-    rDeg: number,
-    cacheResult = true
-  ): TransformedImage {
+  get(source: SourceTile, sxInternal: number, syInternal: number, rDeg: number, cacheResult = true): TransformedImage {
     const geometry = variantGeometry(source, sxInternal, syInternal, rDeg);
     // The old quantized key could map transforms with different raster sizes to
     // the same entry. Key by the actual raster inputs instead: rounded size,
@@ -90,13 +79,7 @@ export class VariantCache {
     return transformed;
   }
 
-  remember(
-    source: SourceTile,
-    sxInternal: number,
-    syInternal: number,
-    rDeg: number,
-    value: TransformedImage
-  ): void {
+  remember(source: SourceTile, sxInternal: number, syInternal: number, rDeg: number, value: TransformedImage): void {
     const geometry = variantGeometry(source, sxInternal, syInternal, rDeg);
     const key = this.keyFor(source, geometry, sxInternal, syInternal);
     const cached = this.cache.get(key);
@@ -108,12 +91,7 @@ export class VariantCache {
     this.insert(key, value);
   }
 
-  private keyFor(
-    source: SourceTile,
-    geometry: VariantGeometry,
-    sxInternal: number,
-    syInternal: number
-  ): string {
+  private keyFor(source: SourceTile, geometry: VariantGeometry, sxInternal: number, syInternal: number): string {
     return `${source.idx}|${geometry.resizedWidth}|${geometry.resizedHeight}|${sxInternal < 0 ? 1 : 0}|${syInternal < 0 ? 1 : 0}|${geometry.rotation}`;
   }
 
@@ -154,10 +132,12 @@ export class VariantCache {
 
   private prepareCanvas(slot: CanvasSlot | null, width: number, height: number): CanvasSlot {
     const fresh = slot == null;
-    const prepared = slot ?? (() => {
-      const canvas = createCanvas(width, height);
-      return { canvas, context: get2d(canvas) };
-    })();
+    const prepared =
+      slot ??
+      (() => {
+        const canvas = createCanvas(width, height);
+        return { canvas, context: get2d(canvas) };
+      })();
     const resized = !fresh && (prepared.canvas.width !== width || prepared.canvas.height !== height);
     if (prepared.canvas.width !== width) prepared.canvas.width = width;
     if (prepared.canvas.height !== height) prepared.canvas.height = height;
@@ -232,9 +212,7 @@ export class VariantCache {
       }
     }
 
-    const alphaBounds: [number, number, number, number] = alphaSum > 0
-      ? [alphaLeft, alphaTop, alphaRight, alphaBottom]
-      : [0, 0, 0, 0];
+    const alphaBounds: [number, number, number, number] = alphaSum > 0 ? [alphaLeft, alphaTop, alphaRight, alphaBottom] : [0, 0, 0, 0];
     return { width, height, data, alphaBounds, alphaRowStart, alphaRowEnd, alphaSum };
   }
 }

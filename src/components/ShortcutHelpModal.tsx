@@ -63,7 +63,7 @@ export function ShortcutHelpModal({ open, onClose }: ShortcutHelpModalProps) {
       titleId="shortcut-modal-title"
     >
       <dl className="shortcut-grid">
-        {getShortcutItems().map((item) => (
+        {getShortcutItems().map(item => (
           <div className="shortcut-row" key={`${item.keys.join('+')}-${item.description}`}>
             <dt>
               <ShortcutKeys item={item} />

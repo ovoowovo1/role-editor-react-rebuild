@@ -45,7 +45,7 @@ export function AutoCreateSourceFilter({
         value={search}
         disabled={running}
         placeholder={t('autoCreate.filter.searchPlaceholder')}
-        onChange={(event) => onSearchChange(event.currentTarget.value)}
+        onChange={event => onSearchChange(event.currentTarget.value)}
       />
       <div className="auto-create-filter-actions">
         <button type="button" className="primary-button subtle" disabled={running || excludedTitleSet.size === 0} onClick={onUseAll}>
@@ -60,16 +60,11 @@ export function AutoCreateSourceFilter({
       </div>
       <div className="auto-create-title-list" role="list" aria-label={t('autoCreate.filter.listLabel')}>
         {visibleSourceTitleItems.length ? (
-          visibleSourceTitleItems.map((item) => {
+          visibleSourceTitleItems.map(item => {
             const checked = !excludedTitleSet.has(item.title);
             return (
               <label key={item.title} role="listitem" className={checked ? 'auto-create-title-row' : 'auto-create-title-row excluded'} title={item.title}>
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={running}
-                  onChange={(event) => onToggleTitle(item.title, event.currentTarget.checked)}
-                />
+                <input type="checkbox" checked={checked} disabled={running} onChange={event => onToggleTitle(item.title, event.currentTarget.checked)} />
                 <span className="auto-create-title-name">{item.title}</span>
                 <span className="auto-create-title-count">{formatNumber(item.count)}</span>
               </label>
@@ -79,9 +74,7 @@ export function AutoCreateSourceFilter({
           <div className="auto-create-title-empty">{t('autoCreate.filter.noMatch')}</div>
         )}
       </div>
-      {filteredOptionCount === 0 ? (
-        <div className="extra-message warning auto-create-filter-warning">{t('autoCreate.filter.emptyWarning')}</div>
-      ) : null}
+      {filteredOptionCount === 0 ? <div className="extra-message warning auto-create-filter-warning">{t('autoCreate.filter.emptyWarning')}</div> : null}
     </div>
   );
 }

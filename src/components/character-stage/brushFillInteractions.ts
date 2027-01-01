@@ -1,16 +1,7 @@
 import type { BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
-import {
-  committedBrushFillMask,
-  interpolatedBrushPoints
-} from '../../lib/stage/characterStageHelpers';
-import {
-  appendBrushFillDraft,
-  beginBrushFillDraft,
-  drawBrushFillOverlay
-} from './stageOverlayVisuals';
-import {
-  setDecorationInteractionEnabled
-} from './sceneSync';
+import { committedBrushFillMask, interpolatedBrushPoints } from '../../lib/stage/characterStageHelpers';
+import { appendBrushFillDraft, beginBrushFillDraft, drawBrushFillOverlay } from './stageOverlayVisuals';
+import { setDecorationInteractionEnabled } from './sceneSync';
 import type { StagePointerPosition, StageRuntimeRefs } from './types';
 
 export function beginBrushFillDraw(global: StagePointerPosition, refs: StageRuntimeRefs): boolean {
@@ -43,10 +34,7 @@ export function appendBrushFillPoint(global: StagePointerPosition, refs: StageRu
     y: local.y,
     radius: Math.max(1, refs.brushFillRef.current.brushSize / 2)
   };
-  const additions = interpolatedBrushPoints(
-    drawing.points[drawing.points.length - 1],
-    nextPoint
-  );
+  const additions = interpolatedBrushPoints(drawing.points[drawing.points.length - 1], nextPoint);
   if (!additions.length) return true;
 
   for (const point of additions) drawing.points.push(point);

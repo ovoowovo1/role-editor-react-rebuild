@@ -164,11 +164,11 @@ docs/           架構圖與演算法說明
 
 複製 `.env.example` 為 `.env` 後調整：
 
-| 變數 | 說明 |
-|---|---|
-| `VITE_COLOR_BLOCK_API_BASE` | 前端呼叫 color block API 的 base path（預設 `/api`） |
+| 變數                           | 說明                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `VITE_COLOR_BLOCK_API_BASE`    | 前端呼叫 color block API 的 base path（預設 `/api`）                     |
 | `COLOR_BLOCK_API_PROXY_TARGET` | Vite dev server 代理到本機 Worker 的位址（預設 `http://127.0.0.1:8787`） |
-| `DATABASE_URL` | Neon Postgres 連線字串，供 migrate / seed 腳本使用，請勿提交到版本庫 |
+| `DATABASE_URL`                 | Neon Postgres 連線字串，供 migrate / seed 腳本使用，請勿提交到版本庫     |
 
 Worker 的詳細設定請見 [worker/README.md](./worker/README.md)。
 

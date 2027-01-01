@@ -9,7 +9,7 @@ import type { DecorationLayer } from '../src/types/role';
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'third');
 
-const underlayPart = parts.find((part) => part.code.includes('deco')) ?? parts[0];
+const underlayPart = parts.find(part => part.code.includes('deco')) ?? parts[0];
 const underlay: DecorationLayer[] = [
   {
     id: 'bench-underlay-1',
@@ -45,10 +45,7 @@ async function runCase(label: string, withUnderlay: boolean) {
     stop: () => performance.now() - start >= 20000
   });
   const repaired =
-    searchResult &&
-    (searchResult.leakSamples > 0 ||
-      (searchResult.visibleColorSamples ?? 0) > 0 ||
-      searchResult.exposedSamples > 0)
+    searchResult && (searchResult.leakSamples > 0 || (searchResult.visibleColorSamples ?? 0) > 0 || searchResult.exposedSamples > 0)
       ? await repairBlackFill(req, searchResult.decorations, {
           stop: () => performance.now() - start >= 25000
         })
@@ -57,8 +54,7 @@ async function runCase(label: string, withUnderlay: boolean) {
     repaired &&
     searchResult &&
     repaired.coveredRatio >= searchResult.coveredRatio &&
-    (repaired.visibleColorSamples ?? repaired.leakSamples) <
-      (searchResult.visibleColorSamples ?? searchResult.leakSamples)
+    (repaired.visibleColorSamples ?? repaired.leakSamples) < (searchResult.visibleColorSamples ?? searchResult.leakSamples)
       ? repaired
       : searchResult;
   const elapsedMs = Math.round(performance.now() - start);

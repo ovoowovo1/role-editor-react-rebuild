@@ -11,11 +11,7 @@ import {
   sameReferenceImageSnapshot,
   type ReferenceImageHistorySnapshot
 } from '../lib/editor/referenceImageModel';
-import {
-  referenceImageLayerToken,
-  type ReferenceImageLayer,
-  type ReferenceImageTransformPatch
-} from '../types/referenceImage';
+import { referenceImageLayerToken, type ReferenceImageLayer, type ReferenceImageTransformPatch } from '../types/referenceImage';
 import { useGlobalHistory, type GlobalHistoryController } from './useGlobalHistory';
 
 interface UseReferenceImageLayersOptions {
@@ -51,10 +47,7 @@ function loadImageSize(src: string, signal: AbortSignal): Promise<{ width: numbe
   });
 }
 
-export function useReferenceImageLayers({
-  positionRange = DEFAULT_POSITION_RANGE,
-  history
-}: UseReferenceImageLayersOptions = {}) {
+export function useReferenceImageLayers({ positionRange = DEFAULT_POSITION_RANGE, history }: UseReferenceImageLayersOptions = {}) {
   const fallbackHistory = useGlobalHistory();
   const globalHistory = history ?? fallbackHistory;
 
@@ -84,8 +77,8 @@ export function useReferenceImageLayers({
     const committedSubmissions = new Set(submittedUrls);
     urlOwner.collect(reachable, wasCleared ? clearGeneration : undefined, committedSubmissions);
     if (committedSubmissions.size) {
-      setSubmittedUrls((urls) => {
-        const remaining = urls.filter((src) => !committedSubmissions.has(src));
+      setSubmittedUrls(urls => {
+        const remaining = urls.filter(src => !committedSubmissions.has(src));
         return remaining.length === urls.length ? urls : remaining;
       });
     }
@@ -104,27 +97,30 @@ export function useReferenceImageLayers({
     setLayerOrder(snapshot.layerOrder ?? EMPTY_LAYER_ORDER);
   }, []);
 
-  const commitSnapshot = useCallback((next: ReferenceImageHistorySnapshot, record = true) => {
-    const previous = currentRef.current;
-    if (sameReferenceImageSnapshot(previous, next)) return false;
-    if (record) {
-      globalHistory.push({
-        domain: 'reference-image',
-        before: previous,
-        after: next,
-        // Visibility/position edits do not own a slot in the shared layer stack.
-        preserveLayerOrder: previous.layerOrder === next.layerOrder
-      });
-    }
-    applySnapshot(next);
-    return true;
-  }, [applySnapshot, globalHistory]);
+  const commitSnapshot = useCallback(
+    (next: ReferenceImageHistorySnapshot, record = true) => {
+      const previous = currentRef.current;
+      if (sameReferenceImageSnapshot(previous, next)) return false;
+      if (record) {
+        globalHistory.push({
+          domain: 'reference-image',
+          before: previous,
+          after: next,
+          // Visibility/position edits do not own a slot in the shared layer stack.
+          preserveLayerOrder: previous.layerOrder === next.layerOrder
+        });
+      }
+      applySnapshot(next);
+      return true;
+    },
+    [applySnapshot, globalHistory]
+  );
 
   const selectImage = useCallback((id: string | null) => {
     if (currentRef.current.selectedId !== id) {
       currentRef.current = { ...currentRef.current, selectedId: id };
     }
-    setSelectedId((current) => current === id ? current : id);
+    setSelectedId(current => (current === id ? current : id));
   }, []);
 
   const commitTransform = useCallback(() => {
@@ -144,51 +140,55 @@ export function useReferenceImageLayers({
     });
   }, [globalHistory]);
 
-  const addImageFile = useCallback(async (file: File): Promise<string | null> => {
-    if (!isReferenceImageFile(file)) throw new Error(t('extra.error.referenceImageType'));
-    const src = URL.createObjectURL(file);
-    const signal = urlOwner.begin(src);
-    try {
-      const { width, height } = await loadImageSize(src, signal);
-      if (signal.aborted) throw signal.reason;
-      commitTransform();
-      const layer = createReferenceImageLayer(file.name, src, width, height, positionRange);
-      const next = {
-        images: [...currentRef.current.images, layer],
-        selectedId: layer.id,
-        layerOrder: [...(currentRef.current.layerOrder ?? []), referenceImageLayerToken(layer.id)]
-      };
-      urlOwner.submit(src);
-      commitSnapshot(next);
-      // Confirm this particular submission with the committed state batch. If
-      // another batched edit displaced it, the effect may now release it.
-      setSubmittedUrls((urls) => [...urls, src]);
-      return layer.id;
-    } catch (error) {
-      const cancelled = signal.aborted;
-      urlOwner.fail(src);
-      if (cancelled) return null;
-      throw error;
-    }
-  }, [commitSnapshot, commitTransform, positionRange, urlOwner]);
+  const addImageFile = useCallback(
+    async (file: File): Promise<string | null> => {
+      if (!isReferenceImageFile(file)) throw new Error(t('extra.error.referenceImageType'));
+      const src = URL.createObjectURL(file);
+      const signal = urlOwner.begin(src);
+      try {
+        const { width, height } = await loadImageSize(src, signal);
+        if (signal.aborted) throw signal.reason;
+        commitTransform();
+        const layer = createReferenceImageLayer(file.name, src, width, height, positionRange);
+        const next = {
+          images: [...currentRef.current.images, layer],
+          selectedId: layer.id,
+          layerOrder: [...(currentRef.current.layerOrder ?? []), referenceImageLayerToken(layer.id)]
+        };
+        urlOwner.submit(src);
+        commitSnapshot(next);
+        // Confirm this particular submission with the committed state batch. If
+        // another batched edit displaced it, the effect may now release it.
+        setSubmittedUrls(urls => [...urls, src]);
+        return layer.id;
+      } catch (error) {
+        const cancelled = signal.aborted;
+        urlOwner.fail(src);
+        if (cancelled) return null;
+        throw error;
+      }
+    },
+    [commitSnapshot, commitTransform, positionRange, urlOwner]
+  );
 
-  const updateImage = useCallback((id: string, patch: ReferenceImageTransformPatch, commit = true) => {
-    if (commit) commitTransform();
-    const nextImages = currentRef.current.images.map((image) => image.id === id
-      ? patchReferenceImageLayer(image, patch, positionRange)
-      : image);
-    const next = {
-      images: nextImages,
-      selectedId: currentRef.current.selectedId,
-      layerOrder: currentRef.current.layerOrder
-    };
-    if (!commit) {
-      if (!transientRef.current) transientRef.current = currentRef.current;
-      commitSnapshot(next, false);
-      return;
-    }
-    commitSnapshot(next);
-  }, [commitSnapshot, commitTransform, positionRange]);
+  const updateImage = useCallback(
+    (id: string, patch: ReferenceImageTransformPatch, commit = true) => {
+      if (commit) commitTransform();
+      const nextImages = currentRef.current.images.map(image => (image.id === id ? patchReferenceImageLayer(image, patch, positionRange) : image));
+      const next = {
+        images: nextImages,
+        selectedId: currentRef.current.selectedId,
+        layerOrder: currentRef.current.layerOrder
+      };
+      if (!commit) {
+        if (!transientRef.current) transientRef.current = currentRef.current;
+        commitSnapshot(next, false);
+        return;
+      }
+      commitSnapshot(next);
+    },
+    [commitSnapshot, commitTransform, positionRange]
+  );
 
   const beginTransform = useCallback(() => {
     if (transientRef.current) return;
@@ -202,29 +202,35 @@ export function useReferenceImageLayers({
     applySnapshot(before, true);
   }, [applySnapshot]);
 
-  const removeImage = useCallback((id: string) => {
-    commitTransform();
-    const nextImages = currentRef.current.images.filter((image) => image.id !== id);
-    if (nextImages.length === currentRef.current.images.length) return;
-    const nextSelectedId = currentRef.current.selectedId === id ? null : currentRef.current.selectedId;
-    const token = referenceImageLayerToken(id);
-    commitSnapshot({
-      images: nextImages,
-      selectedId: nextSelectedId,
-      layerOrder: (currentRef.current.layerOrder ?? []).filter((entry) => entry !== token)
-    });
-  }, [commitSnapshot, commitTransform]);
+  const removeImage = useCallback(
+    (id: string) => {
+      commitTransform();
+      const nextImages = currentRef.current.images.filter(image => image.id !== id);
+      if (nextImages.length === currentRef.current.images.length) return;
+      const nextSelectedId = currentRef.current.selectedId === id ? null : currentRef.current.selectedId;
+      const token = referenceImageLayerToken(id);
+      commitSnapshot({
+        images: nextImages,
+        selectedId: nextSelectedId,
+        layerOrder: (currentRef.current.layerOrder ?? []).filter(entry => entry !== token)
+      });
+    },
+    [commitSnapshot, commitTransform]
+  );
 
-  const toggleImageVisibility = useCallback((id: string) => {
-    commitTransform();
-    const image = currentRef.current.images.find((item) => item.id === id);
-    if (!image) return;
-    commitSnapshot({
-      images: currentRef.current.images.map((item) => item.id === id ? { ...item, visible: !item.visible } : item),
-      selectedId: currentRef.current.selectedId,
-      layerOrder: currentRef.current.layerOrder
-    });
-  }, [commitSnapshot, commitTransform]);
+  const toggleImageVisibility = useCallback(
+    (id: string) => {
+      commitTransform();
+      const image = currentRef.current.images.find(item => item.id === id);
+      if (!image) return;
+      commitSnapshot({
+        images: currentRef.current.images.map(item => (item.id === id ? { ...item, visible: !item.visible } : item)),
+        selectedId: currentRef.current.selectedId,
+        layerOrder: currentRef.current.layerOrder
+      });
+    },
+    [commitSnapshot, commitTransform]
+  );
 
   const clear = useCallback(() => {
     const nextGeneration = urlOwner.prepareClear();
@@ -233,68 +239,70 @@ export function useReferenceImageLayers({
     setClearGeneration(nextGeneration);
   }, [applySnapshot, urlOwner]);
 
-  const syncRoleLayerOrder = useCallback((roleLayerOrder: readonly string[]) => {
-    const current = currentRef.current;
-    if (current.images.length === 0) {
-      if (current.layerOrder?.length) {
-        commitSnapshot({ ...current, layerOrder: EMPTY_LAYER_ORDER }, false);
+  const syncRoleLayerOrder = useCallback(
+    (roleLayerOrder: readonly string[]) => {
+      const current = currentRef.current;
+      if (current.images.length === 0) {
+        if (current.layerOrder?.length) {
+          commitSnapshot({ ...current, layerOrder: EMPTY_LAYER_ORDER }, false);
+        }
+        return;
       }
-      return;
-    }
-    const nextOrder = reconcileReferenceImageLayerOrder(
-      current.layerOrder ?? [],
-      roleLayerOrder,
-      new Set(current.images.map((image) => image.id))
-    );
-    if (sameReferenceImageSnapshot(current, { ...current, layerOrder: nextOrder })) return;
-    commitSnapshot({ ...current, layerOrder: nextOrder }, false);
-  }, [commitSnapshot]);
-
-  const reorderImage = useCallback((id: string, targetToken: string, placement: 'before' | 'after' = 'before') => {
-    commitTransform();
-    const order = reorderReferenceImageLayerOrder(currentRef.current.layerOrder ?? [], id, targetToken, placement);
-    if (!order) return false;
-    return commitSnapshot({ ...currentRef.current, layerOrder: order });
-  }, [commitSnapshot, commitTransform]);
-
-  const selectedImage = useMemo(
-    () => images.find((image) => image.id === selectedId) ?? null,
-    [images, selectedId]
+      const nextOrder = reconcileReferenceImageLayerOrder(current.layerOrder ?? [], roleLayerOrder, new Set(current.images.map(image => image.id)));
+      if (sameReferenceImageSnapshot(current, { ...current, layerOrder: nextOrder })) return;
+      commitSnapshot({ ...current, layerOrder: nextOrder }, false);
+    },
+    [commitSnapshot]
   );
 
-  return useMemo(() => ({
-    images,
-    layerOrder,
-    selectedId,
-    selectedImage,
-    applySnapshot,
-    selectImage,
-    addImageFile,
-    updateImage,
-    beginTransform,
-    commitTransform,
-    cancelTransform,
-    removeImage,
-    toggleImageVisibility,
-    clear,
-    syncRoleLayerOrder,
-    reorderImage
-  }), [
-    addImageFile,
-    applySnapshot,
-    beginTransform,
-    cancelTransform,
-    clear,
-    commitTransform,
-    images,
-    layerOrder,
-    removeImage,
-    reorderImage,
-    selectImage,
-    selectedId,
-    selectedImage,
-    syncRoleLayerOrder,
-    toggleImageVisibility,
-    updateImage
-  ]);
+  const reorderImage = useCallback(
+    (id: string, targetToken: string, placement: 'before' | 'after' = 'before') => {
+      commitTransform();
+      const order = reorderReferenceImageLayerOrder(currentRef.current.layerOrder ?? [], id, targetToken, placement);
+      if (!order) return false;
+      return commitSnapshot({ ...currentRef.current, layerOrder: order });
+    },
+    [commitSnapshot, commitTransform]
+  );
+
+  const selectedImage = useMemo(() => images.find(image => image.id === selectedId) ?? null, [images, selectedId]);
+
+  return useMemo(
+    () => ({
+      images,
+      layerOrder,
+      selectedId,
+      selectedImage,
+      applySnapshot,
+      selectImage,
+      addImageFile,
+      updateImage,
+      beginTransform,
+      commitTransform,
+      cancelTransform,
+      removeImage,
+      toggleImageVisibility,
+      clear,
+      syncRoleLayerOrder,
+      reorderImage
+    }),
+    [
+      addImageFile,
+      applySnapshot,
+      beginTransform,
+      cancelTransform,
+      clear,
+      commitTransform,
+      images,
+      layerOrder,
+      removeImage,
+      reorderImage,
+      selectImage,
+      selectedId,
+      selectedImage,
+      syncRoleLayerOrder,
+      toggleImageVisibility,
+      updateImage
+    ]
+  );
 }

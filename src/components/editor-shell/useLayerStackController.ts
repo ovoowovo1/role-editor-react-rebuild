@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { normalizeLayerOrder } from '../../lib/editor/layerOrdering';
-import {
-  createGroupTreeIndex,
-  groupForLayer,
-  type GroupTreeIndex
-} from '../../lib/editor/groupTree';
+import { createGroupTreeIndex, groupForLayer, type GroupTreeIndex } from '../../lib/editor/groupTree';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import { REFERENCE_IMAGE_LAYER_PREFIX, referenceImageLayerToken } from '../../types/referenceImage';
 import type { DecorationGroup } from '../../types/role';
@@ -22,8 +18,7 @@ export interface LayerStackReorderTarget {
 }
 
 export type LayerStackReorderAction =
-  | { kind: 'role'; activeRowId: string; overRowId: string; options?: LayerReorderOptions }
-  | ({ kind: 'reference-image' } & LayerStackReorderTarget);
+  { kind: 'role'; activeRowId: string; overRowId: string; options?: LayerReorderOptions } | ({ kind: 'reference-image' } & LayerStackReorderTarget);
 
 export interface ResolveLayerStackReorderOptions {
   groups: DecorationGroup[];
@@ -32,9 +27,7 @@ export interface ResolveLayerStackReorderOptions {
 }
 
 export function referenceImageIdFromLayerRow(rowId: string): string | null {
-  return rowId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX)
-    ? rowId.slice(REFERENCE_IMAGE_LAYER_PREFIX.length)
-    : null;
+  return rowId.startsWith(REFERENCE_IMAGE_LAYER_PREFIX) ? rowId.slice(REFERENCE_IMAGE_LAYER_PREFIX.length) : null;
 }
 
 function groupIdFromLayerRow(rowId: string): string | null {
@@ -45,11 +38,7 @@ function itemIdFromLayerRow(rowId: string): string | null {
   return rowId.startsWith(ITEM_ROW_PREFIX) ? rowId.slice(ITEM_ROW_PREFIX.length) : null;
 }
 
-function rootGroupFor(
-  groups: DecorationGroup[],
-  groupId: string,
-  byId: ReadonlyMap<string, DecorationGroup>
-): DecorationGroup | undefined {
+function rootGroupFor(groups: DecorationGroup[], groupId: string, byId: ReadonlyMap<string, DecorationGroup>): DecorationGroup | undefined {
   const parentOfGroup = createAdaptiveGroupParentLookup(groups);
   const visited = new Set<string>();
   let current = byId.get(groupId);
@@ -70,13 +59,11 @@ export function resolveGroupBoundaryTarget(
   const root = rootGroupFor(groups, groupId, tree.byId);
   if (!root) return null;
   const members = new Set(tree.descendantLayerIds(root.id));
-  const ordered = roleLayerOrder.filter((token) => members.has(token));
+  const ordered = roleLayerOrder.filter(token => members.has(token));
   if (!ordered.length) return null;
 
   // The layer list is top-to-bottom while roleLayerOrder is bottom-to-top.
-  return visualPlacement === 'before'
-    ? { token: ordered[ordered.length - 1], placement: 'after' }
-    : { token: ordered[0], placement: 'before' };
+  return visualPlacement === 'before' ? { token: ordered[ordered.length - 1], placement: 'after' } : { token: ordered[0], placement: 'before' };
 }
 
 /**
@@ -156,16 +143,9 @@ function sameLayerToken(a: string, b: string): boolean {
   return a === b;
 }
 
-export function useLayerStackController({
-  editor,
-  reference,
-  lockedReferenceImageIds
-}: UseLayerStackControllerOptions) {
+export function useLayerStackController({ editor, reference, lockedReferenceImageIds }: UseLayerStackControllerOptions) {
   const stableDecorations = useStableLayerListInput(editor.role.decorations, sameDecorationRow, sameDecorationListInput);
-  const normalizedTopFirst = useMemo(
-    () => normalizeLayerOrder(editor.role.layerOrder, stableDecorations),
-    [stableDecorations, editor.role.layerOrder]
-  );
+  const normalizedTopFirst = useMemo(() => normalizeLayerOrder(editor.role.layerOrder, stableDecorations), [stableDecorations, editor.role.layerOrder]);
   const stableTopFirst = useStableLayerListInput(normalizedTopFirst, sameLayerToken);
   const roleLayerOrder = useMemo(() => [...stableTopFirst].reverse(), [stableTopFirst]);
   const groups = editor.groups;
@@ -175,27 +155,25 @@ export function useLayerStackController({
     reference.syncRoleLayerOrder(roleLayerOrder);
   }, [reference.syncRoleLayerOrder, roleLayerOrder]);
 
-  const reorderLayer = useCallback((
-    activeRowId: string,
-    overRowId: string,
-    options?: LayerReorderOptions
-  ) => {
-    const action = resolveLayerStackReorderAction(
-      activeRowId,
-      overRowId,
-      options,
-      { groups, roleLayerOrder, tree: groupTree }
-    );
-    if (!action) return;
-    if (action.kind === 'role') {
-      // Role reordering intentionally ignores reference-image rows. This
-      // keeps the existing role/group reorder command unaware of runtime data.
-      editor.reorderDecorations(action.activeRowId, action.overRowId, action.options);
-      return;
-    }
-    if (lockedReferenceImageIds?.has(action.imageId)) return;
-    reference.reorderImage(action.imageId, action.targetToken, action.placement);
-  }, [editor.reorderDecorations, groupTree, groups, lockedReferenceImageIds, reference.reorderImage, roleLayerOrder]);
+  const reorderLayer = useCallback(
+    (activeRowId: string, overRowId: string, options?: LayerReorderOptions) => {
+      const action = resolveLayerStackReorderAction(activeRowId, overRowId, options, {
+        groups,
+        roleLayerOrder,
+        tree: groupTree
+      });
+      if (!action) return;
+      if (action.kind === 'role') {
+        // Role reordering intentionally ignores reference-image rows. This
+        // keeps the existing role/group reorder command unaware of runtime data.
+        editor.reorderDecorations(action.activeRowId, action.overRowId, action.options);
+        return;
+      }
+      if (lockedReferenceImageIds?.has(action.imageId)) return;
+      reference.reorderImage(action.imageId, action.targetToken, action.placement);
+    },
+    [editor.reorderDecorations, groupTree, groups, lockedReferenceImageIds, reference.reorderImage, roleLayerOrder]
+  );
 
   return { stableDecorations, roleLayerOrder, reorderLayer };
 }

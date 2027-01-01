@@ -11,7 +11,7 @@ export function resolveChromeLaunchOptions() {
 }
 
 export function waitMs(ms) {
-  return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+  return new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
 }
 
 export function readCliArg(argv, flag, fallback) {
@@ -24,14 +24,7 @@ export function readCliArg(argv, flag, fallback) {
   return fallback;
 }
 
-export function startCollabPreview(
-  outDir,
-  {
-    port = DEFAULT_COLLAB_BENCH_PREVIEW_PORT,
-    apiPort = DEFAULT_COLLAB_BENCH_API_PORT,
-    logLevel = 'info'
-  } = {}
-) {
+export function startCollabPreview(outDir, { port = DEFAULT_COLLAB_BENCH_PREVIEW_PORT, apiPort = DEFAULT_COLLAB_BENCH_API_PORT, logLevel = 'info' } = {}) {
   return preview({
     configFile: false,
     logLevel,
@@ -50,8 +43,8 @@ export function makeBenchCollabRole(count, idOfIndex) {
   role.decorations = Array.from({ length: count }, (_, i) => ({
     ...role.decorations[0],
     id: idOfIndex(i),
-    x: i ? (i % 23 - 11) * 4 : 0,
-    y: i ? (i % 17 - 8) * 5 : 0,
+    x: i ? ((i % 23) - 11) * 4 : 0,
+    y: i ? ((i % 17) - 8) * 5 : 0,
     scaleX: i ? 0.3 : 1,
     scaleY: i ? 0.3 : 1
   }));

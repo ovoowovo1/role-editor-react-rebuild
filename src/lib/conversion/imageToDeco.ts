@@ -12,14 +12,7 @@ import {
   nextFrame
 } from './auto-create-twrole/platform';
 
-export type ColorMatchAlgorithm =
-  | 'cielab'
-  | 'weighted-rgb'
-  | 'rgb'
-  | 'luminance'
-  | 'hsv'
-  | 'hsl'
-  | 'brightness-color';
+export type ColorMatchAlgorithm = 'cielab' | 'weighted-rgb' | 'rgb' | 'luminance' | 'hsv' | 'hsl' | 'brightness-color';
 export type ImageToDecoQuality = 'performance' | 'balanced' | 'detail' | 'custom';
 
 export interface ImageToDecoConversionOptions {
@@ -124,9 +117,7 @@ export const IMAGE_TO_DECO_PRESETS: Record<Exclude<ImageToDecoQuality, 'custom'>
 const PALETTE_OPTION_CACHE_LIMIT = 512;
 const PALETTE_CACHE_BYTE_LIMIT = 8 * 1024 * 1024;
 const PALETTE_THRESHOLD_CACHE_LIMIT = 4;
-type PaletteRaster =
-  | { pixels: Uint8ClampedArray; totals: null }
-  | { pixels: null; totals: Float64Array };
+type PaletteRaster = { pixels: Uint8ClampedArray; totals: null } | { pixels: null; totals: Float64Array };
 interface PaletteOptionCache {
   raster: Promise<{ data: PaletteRaster }>;
   firstMinimumAlpha: number;
@@ -290,10 +281,7 @@ function scanPaletteColor(data: Uint8ClampedArray, minimumAlpha: number) {
   return count ? { r: r / count, g: g / count, b: b / count, count } : null;
 }
 
-function makePaletteEntry(
-  option: PartOption,
-  average: ReturnType<typeof averageOpaqueColorAtThreshold>
-): DecoPaletteEntry | null {
+function makePaletteEntry(option: PartOption, average: ReturnType<typeof averageOpaqueColorAtThreshold>): DecoPaletteEntry | null {
   if (!average) return null;
 
   return {
@@ -310,10 +298,7 @@ function makePaletteEntry(
   };
 }
 
-function cachedPaletteEntry(
-  option: PartOption,
-  alphaThreshold: number
-): Promise<DecoPaletteEntry | null> {
+function cachedPaletteEntry(option: PartOption, alphaThreshold: number): Promise<DecoPaletteEntry | null> {
   const minimumAlpha = minimumPaletteAlpha(alphaThreshold);
   let optionCache = paletteOptionCache.get(option);
   if (!optionCache) {
@@ -321,7 +306,12 @@ function cachedPaletteEntry(
       updatePaletteRasterSize(option, created, pixels.buffer.byteLength);
       return { data: { pixels, totals: null } };
     });
-    const created: PaletteOptionCache = { raster, firstMinimumAlpha: minimumAlpha, entries: new Map(), retainedBytes: 0 };
+    const created: PaletteOptionCache = {
+      raster,
+      firstMinimumAlpha: minimumAlpha,
+      entries: new Map(),
+      retainedBytes: 0
+    };
     optionCache = created;
     void raster.catch(() => {
       if (paletteOptionCache.get(option) === created) forgetPaletteOption(option);
@@ -333,17 +323,19 @@ function cachedPaletteEntry(
 
   const cached = optionCache;
   const { raster, entries } = cached;
-  const request = entries.get(minimumAlpha) ?? raster.then((state) => {
-    const { pixels, totals } = state.data;
-    if (totals !== null) return makePaletteEntry(option, averageOpaqueColorAtThreshold(totals, minimumAlpha));
-    if (cached.firstMinimumAlpha === minimumAlpha) {
-      return makePaletteEntry(option, scanPaletteColor(pixels, minimumAlpha));
-    }
-    const compact = buildAlphaPaletteTotals(pixels);
-    state.data = { pixels: null, totals: compact };
-    updatePaletteRasterSize(option, cached, compact.byteLength);
-    return makePaletteEntry(option, averageOpaqueColorAtThreshold(compact, minimumAlpha));
-  });
+  const request =
+    entries.get(minimumAlpha) ??
+    raster.then(state => {
+      const { pixels, totals } = state.data;
+      if (totals !== null) return makePaletteEntry(option, averageOpaqueColorAtThreshold(totals, minimumAlpha));
+      if (cached.firstMinimumAlpha === minimumAlpha) {
+        return makePaletteEntry(option, scanPaletteColor(pixels, minimumAlpha));
+      }
+      const compact = buildAlphaPaletteTotals(pixels);
+      state.data = { pixels: null, totals: compact };
+      updatePaletteRasterSize(option, cached, compact.byteLength);
+      return makePaletteEntry(option, averageOpaqueColorAtThreshold(compact, minimumAlpha));
+    });
   keepRecent(entries, minimumAlpha, request, PALETTE_THRESHOLD_CACHE_LIMIT);
   return request;
 }
@@ -379,13 +371,7 @@ export async function buildDecoPalette(
   return palette;
 }
 
-export function bestPaletteMatch(
-  r: number,
-  g: number,
-  b: number,
-  palette: DecoPaletteEntry[],
-  algorithm: ColorMatchAlgorithm
-): DecoPaletteEntry {
+export function bestPaletteMatch(r: number, g: number, b: number, palette: DecoPaletteEntry[], algorithm: ColorMatchAlgorithm): DecoPaletteEntry {
   let best = palette[0];
   let bestDistance = Number.POSITIVE_INFINITY;
   // Choose the formula before the hot candidate scan. Preserve the original
@@ -394,10 +380,7 @@ export function bestPaletteMatch(
     case 'cielab': {
       const currentLab = rgbToLab(r, g, b);
       for (const entry of palette) {
-        const distance =
-          (currentLab.l - entry.lab.l) ** 2 +
-          (currentLab.a - entry.lab.a) ** 2 +
-          (currentLab.b - entry.lab.b) ** 2;
+        const distance = (currentLab.l - entry.lab.l) ** 2 + (currentLab.a - entry.lab.a) ** 2 + (currentLab.b - entry.lab.b) ** 2;
         if (distance < bestDistance) {
           bestDistance = distance;
           best = entry;
@@ -547,13 +530,7 @@ export async function convertImageFileToDecos(
       const rgbKey = (data[index] << 16) | (data[index + 1] << 8) | data[index + 2];
       let entry = paletteMatches.get(rgbKey);
       if (!entry) {
-        entry = bestPaletteMatch(
-          data[index],
-          data[index + 1],
-          data[index + 2],
-          palette,
-          conversionOptions.colorAlgorithm
-        );
+        entry = bestPaletteMatch(data[index], data[index + 1], data[index + 2], palette, conversionOptions.colorAlgorithm);
         paletteMatches.set(rgbKey, entry);
       }
       const itemScale = (conversionOptions.gapFactor / entry.visualWidth) * conversionOptions.targetScaleMultiplier;

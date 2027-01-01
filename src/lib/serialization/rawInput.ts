@@ -1,7 +1,7 @@
 export type UnknownRecord = Record<string, unknown>;
 
 export function asRecord(value: unknown): UnknownRecord | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as UnknownRecord : null;
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as UnknownRecord) : null;
 }
 
 export function readProperty(value: unknown, key: string): unknown {

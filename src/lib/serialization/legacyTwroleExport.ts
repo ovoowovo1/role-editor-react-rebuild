@@ -8,11 +8,7 @@ import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
 import { md5Hex } from './md5';
 import { asFiniteNumberOrNull } from './rawInput';
-import {
-  TWROLE_HEADER,
-  type LegacyCompactDecoEntry,
-  type LegacyCompactRoleConfig
-} from './roleSerializationLegacy';
+import { TWROLE_HEADER, type LegacyCompactDecoEntry, type LegacyCompactRoleConfig } from './roleSerializationLegacy';
 
 export interface LegacyTwroleThumb {
   dataUrl: string;
@@ -45,16 +41,16 @@ interface LegacyTwrolePayload {
 const LEGACY_DR_BY_CAMP: Record<string, number> = {
   skydow: 0,
   camp1: 0,
-  '天影十字軍': 0,
+  天影十字軍: 0,
   royal: 4,
   camp2: 4,
-  '皇家騎士團': 4,
+  皇家騎士團: 4,
   third: 8,
   camp3: 8,
-  '第三勢力': 8,
+  第三勢力: 8,
   civil: 13,
   camp4: 13,
-  '無關陣營': 13
+  無關陣營: 13
 };
 
 function asFiniteNumber(value: unknown, fallback: number): number {
@@ -63,9 +59,7 @@ function asFiniteNumber(value: unknown, fallback: number): number {
 
 function getLegacyDr(role: RoleDocument): number {
   const campKey = String(role.camp ?? '').trim();
-  const baseDr = Object.prototype.hasOwnProperty.call(LEGACY_DR_BY_CAMP, campKey)
-    ? LEGACY_DR_BY_CAMP[campKey]
-    : DEFAULT_LEGACY_DR;
+  const baseDr = Object.hasOwn(LEGACY_DR_BY_CAMP, campKey) ? LEGACY_DR_BY_CAMP[campKey] : DEFAULT_LEGACY_DR;
   return baseDr + (role.gender === 'female' ? 1 : 0);
 }
 
@@ -170,7 +164,7 @@ function buildLegacyEditorView(
   for (let i = 0; i < exportedDecoIds.length; i += 1) {
     indexByDecoId.set(exportedDecoIds[i], i);
   }
-  const validGroupIds = new Set(exportedDecoGroups.map((group) => group.id));
+  const validGroupIds = new Set(exportedDecoGroups.map(group => group.id));
 
   const mapLayerIds = (ids: ReadonlySet<string>): { indices: number[]; head: boolean } => {
     const indices: number[] = [];
@@ -211,11 +205,7 @@ function buildLegacyEditorView(
   return Object.keys(view).length > 0 ? view : undefined;
 }
 
-export function buildLegacyCompactPayload(
-  role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>,
-  layerViewState?: LayerViewState
-): LegacyTwrolePayload {
+export function buildLegacyCompactPayload(role: RoleDocument, collapsedGroupIds?: ReadonlySet<string>, layerViewState?: LayerViewState): LegacyTwrolePayload {
   const { entries, projectedLayerIds, exportedDecoIds } = exportLegacyDecos(role);
   const decoGroups = exportLegacyDecoGroups(role, collapsedGroupIds, projectedLayerIds);
   const editorView = buildLegacyEditorView(decoGroups, exportedDecoIds, layerViewState);
@@ -303,22 +293,11 @@ export async function buildLegacyCompactPayloadWithThumb(
   };
 }
 
-export async function createRoleJsonBlobWithThumb(
-  role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>,
-  layerViewState?: LayerViewState
-): Promise<Blob> {
-  return new Blob(
-    [JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds, layerViewState), null, 2)],
-    { type: 'application/json' }
-  );
+export async function createRoleJsonBlobWithThumb(role: RoleDocument, collapsedGroupIds?: ReadonlySet<string>, layerViewState?: LayerViewState): Promise<Blob> {
+  return new Blob([JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds, layerViewState), null, 2)], { type: 'application/json' });
 }
 
-export async function createTwroleBlobWithThumb(
-  role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>,
-  layerViewState?: LayerViewState
-): Promise<Blob> {
+export async function createTwroleBlobWithThumb(role: RoleDocument, collapsedGroupIds?: ReadonlySet<string>, layerViewState?: LayerViewState): Promise<Blob> {
   const json = JSON.stringify(await buildLegacyCompactPayloadWithThumb(role, collapsedGroupIds, layerViewState));
   const compressed = gzip(json, { level: 1 });
   const header = new Uint8Array(TWROLE_HEADER);

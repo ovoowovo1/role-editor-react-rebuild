@@ -26,13 +26,16 @@ describe('editor group transform commands', () => {
     const parent = { scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 0, dy: 0 };
     const unbounded = groupTranslationForPatch(parent, snapshot, a, { posX: -10 }, 60);
     expect(unbounded).toEqual({ dx: 6, dy: 0 });
-    expect(applyGroupTranslation(role, ['a', 'b'], unbounded.dx, unbounded.dy).decorations)
-      .toEqual([{ ...a, x: -10 }, { ...b, x: 10 }]);
+    expect(applyGroupTranslation(role, ['a', 'b'], unbounded.dx, unbounded.dy).decorations).toEqual([
+      { ...a, x: -10 },
+      { ...b, x: 10 }
+    ]);
 
     const bounded = groupTranslationForPatch(parent, snapshot, a, { posX: 100, posY: 80 }, 60);
     expect(Math.hypot(snapshot.centroidX + bounded.dx, snapshot.centroidY + bounded.dy)).toBeCloseTo(60);
-    expect(applyGroupTranslation(role, ['a', 'b'], bounded.dx, bounded.dy).decorations)
-      .toEqual([a, b].map(item => ({ ...item, x: item.x + bounded.dx, y: item.y + bounded.dy })));
+    expect(applyGroupTranslation(role, ['a', 'b'], bounded.dx, bounded.dy).decorations).toEqual(
+      [a, b].map(item => ({ ...item, x: item.x + bounded.dx, y: item.y + bounded.dy }))
+    );
 
     const origins = new Map([a, b].map(item => [item.id, item]));
     let moved = role;
@@ -60,11 +63,7 @@ describe('editor group transform commands', () => {
     const snapshot = snapshotGroupSelection([a, b]);
     expect(snapshot).not.toBeNull();
 
-    const synced = syncGroupTransformToActualFirstPosition(
-      { scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 10, dy: 0 },
-      snapshot!,
-      a
-    );
+    const synced = syncGroupTransformToActualFirstPosition({ scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 10, dy: 0 }, snapshot!, a);
     expect(synced.dx).toBe(0);
 
     const next = nextGroupTransformForPatch({
@@ -90,13 +89,7 @@ describe('editor group transform commands', () => {
     const snapshot = snapshotGroupSelection([a, b]);
     expect(snapshot).not.toBeNull();
 
-    const nudgedParent = nextGroupTransformForNudge(
-      { scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 0, dy: 0 },
-      snapshot!,
-      100,
-      0,
-      20
-    );
+    const nudgedParent = nextGroupTransformForNudge({ scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 0, dy: 0 }, snapshot!, 100, 0, 20);
     expect(snapshot!.centroidX + nudgedParent.dx).toBe(20);
     expect(nextGroupTransformForFlip(nudgedParent, 'vertical').scaleY).toBe(-1);
 

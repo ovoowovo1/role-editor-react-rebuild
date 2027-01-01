@@ -117,16 +117,13 @@ function runInstrumentedWorker(
       worker.terminate();
       callback();
     };
-    worker.onerror = (event) => finish(() => reject(new Error(event.message || 'Benchmark worker crashed.')));
+    worker.onerror = event => finish(() => reject(new Error(event.message || 'Benchmark worker crashed.')));
     worker.onmessage = (event: MessageEvent<WorkerResponseMessage>) => {
       const message = event.data;
       if (!message || message.id !== id) return;
       if (message.type === 'progress') {
         const progress = message.progress;
-        if (
-          progress.stage === 'run' &&
-          (progress.step === 1 || progress.step % 250 === 0 || progress.step === progress.total)
-        ) {
+        if (progress.stage === 'run' && (progress.step === 1 || progress.step % 250 === 0 || progress.step === progress.total)) {
           timeline.push({
             elapsedMs: Number((performance.now() - startedAt).toFixed(3)),
             step: progress.step,
@@ -137,15 +134,17 @@ function runInstrumentedWorker(
             rejected: progress.rejected,
             pruned: progress.pruned,
             replaced: progress.replaced,
-            ...(message.diagnostics ? {
-              containmentFastAccepted: message.diagnostics.counters.containmentFastAccepted,
-              containmentFallbacks: message.diagnostics.counters.containmentFallbacks,
-              containmentRejected: message.diagnostics.counters.containmentRejected,
-              containmentPixelsChecked: message.diagnostics.counters.containmentPixelsChecked,
-              candidateUpperBoundRejected: message.diagnostics.counters.candidateUpperBoundRejected,
-              candidateAfterSseEarlyRejected: message.diagnostics.counters.candidateAfterSseEarlyRejected,
-              replaceAfterSseEarlyRejected: message.diagnostics.counters.replaceAfterSseEarlyRejected
-            } : {})
+            ...(message.diagnostics
+              ? {
+                  containmentFastAccepted: message.diagnostics.counters.containmentFastAccepted,
+                  containmentFallbacks: message.diagnostics.counters.containmentFallbacks,
+                  containmentRejected: message.diagnostics.counters.containmentRejected,
+                  containmentPixelsChecked: message.diagnostics.counters.containmentPixelsChecked,
+                  candidateUpperBoundRejected: message.diagnostics.counters.candidateUpperBoundRejected,
+                  candidateAfterSseEarlyRejected: message.diagnostics.counters.candidateAfterSseEarlyRejected,
+                  replaceAfterSseEarlyRejected: message.diagnostics.counters.replaceAfterSseEarlyRejected
+                }
+              : {})
           });
         }
         return;
@@ -213,9 +212,7 @@ async function createSyntheticTarget(size: number, seed: number): Promise<File> 
       const distance = Math.sqrt(dx * dx + dy * dy);
       if (distance >= outerRadius) continue;
 
-      const alpha = distance <= innerRadius
-        ? 255
-        : clampByte(255 * (outerRadius - distance) / edgeWidth);
+      const alpha = distance <= innerRadius ? 255 : clampByte((255 * (outerRadius - distance)) / edgeWidth);
       const noise = mixUint32((pixel ^ seed) >>> 0);
       const fine = (noise & 31) - 15;
       const checker = ((Math.floor(x / checkerSide) + Math.floor(y / checkerSide)) & 1) === 0 ? 18 : -18;
@@ -232,7 +229,7 @@ async function createSyntheticTarget(size: number, seed: number): Promise<File> 
 
   context.putImageData(new ImageData(pixels, size, size), 0, 0);
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((value) => {
+    canvas.toBlob(value => {
       if (value) resolve(value);
       else reject(new Error('Could not encode the synthetic target as PNG.'));
     }, 'image/png');

@@ -11,7 +11,7 @@ describe('white fill benchmark deadline snapshots', () => {
     expect(tracker.snapshots).toEqual([
       { targetSec: 1, elapsedMs: 450, layouts: 20, best: 'first' },
       { targetSec: 3, elapsedMs: 1400, layouts: 30, best: 'second' },
-      { targetSec: 5, elapsedMs: 4100, layouts: 80, best: 'third' },
+      { targetSec: 5, elapsedMs: 4100, layouts: 80, best: 'third' }
     ]);
   });
 
@@ -25,7 +25,7 @@ describe('white fill benchmark deadline snapshots', () => {
     expect(tracker.snapshots).toEqual([
       { targetSec: 2, elapsedMs: 1400, layouts: 40, best: 'second' },
       { targetSec: 3, elapsedMs: 3000, layouts: 50, best: 'third' },
-      { targetSec: 4, elapsedMs: 3000, layouts: 50, best: 'third' },
+      { targetSec: 4, elapsedMs: 3000, layouts: 50, best: 'third' }
     ]);
   });
 });

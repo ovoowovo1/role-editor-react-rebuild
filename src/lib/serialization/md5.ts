@@ -7,12 +7,7 @@ function addUnsigned(left: number, right: number): number {
 }
 
 const md5Encoder = new TextEncoder();
-const MD5_SHIFTS = [
-  7, 12, 17, 22,
-  5, 9, 14, 20,
-  4, 11, 16, 23,
-  6, 10, 15, 21
-];
+const MD5_SHIFTS = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
 const MD5_CONSTANTS = Array.from({ length: 64 }, (_, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 2 ** 32) >>> 0);
 
 function wordToHex(value: number): string {
@@ -37,7 +32,7 @@ export function md5Hex(input: string): string {
   const tailView = new DataView(tail.buffer);
   // Split byteLength * 8 into two little-endian 32-bit words.
   tailView.setUint32(tail.length - 8, bytes.length * 8, true);
-  tailView.setUint32(tail.length - 4, Math.floor(bytes.length / (2 ** 29)), true);
+  tailView.setUint32(tail.length - 4, Math.floor(bytes.length / 2 ** 29), true);
 
   let a = 0x67452301;
   let b = 0xefcdab89;

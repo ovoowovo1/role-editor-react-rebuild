@@ -28,27 +28,19 @@ export function hitTestStageDecoration(
   const local = scene.disguiseRoot.toLocal(global);
   const wt = scene.disguiseRoot.worldTransform;
   const disguiseScale = wt ? Math.hypot(wt.a, wt.b) : 1;
-  const toleranceRadius = disguiseScale > 1e-6
-    ? HIT_TOLERANCE_SCREEN_PX / disguiseScale
-    : HIT_TOLERANCE_SCREEN_PX;
-  const selectedBoundsPadding = disguiseScale > 1e-6
-    ? SELECTED_GLOW_PAD_SCREEN_PX / disguiseScale
-    : SELECTED_GLOW_PAD_SCREEN_PX;
+  const toleranceRadius = disguiseScale > 1e-6 ? HIT_TOLERANCE_SCREEN_PX / disguiseScale : HIT_TOLERANCE_SCREEN_PX;
+  const selectedBoundsPadding = disguiseScale > 1e-6 ? SELECTED_GLOW_PAD_SCREEN_PX / disguiseScale : SELECTED_GLOW_PAD_SCREEN_PX;
   const headOccluder = createHeadOccluder(scene.headLayerClip, scene.disguiseRoot);
-  return hitTestDecorationAt(
-    ensureDecorationHitIndex(scene, role),
-    local.x,
-    local.y,
-    { toleranceRadius, headOccluder, selectedIds, selectedBoundsPadding, excludedIds }
-  );
+  return hitTestDecorationAt(ensureDecorationHitIndex(scene, role), local.x, local.y, {
+    toleranceRadius,
+    headOccluder,
+    selectedIds,
+    selectedBoundsPadding,
+    excludedIds
+  });
 }
 
-export function applyStageHoverMove(
-  position: StagePointerPosition,
-  refs: StageRuntimeRefs,
-  clearHover: () => void,
-  onRenderRequest?: () => void
-): void {
+export function applyStageHoverMove(position: StagePointerPosition, refs: StageRuntimeRefs, clearHover: () => void, onRenderRequest?: () => void): void {
   const scene = refs.sceneRef.current;
   if (!scene || !scene.decorationInteractionEnabled) return;
   if (refs.stageDecoClickSelectRef?.current === false) {
@@ -56,22 +48,14 @@ export function applyStageHoverMove(
     return;
   }
 
-  const hitId = hitTestStageDecoration(
-    scene,
-    refs.roleRef.current,
-    position,
-    refs.selectedIdsRef.current,
-    refs.lockedLayerIdsRef?.current
-  );
+  const hitId = hitTestStageDecoration(scene, refs.roleRef.current, position, refs.selectedIdsRef.current, refs.lockedLayerIdsRef?.current);
   const canvas = refs.canvasViewRef?.current;
   if (canvas) {
     canvas.style.cursor = hitId ? 'pointer' : '';
   }
 
   const hoverDeco =
-    hitId && !getSelectedIdsSet(refs.selectedIdsRef.current).has(hitId)
-      ? resolveHoveredDecoration(scene, hitId, refs.roleRef.current.decorations)
-      : null;
+    hitId && !getSelectedIdsSet(refs.selectedIdsRef.current).has(hitId) ? resolveHoveredDecoration(scene, hitId, refs.roleRef.current.decorations) : null;
   const nextHoverId = hoverDeco?.id ?? null;
   if (nextHoverId !== (scene.hoverHighlightDecoId ?? null)) {
     syncHoverHighlight(scene, hoverDeco);

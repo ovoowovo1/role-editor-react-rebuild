@@ -60,12 +60,7 @@ export function tileIntersectsAny(g: Grid, step: number, dirtyBoxes: readonly Po
   return false;
 }
 
-export function posesIntersectingTile(
-  stack: readonly Pose[],
-  boxes: readonly PoseBox[] | null,
-  g: Grid,
-  step: number
-): Pose[] {
+export function posesIntersectingTile(stack: readonly Pose[], boxes: readonly PoseBox[] | null, g: Grid, step: number): Pose[] {
   const gRight = g.x + g.width * step;
   const gBottom = g.y + g.height * step;
   const local: Pose[] = [];

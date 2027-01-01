@@ -13,11 +13,12 @@ export function decorationsBelow(role: RoleDocument, settings: InsertDraftSettin
   const removed = replace ? new Set(descendantLayerIdsFromIndex(groupById(groups), replace)) : undefined;
   const order = normalizeLayerOrder(role.layerOrder, role.decorations);
   const first = removed?.size ? order.findIndex(id => removed.has(id)) : -1;
-  const index = first >= 0
-    ? first
-    : replace && groups.some(group => group.id === replace)
-      ? 0
-      : insertIndexForVirtualLength(order.length, settingsForScope(settings, settings.scopes.mergeBatch));
+  const index =
+    first >= 0
+      ? first
+      : replace && groups.some(group => group.id === replace)
+        ? 0
+        : insertIndexForVirtualLength(order.length, settingsForScope(settings, settings.scopes.mergeBatch));
   if (index >= order.length) return [];
   // A group toggle updates its member flags, but individual layers can be
   // shown again independently. The canvas uses each layer's visibility,
@@ -38,10 +39,7 @@ export function decorationsBelow(role: RoleDocument, settings: InsertDraftSettin
  * black stack is transparent. This is not permission to paint outside target. */
 type BackdropRequest = Pick<FillRequest, 'underlay' | 'parts' | 'atlas'>;
 
-export function createBackdropSampler(
-  request: BackdropRequest,
-  sparseTiles = false
-): (g: Grid, tick: Checkpoint) => Promise<Float32Array | undefined> {
+export function createBackdropSampler(request: BackdropRequest, sparseTiles = false): (g: Grid, tick: Checkpoint) => Promise<Float32Array | undefined> {
   if (!request.underlay?.length) return async () => undefined;
   const layers = request.underlay.slice().reverse();
   const options = new Map(request.parts.map(p => [p.code, p]));
@@ -57,12 +55,12 @@ export function createBackdropSampler(
         cache.set(d.code, m);
       }
       if (!m) continue;
-      const theta = d.rotation * Math.PI / 180;
-      footprint({m,x:d.x,y:d.y,sx:d.scaleX,sy:d.scaleY,cos:Math.cos(theta),sin:Math.sin(theta),deg:d.rotation},g,(i,c)=>{
+      const theta = (d.rotation * Math.PI) / 180;
+      footprint({ m, x: d.x, y: d.y, sx: d.scaleX, sy: d.scaleY, cos: Math.cos(theta), sin: Math.sin(theta), deg: d.rotation }, g, (i, c) => {
         rgba ??= new Float32Array(g.zone.length * 4);
-        const a=c[3]*d.opacity/255;
-        for(let k=0;k<3;k++)rgba[4*i+k]=rgba[4*i+k]*(1-a)+a*c[k];
-        rgba[4*i+3]=rgba[4*i+3]*(1-a)+255*a;
+        const a = (c[3] * d.opacity) / 255;
+        for (let k = 0; k < 3; k++) rgba[4 * i + k] = rgba[4 * i + k] * (1 - a) + a * c[k];
+        rgba[4 * i + 3] = rgba[4 * i + 3] * (1 - a) + 255 * a;
       });
       const pause = tick('analyze');
       if (pause) await pause;
@@ -75,14 +73,18 @@ export function backdropPixels(request: BackdropRequest, g: Grid, tick: Checkpoi
   return createBackdropSampler(request)(g, tick);
 }
 
-export async function backdrop(request:FillRequest,g:Grid,tick:Checkpoint) {
-  const rgba=await backdropPixels(request,g,tick);
-  if(!rgba)return undefined;
-  const contrast=new Float32Array(g.zone.length);
-  for(let i=0;i<contrast.length;i++)if(g.zone[i]===1){
-    const r=rgba[i*4],green=rgba[i*4+1],b=rgba[i*4+2];
-    const hi=Math.max(r,green,b),lo=Math.min(r,green,b);
-    contrast[i]=Math.max(hi-lo,hi-request.options.blackThreshold,0)/255;
-  }
+export async function backdrop(request: FillRequest, g: Grid, tick: Checkpoint) {
+  const rgba = await backdropPixels(request, g, tick);
+  if (!rgba) return undefined;
+  const contrast = new Float32Array(g.zone.length);
+  for (let i = 0; i < contrast.length; i++)
+    if (g.zone[i] === 1) {
+      const r = rgba[i * 4],
+        green = rgba[i * 4 + 1],
+        b = rgba[i * 4 + 2];
+      const hi = Math.max(r, green, b),
+        lo = Math.min(r, green, b);
+      contrast[i] = Math.max(hi - lo, hi - request.options.blackThreshold, 0) / 255;
+    }
   return contrast;
 }

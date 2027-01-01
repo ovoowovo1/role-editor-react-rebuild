@@ -16,12 +16,7 @@ interface UseRoleClipboardCommandsOptions {
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
 }
 
-export function useRoleClipboardCommands({
-  roleRef,
-  insertDraftSettings,
-  stableSelectedDecorations,
-  commitRole
-}: UseRoleClipboardCommandsOptions) {
+export function useRoleClipboardCommands({ roleRef, insertDraftSettings, stableSelectedDecorations, commitRole }: UseRoleClipboardCommandsOptions) {
   const [localClipboard, setLocalClipboard] = useState<DecorationLayer[]>([]);
 
   const copySelected = useCallback(() => {
@@ -42,7 +37,10 @@ export function useRoleClipboardCommands({
     const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.copy);
     const copied = mirroredCopiedDecorations(stableSelectedDecorations, 'horizontal');
     const nextRole = insertDecorations(roleRef.current, copied, settings);
-    commitRole(nextRole, copied.map((item) => item.id));
+    commitRole(
+      nextRole,
+      copied.map(item => item.id)
+    );
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   const mirrorCopyVerticalSelected = useCallback(() => {
@@ -50,7 +48,10 @@ export function useRoleClipboardCommands({
     const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.copy);
     const copied = mirroredCopiedDecorations(stableSelectedDecorations, 'vertical');
     const nextRole = insertDecorations(roleRef.current, copied, settings);
-    commitRole(nextRole, copied.map((item) => item.id));
+    commitRole(
+      nextRole,
+      copied.map(item => item.id)
+    );
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   const centerMirrorCopyHorizontalSelected = useCallback(() => {
@@ -58,7 +59,10 @@ export function useRoleClipboardCommands({
     const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.copy);
     const copied = centeredMirroredCopiedDecorations(stableSelectedDecorations, 'horizontal');
     const nextRole = insertDecorations(roleRef.current, copied, settings);
-    commitRole(nextRole, copied.map((item) => item.id));
+    commitRole(
+      nextRole,
+      copied.map(item => item.id)
+    );
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   const centerMirrorCopyVerticalSelected = useCallback(() => {
@@ -66,7 +70,10 @@ export function useRoleClipboardCommands({
     const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.copy);
     const copied = centeredMirroredCopiedDecorations(stableSelectedDecorations, 'vertical');
     const nextRole = insertDecorations(roleRef.current, copied, settings);
-    commitRole(nextRole, copied.map((item) => item.id));
+    commitRole(
+      nextRole,
+      copied.map(item => item.id)
+    );
   }, [commitRole, insertDraftSettings, roleRef, stableSelectedDecorations]);
 
   const clipboardCount = localClipboard.length;

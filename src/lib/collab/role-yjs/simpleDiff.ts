@@ -10,10 +10,7 @@ import { layerOrderKey } from './read';
 import { getDocOrderRevision, rawGroupsExcludeLayers, rememberSource } from './roots';
 import { writeDecorationMap, type ReadyWriteContext } from './writeContext';
 
-export function findSameOrderChangedDecorationIndices(
-  before: RoleDocument,
-  after: RoleDocument
-): number[] | undefined {
+export function findSameOrderChangedDecorationIndices(before: RoleDocument, after: RoleDocument): number[] | undefined {
   if (
     before.name !== after.name ||
     before.camp !== after.camp ||
@@ -48,13 +45,7 @@ export function findSameOrderChangedDecorationIndices(
   return indices;
 }
 
-export function tryApplySimpleLayerDiff(
-  doc: Y.Doc,
-  ctx: ReadyWriteContext,
-  before: RoleDocument,
-  after: RoleDocument,
-  origin: unknown
-): boolean | null {
+export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, before: RoleDocument, after: RoleDocument, origin: unknown): boolean | null {
   const { meta, decoMap, groupMap, source, staleLayer } = ctx;
   const placementMode = hasPlacementMode(doc);
   if (
@@ -109,15 +100,27 @@ export function tryApplySimpleLayerDiff(
     if (bOrder[op] === aOrder[endIdx]) {
       let ok = true;
       for (let k = 1; k < midLen; k += 1) {
-        if (bOrder[op + k] !== aOrder[op + k - 1]) { ok = false; break; }
+        if (bOrder[op + k] !== aOrder[op + k - 1]) {
+          ok = false;
+          break;
+        }
       }
-      if (ok) { movedId = bOrder[op]; targetIdx = endIdx; }
+      if (ok) {
+        movedId = bOrder[op];
+        targetIdx = endIdx;
+      }
     } else if (bOrder[endIdx] === aOrder[op]) {
       let ok = true;
       for (let k = 1; k < midLen; k += 1) {
-        if (bOrder[op + k - 1] !== aOrder[op + k]) { ok = false; break; }
+        if (bOrder[op + k - 1] !== aOrder[op + k]) {
+          ok = false;
+          break;
+        }
       }
-      if (ok) { movedId = bOrder[endIdx]; targetIdx = op; }
+      if (ok) {
+        movedId = bOrder[endIdx];
+        targetIdx = op;
+      }
     }
     if (!movedId || movedId === HEAD_LAYER_ID || staleLayer(movedId)) return null;
     const entry = decoMap.get(movedId);
@@ -129,19 +132,13 @@ export function tryApplySimpleLayerDiff(
     const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
     if (leftKey !== null && rightKey !== null && leftKey >= rightKey) return null;
     const currentKey = entry.get('orderKey');
-    if (
-      typeof currentKey === 'string' &&
-      (leftKey === null || leftKey < currentKey) &&
-      (rightKey === null || currentKey < rightKey)
-    ) {
+    if (typeof currentKey === 'string' && (leftKey === null || leftKey < currentKey) && (rightKey === null || currentKey < rightKey)) {
       rememberSource(doc, meta, after, source, false);
       return false;
     }
     let newKey: string;
     try {
-      newKey = leftKey !== null && rightKey !== null
-        ? generateLayerInsertKey(leftKey, rightKey)
-        : generateKeyBetween(leftKey, rightKey);
+      newKey = leftKey !== null && rightKey !== null ? generateLayerInsertKey(leftKey, rightKey) : generateKeyBetween(leftKey, rightKey);
     } catch {
       return null;
     }
@@ -164,11 +161,7 @@ export function tryApplySimpleLayerDiff(
   let keys: string[] = [];
   if (aMidCount > 0) {
     for (let i = p; i < aDecos.length - s; i += 1) {
-      if (
-        staleLayer(aDecos[i].id) ||
-        decoMap.has(aDecos[i].id) ||
-        (placementMode && yMapItem(decoMap, aDecos[i].id)?.deleted)
-      ) {
+      if (staleLayer(aDecos[i].id) || decoMap.has(aDecos[i].id) || (placementMode && yMapItem(decoMap, aDecos[i].id)?.deleted)) {
         return null;
       }
     }
@@ -179,9 +172,7 @@ export function tryApplySimpleLayerDiff(
     const rightKey = rightId !== null ? layerOrderKey(rightId, meta, decoMap) : null;
     if (leftKey !== null && rightKey !== null && leftKey >= rightKey) return null;
     try {
-      keys = aMidCount === 1
-        ? [generateLayerInsertKey(leftKey, rightKey)]
-        : generateNKeysBetween(leftKey, rightKey, aMidCount);
+      keys = aMidCount === 1 ? [generateLayerInsertKey(leftKey, rightKey)] : generateNKeysBetween(leftKey, rightKey, aMidCount);
       keys = tryDenseLayerEdgeBatch(leftKey, rightKey, aMidCount, keys) ?? keys;
     } catch {
       return null;
@@ -223,12 +214,7 @@ export function tryApplySimpleLayerDiff(
 // A pure deletion needs no new order keys, even when live keys have changed.
 // Prove both snapshot orders are canonical and differ only by unclaimed IDs.
 // Keep the full group writer: it can still have independent changes to apply.
-export function unclaimedDeletionIds(
-  doc: Y.Doc,
-  ctx: ReadyWriteContext,
-  before: RoleDocument,
-  after: RoleDocument
-): string[] | undefined {
+export function unclaimedDeletionIds(doc: Y.Doc, ctx: ReadyWriteContext, before: RoleDocument, after: RoleDocument): string[] | undefined {
   const placementMode = hasPlacementMode(doc);
   const compactMode = placementMode && hasCompactPlacementMode(doc);
   if (ctx.groupMap.keys().next().done || !ctx.source || (placementMode && !compactMode)) return;
@@ -237,8 +223,7 @@ export function unclaimedDeletionIds(
   const bo = before.layerOrder;
   const ao = after.layerOrder;
   const count = b.length - a.length;
-  if (count < 1 || count > 64 || !Array.isArray(bo) || !Array.isArray(ao) ||
-      bo.length !== b.length + 1 || ao.length !== a.length + 1) return;
+  if (count < 1 || count > 64 || !Array.isArray(bo) || !Array.isArray(ao) || bo.length !== b.length + 1 || ao.length !== a.length + 1) return;
   const ids: string[] = [];
   let ai = 0;
   while (ai < a.length && b[ai] === a[ai]) ai++;

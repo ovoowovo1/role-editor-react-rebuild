@@ -7,10 +7,7 @@ import { ProgressBar } from '../ui/ProgressBar';
 import { AutoCreateMseChart } from './AutoCreateMseChart';
 import { AutoCreateSourceFilter } from './AutoCreateSourceFilter';
 import { formatNumber } from './autoCreatePanelUtils';
-import {
-  useAutoCreateController,
-  type AutoCreateNumericSettingKey
-} from './useAutoCreateController';
+import { useAutoCreateController, type AutoCreateNumericSettingKey } from './useAutoCreateController';
 
 export interface AutoCreateTwrolePanelProps {
   decoOptions: PartOption[];
@@ -20,13 +17,7 @@ export interface AutoCreateTwrolePanelProps {
   onStatus(message: string): void;
 }
 
-export function AutoCreateTwrolePanelContent({
-  decoOptions,
-  role,
-  insertDraftSettings,
-  onInsert,
-  onStatus
-}: AutoCreateTwrolePanelProps) {
+export function AutoCreateTwrolePanelContent({ decoOptions, role, insertDraftSettings, onInsert, onStatus }: AutoCreateTwrolePanelProps) {
   const ctrl = useAutoCreateController({
     decoOptions,
     role,
@@ -78,11 +69,7 @@ export function AutoCreateTwrolePanelContent({
         </label>
       </div>
 
-      {!ctrl.workerAvailable ? (
-        <div className="extra-message warning auto-create-browser-note">
-          {t('autoCreate.error.workerUnavailable')}
-        </div>
-      ) : null}
+      {!ctrl.workerAvailable ? <div className="extra-message warning auto-create-browser-note">{t('autoCreate.error.workerUnavailable')}</div> : null}
 
       <AutoCreateSourceFilter
         sourceTitleItems={ctrl.sourceTitleItems}
@@ -134,9 +121,7 @@ export function AutoCreateTwrolePanelContent({
         <div>
           <span>
             {ctrl.stageLabel}
-            {(ctrl.result?.engine ?? ctrl.progress?.engine)
-              ? ` [${(ctrl.result?.engine ?? ctrl.progress?.engine) === 'wasm' ? 'Wasm' : 'TS'}]`
-              : ''}
+            {(ctrl.result?.engine ?? ctrl.progress?.engine) ? ` [${(ctrl.result?.engine ?? ctrl.progress?.engine) === 'wasm' ? 'Wasm' : 'TS'}]` : ''}
           </span>
           <strong>{ctrl.progress ? `${formatNumber(ctrl.progress.step)} / ${formatNumber(ctrl.progress.total)}` : '0 / 0'}</strong>
         </div>
@@ -144,11 +129,21 @@ export function AutoCreateTwrolePanelContent({
         {ctrl.progress ? (
           <div className="auto-create-progress-grid">
             <span>MSE {formatNumber(ctrl.progress.mse, 6)}</span>
-            <span>{t('autoCreate.stat.layers')} {formatNumber(ctrl.progress.active)}</span>
-            <span>{t('autoCreate.accepted')} {formatNumber(ctrl.progress.accepted)}</span>
-            <span>{t('autoCreate.rejected')} {formatNumber(ctrl.progress.rejected)}</span>
-            <span>{t('autoCreate.pruned')} {formatNumber(ctrl.progress.pruned)}</span>
-            <span>{t('autoCreate.replaced')} {formatNumber(ctrl.progress.replaced)}</span>
+            <span>
+              {t('autoCreate.stat.layers')} {formatNumber(ctrl.progress.active)}
+            </span>
+            <span>
+              {t('autoCreate.accepted')} {formatNumber(ctrl.progress.accepted)}
+            </span>
+            <span>
+              {t('autoCreate.rejected')} {formatNumber(ctrl.progress.rejected)}
+            </span>
+            <span>
+              {t('autoCreate.pruned')} {formatNumber(ctrl.progress.pruned)}
+            </span>
+            <span>
+              {t('autoCreate.replaced')} {formatNumber(ctrl.progress.replaced)}
+            </span>
           </div>
         ) : null}
         <AutoCreateMseChart points={ctrl.mseHistory} />
@@ -186,7 +181,7 @@ export function AutoCreateTwrolePanelContent({
 
       {ctrl.result?.warnings.length ? (
         <div className="extra-message warning">
-          {ctrl.result.warnings.map((warning) => (
+          {ctrl.result.warnings.map(warning => (
             <p key={warning}>{warning}</p>
           ))}
         </div>

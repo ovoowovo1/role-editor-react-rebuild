@@ -1,21 +1,8 @@
-import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent
-} from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { t, useLocale } from '../../i18n';
 import { LayerViewActionButtons } from './LayerActionButtons';
 import type { LayerGroupRowModel } from './layerListModels';
-import {
-  LayerDragHandle,
-  resolveLockTitle,
-  type RowDragKeyDown,
-  type RowDragPointerDown
-} from './LayerRowShared';
+import { LayerDragHandle, resolveLockTitle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
 
 export const GroupHeaderRow = memo(function GroupHeaderRow({
   row,
@@ -152,18 +139,20 @@ export const GroupHeaderRow = memo(function GroupHeaderRow({
             className="group-name-input"
             data-testid={`group-name-input-${group.id}`}
             value={draftName}
-            onChange={(event) => setDraftName(event.target.value)}
-            onClick={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
+            onChange={event => setDraftName(event.target.value)}
+            onClick={event => event.stopPropagation()}
+            onPointerDown={event => event.stopPropagation()}
             onKeyDown={handleEditKeyDown}
             onBlur={commitEditing}
             aria-label={t('layer.groupName')}
           />
         ) : (
-          <strong onDoubleClick={(event) => {
-            event.stopPropagation();
-            startEditing();
-          }}>
+          <strong
+            onDoubleClick={event => {
+              event.stopPropagation();
+              startEditing();
+            }}
+          >
             {group.name}
           </strong>
         )}

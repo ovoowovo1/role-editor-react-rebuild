@@ -120,9 +120,7 @@ export function findPolygonArcs(shape: Shape): PolygonArc[] {
 
     if (edgeIndices.length < 3) continue;
     const rawRuns: number[][] =
-      edgeIndices.length === n && edgeIndices.length >= 6
-        ? [edgeIndices.slice(0, Math.floor(n / 2)), edgeIndices.slice(Math.floor(n / 2))]
-        : [edgeIndices];
+      edgeIndices.length === n && edgeIndices.length >= 6 ? [edgeIndices.slice(0, Math.floor(n / 2)), edgeIndices.slice(Math.floor(n / 2))] : [edgeIndices];
     for (const runIndices of rawRuns) {
       if (runIndices.length < 3) continue;
       const points: Point[] = [edges[runIndices[0]].a];
@@ -212,12 +210,7 @@ export function findCurvedMaterials(pool: Material[], white: boolean, threshold:
       for (let k = 1; k < 10; k++) {
         let strip = 0;
         for (let d = 0.5; d <= 5.5; d += 0.5) {
-          sample(
-            m,
-            a.x + (dx * k) / 10 - (dy * d) / len - m.originX - 0.5,
-            a.y + (dy * k) / 10 + (dx * d) / len - m.originY - 0.5,
-            rgba
-          );
+          sample(m, a.x + (dx * k) / 10 - (dy * d) / len - m.originX - 0.5, a.y + (dy * k) / 10 + (dx * d) / len - m.originY - 0.5, rgba);
           if (rgba[3] < 8) continue;
           const lo = Math.min(rgba[0], rgba[1], rgba[2]);
           const hi = Math.max(rgba[0], rgba[1], rgba[2]);

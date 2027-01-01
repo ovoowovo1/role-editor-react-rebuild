@@ -31,22 +31,20 @@ export function gafFrameOneDisplayListSignature(option: PartOption): string {
   const items = resolvedDecorationItems(option);
   if (!items) {
     const atlas = option.atlas;
-    return atlas
-      ? `atlas:${atlas.texture}:${atlas.x},${atlas.y},${atlas.width},${atlas.height}:${atlas.pivotX},${atlas.pivotY}`
-      : `image:${option.icon}`;
+    return atlas ? `atlas:${atlas.texture}:${atlas.x},${atlas.y},${atlas.width},${atlas.height}:${atlas.pivotX},${atlas.pivotY}` : `image:${option.icon}`;
   }
-  return items.map((item) => {
-    const matrix = item.matrix;
-    return [
-      item.objectIdPath.join('/'),
-      item.elementId,
-      `${item.region.x},${item.region.y},${item.region.width},${item.region.height}`,
-      item.alpha.toFixed(6),
-      [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty]
-        .map((value) => value.toFixed(6))
-        .join(',')
-    ].join(':');
-  }).join(';');
+  return items
+    .map(item => {
+      const matrix = item.matrix;
+      return [
+        item.objectIdPath.join('/'),
+        item.elementId,
+        `${item.region.x},${item.region.y},${item.region.width},${item.region.height}`,
+        item.alpha.toFixed(6),
+        [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty].map(value => value.toFixed(6)).join(',')
+      ].join(':');
+    })
+    .join(';');
 }
 
 interface Bounds {
@@ -86,9 +84,7 @@ function displayListBounds(items: readonly GafTextureDisplayItem[]): Bounds | nu
     }
   }
 
-  return Number.isFinite(minX) && Number.isFinite(minY) && maxX > minX && maxY > minY
-    ? { minX, minY, maxX, maxY }
-    : null;
+  return Number.isFinite(minX) && Number.isFinite(minY) && maxX > minX && maxY > minY ? { minX, minY, maxX, maxY } : null;
 }
 
 /**
@@ -96,10 +92,7 @@ function displayListBounds(items: readonly GafTextureDisplayItem[]): Bounds | nu
  * a native-resolution Canvas raster. A null return means the editor itself is
  * using the atlas fallback because no runtime manifest is available.
  */
-export function rasterizeDecorationFrameOne(
-  option: PartOption,
-  atlasImage: AutoCreateImage
-): ExactSourceRaster | null {
+export function rasterizeDecorationFrameOne(option: PartOption, atlasImage: AutoCreateImage): ExactSourceRaster | null {
   const items = resolvedDecorationItems(option);
   if (!items) return null;
   const bounds = displayListBounds(items);

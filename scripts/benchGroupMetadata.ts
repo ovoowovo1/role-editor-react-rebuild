@@ -5,9 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { applyGroupMetadataUpdate, type GroupMetadataUpdate } from '../src/lib/editor/editorGroupMutations';
 import { sameRole } from '../src/lib/editor/editorHistoryTypes';
-import {
-  applyRoleHistoryPatch, createHistoryIdPool, makeBaseRoleHistoryEntry
-} from '../src/lib/editor/editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, createHistoryIdPool, makeBaseRoleHistoryEntry } from '../src/lib/editor/editorRoleHistoryPatch';
 import { syncGroups } from '../src/lib/editor/editorRoleUtils';
 import { createDefaultRole, partOptions } from '../src/mock/options';
 import type { DecorationGroup, DecorationGroupMember, RoleDocument } from '../src/types/role';
@@ -20,38 +18,56 @@ if (!baselineDirectory || !Number.isSafeInteger(layers) || layers < 230) {
 function baselineImport(name: string) {
   return import(pathToFileURL(resolve(baselineDirectory, 'src/lib/editor/' + name + '.ts')).href);
 }
-const v12Mutations = await baselineImport('editorGroupMutations') as typeof import('../src/lib/editor/editorGroupMutations');
-const v12Role = await baselineImport('editorRoleUtils') as typeof import('../src/lib/editor/editorRoleUtils');
-const v12History = await baselineImport('editorRoleHistoryPatch') as typeof import('../src/lib/editor/editorRoleHistoryPatch');
-const v12Equality = await baselineImport('editorHistoryTypes') as typeof import('../src/lib/editor/editorHistoryTypes');
+const v12Mutations = (await baselineImport('editorGroupMutations')) as typeof import('../src/lib/editor/editorGroupMutations');
+const v12Role = (await baselineImport('editorRoleUtils')) as typeof import('../src/lib/editor/editorRoleUtils');
+const v12History = (await baselineImport('editorRoleHistoryPatch')) as typeof import('../src/lib/editor/editorRoleHistoryPatch');
+const v12Equality = (await baselineImport('editorHistoryTypes')) as typeof import('../src/lib/editor/editorHistoryTypes');
 
 const warmups = 16;
 const samples = 60;
-const option = partOptions.deco.find((part) => part.atlas) ?? partOptions.deco[0];
+const option = partOptions.deco.find(part => part.atlas) ?? partOptions.deco[0];
 const decorations = Array.from({ length: layers }, (_, index) => ({
-  id: 'fixture-deco-' + index, code: option.code, assetId: option.id, name: 'Fixture ' + index,
-  x: index % 79 - 39, y: index % 71 - 35, scaleX: 1, scaleY: 1, opacity: 1,
-  rotation: index % 360, visible: true
+  id: 'fixture-deco-' + index,
+  code: option.code,
+  assetId: option.id,
+  name: 'Fixture ' + index,
+  x: (index % 79) - 39,
+  y: (index % 71) - 35,
+  scaleX: 1,
+  scaleY: 1,
+  opacity: 1,
+  rotation: index % 360,
+  visible: true
 }));
 function makeGroup(id: string, members: DecorationGroupMember[]): DecorationGroup {
-  return { id, name: id, members, itemIds: members.flatMap((entry) => entry.type === 'layer' ? [entry.id] : []), collapsed: false, visible: true };
+  return {
+    id,
+    name: id,
+    members,
+    itemIds: members.flatMap(entry => (entry.type === 'layer' ? [entry.id] : [])),
+    collapsed: false,
+    visible: true
+  };
 }
-const leaves = Array.from({ length: 115 }, (_, index) => makeGroup(
-  'leaf-' + index,
-  decorations.slice(Math.floor(index * layers / 115), Math.floor((index + 1) * layers / 115))
-    .map(({ id }) => ({ type: 'layer', id }))
-));
-const parents = Array.from({ length: 9 }, (_, index) => makeGroup(
-  'parent-' + index,
-  leaves.slice(Math.floor(index * leaves.length / 9), Math.floor((index + 1) * leaves.length / 9))
-    .map(({ id }) => ({ type: 'group', id }))
-));
-const root = makeGroup('root', [
-  { type: 'layer', id: HEAD_LAYER_ID }, ...parents.map(({ id }) => ({ type: 'group' as const, id }))
-]);
+const leaves = Array.from({ length: 115 }, (_, index) =>
+  makeGroup(
+    'leaf-' + index,
+    decorations.slice(Math.floor((index * layers) / 115), Math.floor(((index + 1) * layers) / 115)).map(({ id }) => ({ type: 'layer', id }))
+  )
+);
+const parents = Array.from({ length: 9 }, (_, index) =>
+  makeGroup(
+    'parent-' + index,
+    leaves.slice(Math.floor((index * leaves.length) / 9), Math.floor(((index + 1) * leaves.length) / 9)).map(({ id }) => ({ type: 'group', id }))
+  )
+);
+const root = makeGroup('root', [{ type: 'layer', id: HEAD_LAYER_ID }, ...parents.map(({ id }) => ({ type: 'group' as const, id }))]);
 const role = syncGroups({
-  ...createDefaultRole(), decorations, layerOrder: [...decorations.slice(0, Math.floor(layers / 2)).map((d) => d.id), HEAD_LAYER_ID, ...decorations.slice(Math.floor(layers / 2)).map((d) => d.id)],
-  groups: [root, ...parents, ...leaves], updatedAt: '2026-01-01T00:00:00.000Z'
+  ...createDefaultRole(),
+  decorations,
+  layerOrder: [...decorations.slice(0, Math.floor(layers / 2)).map(d => d.id), HEAD_LAYER_ID, ...decorations.slice(Math.floor(layers / 2)).map(d => d.id)],
+  groups: [root, ...parents, ...leaves],
+  updatedAt: '2026-01-01T00:00:00.000Z'
 });
 strictEqual(role.groups.length, 125);
 
@@ -105,7 +121,7 @@ const updates: GroupMetadataUpdate[] = [
   { type: 'rename', groupId: 'leaf-92', name: '  ' },
   { type: 'toggle-collapsed', groupId: 'missing' }
 ];
-const createsHistory = updates.map((update) => check(role, update));
+const createsHistory = updates.map(update => check(role, update));
 
 function stats(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -119,8 +135,7 @@ function timeAction(update: GroupMetadataUpdate, previous: boolean, withHistory:
     const start = performance.now();
     const next = previous ? previousUpdate(role, update) : applyGroupMetadataUpdate(role, update);
     const equivalent = withHistory && (previous ? v12Equality.sameRole : sameRole)(next, role);
-    const patch = withHistory && !equivalent
-      ? (previous ? v12History.makeBaseRoleHistoryEntry : makeBaseRoleHistoryEntry)(role, next, pool) : null;
+    const patch = withHistory && !equivalent ? (previous ? v12History.makeBaseRoleHistoryEntry : makeBaseRoleHistoryEntry)(role, next, pool) : null;
     const elapsed = performance.now() - start;
     checksum += next.groups.length + (patch?.patch.groups.fields.length ?? 0);
     return elapsed;
@@ -129,22 +144,44 @@ function timeAction(update: GroupMetadataUpdate, previous: boolean, withHistory:
 function compare(update: GroupMetadataUpdate, withHistory: boolean) {
   const old = timeAction(update, true, withHistory);
   const current = timeAction(update, false, withHistory);
-  for (let i = 0; i < warmups; i += 1) { old(); current(); }
+  for (let i = 0; i < warmups; i += 1) {
+    old();
+    current();
+  }
   const oldTimes: number[] = [];
   const newTimes: number[] = [];
   for (let i = 0; i < samples; i += 1) {
-    if (i % 2 === 0) { oldTimes.push(old()); newTimes.push(current()); }
-    else { newTimes.push(current()); oldTimes.push(old()); }
+    if (i % 2 === 0) {
+      oldTimes.push(old());
+      newTimes.push(current());
+    } else {
+      newTimes.push(current());
+      oldTimes.push(old());
+    }
   }
   return { v12: stats(oldTimes), current: stats(newTimes) };
 }
 
 const results = updates.slice(0, 3).map((update, index) => ({
-  update, createsHistory: createsHistory[index],
+  update,
+  createsHistory: createsHistory[index],
   normalizationOnly: compare(update, false),
   withEqualityAndBasePatch: compare(update, true)
 }));
-console.log(JSON.stringify({
-  node: process.version, layers, groups: role.groups.length, nestingLevels: 3,
-  equivalentRolesAndHistory: updates.length, warmups, samples, results, checksum
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      node: process.version,
+      layers,
+      groups: role.groups.length,
+      nestingLevels: 3,
+      equivalentRolesAndHistory: updates.length,
+      warmups,
+      samples,
+      results,
+      checksum
+    },
+    null,
+    2
+  )
+);

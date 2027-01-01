@@ -1,15 +1,6 @@
 import { buildLayerOrder } from '../src/lib/editor/layerOrdering';
 import { expect, test } from '@playwright/test';
-import {
-  createWsRoom,
-  dropRoomSockets,
-  makeLargeCollabRole,
-  observeStage,
-  pair,
-  pointerDrag,
-  xAt,
-  type Probe
-} from './collab.helpers';
+import { createWsRoom, dropRoomSockets, makeLargeCollabRole, observeStage, pair, pointerDrag, xAt, type Probe } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,
@@ -21,10 +12,7 @@ import {
   writeRoleFixture
 } from './editorSmoke.helpers';
 
-test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo & latency bound', async ({
-  page,
-  context
-}, testInfo) => {
+test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo & latency bound', async ({ page, context }, testInfo) => {
   const monitorA = watchPageErrors(page);
   const largeFixture = await writeRoleFixture(testInfo, 'collab-stress-600', makeLargeCollabRole(600));
   await importRoleFile(page, largeFixture);
@@ -54,12 +42,7 @@ test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo
   // stress-deco-2 is the second-from-top decoration (index 599)
   const originalDeco2X = beforePayload.data.cr.deco[599].x;
 
-  await pointerDrag(
-    page,
-    page.getByTestId('layer-drag-stress-deco-1'),
-    page.getByTestId('layer-row-stress-deco-3'),
-    0.85
-  );
+  await pointerDrag(page, page.getByTestId('layer-drag-stress-deco-1'), page.getByTestId('layer-row-stress-deco-3'), 0.85);
   await expect
     .poll(async () => (await visibleLayerIds(page)).slice(0, 5), { timeout: 10_000 })
     .toEqual(['stress-deco-2', 'stress-deco-3', 'stress-deco-1', 'stress-deco-4', 'stress-deco-5']);
@@ -78,7 +61,7 @@ test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo
   const payloadB = await readLegacyPayload(exportB);
   expect(payloadA.data.cr.deco).toHaveLength(601);
   expect(payloadB.data.cr.deco).toHaveLength(601);
-  expect(payloadB.data.cr.deco.map((d) => d.c)).toEqual(payloadA.data.cr.deco.map((d) => d.c));
+  expect(payloadB.data.cr.deco.map(d => d.c)).toEqual(payloadA.data.cr.deco.map(d => d.c));
   // Top decoration is now stress-deco-2 (index 600 in bottom-first legacy array)
   expect(payloadB.data.cr.deco[600].x).toBe(payloadA.data.cr.deco[600].x);
   expect(payloadB.data.cr.deco[600].x).toBe(originalDeco2X + 3);
@@ -88,11 +71,14 @@ test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo
   await page.getByTestId('undo-button').click();
   await page.getByTestId('undo-button').click();
   await expect
-    .poll(async () => {
-      const exp = await downloadJsonExport(pageB, testInfo, 'collab-600-undo-b.json');
-      const p = await readLegacyPayload(exp);
-      return p.data.cr.deco.length === 601 && p.data.cr.deco[600].x === originalDeco2X;
-    }, { timeout: 10_000 })
+    .poll(
+      async () => {
+        const exp = await downloadJsonExport(pageB, testInfo, 'collab-600-undo-b.json');
+        const p = await readLegacyPayload(exp);
+        return p.data.cr.deco.length === 601 && p.data.cr.deco[600].x === originalDeco2X;
+      },
+      { timeout: 10_000 }
+    )
     .toBe(true);
 
   expectNoPageErrors(monitorA);
@@ -101,9 +87,11 @@ test('12. large 600-layer role sync, LIS minimal single-layer drag reorder, undo
 
 test('19. 600-layer drag sends one origin list then compact moves', async ({ page }, info) => {
   const sizes: number[] = [];
-  page.on('websocket', ws => ws.on('framesent', ({payload}) => {
-    if (Buffer.isBuffer(payload) && (payload[0] === 3 || payload[0] === 5)) sizes.push(payload.length);
-  }));
+  page.on('websocket', ws =>
+    ws.on('framesent', ({ payload }) => {
+      if (Buffer.isBuffer(payload) && (payload[0] === 3 || payload[0] === 5)) sizes.push(payload.length);
+    })
+  );
   const { b } = await pair(page, info, true);
   const monitors = [watchPageErrors(page), watchPageErrors(b)];
   await page.keyboard.press('Control+a');
@@ -140,7 +128,10 @@ test('26. release and undo update a single layer without waiting for the 3000-la
   test.setTimeout(90_000);
   const role = makeEditorSmokeRole(1);
   role.decorations = Array.from({ length: 3000 }, (_, i) => ({
-    ...role.decorations[0], id: 'large-' + i, x: i ? 40 : 0, y: i ? 40 : 0
+    ...role.decorations[0],
+    id: 'large-' + i,
+    x: i ? 40 : 0,
+    y: i ? 40 : 0
   }));
   role.layerOrder = buildLayerOrder(role.decorations);
   await importRoleFile(page, await writeRoleFixture(info, 'fast-undo', role));
@@ -162,17 +153,26 @@ test('26. release and undo update a single layer without waiting for the 3000-la
     await test.step('guest applies all 3000 layers', async () => {
       // Chromium can be busy building the initial view even after the room chip
       // updates. Leave a startup budget for the browser to answer this probe.
-      await expect.poll(() => b.evaluate(id => {
-        const role = (window as Probe).engine?.committedRole();
-        return role && { count: role.decorations.length, x: role.decorations.find(layer => layer.id === id)?.x };
-      }, id), { timeout: 12_000 }).toEqual({ count: role.decorations.length, x: 0 });
+      await expect
+        .poll(
+          () =>
+            b.evaluate(id => {
+              const role = (window as Probe).engine?.committedRole();
+              return role && { count: role.decorations.length, x: role.decorations.find(layer => layer.id === id)?.x };
+            }, id),
+          { timeout: 12_000 }
+        )
+        .toEqual({ count: role.decorations.length, x: 0 });
     });
     // The initial 3000-display build is deferred; this is setup, not a drag deadline.
     await test.step('guest renders the initial target layer', async () => {
       await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(0);
       console.log(`Large guest target layer rendered after ${Date.now() - joinStart}ms`);
     });
-    await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+    await page
+      .getByTestId('layer-row-' + id)
+      .locator('.layer-badge')
+      .click();
     await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
     // Hold the receiving idle pass before dragging so CI CPU speed never stalls drag sync.
     await b.evaluate(() => {
@@ -181,8 +181,13 @@ test('26. release and undo update a single layer without waiting for the 3000-la
       const cancel = window.cancelIdleCallback;
       const pending = new Map<number, IdleRequestCallback>();
       let count = 0;
-      window.requestIdleCallback = fn => { pending.set(++count, fn); return count; };
-      window.cancelIdleCallback = key => { pending.delete(key); };
+      window.requestIdleCallback = fn => {
+        pending.set(++count, fn);
+        return count;
+      };
+      window.cancelIdleCallback = key => {
+        pending.delete(key);
+      };
       w.saved = {
         count: () => count,
         resume() {
@@ -193,16 +198,17 @@ test('26. release and undo update a single layer without waiting for the 3000-la
       };
     });
     const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
-    await page.mouse.move(x,y);
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x+25,y);
+    await page.mouse.move(x + 25, y);
     await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBeGreaterThan(0);
-    const first = await xAt(b,id);
-    await page.mouse.move(x+36,y);
+    const first = await xAt(b, id);
+    await page.mouse.move(x + 36, y);
     await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBeGreaterThan(first!);
     expect(await b.evaluate(() => Boolean((window as Probe).scene?.dragBatch))).toBe(false);
-    const count = () => b.evaluate(() => ((window as Probe).saved as {count(): number}).count());
+    const count = () => b.evaluate(() => ((window as Probe).saved as { count(): number }).count());
     const beforeReleaseCount = await count();
     await page.mouse.up();
     const committed = () => b.evaluate(id => (window as Probe).scene?.decorationsById.get(id)?.x, id);
@@ -213,7 +219,7 @@ test('26. release and undo update a single layer without waiting for the 3000-la
     await expect.poll(committed, { timeout: 10_000 }).toBe(0);
     await expect.poll(() => xAt(b, id), { timeout: 10_000 }).toBe(0);
     expect(await count()).toBe(beforeReleaseCount);
-    await b.evaluate(() => ((window as Probe).saved as {resume(): void}).resume());
+    await b.evaluate(() => ((window as Probe).saved as { resume(): void }).resume());
   } finally {
     await peerContext.close();
   }
@@ -229,11 +235,12 @@ test('leaving a room releases stage listeners even when the decoration atlas fai
   try {
     await guest.route('**/assets/gaf/decorations.png', route => route.fulfill({ status: 503, body: '' }));
     await observeStage(guest);
-    const listenerCounts = () => guest.evaluate(() => {
-      const atlas = (window as Window & { testAtlas?: WeakRef<import('pixi.js').BaseTexture> }).testAtlas?.deref();
-      if (!atlas) return undefined;
-      return { valid: atlas.valid, loaded: atlas.listenerCount('loaded'), update: atlas.listenerCount('update') };
-    });
+    const listenerCounts = () =>
+      guest.evaluate(() => {
+        const atlas = (window as Window & { testAtlas?: WeakRef<import('pixi.js').BaseTexture> }).testAtlas?.deref();
+        if (!atlas) return undefined;
+        return { valid: atlas.valid, loaded: atlas.listenerCount('loaded'), update: atlas.listenerCount('update') };
+      });
     await guest.goto('/');
     let firstLeave: Awaited<ReturnType<typeof listenerCounts>>;
     for (let cycle = 0; cycle < 3; cycle++) {
@@ -272,16 +279,16 @@ test('a room rebuild recovers decorations after a temporary atlas outage without
   const guest = await browser.newPage();
   let outage = true;
   try {
-    await guest.route('**/assets/gaf/decorations.png', route =>
-      outage ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await guest.route('**/assets/gaf/decorations.png', route => (outage ? route.fulfill({ status: 503, body: '' }) : route.continue()));
     await observeStage(guest);
-    const visibleSprites = () => guest.evaluate(() => {
-      let count = 0;
-      for (const display of (window as Probe).scene?.decoDisplays.values() ?? []) {
-        if (display.container.children.some(child => 'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) count++;
-      }
-      return count;
-    });
+    const visibleSprites = () =>
+      guest.evaluate(() => {
+        let count = 0;
+        for (const display of (window as Probe).scene?.decoDisplays.values() ?? []) {
+          if (display.container.children.some(child => 'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) count++;
+        }
+        return count;
+      });
     const join = async () => {
       await guest.getByTestId('collab-open-button').click();
       await guest.getByTestId('collab-tab-join').click();
@@ -307,72 +314,87 @@ test('a room rebuild recovers decorations after a temporary atlas outage without
   }
 });
 
-test('an unchanged room scene recovers existing decoration textures on reconnect or rejoin', async ({page,browser},info) => {
+test('an unchanged room scene recovers existing decoration textures on reconnect or rejoin', async ({ page, browser }, info) => {
   test.setTimeout(120_000);
-  const role=makeEditorSmokeRole(2);
-  role.partScales={head:1.15,hand:1,foot:1,cape:1};
-  await importRoleFile(page,await writeRoleFixture(info,'atlas-live',role),2);
-  const room=await createWsRoom(page,{password:'atlas-live'});
-  const local=await writeRoleFixture(info,'atlas-live-local',{...role,decorations:[],layerOrder:buildLayerOrder([])});
+  const role = makeEditorSmokeRole(2);
+  role.partScales = { head: 1.15, hand: 1, foot: 1, cape: 1 };
+  await importRoleFile(page, await writeRoleFixture(info, 'atlas-live', role), 2);
+  const room = await createWsRoom(page, { password: 'atlas-live' });
+  const local = await writeRoleFixture(info, 'atlas-live-local', {
+    ...role,
+    decorations: [],
+    layerOrder: buildLayerOrder([])
+  });
   for (const mode of ['online', 'rejoin']) {
-    const guest=await browser.newPage();
-    let deny=true;
-    const requests:number[]=[];
+    const guest = await browser.newPage();
+    let deny = true;
+    const requests: number[] = [];
     try {
-      await guest.route('**/assets/gaf/decorations.png',async route=>{
-        if(deny){
+      await guest.route('**/assets/gaf/decorations.png', async route => {
+        if (deny) {
           requests.push(503);
-          await route.fulfill({status:503,body:''});
-        }else{
-          const response=await route.fetch();
+          await route.fulfill({ status: 503, body: '' });
+        } else {
+          const response = await route.fetch();
           requests.push(response.status());
-          await route.fulfill({response});
+          await route.fulfill({ response });
         }
       });
       await observeStage(guest);
-      const state=()=>guest.evaluate(()=>{
-        const w=window as Probe;
-        const scene=w.scene;
-        let valid=0;
-        for(const display of scene?.decoDisplays.values()??[]){
-          if(display.container.children.some(child=>'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) valid++;
-        }
-        return {builds:w.sceneBuilds ?? 0,headScale:w.sceneHeadScale,count:scene?.decoDisplays.size,valid,failed:scene?.failedTextures.has('/assets/gaf/decorations.png')};
-      });
-      const join=async()=>{
+      const state = () =>
+        guest.evaluate(() => {
+          const w = window as Probe;
+          const scene = w.scene;
+          let valid = 0;
+          for (const display of scene?.decoDisplays.values() ?? []) {
+            if (display.container.children.some(child => 'texture' in child && (child as import('pixi.js').Sprite).texture.valid)) valid++;
+          }
+          return {
+            builds: w.sceneBuilds ?? 0,
+            headScale: w.sceneHeadScale,
+            count: scene?.decoDisplays.size,
+            valid,
+            failed: scene?.failedTextures.has('/assets/gaf/decorations.png')
+          };
+        });
+      const join = async () => {
         await guest.getByTestId('collab-open-button').click();
         await guest.getByTestId('collab-tab-join').click();
         await guest.getByTestId('collab-join-input').fill(room);
         await guest.getByTestId('collab-join-password-input').fill('atlas-live');
         await guest.getByTestId('collab-join-submit').click();
         await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-        const dialog=guest.getByTestId('collab-dialog');
-        if(await dialog.isVisible()) await dialog.locator('.modal-close').click();
-        await expect.poll(async()=> (await state()).count).toBe(2);
+        const dialog = guest.getByTestId('collab-dialog');
+        if (await dialog.isVisible()) await dialog.locator('.modal-close').click();
+        await expect.poll(async () => (await state()).count).toBe(2);
       };
-      await importRoleFile(guest,local,0);
+      await importRoleFile(guest, local, 0);
       await expect.poll(state).toMatchObject({ count: 0, headScale: 1.15 });
-      const beforeBuilds=(await state()).builds;
+      const beforeBuilds = (await state()).builds;
       await join();
-      expect(await state()).toMatchObject({count:2,valid:0});
-      const initial=await state();
+      expect(await state()).toMatchObject({ count: 2, valid: 0 });
+      const initial = await state();
       expect(initial.builds).toBe(beforeBuilds);
       expect(requests).toContain(503);
-      deny=false;
-      if(mode==='online'){
+      deny = false;
+      if (mode === 'online') {
         await guest.context().setOffline(true);
         await dropRoomSockets(room);
         await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-reconnecting/);
         await guest.context().setOffline(false);
-        await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/,{timeout:12000});
+        await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, {
+          timeout: 12000
+        });
       } else {
         await guest.getByTestId('collab-leave-button').click();
-        await expect.poll(async()=> (await state()).count).toBe(0);
+        await expect.poll(async () => (await state()).count).toBe(0);
         await join();
       }
-      await expect.poll(async()=> (await state()).valid).toBe(2);
+      await expect.poll(async () => (await state()).valid).toBe(2);
       expect((await state()).builds).toBe(initial.builds);
       expect(requests.filter(status => status === 200)).toHaveLength(1);
-    } finally { await guest.close(); }
+    } finally {
+      await guest.close();
+    }
   }
 });

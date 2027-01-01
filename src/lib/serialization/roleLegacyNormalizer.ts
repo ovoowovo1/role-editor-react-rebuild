@@ -8,23 +8,39 @@ import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './rol
 import { asArray, asRecord, readProperty } from './rawInput';
 import { normalizeDecoration, normalizeGender, readHeadLayer, resolvePart } from './roleSchemaV1';
 
-interface PartSelection { id: string; frame: number; scale: number; }
-interface DecorationImportResult { decorations: DecorationLayer[]; originalIndexToId: Array<string | null>; layerOrder: string[]; headLayer: HeadLayerTransform; }
+interface PartSelection {
+  id: string;
+  frame: number;
+  scale: number;
+}
+interface DecorationImportResult {
+  decorations: DecorationLayer[];
+  originalIndexToId: Array<string | null>;
+  layerOrder: string[];
+  headLayer: HeadLayerTransform;
+}
 
 function extractDefaultRole(raw: unknown): unknown {
-  return readProperty(raw, 'defaultRole') ?? readProperty(readProperty(raw, 'data'), 'defaultRole')
-    ?? readProperty(readProperty(raw, 'role'), 'defaultRole') ?? readProperty(raw, 'default') ?? null;
+  return (
+    readProperty(raw, 'defaultRole') ??
+    readProperty(readProperty(raw, 'data'), 'defaultRole') ??
+    readProperty(readProperty(raw, 'role'), 'defaultRole') ??
+    readProperty(raw, 'default') ??
+    null
+  );
 }
 
 function extractConfig(raw: unknown): unknown {
-  return readProperty(raw, 'customRoleConfig')
-    ?? readProperty(raw, 'cr')
-    ?? readProperty(readProperty(raw, 'data'), 'customRoleConfig')
-    ?? readProperty(readProperty(raw, 'data'), 'cr')
-    ?? readProperty(readProperty(raw, 'role'), 'customRoleConfig')
-    ?? readProperty(readProperty(raw, 'role'), 'cr')
-    ?? readProperty(raw, 'config')
-    ?? raw;
+  return (
+    readProperty(raw, 'customRoleConfig') ??
+    readProperty(raw, 'cr') ??
+    readProperty(readProperty(raw, 'data'), 'customRoleConfig') ??
+    readProperty(readProperty(raw, 'data'), 'cr') ??
+    readProperty(readProperty(raw, 'role'), 'customRoleConfig') ??
+    readProperty(readProperty(raw, 'role'), 'cr') ??
+    readProperty(raw, 'config') ??
+    raw
+  );
 }
 
 function getLegacyDecoList(config: unknown): unknown[] {
@@ -64,9 +80,8 @@ export function normalizeLegacyDecorations(rawList: unknown, fallbackHeadScale =
   });
 
   const decorationCount = decorationsBottomToTop.length;
-  const headLayerIndex = decorationCountAtLastHead < 0
-    ? decorationCount
-    : normalizeHeadLayerIndex(decorationCount - decorationCountAtLastHead, decorationCount, decorationCount);
+  const headLayerIndex =
+    decorationCountAtLastHead < 0 ? decorationCount : normalizeHeadLayerIndex(decorationCount - decorationCountAtLastHead, decorationCount, decorationCount);
   // This array is owned by the import. Reverse it in place; the index-to-id
   // table still uses original legacy indexes, including skipped sparse holes.
   const decorations = decorationsBottomToTop.reverse();
@@ -81,18 +96,22 @@ export function convertLegacyRole(raw: unknown, envelope?: unknown, skipGroups =
   const defaultRole = asRecord(extractDefaultRole(rawRecord));
   const defaultCamp = readProperty(defaultRole, 'defaultCamp');
   const campRecord = asRecord(defaultCamp);
-  const campRaw = readProperty(campRecord, 'code') ?? readProperty(asRecord(readProperty(defaultRole, 'camp')), 'code')
-    ?? defaultCamp ?? readProperty(defaultRole, 'camp');
+  const campRaw =
+    readProperty(campRecord, 'code') ?? readProperty(asRecord(readProperty(defaultRole, 'camp')), 'code') ?? defaultCamp ?? readProperty(defaultRole, 'camp');
   const camp = normalizeCampCode(typeof campRaw === 'string' ? campRaw : typeof campRaw === 'number' ? String(campRaw) : undefined);
-  const gender = normalizeGender(readProperty(defaultRole, 'female') ?? readProperty(defaultRole, 'gender')
-    ?? readProperty(rawRecord, 'female') ?? readProperty(rawRecord, 'gender'));
+  const gender = normalizeGender(
+    readProperty(defaultRole, 'female') ?? readProperty(defaultRole, 'gender') ?? readProperty(rawRecord, 'female') ?? readProperty(rawRecord, 'gender')
+  );
   const base = createDefaultRole(camp, gender);
   const config = asRecord(extractConfig(rawRecord)) ?? {};
 
-  const selections = BODY_PART_TABS.reduce((acc, tab) => {
-    acc[tab] = resolvePart(tab, readProperty(config, tab), 1);
-    return acc;
-  }, {} as Record<BodyPartTab, PartSelection>);
+  const selections = BODY_PART_TABS.reduce(
+    (acc, tab) => {
+      acc[tab] = resolvePart(tab, readProperty(config, tab), 1);
+      return acc;
+    },
+    {} as Record<BodyPartTab, PartSelection>
+  );
 
   const partFrames = BODY_PART_TABS.reduce((acc, tab) => {
     acc[tab] = selections[tab].frame;
@@ -131,4 +150,3 @@ export function convertLegacyRole(raw: unknown, envelope?: unknown, skipGroups =
     groups: normalizeLegacyDecoGroups(readProperty(rawRecord, 'decoGroups') ?? readProperty(envelopeRecord, 'decoGroups'), roleWithoutGroups)
   };
 }
-

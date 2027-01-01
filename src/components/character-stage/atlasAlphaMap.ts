@@ -1,4 +1,4 @@
-import { Container, Sprite, type BaseTexture } from 'pixi.js';
+import { type Container, Sprite, type BaseTexture } from 'pixi.js';
 import { transformLocalBounds } from './sceneGeometry';
 
 export const ALPHA_HIT_THRESHOLD = 16;
@@ -52,10 +52,7 @@ const IDENTITY_MATRIX: AffineMatrix2D = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 }
 const alphaMapCache = new WeakMap<BaseTexture, AtlasAlphaMap | null>();
 const opaqueRegionCache = new WeakMap<BaseTexture, Map<string, OpaqueRegionBounds | null>>();
 
-function resolveResourceDimensions(
-  baseTexture: BaseTexture,
-  source: CanvasImageSource
-): { width: number; height: number } {
+function resolveResourceDimensions(baseTexture: BaseTexture, source: CanvasImageSource): { width: number; height: number } {
   const img = source as Partial<HTMLImageElement & HTMLCanvasElement & ImageBitmap>;
   const width = baseTexture.realWidth || img.naturalWidth || img.width || 0;
   const height = baseTexture.realHeight || img.naturalHeight || img.height || 0;
@@ -117,12 +114,7 @@ export function getAtlasAlphaMap(baseTexture: BaseTexture | null | undefined): A
   }
 }
 
-export function sampleAtlasAlpha(
-  baseTexture: BaseTexture,
-  x: number,
-  y: number,
-  customSampler?: AlphaSampler
-): number | null {
+export function sampleAtlasAlpha(baseTexture: BaseTexture, x: number, y: number, customSampler?: AlphaSampler): number | null {
   if (customSampler) {
     return customSampler(baseTexture, x, y);
   }
@@ -215,20 +207,10 @@ function multiplyAffine(parent: AffineMatrix2D, child: AffineMatrix2D): AffineMa
 function isSpriteLike(node: Container): node is Sprite {
   if (node instanceof Sprite) return true;
   const candidate = node as unknown as Partial<Sprite>;
-  return Boolean(
-    candidate.texture &&
-    candidate.texture.baseTexture &&
-    candidate.texture.frame &&
-    candidate.anchor
-  );
+  return Boolean(candidate.texture && candidate.texture.baseTexture && candidate.texture.frame && candidate.anchor);
 }
 
-function collectSpriteShapes(
-  node: Container,
-  parentMatrix: AffineMatrix2D,
-  parentAlpha: number,
-  out: SpriteHitShape[]
-): void {
+function collectSpriteShapes(node: Container, parentMatrix: AffineMatrix2D, parentAlpha: number, out: SpriteHitShape[]): void {
   const children = node.children;
   for (let i = 0; i < children.length; i += 1) {
     const child = children[i] as Container;
@@ -241,21 +223,12 @@ function collectSpriteShapes(
 
     if (isSpriteLike(child)) {
       const { frame, baseTexture } = child.texture;
-      if (
-        baseTexture &&
-        frame &&
-        Number.isFinite(frame.width) &&
-        Number.isFinite(frame.height) &&
-        frame.width > 0 &&
-        frame.height > 0
-      ) {
+      if (baseTexture && frame && Number.isFinite(frame.width) && Number.isFinite(frame.height) && frame.width > 0 && frame.height > 0) {
         const det = composed.a * composed.d - composed.b * composed.c;
         if (Math.abs(det) > DET_EPSILON) {
           const anchorX = Number.isFinite(child.anchor.x) ? child.anchor.x : 0;
           const anchorY = Number.isFinite(child.anchor.y) ? child.anchor.y : 0;
-          const resolution = Number.isFinite(baseTexture.resolution) && baseTexture.resolution > 0
-            ? baseTexture.resolution
-            : 1;
+          const resolution = Number.isFinite(baseTexture.resolution) && baseTexture.resolution > 0 ? baseTexture.resolution : 1;
           out.push({
             baseTexture,
             frameX: frame.x,
@@ -302,15 +275,7 @@ export function computeShapesTightLocalBounds(
 
   for (let i = 0; i < shapes.length; i += 1) {
     const shape = shapes[i];
-    const opaque = getOpaqueRegionBounds(
-      shape.baseTexture,
-      shape.frameX,
-      shape.frameY,
-      shape.frameWidth,
-      shape.frameHeight,
-      shape.resolution,
-      alphaThreshold
-    );
+    const opaque = getOpaqueRegionBounds(shape.baseTexture, shape.frameX, shape.frameY, shape.frameWidth, shape.frameHeight, shape.resolution, alphaThreshold);
     if (opaque === null) continue;
 
     const sx0 = (opaque ? opaque.minX : 0) - shape.anchorOffsetX;
@@ -334,12 +299,7 @@ export function computeShapesTightLocalBounds(
  * Samples the maximum effective alpha (0..255) across all sprite shapes at `(localX, localY)`.
  * Returns `null` if a sprite frame covered the point but its atlas alpha map is unavailable.
  */
-export function sampleShapesAlphaAt(
-  shapes: readonly SpriteHitShape[],
-  localX: number,
-  localY: number,
-  customSampler?: AlphaSampler
-): number | null {
+export function sampleShapesAlphaAt(shapes: readonly SpriteHitShape[], localX: number, localY: number, customSampler?: AlphaSampler): number | null {
   let maxAlpha = 0;
   let hadUnknown = false;
 
@@ -355,12 +315,7 @@ export function sampleShapesAlphaAt(
       continue;
     }
 
-    const raw = sampleAtlasAlpha(
-      shape.baseTexture,
-      (shape.frameX + fx) * shape.resolution,
-      (shape.frameY + fy) * shape.resolution,
-      customSampler
-    );
+    const raw = sampleAtlasAlpha(shape.baseTexture, (shape.frameX + fx) * shape.resolution, (shape.frameY + fy) * shape.resolution, customSampler);
     if (raw === null) {
       hadUnknown = true;
       continue;

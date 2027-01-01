@@ -31,35 +31,28 @@ function transformed(width: number, height: number, alphas: number[]): Transform
     alphaRowStart[y] = start;
     alphaRowEnd[y] = end;
   }
-  const alphaBounds: BBox = alphaSum > 0
-    ? [alphaLeft, alphaTop, alphaRight, alphaBottom]
-    : [0, 0, 0, 0];
+  const alphaBounds: BBox = alphaSum > 0 ? [alphaLeft, alphaTop, alphaRight, alphaBottom] : [0, 0, 0, 0];
   return { width, height, data, alphaBounds, alphaRowStart, alphaRowEnd, alphaSum };
 }
 
 describe('strict AutoCreate containment', () => {
   it('builds a one-pixel interior guard for renderer sampling without changing the exact mask', () => {
-    const exact = new Uint8Array([
-      0, 1, 1, 1, 0,
-      1, 1, 1, 1, 1,
-      1, 1, 1, 1, 1,
-      1, 1, 1, 1, 1,
-      0, 1, 1, 1, 0
-    ]);
+    const exact = new Uint8Array([0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0]);
 
-    expect(Array.from(erodeContainmentMask(exact, 5, 5))).toEqual([
-      0, 0, 0, 0, 0,
-      0, 0, 1, 0, 0,
-      0, 1, 1, 1, 0,
-      0, 0, 1, 0, 0,
-      0, 0, 0, 0, 0
-    ]);
+    expect(Array.from(erodeContainmentMask(exact, 5, 5))).toEqual([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
     expect(exact[1]).toBe(1);
   });
 
   it('matches a reference square erosion across dense masks, holes, and narrow images', () => {
     let seed = 49291;
-    for (const [width, height] of [[1, 7], [8, 2], [3, 3], [4, 8], [9, 5], [17, 23]]) {
+    for (const [width, height] of [
+      [1, 7],
+      [8, 2],
+      [3, 3],
+      [4, 8],
+      [9, 5],
+      [17, 23]
+    ]) {
       for (const density of [0.35, 0.85, 1]) {
         const mask = Uint8Array.from({ length: width * height }, () => {
           seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -88,31 +81,15 @@ describe('strict AutoCreate containment', () => {
   });
 
   it('accepts visible pixels inside the target and transparent padding outside it', () => {
-    const rgba = transformed(3, 3, [
-      0, 0, 0,
-      0, 255, 0,
-      0, 0, 0
-    ]);
-    const mask = new Uint8Array([
-      0, 0, 0,
-      0, 1, 0,
-      0, 0, 0
-    ]);
+    const rgba = transformed(3, 3, [0, 0, 0, 0, 255, 0, 0, 0, 0]);
+    const mask = new Uint8Array([0, 0, 0, 0, 1, 0, 0, 0, 0]);
 
     expect(candidateFitsContainment(rgba, [0, 0, 3, 3], mask, 3, 3)).toBe(true);
   });
 
   it('rejects even alpha=1 in a fully surrounded transparent target hole', () => {
-    const rgba = transformed(3, 3, [
-      0, 0, 0,
-      0, 1, 0,
-      0, 0, 0
-    ]);
-    const mask = new Uint8Array([
-      1, 1, 1,
-      1, 0, 1,
-      1, 1, 1
-    ]);
+    const rgba = transformed(3, 3, [0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    const mask = new Uint8Array([1, 1, 1, 1, 0, 1, 1, 1, 1]);
 
     expect(candidateFitsContainment(rgba, [0, 0, 3, 3], mask, 3, 3)).toBe(false);
   });
@@ -135,38 +112,13 @@ describe('strict AutoCreate containment', () => {
   });
 
   it('proves a solid placement rectangle in O(1) and falls back around a transparent hole', () => {
-    const rgba = transformed(3, 3, [
-      0, 0, 0,
-      0, 255, 0,
-      0, 0, 0
-    ]);
+    const rgba = transformed(3, 3, [0, 0, 0, 0, 255, 0, 0, 0, 0]);
     const solid = new Uint8Array(9).fill(1);
     const hole = new Uint8Array(solid);
     hole[4] = 0;
 
-    expect(candidateContainmentMode(
-      rgba,
-      [0, 0, 3, 3],
-      solid,
-      3,
-      3,
-      new BinaryMaskIndex(solid, 3, 3)
-    )).toBe('fast');
-    expect(candidateContainmentMode(
-      rgba,
-      [0, 0, 3, 3],
-      hole,
-      3,
-      3,
-      new BinaryMaskIndex(hole, 3, 3)
-    )).toBe('scan');
-    expect(candidateFitsContainment(
-      rgba,
-      [0, 0, 3, 3],
-      hole,
-      3,
-      3,
-      new BinaryMaskIndex(hole, 3, 3)
-    )).toBe(false);
+    expect(candidateContainmentMode(rgba, [0, 0, 3, 3], solid, 3, 3, new BinaryMaskIndex(solid, 3, 3))).toBe('fast');
+    expect(candidateContainmentMode(rgba, [0, 0, 3, 3], hole, 3, 3, new BinaryMaskIndex(hole, 3, 3))).toBe('scan');
+    expect(candidateFitsContainment(rgba, [0, 0, 3, 3], hole, 3, 3, new BinaryMaskIndex(hole, 3, 3))).toBe(false);
   });
 });

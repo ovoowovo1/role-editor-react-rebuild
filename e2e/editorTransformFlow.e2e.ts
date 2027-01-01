@@ -64,9 +64,13 @@ test('an equal transform does not add undo history or discard redo', async ({ pa
   const fixture = await writeRoleFixture(testInfo, 'noop-transform', makeEditorSmokeRole(1));
   await importRoleFile(page, fixture, 1);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  const settleHistory = () => page.evaluate(() => new Promise<void>(resolve => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  }));
+  const settleHistory = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
   await setNumberInput(page, 'transform-rotate-number', 360);
   await settleHistory();
   await expect(page.getByTestId('transform-rotate-number')).toHaveValue('0');
@@ -92,7 +96,10 @@ for (const resize of [false, true]) {
 
     await importRoleFile(page, fixture, 2);
     await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-    await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+    await page
+      .getByTestId('layer-row-e2e-deco-2')
+      .locator('.layer-badge')
+      .click({ modifiers: ['ControlOrMeta'] });
 
     const canvas = page.locator('.pixi-host canvas');
     await expect(canvas).toBeVisible();

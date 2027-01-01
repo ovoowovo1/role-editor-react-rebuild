@@ -161,15 +161,7 @@ export function useStageRuntimeController({
       facingQuarterTurns,
       bodyAnimationLabel
     };
-  }, [
-    bodyAnimationLabel,
-    facingQuarterTurns,
-    headGlowAlwaysOn,
-    lockedLayerIds,
-    lockedReferenceImageIds,
-    stageDecoClickSelect,
-    stageScale
-  ]);
+  }, [bodyAnimationLabel, facingQuarterTurns, headGlowAlwaysOn, lockedLayerIds, lockedReferenceImageIds, stageDecoClickSelect, stageScale]);
 
   useLayoutEffect(() => {
     brushFillRef.current = {
@@ -183,7 +175,7 @@ export function useStageRuntimeController({
     pinOutlineRef.current = {
       mode: pinOutlineMode,
       draft: pinOutlineDraft,
-      hoveredTarget: pinOutlineMode === 'off' ? null : pinOutlineRef.current.hoveredTarget ?? null,
+      hoveredTarget: pinOutlineMode === 'off' ? null : (pinOutlineRef.current.hoveredTarget ?? null),
       activeTheme: pinOutlineTheme,
       secondaryOverlay: pinOutlineSecondaryOverlay,
       constrainPolygon: pinOutlineConstrainPolygon,

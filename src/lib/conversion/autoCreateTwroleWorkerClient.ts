@@ -30,11 +30,7 @@ function makeAbortError(): DOMException {
 }
 
 export function canRunAutoCreateTwroleWorker(): boolean {
-  return (
-    typeof Worker !== 'undefined' &&
-    typeof OffscreenCanvas !== 'undefined' &&
-    typeof createImageBitmap !== 'undefined'
-  );
+  return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap !== 'undefined';
 }
 
 function nowMs(): number {
@@ -162,20 +158,20 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
         const current = message.checkpoint;
         const alreadyPublished = Boolean(
           previous &&
-          previous.progress.stage === current.progress.stage &&
-          previous.progress.step === current.progress.step &&
-          previous.progress.total === current.progress.total &&
-          previous.snapshot.version === current.snapshot.version &&
-          previous.snapshot.step === current.snapshot.step &&
-          previous.snapshot.finalPruneStep === current.snapshot.finalPruneStep &&
-          previous.snapshot.rngState === current.snapshot.rngState &&
-          previous.snapshot.tiles.length === current.snapshot.tiles.length &&
-          previous.result.accepted === current.result.accepted &&
-          previous.result.rejected === current.result.rejected &&
-          previous.result.pruned === current.result.pruned &&
-          previous.result.replaced === current.result.replaced &&
-          previous.result.decorations.length === current.result.decorations.length &&
-          previous.result.mse === current.result.mse
+            previous.progress.stage === current.progress.stage &&
+            previous.progress.step === current.progress.step &&
+            previous.progress.total === current.progress.total &&
+            previous.snapshot.version === current.snapshot.version &&
+            previous.snapshot.step === current.snapshot.step &&
+            previous.snapshot.finalPruneStep === current.snapshot.finalPruneStep &&
+            previous.snapshot.rngState === current.snapshot.rngState &&
+            previous.snapshot.tiles.length === current.snapshot.tiles.length &&
+            previous.result.accepted === current.result.accepted &&
+            previous.result.rejected === current.result.rejected &&
+            previous.result.pruned === current.result.pruned &&
+            previous.result.replaced === current.result.replaced &&
+            previous.result.decorations.length === current.result.decorations.length &&
+            previous.result.mse === current.result.mse
         );
         if (!alreadyPublished) notify(() => options.onCheckpoint?.(current));
         finish(() => reject(new AutoCreateTwroleStoppedError({ result: message.result, checkpoint: message.checkpoint })));
@@ -187,7 +183,7 @@ function runAutoCreateTwroleWorkerOnly(options: RunAutoCreateTwroleOptions): Pro
       }
     };
 
-    worker.onerror = (event) => {
+    worker.onerror = event => {
       finish(() => reject(new Error(event.message || 'AutoCreate worker crashed.')));
     };
 

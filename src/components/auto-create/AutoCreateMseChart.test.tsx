@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AutoCreateTwroleProgress } from '../../lib/conversion/autoCreateTwrole';
-import {
-  AutoCreateMseChart,
-  mseHistoryPoint,
-  shouldRecordMseProgress
-} from './AutoCreateMseChart';
+import { AutoCreateMseChart, mseHistoryPoint, shouldRecordMseProgress } from './AutoCreateMseChart';
 
 function progress(patch: Partial<AutoCreateTwroleProgress> = {}): AutoCreateTwroleProgress {
   return {

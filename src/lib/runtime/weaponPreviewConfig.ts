@@ -20,10 +20,22 @@ export interface WeaponPreviewConfig {
 }
 
 export const WEAPON_PREVIEW_CONFIGS: readonly WeaponPreviewConfig[] = [
-  { frameName: 'HANDGUN_TYPE', clip: 'lib_handgun', animClip: { weapon: 'anim_handgun', reload: 'anim_handgun_reload' } },
+  {
+    frameName: 'HANDGUN_TYPE',
+    clip: 'lib_handgun',
+    animClip: { weapon: 'anim_handgun', reload: 'anim_handgun_reload' }
+  },
   { frameName: 'RIFLE_TYPE', clip: 'lib_rifle', animClip: { weapon: 'anim_rifle', reload: 'anim_rifle_reload' } },
-  { frameName: 'SNIPEGUN_TYPE', clip: 'lib_snipegun', animClip: { weapon: 'anim_sniper', reload: 'anim_sniper_reload' } },
-  { frameName: 'SHOTGUN_TYPE', clip: 'lib_shotgun', animClip: { weapon: 'anim_shotgun', reload: 'anim_shotgun_reload' } },
+  {
+    frameName: 'SNIPEGUN_TYPE',
+    clip: 'lib_snipegun',
+    animClip: { weapon: 'anim_sniper', reload: 'anim_sniper_reload' }
+  },
+  {
+    frameName: 'SHOTGUN_TYPE',
+    clip: 'lib_shotgun',
+    animClip: { weapon: 'anim_shotgun', reload: 'anim_shotgun_reload' }
+  },
   { frameName: 'BOW_TYPE', clip: 'lib_bow' },
   {
     frameName: 'ANAESTHETIC',
@@ -70,13 +82,10 @@ function bodyFrameNameFromLabel(label: string): string {
 export function findWeaponPreviewConfig(label: string): WeaponPreviewConfig | null {
   const frameName = bodyFrameNameFromLabel(label);
   if (frameName === 'KONGFU_TYPE') return null;
-  return WEAPON_PREVIEW_CONFIGS.find((config) => frameName.startsWith(config.frameName)) ?? null;
+  return WEAPON_PREVIEW_CONFIGS.find(config => frameName.startsWith(config.frameName)) ?? null;
 }
 
-function resolvePreviewClip(
-  linkage: string | undefined,
-  preferredSource?: WeaponClipSource
-): WeaponPreviewClipConfig | null {
+function resolvePreviewClip(linkage: string | undefined, preferredSource?: WeaponClipSource): WeaponPreviewClipConfig | null {
   if (!linkage) return null;
 
   const hasActorClip = !!actorRuntimeManifest && !!resolveGafTimelineId(actorRuntimeManifest, linkage);
@@ -90,26 +99,15 @@ function resolvePreviewClip(
 }
 
 export function resolveWeaponClipConfig(config: WeaponPreviewConfig): WeaponPreviewClipConfig | null {
-  return (
-    resolvePreviewClip(config.animClip?.weapon, 'actor') ??
-    resolvePreviewClip(config.weaponClip) ??
-    resolvePreviewClip(config.clip)
-  );
+  return resolvePreviewClip(config.animClip?.weapon, 'actor') ?? resolvePreviewClip(config.weaponClip) ?? resolvePreviewClip(config.clip);
 }
 
 export function resolveReloadClipConfig(config: WeaponPreviewConfig): WeaponPreviewClipConfig | null {
-  return (
-    resolvePreviewClip(config.animClip?.reload, 'actor') ??
-    resolvePreviewClip(config.weaponClip) ??
-    resolvePreviewClip(config.clip)
-  );
+  return resolvePreviewClip(config.animClip?.reload, 'actor') ?? resolvePreviewClip(config.weaponClip) ?? resolvePreviewClip(config.clip);
 }
 
 /** True only when the selected sequence actually draws an assets-atlas clip. */
 export function actorAnimationUsesWeaponAtlas(label: string): boolean {
   const config = findWeaponPreviewConfig(label);
-  return config != null && (
-    resolveWeaponClipConfig(config)?.source === 'assets' ||
-    resolveReloadClipConfig(config)?.source === 'assets'
-  );
+  return config != null && (resolveWeaponClipConfig(config)?.source === 'assets' || resolveReloadClipConfig(config)?.source === 'assets');
 }

@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import {
-  applyRolePatchToYDoc,
-  createRoleProjection,
-  getRoleYRoots,
-  LOCAL_YJS_ORIGIN,
-  replaceYDocFromRole
-} from '../../lib/collab/roleYjsSchema';
+import { applyRolePatchToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole } from '../../lib/collab/roleYjsSchema';
 import { createRoleUndoManager } from '../../lib/collab/roleUndo';
 import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../../lib/editor/editorHistoryCommands';
 import type { GlobalHistoryEntry, GlobalHistoryLeafEntry } from '../../lib/editor/editorHistoryTypes';
@@ -70,7 +64,7 @@ function createUnifiedSessionHarness(initialRole: RoleDocument) {
       role = committed.after;
     },
     toggleGroupCollapsed(groupId: string) {
-      if (!role.groups?.some((group) => group.id === groupId)) return;
+      if (!role.groups?.some(group => group.id === groupId)) return;
       const next = new Set(collapsedGroupIds);
       if (next.has(groupId)) next.delete(groupId);
       else next.add(groupId);
@@ -175,7 +169,15 @@ describe('unified single-layer editor session history integration', () => {
     const initial = makeRoleDocument({
       camp: 'royal',
       decorations: [makeDecorationLayer('a', { x: 0, y: 0 }), makeDecorationLayer('b', { x: 10, y: 0 })],
-      groups: [makeDecorationGroup('g1', { name: 'Initial', members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] })]
+      groups: [
+        makeDecorationGroup('g1', {
+          name: 'Initial',
+          members: [
+            { type: 'layer', id: 'a' },
+            { type: 'layer', id: 'b' }
+          ]
+        })
+      ]
     });
     const session = createUnifiedSessionHarness(initial);
 
@@ -239,9 +241,7 @@ describe('unified single-layer editor session history integration', () => {
   });
 
   it('interleaves role, reference image, pin outline, and black area fill on one timeline and invalidates redo globally', () => {
-    const session = createUnifiedSessionHarness(
-      makeRoleDocument({ camp: 'royal', decorations: [makeDecorationLayer('a')] })
-    );
+    const session = createUnifiedSessionHarness(makeRoleDocument({ camp: 'royal', decorations: [makeDecorationLayer('a')] }));
 
     const refSnap: ReferenceImageHistorySnapshot = {
       images: [
@@ -385,7 +385,7 @@ describe('unified single-layer editor session history integration', () => {
       };
 
       // Undo #1 skips 'tx-stale-top' and undoes the composite (skipping stale inner token, reverting pinDraft)
-      const step1 = popGlobalUndo(history, (entry) => {
+      const step1 = popGlobalUndo(history, entry => {
         if (entry.domain === 'composite') {
           const inverse: GlobalHistoryLeafEntry[] = [];
           for (let i = entry.entries.length - 1; i >= 0; i -= 1) {
@@ -393,7 +393,10 @@ describe('unified single-layer editor session history integration', () => {
             if (res.status === 'applied') inverse.unshift(res.inverse);
           }
           return inverse.length
-            ? { status: 'applied', inverse: inverse.length === 1 ? inverse[0] : { domain: 'composite', entries: inverse } }
+            ? {
+                status: 'applied',
+                inverse: inverse.length === 1 ? inverse[0] : { domain: 'composite', entries: inverse }
+              }
             : { status: 'skip' };
         }
         return resolveUndoLeaf(entry);
@@ -405,11 +408,9 @@ describe('unified single-layer editor session history integration', () => {
 
       // Undo #2 applies tx-1 and restores selection filtered to surviving layer ['a'] (excluding deleted 'b')
       selection = [];
-      const step2 = popGlobalUndo(history, (entry) =>
-        entry.domain === 'composite' ? { status: 'skip' } : resolveUndoLeaf(entry)
-      );
+      const step2 = popGlobalUndo(history, entry => (entry.domain === 'composite' ? { status: 'skip' } : resolveUndoLeaf(entry)));
       expect(step2.applied).toBe(true);
-      expect(project().decorations.find((d) => d.id === 'a')?.x).toBe(0);
+      expect(project().decorations.find(d => d.id === 'a')?.x).toBe(0);
       expect(selection).toEqual(['a']);
       history = step2.state;
 

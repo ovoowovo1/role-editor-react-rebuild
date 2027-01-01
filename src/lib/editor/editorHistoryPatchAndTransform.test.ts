@@ -10,18 +10,9 @@ import {
   sameTransformTarget,
   validSelectionIds
 } from './editorTransformUtils';
-import {
-  applyRoleHistoryPatch,
-  createHistoryIdPool,
-  createRoleHistoryPatch,
-  makeRoleHistoryEntry
-} from './editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 import { HISTORY_LIMIT, sameRole } from './editorHistoryTypes';
-import {
-  createGlobalHistoryState,
-  popGlobalUndo,
-  pushGlobalHistoryEntry
-} from './globalHistoryCore';
+import { createGlobalHistoryState, popGlobalUndo, pushGlobalHistoryEntry } from './globalHistoryCore';
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {
   return {
@@ -51,7 +42,7 @@ function group(id: string, members: DecorationGroup['members']): DecorationGroup
 
 function role(patch: Partial<RoleDocument> = {}): RoleDocument {
   const decorations = patch.decorations ?? [layer('a'), layer('b'), layer('c')];
-  const defaultOrder = [...decorations.slice(0, 2).map((item) => item.id), HEAD_LAYER_ID, ...decorations.slice(2).map((item) => item.id)];
+  const defaultOrder = [...decorations.slice(0, 2).map(item => item.id), HEAD_LAYER_ID, ...decorations.slice(2).map(item => item.id)];
   return {
     schemaVersion: 1,
     name: 'role',
@@ -83,7 +74,12 @@ describe('editor transform history', () => {
     expect(sameRole(before, { ...before, partScales: { ...before.partScales, cape: 2 } })).toBe(false);
     expect(sameRole(before, { ...before, headLayer: { ...before.headLayer, opacity: 0.5 } })).toBe(false);
     expect(sameRole(before, { ...before, decorations: [layer('a'), layer('c')] })).toBe(false);
-    expect(sameRole(before, { ...before, groups: [{ id: 'g', name: 'g', members: [{ type: 'layer', id: 'a' }], visible: true }] })).toBe(false);
+    expect(
+      sameRole(before, {
+        ...before,
+        groups: [{ id: 'g', name: 'g', members: [{ type: 'layer', id: 'a' }], visible: true }]
+      })
+    ).toBe(false);
   });
 
   it('applies translation only to real selected decoration ids', () => {
@@ -103,7 +99,7 @@ describe('editor transform history', () => {
     const changed = role({ decorations: [layer('a', { x: 99 }), layer('b', { y: 99 })] });
     const restored = applyDecorationTransformTarget(changed, target);
 
-    expect(target.map((item) => item.id)).toEqual(['a', 'b']);
+    expect(target.map(item => item.id)).toEqual(['a', 'b']);
     expect(restored.decorations[0]).toMatchObject({ x: 1, rotation: 30 });
     expect(restored.decorations[1]).toMatchObject({ y: 2 });
     expect(sameTransformTarget(target, captureDecorationTransforms(restored, ['a', 'b']))).toBe(true);
@@ -121,7 +117,7 @@ describe('editor transform history', () => {
 
     const next = removeSelectedDecos(current, ['a']);
 
-    expect(next?.decorations.map((item) => item.id)).toEqual(['b', 'c']);
+    expect(next?.decorations.map(item => item.id)).toEqual(['b', 'c']);
     expect(next?.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'c']);
     expect(next?.groups).toEqual([]);
     expect(removeSelectedDecos(current, [HEAD_LAYER_ID])).toBeNull();
@@ -133,8 +129,7 @@ describe('editor transform history', () => {
 
   it('validates sparse selections in their original order on large roles', () => {
     const current = role({ decorations: Array.from({ length: 100 }, (_, index) => layer(`layer-${index}`)) });
-    expect(validSelectionIds(current, ['layer-99', 'missing', HEAD_LAYER_ID, 'layer-0', 'layer-99']))
-      .toEqual(['layer-99', HEAD_LAYER_ID, 'layer-0']);
+    expect(validSelectionIds(current, ['layer-99', 'missing', HEAD_LAYER_ID, 'layer-0', 'layer-99'])).toEqual(['layer-99', HEAD_LAYER_ID, 'layer-0']);
     expect(validSelectionIds(current, [HEAD_LAYER_ID, HEAD_LAYER_ID])).toEqual([HEAD_LAYER_ID]);
     expect(validSelectionIds(current, [])).toEqual([]);
   });
@@ -152,7 +147,7 @@ describe('editor transform history', () => {
     const first = state.past[0];
     expect(first.domain === 'role' && first.entry.kind === 'patch' && first.entry.patch.name?.before).toBe('past-5');
 
-    const undone = popGlobalUndo(state, (entry) => entry);
+    const undone = popGlobalUndo(state, entry => entry);
     expect(undone.applied).toBe(true);
     expect(undone.state.future).toHaveLength(1);
   });
@@ -169,7 +164,7 @@ describe('editor transform history', () => {
     expect(patch?.decorations.fields).toEqual([]);
     expect(patch?.decorations.presence).toEqual([]);
     expect(patch?.decorations.visibility?.indices).toBeInstanceOf(Uint32Array);
-    expect(Array.from(patch!.decorations.visibility!.indices, (index) => patch!.idPool.ids[index])).toEqual(['a', 'c']);
+    expect(Array.from(patch!.decorations.visibility!.indices, index => patch!.idPool.ids[index])).toEqual(['a', 'c']);
     expect(patch?.decorations.visibility?.before).toEqual(new Uint8Array([1, 1]));
     expect(patch?.decorations.visibility?.after).toEqual(new Uint8Array([0, 0]));
   });
@@ -180,7 +175,12 @@ describe('editor transform history', () => {
       layerOrder: ['a', HEAD_LAYER_ID, 'b'],
       headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 },
       decorations: [layer('a'), layer('b')],
-      groups: [group('parent', [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }])]
+      groups: [
+        group('parent', [
+          { type: 'layer', id: 'a' },
+          { type: 'layer', id: 'b' }
+        ])
+      ]
     });
     const after = role({
       name: 'after',
@@ -221,7 +221,11 @@ describe('editor transform history', () => {
     const before = role({
       groups: [group('g1', [{ type: 'layer', id: 'a' }]), group('g2', [{ type: 'layer', id: 'b' }])]
     });
-    const after = { ...before, decorations: before.decorations.slice().reverse(), groups: before.groups.slice().reverse() };
+    const after = {
+      ...before,
+      decorations: before.decorations.slice().reverse(),
+      groups: before.groups.slice().reverse()
+    };
     const patch = createRoleHistoryPatch(before, after)!;
     expect(patch.decorations.fields).toEqual([]);
     expect(patch.groups.fields).toEqual([]);
@@ -271,7 +275,7 @@ describe('editor transform history', () => {
       const visible = historyIndex % 2 === 1;
       const after = {
         ...before,
-        decorations: before.decorations.map((item) => ({ ...item, visible })),
+        decorations: before.decorations.map(item => ({ ...item, visible })),
         updatedAt: `history-${historyIndex}`
       };
       const patch = createRoleHistoryPatch(before, after, pool);
@@ -281,14 +285,16 @@ describe('editor transform history', () => {
     }
 
     expect(pool.ids).toHaveLength(layerCount);
-    expect(new Set(patches.map((patch) => patch.idPool)).size).toBe(1);
-    expect(patches.every((patch) => patch.decorations.fields.length === 0)).toBe(true);
-    expect(patches.every((patch) => patch.decorations.presence.length === 0)).toBe(true);
-    expect(patches.every((patch) => patch.decorations.visibility?.indices.length === layerCount)).toBe(true);
-    expect(patches.every((patch) => !('role' in patch))).toBe(true);
+    expect(new Set(patches.map(patch => patch.idPool)).size).toBe(1);
+    expect(patches.every(patch => patch.decorations.fields.length === 0)).toBe(true);
+    expect(patches.every(patch => patch.decorations.presence.length === 0)).toBe(true);
+    expect(patches.every(patch => patch.decorations.visibility?.indices.length === layerCount)).toBe(true);
+    expect(patches.every(patch => !('role' in patch))).toBe(true);
 
     const compactVisibilityBytes = patches.reduce(
-      (total, patch) => total + (patch.decorations.visibility?.indices.byteLength ?? 0) +
+      (total, patch) =>
+        total +
+        (patch.decorations.visibility?.indices.byteLength ?? 0) +
         (patch.decorations.visibility?.before.byteLength ?? 0) +
         (patch.decorations.visibility?.after.byteLength ?? 0),
       0
@@ -301,8 +307,17 @@ it('keeps field-by-field layer equality, even for shared malformed records', () 
   const first = layer('a');
   const base = role({ decorations: [first] });
   const changes: Partial<DecorationLayer>[] = [
-    { id: 'another' }, { code: 'another' }, { assetId: 'another' }, { name: 'another' },
-    { x: 42 }, { y: 42 }, { scaleX: 2 }, { scaleY: 2 }, { rotation: 45 }, { visible: false }, { opacity: 0.5 }
+    { id: 'another' },
+    { code: 'another' },
+    { assetId: 'another' },
+    { name: 'another' },
+    { x: 42 },
+    { y: 42 },
+    { scaleX: 2 },
+    { scaleY: 2 },
+    { rotation: 45 },
+    { visible: false },
+    { opacity: 0.5 }
   ];
   expect(sameRole(base, { ...base, decorations: [{ ...first }] })).toBe(true);
   for (const change of changes) {

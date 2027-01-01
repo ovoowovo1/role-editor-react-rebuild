@@ -21,14 +21,9 @@ export function useRoleDragCommands({
     (draggedIds: readonly string[], dx: number, dy: number) => {
       if (Math.abs(dx) <= Number.EPSILON && Math.abs(dy) <= Number.EPSILON) return;
 
-      const selectionIds = commandSelectionIdsForRole(
-        roleRef.current,
-        [...draggedIds],
-        stableSelectedIds,
-        selectedIdsRef.current
-      );
+      const selectionIds = commandSelectionIdsForRole(roleRef.current, [...draggedIds], stableSelectedIds, selectedIdsRef.current);
       const locked = lockedLayerIdsRef?.current;
-      const ids = selectionIds.filter((id) => id !== HEAD_LAYER_ID && !locked?.has(id));
+      const ids = selectionIds.filter(id => id !== HEAD_LAYER_ID && !locked?.has(id));
       if (!ids.length) return;
 
       commitDirectTranslate(ids, dx, dy, selectionIds);

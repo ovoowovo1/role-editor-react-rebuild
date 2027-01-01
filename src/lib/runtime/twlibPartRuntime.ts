@@ -90,5 +90,5 @@ export function isRuntimeEmptyFrame(category: BodyPartTab, optionOrFrame: PartOp
 }
 
 export function findFrameOption(options: PartOption[], frame: number): PartOption | undefined {
-  return options.find((option) => getPartFrame(option) === frame);
+  return options.find(option => getPartFrame(option) === frame);
 }

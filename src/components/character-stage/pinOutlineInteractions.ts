@@ -24,10 +24,7 @@ function facingTurns(refs: StageRuntimeRefs): number {
   return refs.facingQuarterTurnsRef?.current ?? 0;
 }
 
-function toGlobalScreenPoint(
-  scene: StageSceneState,
-  localPt: { x: number; y: number }
-): { x: number; y: number } {
+function toGlobalScreenPoint(scene: StageSceneState, localPt: { x: number; y: number }): { x: number; y: number } {
   const root = scene.disguiseRoot as { toGlobal?: (pt: { x: number; y: number }) => { x: number; y: number } };
   if (typeof root.toGlobal === 'function') {
     const out = root.toGlobal(localPt);
@@ -44,7 +41,7 @@ function setStageCursor(refs: StageRuntimeRefs, cursor: string): void {
 }
 
 function removePinFromDraft(draft: PinOutlineDraft, pinId: string): PinOutlineDraft {
-  const pins = draft.pins.filter((pin) => pin.id !== pinId);
+  const pins = draft.pins.filter(pin => pin.id !== pinId);
   const edgesByPinId = { ...draft.edgesByPinId };
   delete edgesByPinId[pinId];
   return {
@@ -55,22 +52,13 @@ function removePinFromDraft(draft: PinOutlineDraft, pinId: string): PinOutlineDr
   };
 }
 
-function insertPinOnEdge(
-  draft: PinOutlineDraft,
-  edgeIndex: number,
-  x: number,
-  y: number
-): { draft: PinOutlineDraft; newPinId: string } {
+function insertPinOnEdge(draft: PinOutlineDraft, edgeIndex: number, x: number, y: number): { draft: PinOutlineDraft; newPinId: string } {
   const newPin: PinPoint = {
     id: createId('pin'),
     x: round(x, 2),
     y: round(y, 2)
   };
-  const pins = [
-    ...draft.pins.slice(0, edgeIndex + 1),
-    newPin,
-    ...draft.pins.slice(edgeIndex + 1)
-  ];
+  const pins = [...draft.pins.slice(0, edgeIndex + 1), newPin, ...draft.pins.slice(edgeIndex + 1)];
   const sourcePinId = draft.pins[edgeIndex].id;
   const edgesByPinId = { ...draft.edgesByPinId };
   if (edgesByPinId[sourcePinId]?.mode === 'curve') {
@@ -94,11 +82,7 @@ interface HitResult {
   projLocalY?: number;
 }
 
-function hitTestPinOutlineScreenSpace(
-  scene: StageSceneState,
-  draft: PinOutlineDraft,
-  global: StagePointerPosition
-): HitResult | null {
+function hitTestPinOutlineScreenSpace(scene: StageSceneState, draft: PinOutlineDraft, global: StagePointerPosition): HitResult | null {
   const pins = draft.pins;
   const pinHitSq = PIN_HIT_SCREEN_PX * PIN_HIT_SCREEN_PX;
   const edgeHitSq = EDGE_HIT_SCREEN_PX * EDGE_HIT_SCREEN_PX;
@@ -179,10 +163,7 @@ function hitTestPinOutlineScreenSpace(
   return null;
 }
 
-export function updatePinOutlineHover(
-  global: StagePointerPosition,
-  refs: StageRuntimeRefs
-): boolean {
+export function updatePinOutlineHover(global: StagePointerPosition, refs: StageRuntimeRefs): boolean {
   const pinState = refs.pinOutlineRef?.current;
   const currentScene = refs.sceneRef.current;
   if (!pinState || pinState.mode === 'off' || !currentScene) return false;
@@ -342,28 +323,22 @@ export function beginPinOutlinePointerDown(
   return startPinOutlineDrag(refs, currentScene, 'pin', newPin.id, nextDraft, scale, turns, true);
 }
 
-export function updatePinOutlinePointerMove(
-  global: StagePointerPosition,
-  refs: StageRuntimeRefs
-): boolean {
+export function updatePinOutlinePointerMove(global: StagePointerPosition, refs: StageRuntimeRefs): boolean {
   const drag = refs.pinOutlineDragRef?.current;
   const pinState = refs.pinOutlineRef?.current;
   const currentScene = refs.sceneRef.current;
   if (!drag || !pinState || pinState.mode === 'off' || !currentScene) return false;
 
   const rawLocal = currentScene.disguiseRoot.toLocal(global);
-  const local = pinState.constrainPolygon && pinState.constrainPolygon.length >= 3
-    ? clampPointInsidePolygon(rawLocal.x, rawLocal.y, pinState.constrainPolygon)
-    : rawLocal;
+  const local =
+    pinState.constrainPolygon && pinState.constrainPolygon.length >= 3 ? clampPointInsidePolygon(rawLocal.x, rawLocal.y, pinState.constrainPolygon) : rawLocal;
   const nextX = round(local.x, 2);
   const nextY = round(local.y, 2);
 
   if (drag.kind === 'pin') {
     const nextDraft: PinOutlineDraft = {
       ...drag.draft,
-      pins: drag.draft.pins.map((pin) =>
-        pin.id === drag.pinId ? { ...pin, x: nextX, y: nextY } : pin
-      )
+      pins: drag.draft.pins.map(pin => (pin.id === drag.pinId ? { ...pin, x: nextX, y: nextY } : pin))
     };
     drag.draft = nextDraft;
     drag.moved = true;

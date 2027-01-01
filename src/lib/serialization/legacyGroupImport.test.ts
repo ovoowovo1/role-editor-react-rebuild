@@ -11,11 +11,7 @@ function importResult(): ImportResult {
       camp: 'skydow',
       gender: 'male',
       layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c'],
-      decorations: [
-        makeDecorationLayer('a'),
-        makeDecorationLayer('b'),
-        makeDecorationLayer('c')
-      ]
+      decorations: [makeDecorationLayer('a'), makeDecorationLayer('b'), makeDecorationLayer('c')]
     }),
     warnings: []
   };
@@ -40,7 +36,10 @@ describe('legacy group import metadata', () => {
     expect(result.role.groups?.[0]).toMatchObject({
       id: 'g1',
       name: 'Root Group',
-      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
+      members: [
+        { type: 'layer', id: 'c' },
+        { type: 'layer', id: HEAD_LAYER_ID }
+      ]
     });
     expect(result.collapsedGroupIds).toEqual(['g1']);
   });
@@ -55,18 +54,34 @@ describe('legacy group import metadata', () => {
 
     expect(fromData.role.groups?.[0]).toMatchObject({
       id: 'data-group',
-      members: [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]
+      members: [
+        { type: 'layer', id: 'b' },
+        { type: 'layer', id: 'a' }
+      ]
     });
     expect(fromConfig.role.groups?.[0]).toMatchObject({
       id: 'config-group',
-      members: [{ type: 'layer', id: 'b' }, { type: 'layer', id: 'a' }]
+      members: [
+        { type: 'layer', id: 'b' },
+        { type: 'layer', id: 'a' }
+      ]
     });
   });
 
   it.each([
     ['root', (document: ImportResult['role']) => ({ ...document, dr: 9, decoGroups: [{ id: 'g', itemIndexes: [0, 2] }] })],
-    ['data', (document: ImportResult['role']) => ({ data: { ...document, dr: 9, decoGroups: [{ id: 'g', itemIndexes: [0, 2] }] } })],
-    ['data.cr', (document: ImportResult['role']) => ({ data: { ...document, dr: 9, cr: { decoGroups: [{ id: 'g', itemIndexes: [0, 2] }] } } })]
+    [
+      'data',
+      (document: ImportResult['role']) => ({
+        data: { ...document, dr: 9, decoGroups: [{ id: 'g', itemIndexes: [0, 2] }] }
+      })
+    ],
+    [
+      'data.cr',
+      (document: ImportResult['role']) => ({
+        data: { ...document, dr: 9, cr: { decoGroups: [{ id: 'g', itemIndexes: [0, 2] }] } }
+      })
+    ]
   ])('normalizes dr and legacy groups directly from the %s payload path', (_path, envelope) => {
     const document = importResult().role;
     const result = normalizeImportedRole(envelope(document));
@@ -75,7 +90,10 @@ describe('legacy group import metadata', () => {
     expect(result.role.groups).toHaveLength(1);
     expect(result.role.groups[0]).toMatchObject({
       id: 'g',
-      members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: HEAD_LAYER_ID }]
+      members: [
+        { type: 'layer', id: 'c' },
+        { type: 'layer', id: HEAD_LAYER_ID }
+      ]
     });
   });
 });

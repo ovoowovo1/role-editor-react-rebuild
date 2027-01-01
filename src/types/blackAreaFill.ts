@@ -3,23 +3,11 @@ import type { DecorationLayer } from './role';
 
 export type BlackAreaFillZone = 'target' | 'dump';
 
-export type BlackAreaFillStrategyId =
-  | 'edge-flush'
-  | 'block-tiling'
-  | 'outside-in'
-  | 'wavefront-lns';
+export type BlackAreaFillStrategyId = 'edge-flush' | 'block-tiling' | 'outside-in' | 'wavefront-lns';
 
-export const BLACK_AREA_FILL_STRATEGIES: readonly BlackAreaFillStrategyId[] = [
-  'edge-flush',
-  'block-tiling',
-  'outside-in',
-  'wavefront-lns'
-];
+export const BLACK_AREA_FILL_STRATEGIES: readonly BlackAreaFillStrategyId[] = ['edge-flush', 'block-tiling', 'outside-in', 'wavefront-lns'];
 
-export type BlackAreaFillPhase =
-  | 'cover'
-  | 'optimize-deterministic'
-  | 'optimize-search';
+export type BlackAreaFillPhase = 'cover' | 'optimize-deterministic' | 'optimize-search';
 
 /**
  * Compact per-pixel cell code for the live left-panel preview canvas:
@@ -91,11 +79,7 @@ export function getActiveDumpIndex(draft: BlackAreaFillDraft): number {
   return Math.min(raw, list.length - 1);
 }
 
-export function withDumpDrafts(
-  draft: BlackAreaFillDraft,
-  dumps: PinOutlineDraft[],
-  activeDumpIndex = getActiveDumpIndex(draft)
-): BlackAreaFillDraft {
+export function withDumpDrafts(draft: BlackAreaFillDraft, dumps: PinOutlineDraft[], activeDumpIndex = getActiveDumpIndex(draft)): BlackAreaFillDraft {
   const safeDumps = dumps.length > 0 ? dumps : [EMPTY_PIN_OUTLINE_DRAFT];
   const safeIndex = Math.max(0, Math.min(activeDumpIndex, safeDumps.length - 1));
   return {

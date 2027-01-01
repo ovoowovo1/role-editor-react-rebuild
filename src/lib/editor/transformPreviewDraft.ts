@@ -23,17 +23,11 @@ export function createTransformDraft(before: DecorationTransformTarget[], after:
 export function applyTransformDraft(role: RoleDocument, draft: TransformDraft): RoleDocument {
   return editDecorations(role, draft.keys(), item => {
     const patch = draft.get(item.id)!;
-    return fields.some(key => patch[key] !== undefined && patch[key] !== item[key])
-      ? { ...item, ...patch }
-      : item;
+    return fields.some(key => patch[key] !== undefined && patch[key] !== item[key]) ? { ...item, ...patch } : item;
   });
 }
 
-function commonOffset(
-  origins: DragPreview['items'],
-  items: readonly DecorationTransformTarget[],
-  axis: 'x' | 'y'
-): number {
+function commonOffset(origins: DragPreview['items'], items: readonly DecorationTransformTarget[], axis: 'x' | 'y'): number {
   let nearest = 0;
   for (let i = 1; i < origins.length; i++) {
     if (Math.abs(origins[i][axis]) < Math.abs(origins[nearest][axis])) nearest = i;
@@ -45,9 +39,7 @@ function sharedTranslation(origins: DragPreview['items'], items: readonly Decora
   const dx = commonOffset(origins, items, 'x');
   const dy = commonOffset(origins, items, 'y');
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
-  return items.every((item, i) => origins[i].x + dx === item.x && origins[i].y + dy === item.y)
-    ? { dx, dy }
-    : null;
+  return items.every((item, i) => origins[i].x + dx === item.x && origins[i].y + dy === item.y) ? { dx, dy } : null;
 }
 
 export function nextTransformPreview(
@@ -57,15 +49,14 @@ export function nextTransformPreview(
   nextId: () => string
 ): DragPreview | null {
   if (!items.length) return null;
-  const sameSelection = previous?.items.length === items.length &&
-    items.every((item, i) => previous.items[i].id === item.id);
+  const sameSelection = previous?.items.length === items.length && items.every((item, i) => previous.items[i].id === item.id);
   const originals = new Map(baseline.map(item => [item.id, item]));
   const origins = items.map(item => originals.get(item.id));
-  const positionsOnly = origins.every((item): item is DecorationTransformTarget => item !== undefined) &&
+  const positionsOnly =
+    origins.every((item): item is DecorationTransformTarget => item !== undefined) &&
     items.every((item, i) => {
       const original = origins[i];
-      return original.rotation === item.rotation &&
-        original.scaleX === item.scaleX && original.scaleY === item.scaleY;
+      return original.rotation === item.rotation && original.scaleX === item.scaleX && original.scaleY === item.scaleY;
     });
   if (positionsOnly) {
     if (sameSelection && previous && !previous.transform) {
@@ -80,6 +71,9 @@ export function nextTransformPreview(
   }
   return {
     dragId: sameSelection && previous?.transform ? previous.dragId : nextId(),
-    transform: true, items, dx: 0, dy: 0
+    transform: true,
+    items,
+    dx: 0,
+    dy: 0
   };
 }

@@ -14,8 +14,7 @@ const COLLAB_CACHE_LARGE_BATCH_BYTES = 128 * 1024;
 // entries. Keep the normal cadence for small edits and compact heavy batches
 // sooner, without reading each record just to count bytes on every write.
 export function collabCacheCompactCount(appendedBytes: number): number {
-  return appendedBytes >= COLLAB_CACHE_LARGE_BATCH_BYTES
-    ? COLLAB_CACHE_LARGE_BATCH_COUNT : COLLAB_CACHE_COMPACT_COUNT;
+  return appendedBytes >= COLLAB_CACHE_LARGE_BATCH_BYTES ? COLLAB_CACHE_LARGE_BATCH_COUNT : COLLAB_CACHE_COMPACT_COUNT;
 }
 
 function openCollabDb(requireCacheRead: boolean): Promise<IDBDatabase | null> {
@@ -26,7 +25,7 @@ function openCollabDb(requireCacheRead: boolean): Promise<IDBDatabase | null> {
     timeoutMs: ROOM_CACHE_OPEN_TIMEOUT_MS,
     timeoutErrorMessage: 'Cannot read local room cache',
     openErrorMessage: 'Cannot read local room cache',
-    onUpgrade: (db) => {
+    onUpgrade: db => {
       db.createObjectStore(STORE_NAME);
     }
   }).catch(() => {
@@ -57,15 +56,20 @@ async function accessRoom<T>(
 ): Promise<T> {
   const db = await openCollabDb(requireCacheRead);
   if (!db) return unavailable;
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     try {
       const tx = db.transaction(STORE_NAME, mode);
       let result = fallback;
-      const finish = (value: T) => { db.close(); resolve(value); };
+      const finish = (value: T) => {
+        db.close();
+        resolve(value);
+      };
       tx.oncomplete = () => finish(result);
       tx.onabort = () => finish(fallback);
       try {
-        run(tx.objectStore(STORE_NAME), value => { result = value; });
+        run(tx.objectStore(STORE_NAME), value => {
+          result = value;
+        });
       } catch {
         tx.abort();
       }
@@ -89,9 +93,15 @@ export async function loadCollabRoomState(
   roomId: string,
   merge: (updates: Uint8Array[]) => Uint8Array | Promise<Uint8Array> = Y.mergeUpdates
 ): Promise<Uint8Array | null> {
-  const updates = await accessRoom<Uint8Array[] | null>('readonly', null, (store, setResult) => {
-    readUpdates(store, roomId, (base, entries) => setResult(base ? [base, ...entries] : entries));
-  }, [], true);
+  const updates = await accessRoom<Uint8Array[] | null>(
+    'readonly',
+    null,
+    (store, setResult) => {
+      readUpdates(store, roomId, (base, entries) => setResult(base ? [base, ...entries] : entries));
+    },
+    [],
+    true
+  );
   // A database that opened but aborted the read might contain offline edits.
   if (!updates) throw cacheReadError();
   if (updates.length < 2) return updates[0] ?? null;
@@ -117,16 +127,12 @@ export function appendCollabRoomUpdate(roomId: string, update: Uint8Array): Prom
   });
 }
 
-
 // Executed in a worker. Compute outside the shared object-store lock.
 // Journal records are immutable after append; a reset or another compaction
 // removes their keys, while newly appended keys are safe to leave untouched.
 export async function compactCollabRoomUpdates(roomId: string, minimum = COLLAB_CACHE_COMPACT_COUNT): Promise<boolean> {
   const range = journal(roomId);
-  type CaptureResult =
-    | { status: 'failed' }
-    | { status: 'skip' }
-    | { status: 'ready'; base: Uint8Array | null; entries: Uint8Array[]; keys: IDBValidKey[] };
+  type CaptureResult = { status: 'failed' } | { status: 'skip' } | { status: 'ready'; base: Uint8Array | null; entries: Uint8Array[]; keys: IDBValidKey[] };
   const capture = await accessRoom<CaptureResult>(
     'readonly',
     { status: 'failed' },

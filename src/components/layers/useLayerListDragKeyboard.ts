@@ -1,11 +1,6 @@
 import { useCallback, type MutableRefObject } from 'react';
 import type { LayerDropPlacement, LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
-import {
-  nextDraggableRowId,
-  isReferenceImageRowId,
-  type LayerDragState,
-  type VirtualLayerRow
-} from './layerListVirtualization';
+import { nextDraggableRowId, isReferenceImageRowId, type LayerDragState, type VirtualLayerRow } from './layerListVirtualization';
 import { reorderOptionsForDragState } from './layerListDragHelpers';
 
 export function useLayerListDragKeyboard({
@@ -23,12 +18,15 @@ export function useLayerListDragKeyboard({
   scrollRowIntoView(rowId: string): void;
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }) {
-  const startKeyboardDrag = useCallback((rowId: string) => {
-    const next = { activeRowId: rowId, overRowId: rowId, mode: 'keyboard' as const, intent: 'sort' as const };
-    dragStateRef.current = next;
-    setDragState(next);
-    scrollRowIntoView(rowId);
-  }, [dragStateRef, scrollRowIntoView, setDragState]);
+  const startKeyboardDrag = useCallback(
+    (rowId: string) => {
+      const next = { activeRowId: rowId, overRowId: rowId, mode: 'keyboard' as const, intent: 'sort' as const };
+      dragStateRef.current = next;
+      setDragState(next);
+      scrollRowIntoView(rowId);
+    },
+    [dragStateRef, scrollRowIntoView, setDragState]
+  );
 
   const cancelKeyboardDrag = useCallback(() => {
     dragStateRef.current = null;
@@ -55,9 +53,7 @@ export function useLayerListDragKeyboard({
         ...current,
         overRowId: nextRowId,
         intent: 'sort' as const,
-        placement: (isReferenceImageRowId(current.activeRowId)
-          ? direction === 1 ? 'after' : 'before'
-          : undefined) as LayerDropPlacement | undefined,
+        placement: (isReferenceImageRowId(current.activeRowId) ? (direction === 1 ? 'after' : 'before') : undefined) as LayerDropPlacement | undefined,
         joinGroupId: undefined,
         parentGroupId: undefined,
         anchorGroupId: undefined

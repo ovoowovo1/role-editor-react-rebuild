@@ -26,7 +26,10 @@ describe('generated GAF frame-one geometry cache', () => {
     expect(Object.isFrozen(resolveGafFrameOneDisplayList(manifest, complexTimeline))).toBe(false);
 
     const elementId = geometry[0].elementId;
-    const custom = { ...manifest, elements: { ...manifest.elements, [elementId]: { ...manifest.elements[elementId] } } };
+    const custom = {
+      ...manifest,
+      elements: { ...manifest.elements, [elementId]: { ...manifest.elements[elementId] } }
+    };
     const before = resolveGafFrameOneGeometry(custom, complexTimeline, defaultScale);
     custom.elements[elementId].pivotX += 20;
     const after = resolveGafFrameOneGeometry(custom, complexTimeline, defaultScale);
@@ -40,9 +43,7 @@ describe('generated GAF frame-one geometry cache', () => {
     const normal = resolveGafFrameOneGeometry(manifest, translated, defaultScale);
     const override = resolveGafFrameOneGeometry(manifest, translated, defaultScale + 1);
     expect(override[0].matrix).not.toEqual(normal[0].matrix);
-    expect(override[0].matrix).toEqual(resolveGafFrameOneDisplayList(
-      manifest, translated, { timelineScale: defaultScale + 1 }
-    )[0].matrix);
+    expect(override[0].matrix).toEqual(resolveGafFrameOneDisplayList(manifest, translated, { timelineScale: defaultScale + 1 })[0].matrix);
     expect(resolveGafFrameOneGeometry(manifest, translated, defaultScale + 1)).not.toBe(override);
   });
 });

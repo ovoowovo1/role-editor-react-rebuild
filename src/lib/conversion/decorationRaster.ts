@@ -30,10 +30,7 @@ const atlasPromiseCache = new Map<string, Promise<DecodedAtlasRgba>>();
 function displayItemsForOption(option: PartOption): RasterItem[] {
   const timelineId = autoCreateDecorationRuntimeManifest.timelinesByLinkage[option.code];
   if (timelineId) {
-    const items: GafTextureDisplayItem[] = resolveGafFrameOneDisplayList(
-      autoCreateDecorationRuntimeManifest,
-      timelineId
-    );
+    const items: GafTextureDisplayItem[] = resolveGafFrameOneDisplayList(autoCreateDecorationRuntimeManifest, timelineId);
     const out: RasterItem[] = [];
     for (const item of items) {
       if (!(item.alpha > 0) || item.region.width <= 0 || item.region.height <= 0) continue;
@@ -57,27 +54,25 @@ function displayItemsForOption(option: PartOption): RasterItem[] {
   const atlas = option.atlas;
   if (!atlas || atlas.width <= 0 || atlas.height <= 0) return [];
   const scale = atlas.scale || 1;
-  const sx = atlas.runtimeDisplayWidth && atlas.runtimeDisplayWidth > 0
-    ? atlas.runtimeDisplayWidth / atlas.width
-    : scale;
-  const sy = atlas.runtimeDisplayHeight && atlas.runtimeDisplayHeight > 0
-    ? atlas.runtimeDisplayHeight / atlas.height
-    : scale;
+  const sx = atlas.runtimeDisplayWidth && atlas.runtimeDisplayWidth > 0 ? atlas.runtimeDisplayWidth / atlas.width : scale;
+  const sy = atlas.runtimeDisplayHeight && atlas.runtimeDisplayHeight > 0 ? atlas.runtimeDisplayHeight / atlas.height : scale;
   const pivotX = atlas.runtimePivotX ?? atlas.pivotX;
   const pivotY = atlas.runtimePivotY ?? atlas.pivotY;
-  return [{
-    regionX: atlas.x,
-    regionY: atlas.y,
-    regionW: atlas.width,
-    regionH: atlas.height,
-    alpha: 1,
-    a: sx,
-    b: 0,
-    c: 0,
-    d: sy,
-    tx: -pivotX * sx,
-    ty: -pivotY * sy
-  }];
+  return [
+    {
+      regionX: atlas.x,
+      regionY: atlas.y,
+      regionW: atlas.width,
+      regionH: atlas.height,
+      alpha: 1,
+      a: sx,
+      b: 0,
+      c: 0,
+      d: sy,
+      tx: -pivotX * sx,
+      ty: -pivotY * sy
+    }
+  ];
 }
 
 export function rasterizeOptionToRgba(
@@ -199,4 +194,3 @@ export function loadDecorationsAtlasRgba(url = gafSources.decorationsTexture): P
   atlasPromiseCache.set(url, promise);
   return promise;
 }
-

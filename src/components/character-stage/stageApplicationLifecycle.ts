@@ -46,11 +46,7 @@ export function requestStageRender(app: Application | null | undefined, beforeRe
   pendingStageRenders.set(app, pending);
 }
 
-export function ensureRenderWhenTexturesLoad(
-  app: Application | null | undefined,
-  urls: readonly string[],
-  onTextureLoaded?: () => void
-): () => void {
+export function ensureRenderWhenTexturesLoad(app: Application | null | undefined, urls: readonly string[], onTextureLoaded?: () => void): () => void {
   if (!isPixiAppUsable(app) || !urls.length) return () => {};
   const cleanups: Array<() => void> = [];
   for (const url of new Set(urls)) {

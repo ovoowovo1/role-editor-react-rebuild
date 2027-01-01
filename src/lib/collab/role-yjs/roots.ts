@@ -1,9 +1,5 @@
 import * as Y from 'yjs';
-import type {
-  BodyPartTab,
-  DecorationGroupMember,
-  RoleDocument
-} from '../../../types/role';
+import type { BodyPartTab, DecorationGroupMember, RoleDocument } from '../../../types/role';
 import { hasActiveYjsTransaction, yMapRaw } from '../yjsInternals';
 
 export const Y_ROOT_META = 'meta';
@@ -17,18 +13,7 @@ export const BODY_PARTS: readonly BodyPartTab[] = ['head', 'hand', 'foot', 'cape
 export const UNKNOWN_UPDATED_AT = '1970-01-01T00:00:00.000Z';
 export const TRANSFORM_KEYS = new Set(['x', 'y', 'rotation', 'scaleX', 'scaleY']);
 export const HEAD_LAYER_SCALAR_KEYS = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'] as const;
-export const DECO_SCALAR_KEYS = [
-  'code',
-  'assetId',
-  'name',
-  'x',
-  'y',
-  'scaleX',
-  'scaleY',
-  'rotation',
-  'visible',
-  'opacity'
-] as const;
+export const DECO_SCALAR_KEYS = ['code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'] as const;
 
 export interface RoleRoots {
   meta: Y.Map<unknown>;
@@ -102,13 +87,7 @@ export function getSnapshotSource(doc: Y.Doc, snapshot: RoleDocument): SnapshotS
   return sources.get(doc)?.get(snapshot);
 }
 
-export function rememberSource(
-  doc: Y.Doc,
-  meta: Y.Map<unknown>,
-  role: RoleDocument,
-  source?: SnapshotSource,
-  fromLiveDoc = !source
-) {
+export function rememberSource(doc: Y.Doc, meta: Y.Map<unknown>, role: RoleDocument, source?: SnapshotSource, fromLiveDoc = !source) {
   const tracker = ensureOrderTracker(doc);
   let versions = sources.get(doc);
   if (!versions) {
@@ -189,10 +168,7 @@ export function memberKey(member: DecorationGroupMember): string {
 
 // Include raw, hidden and invalid groups: a projected group may hide a claim.
 // Choose a bounded traversal without counting live entries in every group.
-export function rawGroupsExcludeLayers(
-  groups: RoleRoots['groups'],
-  ids: string | readonly string[]
-): boolean {
+export function rawGroupsExcludeLayers(groups: RoleRoots['groups'], ids: string | readonly string[]): boolean {
   if (groups.keys().next().done) return true;
   const keys = typeof ids === 'string' ? [memberKey({ type: 'layer', id: ids })] : ids.map(id => memberKey({ type: 'layer', id }));
   const largeKeys = keys.length > 16 ? new Set(keys) : undefined;

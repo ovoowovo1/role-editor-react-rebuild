@@ -28,7 +28,12 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
 
   // 2. Pin an interior 4-pin dump pocket.
   await page.getByTestId('black-fill-zone-dump').click();
-  await pinOffsets(page, center, [[-14, -14], [14, -14], [14, 14], [-14, 14]]);
+  await pinOffsets(page, center, [
+    [-14, -14],
+    [14, -14],
+    [14, 14],
+    [-14, 14]
+  ]);
   await expect(page.getByTestId('black-fill-zone-dump')).toContainText('(4)');
 
   // 3. Start real Worker + WASM solver.
@@ -47,12 +52,15 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
 
   // HARD GATE 1: Coverage MUST climb past 99.0% (catches 94% stall regressions!).
   await expect
-    .poll(async () => {
-      const cov = await readNumber(covStat);
-      const layers = await readNumber(layerStat);
-      console.log(`[E2E progress] cov=${cov.toFixed(2)}% layers=${layers}`);
-      return cov;
-    }, { timeout: 120_000, intervals: [3000] })
+    .poll(
+      async () => {
+        const cov = await readNumber(covStat);
+        const layers = await readNumber(layerStat);
+        console.log(`[E2E progress] cov=${cov.toFixed(2)}% layers=${layers}`);
+        return cov;
+      },
+      { timeout: 120_000, intervals: [3000] }
+    )
     .toBeGreaterThanOrEqual(99.0);
   await expect(spillStat).toHaveText('0 px');
   const covAtGate1 = await readNumber(covStat);
@@ -79,12 +87,15 @@ test('black fill quality gate: angled multi-pin reaches >=99.0%, reduces cleanly
   await compactDropInput.fill('0.15');
   const layerTarget = Math.max(50, Math.min(85, layersBeforeCompact - 5));
   await expect
-    .poll(async () => {
-      const cov = await readNumber(covStat);
-      const layers = await readNumber(layerStat);
-      console.log(`[E2E compact progress] cov=${cov.toFixed(2)}% layers=${layers} (target <= ${layersBeforeCompact - 5} or <= 85)`);
-      return layers <= layersBeforeCompact - 5 || layers <= 85;
-    }, { timeout: 45_000, intervals: [3000] })
+    .poll(
+      async () => {
+        const cov = await readNumber(covStat);
+        const layers = await readNumber(layerStat);
+        console.log(`[E2E compact progress] cov=${cov.toFixed(2)}% layers=${layers} (target <= ${layersBeforeCompact - 5} or <= 85)`);
+        return layers <= layersBeforeCompact - 5 || layers <= 85;
+      },
+      { timeout: 45_000, intervals: [3000] }
+    )
     .toBe(true);
 
   await expect(spillStat).toHaveText('0 px');

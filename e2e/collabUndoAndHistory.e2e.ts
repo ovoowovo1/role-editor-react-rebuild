@@ -1,15 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import {
-  ONE_PIXEL_PNG,
-  createWsRoom,
-  observeStage,
-  pair,
-  pointerDrag,
-  restoreRoomOnline,
-  takeRoomOffline,
-  xAt,
-  type Probe
-} from './collab.helpers';
+import { ONE_PIXEL_PNG, createWsRoom, observeStage, pair, pointerDrag, restoreRoomOnline, takeRoomOffline, xAt, type Probe } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,
@@ -23,10 +13,7 @@ import {
   writeRoleFixture
 } from './editorSmoke.helpers';
 
-test('5. per-user Undo & Redo isolation interleaved with local Reference Image history', async ({
-  page,
-  context
-}) => {
+test('5. per-user Undo & Redo isolation interleaved with local Reference Image history', async ({ page, context }) => {
   const monitorA = watchPageErrors(page);
   await page.goto('/');
   const shareUrl = await createWsRoom(page, { nickname: 'Alice' });
@@ -40,7 +27,7 @@ test('5. per-user Undo & Redo isolation interleaved with local Reference Image h
   await page.locator('.choice-block').nth(0).click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(2);
   await expect.poll(() => visibleLayerIds(pageB)).toHaveLength(2);
-  const decoA = (await visibleLayerIds(page)).find((id) => id !== 'head')!;
+  const decoA = (await visibleLayerIds(page)).find(id => id !== 'head')!;
 
   // Step 2: Page A uploads a local-only Reference Image
   await page.locator('[data-tab-mode="extra"]').click();
@@ -60,7 +47,7 @@ test('5. per-user Undo & Redo isolation interleaved with local Reference Image h
   await pageB.locator('.choice-block').nth(1).click();
   await expect.poll(() => visibleLayerIds(pageB)).toHaveLength(3);
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(3);
-  const decoB = (await visibleLayerIds(page)).find((id) => id !== 'head' && id !== decoA)!;
+  const decoB = (await visibleLayerIds(page)).find(id => id !== 'head' && id !== decoA)!;
 
   // Page A Undo #1 -> reverts local Reference Image only
   await page.getByTestId('undo-button').click();
@@ -85,23 +72,22 @@ test('5. per-user Undo & Redo isolation interleaved with local Reference Image h
   await expect(page.locator('[data-testid^="reference-image-row-"]')).toHaveCount(1);
   await expect(pageB.locator('[data-testid^="reference-image-row-"]')).toHaveCount(0);
 
-  const isExpectedWsOutage = (msg: string) =>
-    msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter((msg) => !isExpectedWsOutage(msg))).toEqual([]);
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
   // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter((msg) => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
 });
 
 test('a losing offline edit can be recovered after reload without replacing another field', async ({ page }, info) => {
   test.setTimeout(90_000);
   const { b, url } = await pair(page, info);
-  const read = (p: Page) => p.evaluate(() => {
-    const layer = (window as Probe).engine?.committedRole().decorations[0];
-    if (!layer) throw new Error('Missing collaboration layer');
-    return [layer.x, layer.y];
-  });
-  const connected = (p: Page) => expect(p.getByTestId('collab-status-chip'))
-    .toHaveClass(/collab-status-connected/, { timeout: 20_000 });
+  const read = (p: Page) =>
+    p.evaluate(() => {
+      const layer = (window as Probe).engine?.committedRole().decorations[0];
+      if (!layer) throw new Error('Missing collaboration layer');
+      return [layer.x, layer.y];
+    });
+  const connected = (p: Page) => expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 });
   const source = (p: Page) => p.evaluate(() => String((window as Probe).engine?.doc.clientID));
   const sources = await Promise.all([source(page), source(b)]);
   await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
@@ -147,11 +133,12 @@ test('a losing offline edit can be recovered after reload without replacing anot
 
 test('undo after concurrent offline nudges keeps a valid coordinate on both peers', async ({ page }, info) => {
   const { b, url } = await pair(page, info);
-  const read = (p: Page) => p.evaluate(() => {
-    const { engine } = window as Probe;
-    if (!engine) throw new Error('Missing collaboration engine');
-    return engine.committedRole().decorations[0].x;
-  });
+  const read = (p: Page) =>
+    p.evaluate(() => {
+      const { engine } = window as Probe;
+      if (!engine) throw new Error('Missing collaboration engine');
+      return engine.committedRole().decorations[0].x;
+    });
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => read(b)).toBe(2);
@@ -181,11 +168,12 @@ test('undo after concurrent offline nudges keeps a valid coordinate on both peer
 
 test('redo does not skip a superseded edit after a WebSocket reconnect', async ({ page }, info) => {
   const { b, url } = await pair(page, info);
-  const read = (p: Page) => p.evaluate(() => {
-    const first = (window as Probe).engine?.committedRole().decorations[0];
-    if (!first) throw new Error('Missing collaboration layer');
-    return [first.x, first.y, Number(first.visible)];
-  });
+  const read = (p: Page) =>
+    p.evaluate(() => {
+      const first = (window as Probe).engine?.committedRole().decorations[0];
+      if (!first) throw new Error('Missing collaboration layer');
+      return [first.x, first.y, Number(first.visible)];
+    });
   const peers = [page, b];
   const expectState = async (state: number[]) => {
     for (const peer of peers) await expect.poll(() => read(peer)).toEqual(state);
@@ -204,11 +192,19 @@ test('redo does not skip a superseded edit after a WebSocket reconnect', async (
   for (const peer of peers) await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   await expectState([1, 2, 0]);
 
-  for (const state of [[1, 2, 1], [1, 2, 1], [0, 2, 1]]) {
+  for (const state of [
+    [1, 2, 1],
+    [1, 2, 1],
+    [0, 2, 1]
+  ]) {
     await page.getByTestId('undo-button').click();
     await expectState(state);
   }
-  for (const state of [[1, 2, 1], [1, 2, 1], [1, 2, 0]]) {
+  for (const state of [
+    [1, 2, 1],
+    [1, 2, 1],
+    [1, 2, 0]
+  ]) {
     await page.getByTestId('redo-button').click();
     await expectState(state);
   }
@@ -225,20 +221,18 @@ test('consecutive keyboard edits reach Yjs before the next key and survive undo 
     });
   });
   expect(positions).toEqual([1, 2, 3]);
-  const read = (p: Page) => p.evaluate(() => {
-    const { engine } = window as Probe;
-    if (!engine) throw new Error('Missing collaboration engine');
-    return engine.committedRole().decorations[0].x;
-  });
+  const read = (p: Page) =>
+    p.evaluate(() => {
+      const { engine } = window as Probe;
+      if (!engine) throw new Error('Missing collaboration engine');
+      return engine.committedRole().decorations[0].x;
+    });
   await expect.poll(() => read(b)).toBe(3);
   await page.keyboard.press('Control+z');
   for (const p of [page, b]) await expect.poll(() => read(p)).toBe(2);
 });
 
-test('8. batch & compound edits: copy/paste, mirror copy, group multi-select transform, bulk delete & per-user undo', async ({
-  page,
-  context
-}, testInfo) => {
+test('8. batch & compound edits: copy/paste, mirror copy, group multi-select transform, bulk delete & per-user undo', async ({ page, context }, testInfo) => {
   const monitorA = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'collab-batch-source', makeEditorSmokeRole(3));
   await importRoleFile(page, fixture, 3);
@@ -252,7 +246,10 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
 
   // Copy/Paste (Ctrl+C / Ctrl+V) of 2 selected decorations -> syncs exact order to Page B
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(6);
@@ -269,7 +266,10 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
   // Group multi-select transform (nudge + rotate + scale) -> syncs all transformed fields to Page B
   await page.bringToFront();
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
   const groupId = await firstGroupId(page);
   await page.getByTestId(`group-row-${groupId}`).locator('.group-meta').click();
@@ -284,19 +284,21 @@ test('8. batch & compound edits: copy/paste, mirror copy, group multi-select tra
   await page.keyboard.press('+');
   await page.keyboard.press('+');
 
-  await expect.poll(async () => {
-    await page.bringToFront();
-    const expA = await downloadJsonExport(page, testInfo, 'collab-batch-group-a.json');
-    await pageB.bringToFront();
-    const expB = await downloadJsonExport(pageB, testInfo, 'collab-batch-group-b.json');
-    const pA = await readLegacyPayload(expA);
-    const pB = await readLegacyPayload(expB);
-    return JSON.stringify(pA.data.cr.deco) === JSON.stringify(pB.data.cr.deco);
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      await page.bringToFront();
+      const expA = await downloadJsonExport(page, testInfo, 'collab-batch-group-a.json');
+      await pageB.bringToFront();
+      const expB = await downloadJsonExport(pageB, testInfo, 'collab-batch-group-b.json');
+      const pA = await readLegacyPayload(expA);
+      const pB = await readLegacyPayload(expB);
+      return JSON.stringify(pA.data.cr.deco) === JSON.stringify(pB.data.cr.deco);
+    })
+    .toBe(true);
 
   const exportB = await downloadJsonExport(pageB, testInfo, 'collab-batch-group-verify-b.json');
   const payloadB = await readLegacyPayload(exportB);
-  const transformedAny = payloadB.data.cr.deco.some((d) => d.sx !== 1 || d.sy !== 1);
+  const transformedAny = payloadB.data.cr.deco.some(d => d.sx !== 1 || d.sy !== 1);
   expect(transformedAny).toBe(true);
 
   // Page B adds its own decoration concurrently before Page A bulk-deletes
@@ -368,22 +370,36 @@ for (const selectionSize of [1, 2]) {
     };
     const multi = selectionSize === 2;
     const start = Array.from({ length: multi ? 11 : 8 }, (_, i) => i + 1);
-    const selections = multi ? [[5, 6], [7, 8], [9, 10]] : [[5], [6], [7]];
+    const selections = multi
+      ? [
+          [5, 6],
+          [7, 8],
+          [9, 10]
+        ]
+      : [[5], [6], [7]];
     await importRoleFile(page, await writeRoleFixture(info, 'offline-same-gap', makeEditorSmokeRole(start.length)), start.length);
     const url = await createWsRoom(page);
     await Promise.all(peers.slice(1).map(p => p.goto(url)));
-    await Promise.all(peers.map(async p => {
-      await joined(p);
-      await hasOrder(p, order(...start));
-    }));
+    await Promise.all(
+      peers.map(async p => {
+        await joined(p);
+        await hasOrder(p, order(...start));
+      })
+    );
 
     await takeRoomOffline(url);
     await Promise.all(peers.map(p => expect(p.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/)));
     for (const [index, p] of peers.slice(0, 3).entries()) {
       const moved = selections[index];
       if (multi) {
-        await p.getByTestId('layer-row-' + id(moved[0])).locator('.layer-badge').click();
-        await p.getByTestId('layer-row-' + id(moved[1])).locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+        await p
+          .getByTestId('layer-row-' + id(moved[0]))
+          .locator('.layer-badge')
+          .click();
+        await p
+          .getByTestId('layer-row-' + id(moved[1]))
+          .locator('.layer-badge')
+          .click({ modifiers: ['ControlOrMeta'] });
       }
       await sortBefore(p, moved[0], 2);
       await hasOrder(p, order(1, ...moved, ...start.slice(1).filter(n => !moved.includes(n))));
@@ -391,9 +407,7 @@ for (const selectionSize of [1, 2]) {
     await restoreRoomOnline(url);
     const tied = multi ? order(1, 5, 7, 9, 10, 6, 8, 2, 3, 4, 11) : order(1, 5, 6, 7, 2, 3, 4, 8);
     // Reconnect backoff can reach 15s. Check ordering only once every peer is online.
-    await Promise.all(peers.map(p =>
-      expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 })
-    ));
+    await Promise.all(peers.map(p => expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 20_000 })));
     await Promise.all(peers.map(p => hasOrder(p, tied)));
 
     await sortBefore(splitter, multi ? 11 : 8, multi ? 7 : 6);
@@ -425,8 +439,8 @@ test('keyboard reorder and cancellation do not nudge or clear the selected layer
   const selected = page.getByTestId('layer-row-e2e-deco-1');
   await selected.locator('.layer-badge').click();
   const handle = page.getByTestId('layer-drag-e2e-deco-1');
-  const read = async (p: Page, label: string) => findDecoEntry(
-    await readLegacyPayload(await downloadJsonExport(p, info, label + '.json')), role.decorations[0].code);
+  const read = async (p: Page, label: string) =>
+    findDecoEntry(await readLegacyPayload(await downloadJsonExport(p, info, label + '.json')), role.decorations[0].code);
   const original = await read(peer, 'keyboard-original');
   await handle.focus();
   await page.keyboard.press('Space');
@@ -466,23 +480,28 @@ test('reference image Undo and Redo retain its reconciled slot when a peer moves
   await peer.goto(url);
   await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
   const initial = ['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head'];
-  const settleStage = () => page.evaluate(() => new Promise<void>(resolve =>
-    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  ));
-  const pixiOrder = () => page.evaluate(() => {
-    const scene = (window as Probe).scene;
-    if (!scene) return [];
-    const ids = new Map<import('pixi.js').DisplayObject, string>([...scene.decoDisplays].map(([id, record]) => [record.container, id]));
-    ids.set(scene.headLayerClip, 'head');
-    for (const record of scene.referenceImageDisplays.values()) ids.set(record.container, 'ref');
-    return scene.disguiseRoot.children.map(child => ids.get(child)).filter(Boolean).reverse();
-  });
+  const settleStage = () =>
+    page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+  const pixiOrder = () =>
+    page.evaluate(() => {
+      const scene = (window as Probe).scene;
+      if (!scene) return [];
+      const ids = new Map<import('pixi.js').DisplayObject, string>([...scene.decoDisplays].map(([id, record]) => [record.container, id]));
+      ids.set(scene.headLayerClip, 'head');
+      for (const record of scene.referenceImageDisplays.values()) ids.set(record.container, 'ref');
+      return scene.disguiseRoot.children
+        .map(child => ids.get(child))
+        .filter(Boolean)
+        .reverse();
+    });
   await expect.poll(() => visibleLayerIds(peer)).toEqual(initial);
   await expect.poll(pixiOrder).toEqual(initial);
   await page.locator('[data-tab-mode="extra"]').click();
   await page.getByTestId('extra-entry-reference-image-button').click();
   await page.locator('#extra-panel-reference-image input[type="file"]').setInputFiles({
-    name: 'reference-order.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG
+    name: 'reference-order.png',
+    mimeType: 'image/png',
+    buffer: ONE_PIXEL_PNG
   });
   await page.getByTestId('extra-add-reference-image-button').click();
   const refRow = page.locator('[data-testid^="reference-image-row-"]');

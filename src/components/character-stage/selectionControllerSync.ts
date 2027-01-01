@@ -2,11 +2,7 @@ import type { Container } from 'pixi.js';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import { clamp } from '../../lib/math';
-import {
-  decorationDisplayKey,
-  replaceContainerChildrenChunked,
-  selectionControllerPosition
-} from '../../lib/stage/characterStageHelpers';
+import { decorationDisplayKey, replaceContainerChildrenChunked, selectionControllerPosition } from '../../lib/stage/characterStageHelpers';
 import { applyDecorationDisplayTransform, createDecorationVisual } from './pixiVisuals';
 import { getCachedControllerGlowFilter, getCachedHoverGlowFilter } from './stageOverlayVisuals';
 import type { StageSceneState } from './types';
@@ -21,10 +17,7 @@ interface StableSelectionOverlay {
 
 const stableSelectionOverlays = new WeakMap<StageSceneState, StableSelectionOverlay>();
 
-function sameOrderedSelection(
-  previous: readonly DecorationLayer[],
-  current: readonly DecorationLayer[]
-): boolean {
+function sameOrderedSelection(previous: readonly DecorationLayer[], current: readonly DecorationLayer[]): boolean {
   if (previous.length !== current.length) return false;
   for (let i = 0; i < current.length; i++) {
     if (previous[i] !== current[i]) return false;
@@ -42,31 +35,22 @@ export function hideSelectionDragController(scene: StageSceneState): void {
   scene.selectionDragController.cursor = 'default';
   scene.selectionDragController.hitArea = null;
   scene.selectionDragController.filters = null;
-  scene.selectionDragControllerVisuals.removeChildren().forEach((child) => {
+  scene.selectionDragControllerVisuals.removeChildren().forEach(child => {
     if (!child.destroyed) child.destroy({ children: true });
   });
 }
 
 function replaceControllerVisualOrder(root: Container, visuals: Container[]): void {
   const current = root.children;
-  if (
-    current.length === visuals.length &&
-    current.every((child, index) => child === visuals[index])
-  ) {
+  if (current.length === visuals.length && current.every((child, index) => child === visuals[index])) {
     return;
   }
   replaceContainerChildrenChunked(root, visuals);
 }
 
-function sameControllerVisualMembers(
-  scene: StageSceneState,
-  selectedDecorations: readonly DecorationLayer[]
-): boolean {
+function sameControllerVisualMembers(scene: StageSceneState, selectedDecorations: readonly DecorationLayer[]): boolean {
   const children = scene.selectionDragControllerVisuals.children;
-  if (
-    scene.selectionDragVisualsById.size !== selectedDecorations.length ||
-    children.length !== selectedDecorations.length
-  ) {
+  if (scene.selectionDragVisualsById.size !== selectedDecorations.length || children.length !== selectedDecorations.length) {
     return false;
   }
   for (let i = 0; i < selectedDecorations.length; i += 1) {
@@ -80,14 +64,9 @@ function sameControllerVisualMembers(
   return true;
 }
 
-export function syncSelectionDragControllerVisuals(
-  scene: StageSceneState,
-  selectedDecorations: DecorationLayer[],
-  centerX: number,
-  centerY: number
-): void {
+export function syncSelectionDragControllerVisuals(scene: StageSceneState, selectedDecorations: DecorationLayer[], centerX: number, centerY: number): void {
   if (!sameControllerVisualMembers(scene, selectedDecorations)) {
-    const nextDecorationsById = new Map(selectedDecorations.map((deco) => [deco.id, deco]));
+    const nextDecorationsById = new Map(selectedDecorations.map(deco => [deco.id, deco]));
 
     for (const [id, visual] of scene.selectionDragVisualsById) {
       const deco = nextDecorationsById.get(id);
@@ -113,9 +92,7 @@ export function syncSelectionDragControllerVisuals(
 
     replaceControllerVisualOrder(
       scene.selectionDragControllerVisuals,
-      selectedDecorations
-        .map((deco) => scene.selectionDragVisualsById.get(deco.id))
-        .filter((visual): visual is Container => Boolean(visual))
+      selectedDecorations.map(deco => scene.selectionDragVisualsById.get(deco.id)).filter((visual): visual is Container => Boolean(visual))
     );
   }
 
@@ -130,11 +107,7 @@ export function syncSelectionDragControllerVisuals(
   }
 }
 
-export function syncSelectionDragController(
-  scene: StageSceneState,
-  selectedDecorations: DecorationLayer[],
-  hasActiveDrag: boolean
-): void {
+export function syncSelectionDragController(scene: StageSceneState, selectedDecorations: DecorationLayer[], hasActiveDrag: boolean): void {
   if (hasActiveDrag) {
     hideSelectionDragController(scene);
     return;
@@ -156,7 +129,7 @@ export function syncSelectionDragController(
     return;
   }
 
-  const visibleSelections = selectedDecorations.filter((deco) => deco.visible !== false);
+  const visibleSelections = selectedDecorations.filter(deco => deco.visible !== false);
   const target = visibleSelections[0];
   if (!target) {
     hideSelectionDragController(scene);
@@ -211,10 +184,7 @@ export function hideHoverHighlight(scene: StageSceneState): void {
 
 // Share pointer-leave and keyboard-toggle cleanup without disturbing
 // cursors owned by other tools when decoration interaction is disabled.
-export function clearStageDecorationHover(
-  scene: StageSceneState | null,
-  canvas: HTMLCanvasElement | null | undefined
-): boolean {
+export function clearStageDecorationHover(scene: StageSceneState | null, canvas: HTMLCanvasElement | null | undefined): boolean {
   const hadHighlight = Boolean(scene?.hoverHighlightDecoId);
   if (scene?.hoverHighlightDecoId) hideHoverHighlight(scene);
   if (canvas && scene?.decorationInteractionEnabled && canvas.style.cursor === 'pointer') {
@@ -223,10 +193,7 @@ export function clearStageDecorationHover(
   return hadHighlight;
 }
 
-export function syncHoverHighlight(
-  scene: StageSceneState,
-  deco: DecorationLayer | null
-): void {
+export function syncHoverHighlight(scene: StageSceneState, deco: DecorationLayer | null): void {
   const overlay = scene.hoverHighlightOverlay;
   if (!overlay) return;
   if (!deco || deco.visible === false || deco.opacity <= 0) {
@@ -260,11 +227,7 @@ export function syncHoverHighlight(
   scene.hoverHighlightDecoId = deco.id;
 }
 
-export function syncHeadLayerSelection(
-  scene: StageSceneState,
-  selectedIds: readonly string[],
-  headGlowAlwaysOn = false
-): void {
+export function syncHeadLayerSelection(scene: StageSceneState, selectedIds: readonly string[], headGlowAlwaysOn = false): void {
   const selected = selectedIds.includes(HEAD_LAYER_ID);
   const glowActive = selected || headGlowAlwaysOn;
   scene.headLayerSelectionActive = selected;

@@ -38,12 +38,11 @@ export function useAutoCreateWorkspacePreview({
     const startMark = `${AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE.startPrefix}${requestRevision}`;
     const endMark = `${AUTO_CREATE_CANONICAL_PREVIEW_PERFORMANCE.endPrefix}${requestRevision}`;
     const previewPerformance = globalThis.performance;
-    const canMeasurePreview = typeof previewPerformance?.mark === 'function'
-      && typeof previewPerformance?.measure === 'function';
+    const canMeasurePreview = typeof previewPerformance?.mark === 'function' && typeof previewPerformance?.measure === 'function';
     if (canMeasurePreview) previewPerformance.mark(startMark);
 
     void renderAutoCreateWorkspacePreview({ role: roleRef.current, result })
-      .then((preview) => {
+      .then(preview => {
         if (!gate.isCurrent(requestRevision)) return;
         dispatchRun({ type: 'set-workspace-preview-url', url: preview.dataUrl });
       })

@@ -13,25 +13,50 @@ describe('insertGapPatches', () => {
       activeZone: 'target' as const,
       target: {
         pins: [
-          [-10, -10], [10, -10], [10, 10], [-10, 10],
+          [-10, -10],
+          [10, -10],
+          [10, 10],
+          [-10, 10]
         ].map(([x, y], i) => ({ id: `t${i}`, x, y })),
-        edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
       },
       dump: {
-        pins: [[-2, -2], [2, -2], [0, 2]].map(([x, y], i) => ({ id: `d${i}`, x, y })),
-        edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
+        pins: [
+          [-2, -2],
+          [2, -2],
+          [0, 2]
+        ].map(([x, y], i) => ({ id: `d${i}`, x, y })),
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
       },
       dumps: [
         {
-          pins: [[-2, -2], [2, -2], [0, 2]].map(([x, y], i) => ({ id: `d${i}`, x, y })),
-          edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
-        },
-      ],
+          pins: [
+            [-2, -2],
+            [2, -2],
+            [0, 2]
+          ].map(([x, y], i) => ({ id: `d${i}`, x, y })),
+          edgesByPinId: {},
+          selectedPinId: null,
+          selectedEdgePinId: null
+        }
+      ]
     };
     const shape = analyzeShape(draft, 60)!;
     const atlas = decodePngFile('public/assets/gaf/decorations.png');
     const parts = filterPartOptionsByCamp('deco', 'third');
-    const pool = await materials({ draft, atlas, parts, options: { blackThreshold: 16, targetCoverage: 0.99, preferredLayerCount: 40, positionRange: 60 } }, () => undefined);
+    const pool = await materials(
+      {
+        draft,
+        atlas,
+        parts,
+        options: { blackThreshold: 16, targetCoverage: 0.99, preferredLayerCount: 40, positionRange: 60 }
+      },
+      () => undefined
+    );
     let calls = 0;
     const out = await insertGapPatches({
       stack: [],
@@ -43,7 +68,7 @@ describe('insertGapPatches', () => {
       accept: async () => {
         calls++;
         return true;
-      },
+      }
     });
     expect(out).toHaveLength(0);
     expect(calls).toBe(0);
@@ -54,34 +79,65 @@ describe('insertGapPatches', () => {
       activeZone: 'target' as const,
       target: {
         pins: [
-          [-3.9, -18.03], [-10.71, -14.85], [-16.26, -7.49], [-17.62, -1.76],
-          [-17.26, 3.42], [-16.26, 7.42], [-13.9, 10.97], [-11.71, 12.79],
-          [-8.53, 15.6], [-5.62, 17.06], [-3.71, 17.79], [4.92, 1.06],
+          [-3.9, -18.03],
+          [-10.71, -14.85],
+          [-16.26, -7.49],
+          [-17.62, -1.76],
+          [-17.26, 3.42],
+          [-16.26, 7.42],
+          [-13.9, 10.97],
+          [-11.71, 12.79],
+          [-8.53, 15.6],
+          [-5.62, 17.06],
+          [-3.71, 17.79],
+          [4.92, 1.06]
         ].map(([x, y], i) => ({ id: `t${i}`, x, y })),
-        edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
       },
       dump: {
-        pins: [[-6.08, -0.76], [0.01, -0.94], [-2.17, 4.42]].map(([x, y], i) => ({ id: `d${i}`, x, y })),
-        edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
+        pins: [
+          [-6.08, -0.76],
+          [0.01, -0.94],
+          [-2.17, 4.42]
+        ].map(([x, y], i) => ({ id: `d${i}`, x, y })),
+        edgesByPinId: {},
+        selectedPinId: null,
+        selectedEdgePinId: null
       },
       dumps: [
         {
-          pins: [[-6.08, -0.76], [0.01, -0.94], [-2.17, 4.42]].map(([x, y], i) => ({ id: `d${i}`, x, y })),
-          edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null,
-        },
-      ],
+          pins: [
+            [-6.08, -0.76],
+            [0.01, -0.94],
+            [-2.17, 4.42]
+          ].map(([x, y], i) => ({ id: `d${i}`, x, y })),
+          edgesByPinId: {},
+          selectedPinId: null,
+          selectedEdgePinId: null
+        }
+      ]
     };
     const atlas = decodePngFile('public/assets/gaf/decorations.png');
     const parts = filterPartOptionsByCamp('deco', 'third');
     const start = Date.now();
-    const res = await solveBlackFill({
+    const res = await solveBlackFill(
+      {
+        draft,
+        atlas,
+        parts,
+        options: { blackThreshold: 4, targetCoverage: 0.99, preferredLayerCount: 500, positionRange: 60, passes: 1 }
+      },
+      { stop: () => Date.now() - start > 15000 }
+    );
+    expect(res).toBeTruthy();
+    const req = {
       draft,
       atlas,
       parts,
-      options: { blackThreshold: 4, targetCoverage: 0.99, preferredLayerCount: 500, positionRange: 60, passes: 1 },
-    }, { stop: () => Date.now() - start > 15000 });
-    expect(res).toBeTruthy();
-    const req = { draft, atlas, parts, options: { blackThreshold: 4, targetCoverage: 0.99, preferredLayerCount: 500, positionRange: 60 } };
+      options: { blackThreshold: 4, targetCoverage: 0.99, preferredLayerCount: 500, positionRange: 60 }
+    };
     const shape = analyzeShape(draft, 60)!;
     const pool = await materials(req, () => undefined);
     const validate = await validator(shape, req, () => undefined);

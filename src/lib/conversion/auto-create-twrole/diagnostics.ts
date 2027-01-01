@@ -86,14 +86,12 @@ const COUNTERS: AutoCreateDiagnosticCounter[] = [
 ];
 
 function nowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 }
 
 export class AutoCreateDiagnosticsCollector {
-  private readonly phaseMs = Object.fromEntries(PHASES.map((phase) => [phase, 0])) as Record<AutoCreateDiagnosticPhase, number>;
-  private readonly counters = Object.fromEntries(COUNTERS.map((counter) => [counter, 0])) as Record<AutoCreateDiagnosticCounter, number>;
+  private readonly phaseMs = Object.fromEntries(PHASES.map(phase => [phase, 0])) as Record<AutoCreateDiagnosticPhase, number>;
+  private readonly counters = Object.fromEntries(COUNTERS.map(counter => [counter, 0])) as Record<AutoCreateDiagnosticCounter, number>;
 
   add(counter: AutoCreateDiagnosticCounter, amount = 1): void {
     this.counters[counter] += amount;

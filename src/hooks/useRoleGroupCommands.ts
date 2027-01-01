@@ -2,17 +2,9 @@ import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';
 import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import type { RoleDocument } from '../types/role';
-import {
-  roleWithUngrouped,
-  type GroupRoleUpdate
-} from '../lib/editor/editorGroupMutations';
+import { roleWithUngrouped, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
 import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
-import {
-  createGroupFromLayerSelection,
-  groupContainsHeadLayer,
-  setGroupVisibilityIncludingHead,
-  ungroupIncludingHead
-} from '../lib/editor/headLayerMutations';
+import { createGroupFromLayerSelection, groupContainsHeadLayer, setGroupVisibilityIncludingHead, ungroupIncludingHead } from '../lib/editor/headLayerMutations';
 
 interface UseRoleGroupCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
@@ -37,7 +29,7 @@ export function useRoleGroupCommands({
 }: UseRoleGroupCommandsOptions) {
   const groupSelected = useCallback((): boolean => {
     const lockedLayers = lockedLayerIdsRef?.current;
-    if (lockedLayers?.size && selectedLayerIds.some((id) => lockedLayers.has(id))) {
+    if (lockedLayers?.size && selectedLayerIds.some(id => lockedLayers.has(id))) {
       return false;
     }
     const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
@@ -57,7 +49,7 @@ export function useRoleGroupCommands({
   const toggleGroupVisibility = useCallback(
     (groupId: string) => {
       const current = roleRef.current;
-      const group = current.groups?.find((item) => item.id === groupId);
+      const group = current.groups?.find(item => item.id === groupId);
       if (!group) return;
       if (groupContainsHeadLayer(current, groupId)) {
         commitRole(setGroupVisibilityIncludingHead(current, groupId, group.visible === false));
@@ -75,7 +67,7 @@ export function useRoleGroupCommands({
       if (groupContainsLockedDescendant(current.groups, groupId, lockedLayerIdsRef?.current, lockedGroupIdsRef?.current)) {
         return false;
       }
-      const group = current.groups?.find((item) => item.id === groupId);
+      const group = current.groups?.find(item => item.id === groupId);
       if (!group) return false;
       if (groupContainsHeadLayer(current, groupId)) {
         commitRole(rememberExplicitUngroup(ungroupIncludingHead(current, groupId), groupId));

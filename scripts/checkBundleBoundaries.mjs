@@ -13,7 +13,7 @@ function fail(message) {
 }
 
 function matchingAsset(prefix, suffix = '.js') {
-  const matches = assetNames.filter((name) => name.startsWith(prefix) && name.endsWith(suffix));
+  const matches = assetNames.filter(name => name.startsWith(prefix) && name.endsWith(suffix));
   if (matches.length !== 1) fail(`Expected one ${prefix}*${suffix} asset, found ${matches.length}.`);
   return matches[0];
 }
@@ -52,15 +52,13 @@ if (importWorkerSize > 500_000) fail(`Role import worker grew to ${importWorkerS
 
 function htmlJsNames(page) {
   const urls = [...page.matchAll(/(?:src|href)\s*=\s*["']([^"']+\.js(?:\?[^"']*)?)["']/g)];
-  return [...new Set(urls.map((match) => path.basename(new URL(match[1], 'https://bundle.local/').pathname)))]
-    .filter((name) => assetNames.includes(name));
+  return [...new Set(urls.map(match => path.basename(new URL(match[1], 'https://bundle.local/').pathname)))].filter(name => assetNames.includes(name));
 }
 
 const initialAssetNames = htmlJsNames(html);
 const batchAssets = htmlJsNames(batchHtml);
 if (!batchAssets.includes(batchName)) fail('batch-render.html must load the dedicated renderer entry.');
-if (batchAssets.includes(reactName) || batchAssets.includes(matchingAsset('index-')) ||
-    batchAssets.includes(chartName) || batchAssets.includes(extraName)) {
+if (batchAssets.includes(reactName) || batchAssets.includes(matchingAsset('index-')) || batchAssets.includes(chartName) || batchAssets.includes(extraName)) {
   fail('batch-render.html must not load the React editor or its tool UI.');
 }
 if (/rel=["']stylesheet["']|fonts\.googleapis|id=["']root["']/.test(batchHtml)) {
@@ -82,7 +80,7 @@ if (initialGzip > 300_000) fail(`Initial gzipped JS grew to ${initialGzip} bytes
 
 console.log(
   `[bundle-boundary] initial=${initialRaw}B raw/${initialGzip}B gzip; ` +
-  `batch=${batchGzip}B gzip; metadata=${metadataSize}B; importWorker=${importWorkerSize}B; ` +
-  `extra=${extraGzip}B gzip lazy; codec=${codecGzip}B gzip lazy; chart=${chartSize}B lazy; runtime=${runtimeSize}B raw/${runtimeGzip}B gzip lazy; ` +
-  `weapon=${weaponBytes.length}B raw/${weaponGzip}B gzip on demand`
+    `batch=${batchGzip}B gzip; metadata=${metadataSize}B; importWorker=${importWorkerSize}B; ` +
+    `extra=${extraGzip}B gzip lazy; codec=${codecGzip}B gzip lazy; chart=${chartSize}B lazy; runtime=${runtimeSize}B raw/${runtimeGzip}B gzip lazy; ` +
+    `weapon=${weaponBytes.length}B raw/${weaponGzip}B gzip on demand`
 );

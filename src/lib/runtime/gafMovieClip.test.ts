@@ -1,4 +1,4 @@
-import { Sprite, Texture } from 'pixi.js';
+import { type Sprite, Texture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { GafFrameInstanceSerialized, GafRuntimeManifest } from '../../types/gafRuntime';
 import { GafMovieClip } from './gafMovieClip';
@@ -31,18 +31,20 @@ describe('GAF timeline render order', () => {
         parent: {
           ...metadata,
           id: 'parent',
-          animationObjects: Object.fromEntries(instances.map(({ objectId }) => [
-            objectId, { regionId: 'child', type: 'timeline', mask: false }
-          ])),
+          animationObjects: Object.fromEntries(instances.map(({ objectId }) => [objectId, { regionId: 'child', type: 'timeline', mask: false }])),
           namedParts: { high: 'high', low: 'low', highSecond: 'highSecond' },
           frames: { '1': instances }
         },
         child: { ...metadata, id: 'child', animationObjects: {}, frames: {} }
       }
     };
-    const makeClip = () => new GafMovieClip(new Set(), {
-      kind: 'timeline', manifest, timelineId: 'parent', textureUrl: 'unused'
-    });
+    const makeClip = () =>
+      new GafMovieClip(new Set(), {
+        kind: 'timeline',
+        manifest,
+        timelineId: 'parent',
+        textureUrl: 'unused'
+      });
     const clip = makeClip();
     expect(firstZ).toHaveBeenCalled();
     firstZ.mockClear();
@@ -50,9 +52,9 @@ describe('GAF timeline render order', () => {
     const secondClip = makeClip();
     clip.gotoAndStop(1);
     expect(firstZ).not.toHaveBeenCalled();
-    expect(instances.map((instance) => instance.objectId)).toEqual(['high', 'low', 'highSecond']);
+    expect(instances.map(instance => instance.objectId)).toEqual(['high', 'low', 'highSecond']);
     for (const rendered of [clip, secondClip]) {
-      expect(rendered.children.map((child) => child.name)).toEqual(['low', 'high', 'highSecond']);
+      expect(rendered.children.map(child => child.name)).toEqual(['low', 'high', 'highSecond']);
       rendered.destroy({ children: true });
     }
   });
@@ -64,10 +66,15 @@ describe('shared frame-one geometry ownership', () => {
     const timelineId = manifest.timelinesByLinkage.third_xmas_deco_05;
     const texture = Texture.fromBuffer(new Uint8Array(2048 * 2048 * 4), 2048, 2048);
     const fromSource = vi.spyOn(Texture, 'from').mockReturnValue(texture);
-    const makeClip = (failed = new Set<string>()) => new GafMovieClip(failed, {
-      kind: 'timeline', manifest, timelineId, textureUrl: 'fake-atlas.png', timelineScale: manifest.timelineScale,
-      frameOneDisplayList: true
-    });
+    const makeClip = (failed = new Set<string>()) =>
+      new GafMovieClip(failed, {
+        kind: 'timeline',
+        manifest,
+        timelineId,
+        textureUrl: 'fake-atlas.png',
+        timelineScale: manifest.timelineScale,
+        frameOneDisplayList: true
+      });
     const failed = makeClip(new Set(['fake-atlas.png']));
     const first = makeClip();
     const second = makeClip();
@@ -87,15 +94,15 @@ describe('shared frame-one geometry ownership', () => {
         expect(left.localTransform).toEqual(right.localTransform);
       }
       first.destroy({ children: true, texture: true, baseTexture: false });
-      expect(second.children.every((child) => !child.destroyed)).toBe(true);
+      expect(second.children.every(child => !child.destroyed)).toBe(true);
       expect((second.children[0] as Sprite).texture.baseTexture).toBe(texture.baseTexture);
       expect(texture.baseTexture.destroyed).toBe(false);
 
       // Destroying with { children: true, texture: false } (as pixi app.destroy does)
       // must still release owned subtextures while preserving the shared baseTexture.
-      const secondTextures = second.children.map((child) => (child as Sprite).texture);
+      const secondTextures = second.children.map(child => (child as Sprite).texture);
       second.destroy({ children: true, texture: false });
-      expect(secondTextures.every((tex) => tex.destroyed)).toBe(true);
+      expect(secondTextures.every(tex => tex.destroyed)).toBe(true);
       expect(texture.baseTexture.destroyed).toBe(false);
     } finally {
       failed.destroy({ children: true });

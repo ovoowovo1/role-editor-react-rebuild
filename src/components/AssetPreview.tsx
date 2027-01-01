@@ -45,7 +45,7 @@ export const AssetPreview = memo(function AssetPreview({ option, size = 50, clas
     let cancelled = false;
     void import('../lib/runtime/actorPartPreview')
       .then(({ loadActorPartPreview }) => loadActorPartPreview(option))
-      .then((dataUrl) => {
+      .then(dataUrl => {
         if (!cancelled) setRuntimePreview({ key: actorPreviewKey, dataUrl });
       })
       .catch(() => {
@@ -59,7 +59,7 @@ export const AssetPreview = memo(function AssetPreview({ option, size = 50, clas
   useEffect(() => {
     if (!atlasTextureUrl || cachedAtlasOk !== null) return;
     let cancelled = false;
-    probeAtlasTextureUrl(atlasTextureUrl).then((ok) => {
+    probeAtlasTextureUrl(atlasTextureUrl).then(ok => {
       if (!cancelled) setProbedAtlas({ url: atlasTextureUrl, ok });
     });
     return () => {
@@ -67,9 +67,7 @@ export const AssetPreview = memo(function AssetPreview({ option, size = 50, clas
     };
   }, [atlasTextureUrl, cachedAtlasOk]);
 
-  const atlasOk = cachedAtlasOk !== null
-    ? cachedAtlasOk
-    : (atlasTextureUrl && probedAtlas?.url === atlasTextureUrl ? probedAtlas.ok : null);
+  const atlasOk = cachedAtlasOk !== null ? cachedAtlasOk : atlasTextureUrl && probedAtlas?.url === atlasTextureUrl ? probedAtlas.ok : null;
 
   if (!option) return <span className={className}>?</span>;
   const activeRuntimePreview = runtimePreview?.key === actorPreviewKey ? runtimePreview : null;

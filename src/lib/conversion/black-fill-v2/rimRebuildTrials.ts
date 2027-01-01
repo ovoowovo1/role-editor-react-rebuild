@@ -60,13 +60,7 @@ export function buildFallbackChunks(stack: readonly Pose[], minScale: number): P
   return chunks;
 }
 
-function replaceIndices(
-  stack: readonly Pose[],
-  dropSet: ReadonlySet<number>,
-  insertAt: number,
-  replacement: readonly Pose[],
-  insertAfter = false
-): Pose[] {
+function replaceIndices(stack: readonly Pose[], dropSet: ReadonlySet<number>, insertAt: number, replacement: readonly Pose[], insertAfter = false): Pose[] {
   const out: Pose[] = [];
   for (let i = 0; i < stack.length; i++) {
     if (!insertAfter && i === insertAt) out.push(...replacement);
@@ -109,7 +103,7 @@ function findParallelStaircaseVictims(
     if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) > maxThick) continue;
     const alongSelfX = Math.abs(p.sx) * p.m.width >= Math.abs(p.sy) * p.m.height;
     const poseAngle = (p.deg * Math.PI) / 180 + (alongSelfX ? 0 : Math.PI / 2);
-    if (Math.abs(Math.cos(poseAngle - edge.angle)) <= 0.90) continue;
+    if (Math.abs(Math.cos(poseAngle - edge.angle)) <= 0.9) continue;
     const c = toWorld(p, { x: p.m.originX + p.m.width / 2, y: p.m.originY + p.m.height / 2 });
     const along = (c.x - edge.a.x) * cos + (c.y - edge.a.y) * sin;
     const dist = (c.y - edge.a.y) * cos - (c.x - edge.a.x) * sin;
@@ -151,8 +145,16 @@ export function buildRebuildTrials(
   const floorScale = Math.max(ORIGINAL_DECO_MIN_SCALE, minScale);
   const sides = polygonSides(shape, true);
   const context = {
-    stack, shape, rebuildCtx, soleSolidOf, soleMaskOf, triedKeys,
-    rims, longRims, floorScale, sides
+    stack,
+    shape,
+    rebuildCtx,
+    soleSolidOf,
+    soleMaskOf,
+    triedKeys,
+    rims,
+    longRims,
+    floorScale,
+    sides
   };
   const trials: RebuildEntry[] = [];
   // Earlier strategies own the budget. Consumers pop trials in insertion order.
@@ -192,7 +194,7 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
   const { trials, pushTrial } = trialCollector(ctx, maxTrials);
   // Part 0: Whole-side staircase collapse across top 2 rim materials.
   const makeTier = (
-    candRim: typeof rims[number],
+    candRim: (typeof rims)[number],
     edge: { a: { x: number; y: number }; angle: number; len: number },
     thin: number,
     segStart = 0,
@@ -208,7 +210,7 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
     const sy = rAlongX ? thin : wide;
     const localAngle = Math.atan2(sy * Math.sin(candRim.angle), sx * Math.cos(candRim.angle));
     const span = candRim.length * Math.hypot(sx * Math.cos(candRim.angle), sy * Math.sin(candRim.angle));
-    const count = Math.max(1, Math.ceil(segLen / (span * 0.90)));
+    const count = Math.max(1, Math.ceil(segLen / (span * 0.9)));
     const out: Pose[] = [];
     for (let j = 0; j < count; j++) {
       const rawAlong = segStart + ((j + 0.5) / count) * segLen;
@@ -224,7 +226,7 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
   const sideRims: typeof rims = [];
   if (longRims.length) sideRims.push(longRims[0]);
   for (let ri = 0; ri < Math.min(2, rims.length); ri++) {
-    if (!sideRims.some((r) => r.m === rims[ri].m)) sideRims.push(rims[ri]);
+    if (!sideRims.some(r => r.m === rims[ri].m)) sideRims.push(rims[ri]);
   }
   for (let ri = 0; ri < sideRims.length && trials.length < maxTrials; ri++) {
     const candRim = sideRims[ri];
@@ -233,7 +235,7 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
       if (edge.len < 9 && candRim !== rims[0] && candRim.length > 48) continue;
       const victims = findParallelStaircaseVictims(stack, edge, floorScale);
       if (victims.length < 3) continue;
-      const dropAll = new Set<number>(victims.map((v) => v.idx));
+      const dropAll = new Set<number>(victims.map(v => v.idx));
       const insertAllAt = Math.min(...dropAll);
       const medThin = Math.max(floorScale * 1.55, 0.078);
       const tightThin = Math.max(floorScale * 1.3, 0.065);
@@ -241,8 +243,18 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
 
       const schemes: { name: string; strips: Pose[]; drop: Set<number>; insertAt: number }[] = [
         { name: `s${si}:r${ri}:1med`, strips: makeTier(candRim, edge, medThin), drop: dropAll, insertAt: insertAllAt },
-        { name: `s${si}:r${ri}:1tight`, strips: makeTier(candRim, edge, tightThin), drop: dropAll, insertAt: insertAllAt },
-        { name: `s${si}:r${ri}:2tier`, strips: [...makeTier(candRim, edge, floorScale), ...makeTier(candRim, edge, innerThin)], drop: dropAll, insertAt: insertAllAt }
+        {
+          name: `s${si}:r${ri}:1tight`,
+          strips: makeTier(candRim, edge, tightThin),
+          drop: dropAll,
+          insertAt: insertAllAt
+        },
+        {
+          name: `s${si}:r${ri}:2tier`,
+          strips: [...makeTier(candRim, edge, floorScale), ...makeTier(candRim, edge, innerThin)],
+          drop: dropAll,
+          insertAt: insertAllAt
+        }
       ];
 
       // Middle-only collapse (keep the 2 victims closest to the two vertices/corners).
@@ -251,7 +263,7 @@ function staircaseTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
         const midVictims = sortedByAlong.slice(1, sortedByAlong.length - 1);
         const midStart = Math.max(0, midVictims[0].along - 0.35);
         const midEnd = Math.min(edge.len, midVictims[midVictims.length - 1].along + 0.35);
-        const dropMid = new Set<number>(midVictims.map((v) => v.idx));
+        const dropMid = new Set<number>(midVictims.map(v => v.idx));
         const insertMidAt = Math.min(...dropMid);
         schemes.push({
           name: `s${si}:r${ri}:mid1`,
@@ -297,19 +309,35 @@ function clusterTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
       const item = smallItems[si];
       const k0 = `a:${Math.floor(item.cx / 3)},${Math.floor(item.cy / 3)}`;
       const k1 = `b:${Math.floor((item.cx + 1.5) / 3)},${Math.floor((item.cy + 1.5) / 3)}`;
-      let b0 = buckets.get(k0); if (!b0) { b0 = []; buckets.set(k0, b0); } b0.push(item);
-      let b1 = buckets.get(k1); if (!b1) { b1 = []; buckets.set(k1, b1); } b1.push(item);
+      let b0 = buckets.get(k0);
+      if (!b0) {
+        b0 = [];
+        buckets.set(k0, b0);
+      }
+      b0.push(item);
+      let b1 = buckets.get(k1);
+      if (!b1) {
+        b1 = [];
+        buckets.set(k1, b1);
+      }
+      b1.push(item);
     }
     const seenClusterSig = new Set<string>();
-    const clusters = [...buckets.entries()]
-      .filter(([, list]) => list.length >= 4)
-      .sort((a, b) => b[1].length - a[1].length);
+    const clusters = [...buckets.entries()].filter(([, list]) => list.length >= 4).sort((a, b) => b[1].length - a[1].length);
 
-    const scalePairs: [number, number][] = [[0.24, 0.12], [0.20, 0.10], [0.16, 0.08], [0.12, 0.06]];
+    const scalePairs: [number, number][] = [
+      [0.24, 0.12],
+      [0.2, 0.1],
+      [0.16, 0.08],
+      [0.12, 0.06]
+    ];
     let processedClusters = 0;
     for (const [bKey, cluster] of clusters) {
       if (processedClusters >= 10 || trials.length >= maxTrials) break;
-      const sig = cluster.map((x) => x.idx).sort((a, b) => a - b).join(',');
+      const sig = cluster
+        .map(x => x.idx)
+        .sort((a, b) => a - b)
+        .join(',');
       if (seenClusterSig.has(sig)) continue;
       seenClusterSig.add(sig);
       processedClusters++;
@@ -320,12 +348,16 @@ function clusterTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
       let minDist = Infinity;
       for (let ei = 0; ei < sides.length; ei++) {
         const e = sides[ei];
-        const ec = Math.cos(e.angle), es = Math.sin(e.angle);
+        const ec = Math.cos(e.angle),
+          es = Math.sin(e.angle);
         const al = Math.max(0, Math.min(e.len, (cx - e.a.x) * ec + (cy - e.a.y) * es));
         const d = Math.hypot(cx - (e.a.x + ec * al), cy - (e.a.y + es * al));
-        if (d < minDist) { minDist = d; bestEdge = e; }
+        if (d < minDist) {
+          minDist = d;
+          bestEdge = e;
+        }
       }
-      const dropAll = new Set<number>(cluster.map((x) => x.idx));
+      const dropAll = new Set<number>(cluster.map(x => x.idx));
       const insertLo = Math.min(...dropAll);
       const insertHi = Math.max(...dropAll);
 
@@ -339,13 +371,17 @@ function clusterTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
           const sy = rAlongX ? Math.max(floorScale, thinS) : Math.max(floorScale, lenS);
           for (const flip of [0, Math.PI]) {
             const p = place(candRim.m, { x: cx, y: cy }, sx, sy, bestEdge.angle + flip, pivot);
-            if (contained(p, shape)) { repl = [p]; break; }
+            if (contained(p, shape)) {
+              repl = [p];
+              break;
+            }
           }
           if (repl) break;
         }
         if (!repl) {
           // Fallback: align along bestEdge near centroid using outer lip
-          const ec = Math.cos(bestEdge.angle), es = Math.sin(bestEdge.angle);
+          const ec = Math.cos(bestEdge.angle),
+            es = Math.sin(bestEdge.angle);
           const midAl = Math.max(0.5, Math.min(bestEdge.len - 0.5, (cx - bestEdge.a.x) * ec + (cy - bestEdge.a.y) * es));
           const sx = rAlongX ? Math.max(floorScale, 0.24) : Math.max(floorScale, 0.06);
           const sy = rAlongX ? Math.max(floorScale, 0.06) : Math.max(floorScale, 0.24);
@@ -367,7 +403,7 @@ function clusterTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
         // Variant 2: conservative 75% lowest-soleSolid subset replacement
         if (cluster.length >= 6) {
           const sorted = cluster.slice().sort((a, b) => soleSolidOf(stack[a.idx]) - soleSolidOf(stack[b.idx]));
-          const dropSub = new Set<number>(sorted.slice(0, Math.floor(cluster.length * 0.75)).map((x) => x.idx));
+          const dropSub = new Set<number>(sorted.slice(0, Math.floor(cluster.length * 0.75)).map(x => x.idx));
           if (dropSub.size > repl.length) {
             pushTrial(`pC:${bKey}:r${ri}:sub`, replaceIndices(stack, dropSub, Math.min(...dropSub), repl));
           }
@@ -382,7 +418,7 @@ function longStripTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
   const { stack, shape, soleSolidOf, soleMaskOf, rims, floorScale, sides } = ctx;
   const { trials, pushTrial } = trialCollector(ctx, maxTrials);
   // Part A: safe per-side long-strip replacement across top 3 rim materials at two thicknesses.
-  const thinCandidates = [floorScale, Math.min(0.10, floorScale * 1.6)];
+  const thinCandidates = [floorScale, Math.min(0.1, floorScale * 1.6)];
   for (let ri = 0; ri < Math.min(3, rims.length) && trials.length < maxTrials; ri++) {
     const candRim = rims[ri];
     const rAlongX = Math.abs(Math.cos(candRim.angle)) > Math.abs(Math.sin(candRim.angle));
@@ -417,18 +453,13 @@ function longStripTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
           const along = (c.x - edge.a.x) * cos + (c.y - edge.a.y) * sin;
           const dist = (c.y - edge.a.y) * cos - (c.x - edge.a.x) * sin;
           const halfThick = Math.min(Math.abs(p.sx) * p.m.width, Math.abs(p.sy) * p.m.height) * 0.5;
-          if (
-            along >= -0.05 &&
-            along <= edge.len + 0.05 &&
-            dist >= -0.05 &&
-            dist + halfThick * 0.5 <= stripDepth * 1.15
-          ) {
+          if (along >= -0.05 && along <= edge.len + 0.05 && dist >= -0.05 && dist + halfThick * 0.5 <= stripDepth * 1.15) {
             victims.push(i);
           }
         }
         if (victims.length >= newStrips.length + 1) {
           if (victims.length >= newStrips.length + 2) {
-            const sorted = victims.slice().sort((a, b) => (soleSolidOf(stack[a]) + soleMaskOf(stack[a])) - (soleSolidOf(stack[b]) + soleMaskOf(stack[b])));
+            const sorted = victims.slice().sort((a, b) => soleSolidOf(stack[a]) + soleMaskOf(stack[a]) - (soleSolidOf(stack[b]) + soleMaskOf(stack[b])));
             const dropCount = Math.min(sorted.length, newStrips.length + Math.max(1, Math.floor((sorted.length - newStrips.length) * 0.7)));
             const dropSet = new Set(sorted.slice(0, dropCount));
             pushTrial(`pA:s${si}:r${ri}:t${ti}:sub`, replaceIndices(stack, dropSet, Math.min(...dropSet), newStrips));
@@ -468,13 +499,15 @@ function chainTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
     const seedN = seedCenter.x * nx + seedCenter.y * ny;
     const seedHalf = (alongSeedX ? seed.m.width * Math.abs(seed.sx) : seed.m.height * Math.abs(seed.sy)) * 0.5;
 
-    const chain: { idx: number; tLo: number; tHi: number; nMid: number; thick: number }[] = [{
-      idx: seedIdx,
-      tLo: seedT - seedHalf,
-      tHi: seedT + seedHalf,
-      nMid: seedN,
-      thick: Math.min(Math.abs(seed.sx), Math.abs(seed.sy))
-    }];
+    const chain: { idx: number; tLo: number; tHi: number; nMid: number; thick: number }[] = [
+      {
+        idx: seedIdx,
+        tLo: seedT - seedHalf,
+        tHi: seedT + seedHalf,
+        nMid: seedN,
+        thick: Math.min(Math.abs(seed.sx), Math.abs(seed.sy))
+      }
+    ];
 
     for (let sj = si + 1; sj < smallIndices.length && chain.length < 8; sj++) {
       const qIdx = smallIndices[sj];
@@ -501,7 +534,7 @@ function chainTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
     const minT = chain[0].tLo;
     const maxT = chain[chain.length - 1].tHi;
     const avgN = chain.reduce((acc, s) => acc + s.nMid, 0) / chain.length;
-    const maxThick = Math.max(floorScale, ...chain.map((s) => s.thick));
+    const maxThick = Math.max(floorScale, ...chain.map(s => s.thick));
     const spanDim = alongSeedX ? seed.m.width : seed.m.height;
     const neededLen = (maxT - minT) / Math.max(1, spanDim);
     const clampedLen = Math.min(4.9 * maxThick, Math.max(floorScale, neededLen));
@@ -515,7 +548,7 @@ function chainTrials(ctx: TrialContext, maxTrials: number): RebuildEntry[] {
     const host = place(seed.m, worldCenter, csx, csy, (seed.deg * Math.PI) / 180, pivot);
     if (!contained(host, shape)) continue;
 
-    const dropSet = new Set(chain.map((s) => s.idx));
+    const dropSet = new Set(chain.map(s => s.idx));
     for (const idx of dropSet) usedInChain.add(idx);
     pushTrial(`pB:${seedIdx}:${chain.length}`, replaceIndices(stack, dropSet, Math.min(...dropSet), [host]));
   }

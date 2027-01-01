@@ -1,9 +1,4 @@
-import type {
-  PrecisionControlMode,
-  PrecisionInput,
-  PrecisionOutput,
-  PrecisionProgress
-} from '../../../workers/precisionWorkerProtocol';
+import type { PrecisionControlMode, PrecisionInput, PrecisionOutput, PrecisionProgress } from '../../../workers/precisionWorkerProtocol';
 import type { BlackFillV2Result, PrecisionStats } from './types';
 
 export class PrecisionControlState {
@@ -86,7 +81,7 @@ export class PrecisionControlState {
     stats.paused = true;
     this.report({ stats: { ...stats } });
     while (this.paused) {
-      await new Promise<void>((resolve) => {
+      await new Promise<void>(resolve => {
         this.pauseWake = resolve;
       });
     }
@@ -97,7 +92,7 @@ export class PrecisionControlState {
   }
 
   async yieldAndCheckPause(stats: PrecisionStats, onResumed?: (now: number) => void): Promise<void> {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>(resolve => {
       if (this.yieldChannel) {
         this.resolveYield = resolve;
         this.yieldChannel.port2.postMessage(null);

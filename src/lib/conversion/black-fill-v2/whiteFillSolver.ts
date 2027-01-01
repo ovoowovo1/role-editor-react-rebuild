@@ -9,16 +9,9 @@ import {
   hasNarrowWhitePocket,
   measureWhiteContour,
   whiteSpec,
-  type PinwheelVerifyResult,
+  type PinwheelVerifyResult
 } from './whiteFillGeometry';
-import {
-  classifyWhiteReplacement,
-  coarseWhiteScore,
-  verifyWhite,
-  verifyWhiteTs,
-  whiteScore,
-  type WhiteVerification
-} from './whiteVerify';
+import { classifyWhiteReplacement, coarseWhiteScore, verifyWhite, verifyWhiteTs, whiteScore, type WhiteVerification } from './whiteVerify';
 import {
   refineWhiteRuns,
   refineWhiteSpiral,
@@ -39,7 +32,7 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
   const start = performance.now();
   const third = request.whiteCamp === 'third';
   if (!third && request.whiteCamp !== 'royal') return null;
-  const part = request.parts.find((p) => p.code === (third ? 'third_deco_45' : 'royal_deco_47'));
+  const part = request.parts.find(p => p.code === (third ? 'third_deco_45' : 'royal_deco_47'));
   const shape = analyzeShape(request.draft, request.options.positionRange);
   if (!part || !shape) return null;
   const material = describeMaterial(part, request, 0);
@@ -51,8 +44,11 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
   // Give the first live lane a clean core for the outward wave. An almost
   // white seed with translucent cyan seams cannot safely hide the next row.
   // Other lanes and final precision verification use the requested threshold.
-  const buildCleanCore = third && (unlimited || (request.options.maxLayerCount ?? request.options.preferredLayerCount) >= 900) &&
-    request.mode === 'search' && offset === 0 &&
+  const buildCleanCore =
+    third &&
+    (unlimited || (request.options.maxLayerCount ?? request.options.preferredLayerCount) >= 900) &&
+    request.mode === 'search' &&
+    offset === 0 &&
     isTightAngularThirdPocket(shape, 4, concentrateCyan);
   const threshold = buildCleanCore ? Math.min(4, request.options.blackThreshold) : request.options.blackThreshold;
   const spec = whiteSpec(third, threshold);
@@ -91,9 +87,9 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
   const preferOutsideIn = centered && (third ? !thin : thin);
   const startingStrategy = control.strategy ?? (!live ? 'A' : preferOutsideIn ? 'B' : 'C');
   const startingCap = initialCap;
-  let trySmallRoyalSeed = !control.strategy && live && !third && !centered &&
-    pockets.length === 1 && initialCap >= 200 && hasNarrowWhitePocket(shape);
-  const axialStart = centered &&
+  let trySmallRoyalSeed = !control.strategy && live && !third && !centered && pockets.length === 1 && initialCap >= 200 && hasNarrowWhitePocket(shape);
+  const axialStart =
+    centered &&
     shape.polygon.every((p, i) => {
       const q = shape.polygon[(i + 1) % shape.polygon.length];
       return Math.abs(p.x - q.x) < 1e-6 || Math.abs(p.y - q.y) < 1e-6;
@@ -117,13 +113,12 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
     contour,
     fallbackCyanCap,
     penalizeColor,
-    gapSchedules: concentrateCyan ? [0.98, 0.9, 1.04, 0.84, 1.09, 0.97] :
-      third ? [0.98, 0.9, 1.04, 0.84] : [1.0, 1.08, 0.92, 1.15],
+    gapSchedules: concentrateCyan ? [0.98, 0.9, 1.04, 0.84, 1.09, 0.97] : third ? [0.98, 0.9, 1.04, 0.84] : [1.0, 1.08, 0.92, 1.15],
     blockSchedules: [
       [24, 42],
       [18, 32, 48],
       [20, 36],
-      [26, 46],
+      [26, 46]
     ],
     angleBases: [0, Math.PI / 12, Math.PI / 6, Math.PI / 4],
     leakWeight: third ? (concentrateCyan ? 0.55 : 0.22) : 0.42,
@@ -178,7 +173,7 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
           coveredRatio: m.coveredRatio,
           leakRatio: m.leakRatio,
           mask: coarseMask.slice(),
-          cells: coarseCells.slice(),
+          cells: coarseCells.slice()
         };
       }
       const v = verifyWhiteTs(stack, shape.grid, threshold, ctx.activeCyanMode);
@@ -187,19 +182,14 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
         coveredRatio: v.best.coveredRatio,
         leakRatio: v.best.leakRatio,
         mask: v.mask,
-        cells: v.diagnostic.cells,
+        cells: v.diagnostic.cells
       };
     },
 
-    publishIfBetter: (
-      stack: Pose[],
-      checked: WhiteVerification,
-      forceFewer: boolean,
-      passNum: number,
-      phase: 'verify' | 'patch' | 'compact',
-    ) => {
-      const score = whiteScore(checked.best, shape.extent, ctx.cap, penalizeColor, third)
-        - (ctx.strategy === 'C' && !third ? 10 * Math.max(0, checked.best.leakRatio - 0.008) : 0);
+    publishIfBetter: (stack: Pose[], checked: WhiteVerification, forceFewer: boolean, passNum: number, phase: 'verify' | 'patch' | 'compact') => {
+      const score =
+        whiteScore(checked.best, shape.extent, ctx.cap, penalizeColor, third) -
+        (ctx.strategy === 'C' && !third ? 10 * Math.max(0, checked.best.leakRatio - 0.008) : 0);
       const { gain, fewer } = classifyWhiteReplacement(ctx.champion?.result, checked.best, {
         forceFewer,
         third,
@@ -223,7 +213,7 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
       }
       const result: BlackFillV2Result = {
         ...checked.best,
-        decorations: stack.slice().reverse().map(layer),
+        decorations: stack.slice().reverse().map(layer)
       };
       const next: Verified = { result, grid, mask: checked.mask };
       if (fewer && (!ctx.champion || !lossless(ctx.champion, next))) return false;
@@ -239,7 +229,7 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
         pass: passNum,
         elapsedMs,
         best: result,
-        diagnostic: checked.diagnostic,
+        diagnostic: checked.diagnostic
       });
       return true;
     },
@@ -305,16 +295,14 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
 
       // Near the limit, spend several passes expanding and recycling the
       // current layout before paying for another independent construction.
-      const nearLimit = !isFiniteRun && ctx.champion && ctx.poses.length >= ctx.cap * 0.96 &&
-        ctx.champion.result.coveredRatio < request.options.targetCoverage;
+      const nearLimit = !isFiniteRun && ctx.champion && ctx.poses.length >= ctx.cap * 0.96 && ctx.champion.result.coveredRatio < request.options.targetCoverage;
       const doCompact =
         !!ctx.champion &&
         ctx.poses.length > 1 &&
         ((nearLimit && pass % 6 === 1) ||
           (isFiniteRun && passes >= 4 && (pass === passes - 1 || (pass >= 2 && pass % 2 === 0))) ||
-          (!isFiniteRun && (pass >= 4 && pass % 5 === 4 || (ctx.poses.length >= ctx.cap - 1 && pass % 3 === 2))));
-      const doPatch =
-        !doCompact && !!ctx.champion && ctx.poses.length < ctx.cap && pass % 3 !== 0;
+          (!isFiniteRun && ((pass >= 4 && pass % 5 === 4) || (ctx.poses.length >= ctx.cap - 1 && pass % 3 === 2))));
+      const doPatch = !doCompact && !!ctx.champion && ctx.poses.length < ctx.cap && pass % 3 !== 0;
 
       if (doCompact && !isFiniteRun && (refineWhiteSpiral(ctx, pass + 1) || refineWhiteRuns(ctx, pass + 1))) break;
       if (doCompact) {
@@ -327,7 +315,7 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
               layouts: ctx.layoutsTested,
               pass: pass + 1,
               elapsedMs,
-              best: ctx.champion?.result ?? null,
+              best: ctx.champion?.result ?? null
             });
             lastUpdate = elapsedMs;
           }
@@ -340,14 +328,23 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
         if (!runWhiteConstructionPass(ctx, pass, seed, isFiniteRun)) return null;
       }
 
-      if (ctx.champion && ctx.champion.result.coveredRatio < request.options.targetCoverage &&
-          (doCompact || doPatch || (pass > 0 && ctx.poses.length >= ctx.cap) ||
-            (pass === 0 && !isFiniteRun))) {
+      if (
+        ctx.champion &&
+        ctx.champion.result.coveredRatio < request.options.targetCoverage &&
+        (doCompact || doPatch || (pass > 0 && ctx.poses.length >= ctx.cap) || (pass === 0 && !isFiniteRun))
+      ) {
         runWhiteBudgetRepairStage(ctx, pass, seed);
       }
 
-      if (ctx.champion && pockets.length > 1 && contour && pass >= 2 && pass % 3 === 2 &&
-          ctx.champion.result.coveredRatio < request.options.targetCoverage && !ctx.stopCascade()) {
+      if (
+        ctx.champion &&
+        pockets.length > 1 &&
+        contour &&
+        pass >= 2 &&
+        pass % 3 === 2 &&
+        ctx.champion.result.coveredRatio < request.options.targetCoverage &&
+        !ctx.stopCascade()
+      ) {
         runMultiPocketExtensionStage(ctx, pass);
       }
 
@@ -363,8 +360,9 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
           pass--;
           continue;
         }
-        ctx.bestScore = whiteScore(ctx.champion.result, shape.extent, ctx.cap, penalizeColor, third)
-          - (ctx.strategy === 'C' ? 10 * Math.max(0, ctx.champion.result.leakRatio - 0.008) : 0);
+        ctx.bestScore =
+          whiteScore(ctx.champion.result, shape.extent, ctx.cap, penalizeColor, third) -
+          (ctx.strategy === 'C' ? 10 * Math.max(0, ctx.champion.result.leakRatio - 0.008) : 0);
       }
       const elapsedMs = performance.now() - start;
       if (elapsedMs - lastUpdate > 300) {
@@ -373,15 +371,15 @@ export async function solveWhiteFill(request: FillRequest, control: WhiteSolveCo
           layouts: ctx.layoutsTested,
           pass: pass + 1,
           elapsedMs,
-          best: ctx.champion?.result ?? null,
+          best: ctx.champion?.result ?? null
         });
         lastUpdate = elapsedMs;
       }
       if (!ctx.champion && isFiniteRun && pass >= 11) break;
-      if (pass + 1 < passes) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (pass + 1 < passes) await new Promise(resolve => setTimeout(resolve, 0));
     }
 
-    return control.signal?.aborted ? null : ctx.champion?.result ?? null;
+    return control.signal?.aborted ? null : (ctx.champion?.result ?? null);
   } finally {
     for (const screen of screens) wasm?.releaseGrid(screen);
     if (ctx.cleanSeedGrid) wasm?.releaseGrid(ctx.cleanSeedGrid);

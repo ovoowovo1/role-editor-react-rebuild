@@ -16,17 +16,19 @@ function payload(patch = {}) {
 
 describe('GAF manifest payload split', () => {
   it('keeps catalog data out of runtime and runtime data out of metadata', () => {
-    const { metadata, runtime } = splitGafManifestPayload(payload({
-      decorationRuntime: { name: 'decoration' },
-      assetsRuntime: { name: 'assets' },
-      actorRuntime: {
-        name: 'actor',
-        timelinesByLinkage: { actor01_body: 'body' },
-        timelinesById: {
-          body: { sequences: { IDLE: { startFrame: 3, endFrame: 6 } } }
+    const { metadata, runtime } = splitGafManifestPayload(
+      payload({
+        decorationRuntime: { name: 'decoration' },
+        assetsRuntime: { name: 'assets' },
+        actorRuntime: {
+          name: 'actor',
+          timelinesByLinkage: { actor01_body: 'body' },
+          timelinesById: {
+            body: { sequences: { IDLE: { startFrame: 3, endFrame: 6 } } }
+          }
         }
-      }
-    }));
+      })
+    );
 
     expect(metadata).not.toHaveProperty('decorationRuntime');
     expect(metadata).not.toHaveProperty('assetsRuntime');

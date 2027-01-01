@@ -31,8 +31,10 @@ function normalizeLegacyEditorView(raw: unknown, role: RoleDocument): Serialized
   const record = asRecord(raw);
   if (!record) return undefined;
 
-  const bottomFirstDecoIds = layerIdsForRole(role).reverse().filter((id) => id !== HEAD_LAYER_ID);
-  const validGroupIds = new Set((role.groups ?? []).map((group) => group.id));
+  const bottomFirstDecoIds = layerIdsForRole(role)
+    .reverse()
+    .filter(id => id !== HEAD_LAYER_ID);
+  const validGroupIds = new Set((role.groups ?? []).map(group => group.id));
 
   const readLayerIds = (indicesRaw: unknown, includeHead: unknown): string[] => {
     const ids: string[] = [];
@@ -84,21 +86,11 @@ function normalizeLegacyEditorView(raw: unknown, role: RoleDocument): Serialized
   };
 }
 
-export function applyLegacyPayloadMetadata(
-  result: ImportResult,
-  payload: unknown,
-  options: { preserveExistingGroups?: boolean } = {}
-): ImportResult {
+export function applyLegacyPayloadMetadata(result: ImportResult, payload: unknown, options: { preserveExistingGroups?: boolean } = {}): ImportResult {
   const rawGroups = options.preserveExistingGroups
     ? undefined
-    : (
-        readPath(payload, ['decoGroups']) ??
-        readPath(payload, ['data', 'decoGroups']) ??
-        readPath(payload, ['data', 'cr', 'decoGroups'])
-      );
-  const { groups, collapsedGroupIds } = rawGroups
-    ? normalizeLegacyDecoGroupsWithCollapsed(rawGroups, result.role)
-    : { groups: [], collapsedGroupIds: [] };
+    : (readPath(payload, ['decoGroups']) ?? readPath(payload, ['data', 'decoGroups']) ?? readPath(payload, ['data', 'cr', 'decoGroups']));
+  const { groups, collapsedGroupIds } = rawGroups ? normalizeLegacyDecoGroupsWithCollapsed(rawGroups, result.role) : { groups: [], collapsedGroupIds: [] };
   const campGender = getLegacyCampGender(payload);
   const nextCollapsedGroupIds = groups.length ? collapsedGroupIds : result.collapsedGroupIds;
   const nextRole: RoleDocument = {
@@ -106,9 +98,7 @@ export function applyLegacyPayloadMetadata(
     ...(campGender ? { camp: campGender.camp, gender: campGender.gender } : {}),
     ...(groups.length ? { groups } : {})
   };
-  const rawEditorView =
-    readPath(payload, ['editorView']) ??
-    readPath(payload, ['data', 'editorView']);
+  const rawEditorView = readPath(payload, ['editorView']) ?? readPath(payload, ['data', 'editorView']);
   const layerViewState = normalizeLegacyEditorView(rawEditorView, nextRole) ?? result.layerViewState;
 
   return {

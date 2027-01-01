@@ -33,7 +33,7 @@ export function CollabUnlockView({
           ref={initialInput}
           placeholder={t('collab.passwordPlaceholder')}
           data-testid="collab-unlock-password-input"
-          onChange={(event) => onPasswordChange(event.target.value)}
+          onChange={event => onPasswordChange(event.target.value)}
         />
       </label>
       {errorMessage ? (
@@ -45,12 +45,7 @@ export function CollabUnlockView({
         <button type="button" className="primary-button subtle" onClick={onLeave}>
           {t('collab.leave')}
         </button>
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={busy || !unlockPassword.trim()}
-          data-testid="collab-unlock-submit"
-        >
+        <button type="submit" className="primary-button" disabled={busy || !unlockPassword.trim()} data-testid="collab-unlock-submit">
           {t('collab.unlockJoin')}
         </button>
       </div>
@@ -74,11 +69,7 @@ export function CollabActiveRoomView({
   return (
     <div className="collab-form" data-testid="collab-connected-summary">
       <p className="collab-hint">
-        {status === 'reconnecting'
-          ? t('collab.statusReconnecting')
-          : status === 'connecting'
-            ? t('collab.connectingHint')
-            : t('collab.shareRoomHint')}
+        {status === 'reconnecting' ? t('collab.statusReconnecting') : status === 'connecting' ? t('collab.connectingHint') : t('collab.shareRoomHint')}
       </p>
       <label className="collab-field">
         <span>{t('collab.roomLinkLabel')}</span>
@@ -87,7 +78,7 @@ export function CollabActiveRoomView({
           readOnly
           value={buildCollabShareUrl(roomId, transportMode)}
           data-testid="collab-share-url-input"
-          onFocus={(event) => event.currentTarget.select()}
+          onFocus={event => event.currentTarget.select()}
         />
       </label>
       <div className="collab-dialog-actions">
@@ -125,12 +116,12 @@ export function CollabProfileFields({
           value={nickname}
           maxLength={24}
           data-testid="collab-dialog-nickname"
-          onChange={(event) => onNicknameChange(event.target.value)}
+          onChange={event => onNicknameChange(event.target.value)}
         />
       </label>
       <span className="collab-field">{t('collab.colorLabel')}</span>
       <div className="collab-color-swatches">
-        {COLLAB_PEER_COLORS.map((swatch) => (
+        {COLLAB_PEER_COLORS.map(swatch => (
           <button
             key={swatch}
             type="button"
@@ -164,13 +155,7 @@ export function CollabCreateRoomForm({
   onSubmit(event: FormEvent): void;
 }) {
   return (
-    <form
-      id="collab-tabpanel-create"
-      role="tabpanel"
-      aria-labelledby="collab-tab-create"
-      className="collab-form"
-      onSubmit={onSubmit}
-    >
+    <form id="collab-tabpanel-create" role="tabpanel" aria-labelledby="collab-tab-create" className="collab-form" onSubmit={onSubmit}>
       <label className="collab-field">
         <span>{t('collab.optionalPasswordLabel')}</span>
         <input
@@ -178,7 +163,7 @@ export function CollabCreateRoomForm({
           value={createPassword}
           placeholder={t('collab.optionalPasswordPlaceholder')}
           data-testid="collab-create-password-input"
-          onChange={(event) => onPasswordChange(event.target.value)}
+          onChange={event => onPasswordChange(event.target.value)}
         />
       </label>
       <label className="collab-checkbox">
@@ -186,7 +171,7 @@ export function CollabCreateRoomForm({
           type="checkbox"
           checked={transportMode === 'local'}
           data-testid="collab-local-mode-checkbox"
-          onChange={(event) => onTransportModeChange(event.target.checked ? 'local' : 'websocket')}
+          onChange={event => onTransportModeChange(event.target.checked ? 'local' : 'websocket')}
         />
         <span>{t('collab.localModeLabel')}</span>
       </label>
@@ -196,12 +181,7 @@ export function CollabCreateRoomForm({
         </p>
       ) : null}
       <div className="collab-dialog-actions">
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={busy}
-          data-testid="collab-create-submit"
-        >
+        <button type="submit" className="primary-button" disabled={busy} data-testid="collab-create-submit">
           {t('collab.createSubmit')}
         </button>
       </div>
@@ -227,13 +207,7 @@ export function CollabJoinRoomForm({
   onSubmit(event: FormEvent): void;
 }) {
   return (
-    <form
-      id="collab-tabpanel-join"
-      role="tabpanel"
-      aria-labelledby="collab-tab-join"
-      className="collab-form"
-      onSubmit={onSubmit}
-    >
+    <form id="collab-tabpanel-join" role="tabpanel" aria-labelledby="collab-tab-join" className="collab-form" onSubmit={onSubmit}>
       <label className="collab-field">
         <span>{t('collab.roomIdOrUrlLabel')}</span>
         <input
@@ -242,7 +216,7 @@ export function CollabJoinRoomForm({
           value={joinInput}
           placeholder={t('collab.roomIdOrUrlPlaceholder')}
           data-testid="collab-join-input"
-          onChange={(event) => onJoinInputChange(event.target.value)}
+          onChange={event => onJoinInputChange(event.target.value)}
         />
       </label>
       <label className="collab-field">
@@ -252,7 +226,7 @@ export function CollabJoinRoomForm({
           value={joinPassword}
           placeholder={t('collab.passwordPlaceholder')}
           data-testid="collab-join-password-input"
-          onChange={(event) => onJoinPasswordChange(event.target.value)}
+          onChange={event => onJoinPasswordChange(event.target.value)}
         />
       </label>
       {errorMessage ? (
@@ -261,12 +235,7 @@ export function CollabJoinRoomForm({
         </p>
       ) : null}
       <div className="collab-dialog-actions">
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={busy || !joinInput.trim()}
-          data-testid="collab-join-submit"
-        >
+        <button type="submit" className="primary-button" disabled={busy || !joinInput.trim()} data-testid="collab-join-submit">
           {t('collab.joinSubmit')}
         </button>
       </div>

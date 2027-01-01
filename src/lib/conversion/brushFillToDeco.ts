@@ -1,12 +1,7 @@
 import type { DecorationLayer, PartOption } from '../../types/role';
 import { DEFAULT_FILL_COLOR } from '../../constants/conversion';
 import { createId, round } from '../math';
-import {
-  bestPaletteMatch,
-  buildDecoPalette,
-  visualWidthForOption,
-  type ImageToDecoConversionOptions
-} from './imageToDeco';
+import { bestPaletteMatch, buildDecoPalette, visualWidthForOption, type ImageToDecoConversionOptions } from './imageToDeco';
 
 export interface BrushFillPoint {
   x: number;
@@ -18,9 +13,7 @@ export interface BrushFillMask {
   points: BrushFillPoint[];
 }
 
-export type BrushFillSource =
-  | { type: 'color'; color: string }
-  | { type: 'deco'; assetId: string };
+export type BrushFillSource = { type: 'color'; color: string } | { type: 'deco'; assetId: string };
 
 export interface BrushFillConversionResult {
   decorations: DecorationLayer[];
@@ -46,14 +39,12 @@ interface BrushMaskSpatialIndex {
 
 function positiveRadiusMedian(points: BrushFillPoint[]): number {
   const radii = points
-    .map((point) => point.radius)
-    .filter((radius) => Number.isFinite(radius) && radius > 0)
+    .map(point => point.radius)
+    .filter(radius => Number.isFinite(radius) && radius > 0)
     .sort((a, b) => a - b);
   if (!radii.length) return 0;
   const middle = Math.floor(radii.length / 2);
-  return radii.length % 2 === 0
-    ? (radii[middle - 1] + radii[middle]) / 2
-    : radii[middle];
+  return radii.length % 2 === 0 ? (radii[middle - 1] + radii[middle]) / 2 : radii[middle];
 }
 
 function buildBrushMaskSpatialIndex(mask: BrushFillMask, step: number): BrushMaskSpatialIndex {
@@ -76,9 +67,13 @@ function buildBrushMaskSpatialIndex(mask: BrushFillMask, step: number): BrushMas
     const maxCellY = Math.floor((point.y + radius) / cellSize);
     const coveredCellCount = (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1);
 
-    if (coveredCellCount > 64 ||
-      !Number.isSafeInteger(minCellX) || !Number.isSafeInteger(maxCellX) ||
-      !Number.isSafeInteger(minCellY) || !Number.isSafeInteger(maxCellY)) {
+    if (
+      coveredCellCount > 64 ||
+      !Number.isSafeInteger(minCellX) ||
+      !Number.isSafeInteger(maxCellX) ||
+      !Number.isSafeInteger(minCellY) ||
+      !Number.isSafeInteger(maxCellY)
+    ) {
       widePoints.push(point);
       continue;
     }
@@ -115,10 +110,7 @@ export function createBrushMaskPointTester(
   return makeBrushMaskPointTester(buildBrushMaskSpatialIndex(mask, step), onCandidateCompared);
 }
 
-function makeBrushMaskPointTester(
-  index: BrushMaskSpatialIndex,
-  onCandidateCompared?: (point: BrushFillPoint) => void
-): (x: number, y: number) => boolean {
+function makeBrushMaskPointTester(index: BrushMaskSpatialIndex, onCandidateCompared?: (point: BrushFillPoint) => void): (x: number, y: number) => boolean {
   return (x, y) => {
     const cellX = Math.floor(x / index.cellSize);
     const cellY = Math.floor(y / index.cellSize);
@@ -142,8 +134,7 @@ const MIN_SPARSE_BRUSH_SAMPLES = 16 * 1024;
 type SampleSpan = [first: number, end: number];
 
 function canVisitAxis(start: number, end: number, step: number): boolean {
-  return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(step) &&
-    start <= end && start + step > start && end + step > end;
+  return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(step) && start <= end && start + step > start && end + step > end;
 }
 
 function lowerBound(low: number, high: number, isPast: (index: number) => boolean): number {
@@ -162,7 +153,7 @@ function isSparseWideBrush(index: BrushMaskSpatialIndex, width: number, height: 
   for (const { radius } of index.widePoints) occupiedAreaUpperBound += (2 * Math.abs(radius) + step) ** 2;
   // Overlaps can only make this upper bound larger. Stay on the original
   // streaming scan when the bounds are small or likely dense.
-  return occupiedAreaUpperBound < (width * step) * (height * step) / 2;
+  return occupiedAreaUpperBound < (width * step * (height * step)) / 2;
 }
 
 function wideCircleSpan(xs: readonly number[], point: BrushFillPoint, split: number, y: number): SampleSpan | null {
@@ -175,10 +166,7 @@ function wideCircleSpan(xs: readonly number[], point: BrushFillPoint, split: num
 
   // On each side of the center the original predicate is monotone on
   // ordered samples; keep its arithmetic instead of rounding sqrt bounds.
-  return [
-    hasLeft ? lowerBound(0, split, inside) : split,
-    hasRight ? lowerBound(split, xs.length, (i) => !inside(i)) : split
-  ];
+  return [hasLeft ? lowerBound(0, split, inside) : split, hasRight ? lowerBound(split, xs.length, i => !inside(i)) : split];
 }
 
 /** Skip empty cells even if a large circle was too wide to expand into the index. */
@@ -209,9 +197,9 @@ function visitSparseWideBrushSamples(
     if (span) span[1] = first + 1;
     else xByColumn.set(column, [first, first + 1]);
   }
-  const wide = index.widePoints.map((point) => ({
+  const wide = index.widePoints.map(point => ({
     point,
-    split: lowerBound(0, xs.length, (i) => xs[i] >= point.x)
+    split: lowerBound(0, xs.length, i => xs[i] >= point.x)
   }));
   const spans: SampleSpan[] = [];
   for (let y = startY; y <= endY; y += step) {
@@ -331,14 +319,18 @@ export function brushMaskBounds(mask: BrushFillMask): Bounds | null {
 }
 
 export function maskContainsPoint(mask: BrushFillMask, x: number, y: number): boolean {
-  return mask.points.some((point) => pointIsInsideCircle(point, x, y));
+  return mask.points.some(point => pointIsInsideCircle(point, x, y));
 }
 
 export function parseHexColor(value: string): { r: number; g: number; b: number } {
   const hex = value.trim().replace(/^#/, '');
-  const normalized = hex.length === 3
-    ? hex.split('').map((char) => `${char}${char}`).join('')
-    : hex;
+  const normalized =
+    hex.length === 3
+      ? hex
+          .split('')
+          .map(char => `${char}${char}`)
+          .join('')
+      : hex;
   if (!/^[0-9a-f]{6}$/i.test(normalized)) return DEFAULT_FILL_COLOR;
   return {
     r: Number.parseInt(normalized.slice(0, 2), 16),
@@ -347,13 +339,7 @@ export function parseHexColor(value: string): { r: number; g: number; b: number 
   };
 }
 
-function createFillDecoration(
-  option: PartOption,
-  x: number,
-  y: number,
-  index: number,
-  options: ImageToDecoConversionOptions
-): DecorationLayer {
+function createFillDecoration(option: PartOption, x: number, y: number, index: number, options: ImageToDecoConversionOptions): DecorationLayer {
   const itemScale = (options.gapFactor / visualWidthForOption(option)) * options.targetScaleMultiplier;
   return {
     id: createId('deco'),
@@ -376,7 +362,7 @@ async function resolveBrushFillOption(
   options: ImageToDecoConversionOptions
 ): Promise<{ option: PartOption; paletteSize: number }> {
   if (source.type === 'deco') {
-    const option = decoOptions.find((item) => item.id === source.assetId);
+    const option = decoOptions.find(item => item.id === source.assetId);
     if (!option) throw new Error('Selected deco asset is not available.');
     return { option, paletteSize: decoOptions.length };
   }

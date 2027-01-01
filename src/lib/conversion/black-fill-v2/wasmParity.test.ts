@@ -33,9 +33,19 @@ const tick = () => undefined;
 
 function testMaterial(sprite: Sprite): Material {
   return {
-    ...sprite, part: parts[0], core: { x: 0, y: 0 }, pivot: { x: 0, y: 0 },
-    hull: [], ratio: 1, quality: 1, area: sprite.width * sprite.height,
-    blackArea: 0, colorArea: 0, rimLength: 0, tip: 0, tangent: 0,
+    ...sprite,
+    part: parts[0],
+    core: { x: 0, y: 0 },
+    pivot: { x: 0, y: 0 },
+    hull: [],
+    ratio: 1,
+    quality: 1,
+    area: sprite.width * sprite.height,
+    blackArea: 0,
+    colorArea: 0,
+    rimLength: 0,
+    tip: 0,
+    tangent: 0
   };
 }
 
@@ -67,7 +77,7 @@ describe('BlackFill WASM vs TS exact parity', () => {
         ...exports,
         bf_register_grid: vi.fn(exports.bf_register_grid),
         bf_register_shape_geom: vi.fn(exports.bf_register_shape_geom),
-        bf_release_grid: vi.fn(exports.bf_release_grid),
+        bf_release_grid: vi.fn(exports.bf_release_grid)
       };
       return { kernel: new BlackFillWasmKernel(api), api };
     });
@@ -108,11 +118,11 @@ describe('BlackFill WASM vs TS exact parity', () => {
     }
   });
 
-  it.each(['hat', 'ribbon', 'contrast'] as const)('matches TS pixel-for-pixel on %s', async (caseId) => {
+  it.each(['hat', 'ribbon', 'contrast'] as const)('matches TS pixel-for-pixel on %s', async caseId => {
     const kernel = (await ensureBlackFillWasm())!;
     expect(kernel).not.toBeNull();
 
-    const baseContrastPart = parts.find((p) => p.code === 'skydow_deco_302');
+    const baseContrastPart = parts.find(p => p.code === 'skydow_deco_302');
     const underlay =
       caseId === 'contrast' && baseContrastPart
         ? [
@@ -136,7 +146,13 @@ describe('BlackFill WASM vs TS exact parity', () => {
       parts,
       atlas,
       underlay,
-      options: { blackThreshold: 32, targetCoverage: 0.99, preferredLayerCount: 40, maxLayerCount: 40, positionRange: 60 }
+      options: {
+        blackThreshold: 32,
+        targetCoverage: 0.99,
+        preferredLayerCount: 40,
+        maxLayerCount: 40,
+        positionRange: 60
+      }
     };
 
     const shape = analyzeShape(request.draft, 60)!;
@@ -156,14 +172,23 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const v55Path = `reports/v55-strict40/v55-${caseId}-90.json`;
     if (fs.existsSync(v55Path)) {
       const saved = JSON.parse(fs.readFileSync(v55Path, 'utf-8'));
-      const byCode = new Map(pool.map((m) => [m.part.code, m]));
+      const byCode = new Map(pool.map(m => [m.part.code, m]));
       const restored: Pose[] = [];
       for (let i = saved.best.decorations.length - 1; i >= 0; i--) {
         const d = saved.best.decorations[i];
         const m = byCode.get(d.code);
         if (m) {
           const rad = (d.rotation * Math.PI) / 180;
-          restored.push({ m, x: d.x, y: d.y, sx: d.scaleX, sy: d.scaleY, deg: d.rotation, cos: Math.cos(rad), sin: Math.sin(rad) });
+          restored.push({
+            m,
+            x: d.x,
+            y: d.y,
+            sx: d.scaleX,
+            sy: d.scaleY,
+            deg: d.rotation,
+            cos: Math.cos(rad),
+            sin: Math.sin(rad)
+          });
         }
       }
       if (restored.length) auditStack = restored;
@@ -210,8 +235,8 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const wasmOpt = await optimizeLayout(optInput, shape, 32, tick, async () => undefined, 1, 65);
     const wasmCon = await contourFit(optInput, shape, 32, tick, async () => undefined, 1, 16);
 
-    expect(wasmOpt.map((p) => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsOpt.map((p) => [p.x, p.y, p.sx, p.sy, p.deg]));
-    expect(wasmCon.map((p) => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsCon.map((p) => [p.x, p.y, p.sx, p.sy, p.deg]));
+    expect(wasmOpt.map(p => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsOpt.map(p => [p.x, p.y, p.sx, p.sy, p.deg]));
+    expect(wasmCon.map(p => [p.x, p.y, p.sx, p.sy, p.deg])).toEqual(tsCon.map(p => [p.x, p.y, p.sx, p.sy, p.deg]));
   });
 
   it('matches TS bit-for-bit on evalPrecisionTile and scorePoseRim', async () => {
@@ -244,7 +269,12 @@ describe('BlackFill WASM vs TS exact parity', () => {
     }
     const m = {
       ...testMaterial({ width: 8, height: 8, originX: -4, originY: -4, rgba }),
-      hull: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 5 }]
+      hull: [
+        { x: -5, y: -5 },
+        { x: 5, y: -5 },
+        { x: 5, y: 5 },
+        { x: -5, y: 5 }
+      ]
     };
     const pose = place(m, { x: 0, y: 0 }, 0.4, 0.4, 0.2);
 
@@ -264,25 +294,45 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const px = new Uint8Array(w * h * 4);
     composite([pose], grid, px);
     const tsCells = new Uint8Array(w * h);
-    let covered = 0, leaks = 0, exposed = 0, visible = 0, loss = 0;
+    let covered = 0,
+      leaks = 0,
+      exposed = 0,
+      visible = 0,
+      loss = 0;
     const leakIndices: number[] = [];
     for (let i = 0; i < w * h; i++) {
-      const k = i * 4, a = px[k + 3], z = zone[i];
-      if (!z) { expect(a).toBeLessThan(8); continue; }
-      if (z === 2) { tsCells[i] = 3; continue; }
-      const r = px[k], gr = px[k + 1], b = px[k + 2];
+      const k = i * 4,
+        a = px[k + 3],
+        z = zone[i];
+      if (!z) {
+        expect(a).toBeLessThan(8);
+        continue;
+      }
+      if (z === 2) {
+        tsCells[i] = 3;
+        continue;
+      }
+      const r = px[k],
+        gr = px[k + 1],
+        b = px[k + 2];
       const solid = isSolidBlack(r, gr, b, a, 4);
       const leak = isColorLeak(r, gr, b, a, 4);
       if (z === 3) {
         const fg = visibleFlags(r, gr, b, a, 4, undefined, 0);
-        if (leak) { leaks++; leakIndices.push(i); }
+        if (leak) {
+          leaks++;
+          leakIndices.push(i);
+        }
         if (fg) visible++;
         tsCells[i] = leak || fg ? 4 : solid ? 2 : 0;
         continue;
       }
       const flags = visibleFlags(r, gr, b, a, 4, bg, k);
       if (solid) covered++;
-      if (leak) { leaks++; leakIndices.push(i); }
+      if (leak) {
+        leaks++;
+        leakIndices.push(i);
+      }
       const high = Math.max(bg[k], bg[k + 1], bg[k + 2]);
       const strength = Math.max(high - 4, high - Math.min(bg[k], bg[k + 1], bg[k + 2])) / 255;
       loss += (strength * (1 - a / 255)) ** 2;
@@ -310,7 +360,11 @@ describe('BlackFill WASM vs TS exact parity', () => {
         const dx = grid.x + (col + 0.5) * grid.step - pose.x;
         sample(m, (dx * pose.cos + dy * pose.sin) / pose.sx - m.originX - 0.5, (dy * pose.cos - dx * pose.sin) / pose.sy - m.originY - 0.5, out);
         if (out[3] < 8) continue;
-        if (Math.max(out[0], out[1], out[2]) > 6) { tsGain = 0; row = h; break; }
+        if (Math.max(out[0], out[1], out[2]) > 6) {
+          tsGain = 0;
+          row = h;
+          break;
+        }
         tsGain += out[3] / 255;
       }
     }
@@ -321,13 +375,26 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const prior = wasmCells.slice();
     const emptyCells = new Uint8Array(w * h);
     const emptyRes = wasm.evalPrecisionTile([], grid, bg, false, 4, 0, true, prior, emptyCells);
-    if (prior.some((c) => c === 2)) {
+    if (prior.some(c => c === 2)) {
       expect(emptyRes.status).toBe(3);
     }
 
     // Verify createVerifier works with WASM enabled.
     const req = {
-      draft: { target: [{ id: '1', x: -3, y: -3 }, { id: '2', x: 3, y: -3 }, { id: '3', x: 3, y: 3 }, { id: '4', x: -3, y: 3 }], dump: [{ id: 'd1', x: -0.5, y: -0.5 }, { id: 'd2', x: 0.5, y: -0.5 }, { id: 'd3', x: 0, y: 0.5 }], activeZone: 'target' },
+      draft: {
+        target: [
+          { id: '1', x: -3, y: -3 },
+          { id: '2', x: 3, y: -3 },
+          { id: '3', x: 3, y: 3 },
+          { id: '4', x: -3, y: 3 }
+        ],
+        dump: [
+          { id: 'd1', x: -0.5, y: -0.5 },
+          { id: 'd2', x: 0.5, y: -0.5 },
+          { id: 'd3', x: 0, y: 0.5 }
+        ],
+        activeZone: 'target'
+      },
       atlas: { width: 1, height: 1, rgba: new Uint8Array(4) },
       parts: [],
       options: { positionRange: 60, preferredLayerCount: Infinity, targetCoverage: 1, blackThreshold: 4 }
@@ -345,17 +412,15 @@ describe('BlackFill WASM vs TS exact parity', () => {
 
     // Verify rankTilesRedundancy marks completely overlapped pose as soleSolid === 0.
     const solidRgba = new Uint8Array(8 * 8 * 4).fill(255);
-    for (let i = 0; i < solidRgba.length; i += 4) { solidRgba[i] = 0; solidRgba[i + 1] = 0; solidRgba[i + 2] = 0; }
+    for (let i = 0; i < solidRgba.length; i += 4) {
+      solidRgba[i] = 0;
+      solidRgba[i + 1] = 0;
+      solidRgba[i + 2] = 0;
+    }
     const solidMat = { ...m, rgba: solidRgba };
     const smallPose = place(solidMat, { x: 0, y: 0 }, 0.25, 0.25, 0);
     const bigPose = place(solidMat, { x: 0, y: 0 }, 0.6, 0.6, 0);
-    const report = wasm.rankTilesRedundancy(
-      [{ grid }],
-      [{ stack: [smallPose, bigPose] }],
-      [smallPose, bigPose],
-      false,
-      4
-    );
+    const report = wasm.rankTilesRedundancy([{ grid }], [{ stack: [smallPose, bigPose] }], [smallPose, bigPose], false, 4);
     expect(report.soleSolid[0]).toBe(0);
     expect(report.soleSolid[1]).toBeGreaterThan(0);
 
@@ -369,19 +434,15 @@ describe('BlackFill WASM vs TS exact parity', () => {
     }
     const semiMat = { ...m, rgba: semiRgba };
     const stacked10 = Array.from({ length: 10 }, () => place(semiMat, { x: 0, y: 0 }, 0.4, 0.4, 0));
-    const semiRep = wasm.rankTilesRedundancy(
-      [{ grid }],
-      [{ stack: stacked10 }],
-      stacked10,
-      false,
-      4
-    );
-    expect(Array.from(semiRep.soleSolid).every((v) => v === 0)).toBe(true);
+    const semiRep = wasm.rankTilesRedundancy([{ grid }], [{ stack: stacked10 }], stacked10, false, 4);
+    expect(Array.from(semiRep.soleSolid).every(v => v === 0)).toBe(true);
   });
   it('screens White blocks with one opacity scalar per target pixel, including later rows', async () => {
     const kernel = await ensureBlackFillWasm();
     if (!kernel) throw Error('missing WASM kernel');
-    const width = 16, height = 12, total = width * height;
+    const width = 16,
+      height = 12,
+      total = width * height;
     const grid = { x: 0, y: 0, step: 1, width, height, total, zone: new Uint8Array(total).fill(1) };
     const white = new Uint8Array(total * 4).fill(255);
     const sprite = testMaterial({ width, height, originX: 0, originY: 0, rgba: white });
@@ -402,49 +463,58 @@ describe('BlackFill WASM vs TS exact parity', () => {
 
   it('reuses proven white classifications with arbitrary lower colors and alpha without changing exact results', async () => {
     const wasm = (await ensureBlackFillWasm())!;
-    const width = 48, height = 48, n = width * height;
+    const width = 48,
+      height = 48,
+      n = width * height;
     const zone = new Uint8Array(n).fill(1);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      if (x === 0 || y === 0 || x === width-1 || y === height-1) zone[y*width+x] = 0;
-      else if (x === 1 || y === 1) zone[y*width+x] = 3;
-      else if (x >= 19 && x <= 20 && y >= 19 && y <= 20) zone[y*width+x] = 2;
-    }
-    const grid = { x: -6, y: -6, step: .25, width, height, zone, total: n };
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        if (x === 0 || y === 0 || x === width - 1 || y === height - 1) zone[y * width + x] = 0;
+        else if (x === 1 || y === 1) zone[y * width + x] = 3;
+        else if (x >= 19 && x <= 20 && y >= 19 && y <= 20) zone[y * width + x] = 2;
+      }
+    const grid = { x: -6, y: -6, step: 0.25, width, height, zone, total: n };
     const size = 8;
     const sprite = (rgba: Uint8Array) => testMaterial({ width: size, height: size, originX: -4, originY: -4, rgba });
-    const white = new Uint8Array(size*size*4);
-    for (let i = 0; i < white.length; i+=4) {
-      white[i] = white[i+1] = white[i+2] = i % 20 === 0 ? 253 : 255;
-      white[i+3] = [80,127,160,220,244][(i/4)%5];
+    const white = new Uint8Array(size * size * 4);
+    for (let i = 0; i < white.length; i += 4) {
+      white[i] = white[i + 1] = white[i + 2] = i % 20 === 0 ? 253 : 255;
+      white[i + 3] = [80, 127, 160, 220, 244][(i / 4) % 5];
     }
-    const upper = Array.from({length:16},(_,i)=>place(sprite(white),
-      {x:0,y:0}, .65, .65, i%2 ? .03 : -.03));
+    const upper = Array.from({ length: 16 }, (_, i) => place(sprite(white), { x: 0, y: 0 }, 0.65, 0.65, i % 2 ? 0.03 : -0.03));
     let random = 0x12345678;
-    const byte = () => { random = (Math.imul(random,1664525)+1013904223)>>>0; return random>>>24; };
-    for (const threshold of [4,16]) {
-      const priorCells = new Uint8Array(n), proof = new Uint8Array(n);
+    const byte = () => {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      return random >>> 24;
+    };
+    for (const threshold of [4, 16]) {
+      const priorCells = new Uint8Array(n),
+        proof = new Uint8Array(n);
       const prior = wasm.evalPrecisionTile(upper, grid, undefined, true, threshold, 36, false, undefined, priorCells, undefined, proof);
       expect(prior.status).toBe(0);
-      expect(proof.some(v=>v!==0)).toBe(true);
-      expect(proof.every((v,i)=>!v||priorCells[i]===2)).toBe(true);
+      expect(proof.some(v => v !== 0)).toBe(true);
+      expect(proof.every((v, i) => !v || priorCells[i] === 2)).toBe(true);
       let valid = 0;
       for (let trial = 0; trial < 32; trial++) {
-        const rgba = new Uint8Array(size*size*4);
-        for (let i = 0; i < rgba.length; i+=4) {
-          rgba[i] = byte(); rgba[i+1] = byte(); rgba[i+2] = byte();
-          rgba[i+3] = [0,1,24,127,244,254,255,byte()][(i/4+trial)%8];
+        const rgba = new Uint8Array(size * size * 4);
+        for (let i = 0; i < rgba.length; i += 4) {
+          rgba[i] = byte();
+          rgba[i + 1] = byte();
+          rgba[i + 2] = byte();
+          rgba[i + 3] = [0, 1, 24, 127, 244, 254, 255, byte()][(i / 4 + trial) % 8];
         }
-        const lower = place(sprite(rgba), {x:trial===31 ? -5.5 : (trial%5-2)*.08,y:0},
-          trial%3===0 ? .20 : .27, .25, trial*.07);
-        const stack = [lower,...upper];
-        const fullCells = new Uint8Array(n), reusedCells = new Uint8Array(n), nextProof = new Uint8Array(n);
+        const lower = place(sprite(rgba), { x: trial === 31 ? -5.5 : ((trial % 5) - 2) * 0.08, y: 0 }, trial % 3 === 0 ? 0.2 : 0.27, 0.25, trial * 0.07);
+        const stack = [lower, ...upper];
+        const fullCells = new Uint8Array(n),
+          reusedCells = new Uint8Array(n),
+          nextProof = new Uint8Array(n);
         const full = wasm.evalPrecisionTile(stack, grid, undefined, true, threshold, 36, false, undefined, fullCells);
         const reused = wasm.evalPrecisionTile(stack, grid, undefined, true, threshold, 36, false, priorCells, reusedCells, proof, nextProof);
         expect(reused).toEqual(full);
         if (full.status === 0) {
           valid++;
           expect(reusedCells).toEqual(fullCells);
-          expect(nextProof.every((v,i)=>!v||reusedCells[i]===2)).toBe(true);
+          expect(nextProof.every((v, i) => !v || reusedCells[i] === 2)).toBe(true);
         }
       }
       expect(valid).toBeGreaterThan(0);
@@ -457,16 +527,25 @@ describe('BlackFill WASM vs TS exact parity', () => {
     const black = new Uint8Array(size * size * 4);
     const coloured = new Uint8Array(size * size * 4);
     const alphaLevels = [0, 1, 24, 127, 160, 244, 254, 255, 255];
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const k = (y * size + x) * 4;
-      black[k + 3] = alphaLevels[x];
-      coloured[k] = x < 4 ? 0 : 247;
-      coloured[k + 1] = x < 4 ? 0 : 19;
-      coloured[k + 2] = x < 4 ? 0 : 113;
-      coloured[k + 3] = alphaLevels[y];
-    }
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const k = (y * size + x) * 4;
+        black[k + 3] = alphaLevels[x];
+        coloured[k] = x < 4 ? 0 : 247;
+        coloured[k + 1] = x < 4 ? 0 : 19;
+        coloured[k + 2] = x < 4 ? 0 : 113;
+        coloured[k + 3] = alphaLevels[y];
+      }
     const sprite = (rgba: Uint8Array) => testMaterial({ width: size, height: size, originX: -4, originY: -4, rgba });
-    const grid = { x: -8, y: -8, step: 0.25, width: 64, height: 64, zone: new Uint8Array(64 * 64).fill(1), total: 4096 };
+    const grid = {
+      x: -8,
+      y: -8,
+      step: 0.25,
+      width: 64,
+      height: 64,
+      zone: new Uint8Array(64 * 64).fill(1),
+      total: 4096
+    };
     const blackPose = place(sprite(black), { x: -0.2, y: 0.4 }, 0.9, 0.85, 0.2);
     const mirror = place(sprite(black), { x: 0.4, y: -0.1 }, -0.78, 0.92, -0.31);
     const colourPose = place(sprite(coloured), { x: 0, y: 0 }, 0.8, 0.85, 0.1);
@@ -478,7 +557,10 @@ describe('BlackFill WASM vs TS exact parity', () => {
       for (const initialAlpha of [0, 127, 255]) {
         const base = new Uint8Array(grid.zone.length * 4);
         for (let i = 0; i < base.length; i += 4) {
-          base[i] = 37; base[i + 1] = 19; base[i + 2] = 113; base[i + 3] = initialAlpha;
+          base[i] = 37;
+          base[i + 1] = 19;
+          base[i + 2] = 113;
+          base[i + 3] = initialAlpha;
         }
         const ts = composite(stack, grid, base.slice());
         const native = base.slice();
@@ -519,5 +601,4 @@ describe('BlackFill WASM vs TS exact parity', () => {
       setBlackFillWasmEnabled(true);
     }
   });
-
 });

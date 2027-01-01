@@ -147,11 +147,9 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
     renderToStaticMarkup(createElement(Harness));
 
     api.beginTransient(true);
-    api.applySilentTransformUpdate((current) => ({
+    api.applySilentTransformUpdate(current => ({
       ...current,
-      decorations: current.decorations.map((deco) =>
-        deco.id === 'deco-1' ? { ...deco, rotation: 45 } : deco
-      )
+      decorations: current.decorations.map(deco => (deco.id === 'deco-1' ? { ...deco, rotation: 45 } : deco))
     }));
     api.commitTransient();
 
@@ -197,27 +195,23 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
     renderToStaticMarkup(createElement(Harness));
 
     api.beginTransient(true);
-    api.applySilentTransformUpdate((current) => ({
+    api.applySilentTransformUpdate(current => ({
       ...current,
-      decorations: current.decorations.map((deco) =>
-        deco.id === 'deco-1' ? { ...deco, x: 30 } : deco
-      )
+      decorations: current.decorations.map(deco => (deco.id === 'deco-1' ? { ...deco, x: 30 } : deco))
     }));
     // Simulate pressing Delete while the slider still holds an active transient session
     api.commitSelectedDeletion(['deco-1']);
 
     expect(activeRoleTxRef.current).toBeNull();
-    expect(roleRef.current.decorations.map((d) => d.id)).toEqual(['deco-2']);
+    expect(roleRef.current.decorations.map(d => d.id)).toEqual(['deco-2']);
     expect(getState().past).toHaveLength(2);
 
     // Subsequent transform must operate on the post-delete role and never resurrect deco-1
-    api.applySilentTransformUpdate((current) => ({
+    api.applySilentTransformUpdate(current => ({
       ...current,
-      decorations: current.decorations.map((deco) =>
-        deco.id === 'deco-2' ? { ...deco, x: 55 } : deco
-      )
+      decorations: current.decorations.map(deco => (deco.id === 'deco-2' ? { ...deco, x: 55 } : deco))
     }));
-    expect(roleRef.current.decorations.map((d) => d.id)).toEqual(['deco-2']);
+    expect(roleRef.current.decorations.map(d => d.id)).toEqual(['deco-2']);
     expect(roleRef.current.decorations[0].x).toBe(55);
   });
 
@@ -257,9 +251,9 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
 
     renderToStaticMarkup(createElement(Harness));
     api.beginTransient(true);
-    api.applySilentTransformUpdate((current) => ({
+    api.applySilentTransformUpdate(current => ({
       ...current,
-      decorations: current.decorations.map((d) => (d.id === 'deco-1' ? { ...d, rotation: 30 } : d))
+      decorations: current.decorations.map(d => (d.id === 'deco-1' ? { ...d, rotation: 30 } : d))
     }));
     // Leave collab room before slider finishes
     collabActive = false;
@@ -301,15 +295,15 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
     api.beginTransient(true);
     // Simulate Ctrl+A expanding selection while range input retains focus
     selectedIdsRef.current = ['deco-1', 'deco-2'];
-    api.applySilentTransformUpdate((current) => ({
+    api.applySilentTransformUpdate(current => ({
       ...current,
-      decorations: current.decorations.map((d) => ({ ...d, x: d.x + 20 }))
+      decorations: current.decorations.map(d => ({ ...d, x: d.x + 20 }))
     }));
     api.commitTransient();
 
-    expect(roleRef.current.decorations.map((d) => d.x)).toEqual([20, 30]);
+    expect(roleRef.current.decorations.map(d => d.x)).toEqual([20, 30]);
     api.undo();
-    expect(roleRef.current.decorations.map((d) => d.x)).toEqual([0, 10]);
+    expect(roleRef.current.decorations.map(d => d.x)).toEqual([0, 10]);
   });
 
   it('preserves undo history in withTransformHistory even if selectedIdsRef is temporarily stale', () => {
@@ -343,9 +337,9 @@ describe('useRoleHistoryController Pass 5 regressions', () => {
 
     renderToStaticMarkup(createElement(Harness));
     api.withTransformHistory(() => {
-      api.applySilentTransformUpdate((current) => ({
+      api.applySilentTransformUpdate(current => ({
         ...current,
-        decorations: current.decorations.map((d) => (d.id === 'deco-1' ? { ...d, x: 42 } : d))
+        decorations: current.decorations.map(d => (d.id === 'deco-1' ? { ...d, x: 42 } : d))
       }));
     }, ['deco-1']);
 

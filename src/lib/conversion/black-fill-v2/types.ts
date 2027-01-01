@@ -60,32 +60,38 @@ export interface BlackFillV2Result {
   largestLeakArea: number;
 }
 export interface PrecisionStats {
-  thirdDevice?: 'retrying'|'cpu'|'webgpu';
-  thirdGpu?: 'preparing'|'running'|'checking'|'accepted'|'fallback';
+  thirdDevice?: 'retrying' | 'cpu' | 'webgpu';
+  thirdGpu?: 'preparing' | 'running' | 'checking' | 'accepted' | 'fallback';
   whiteSearch?: {
-    route:'wave'|'spiral'|'concave';
-    round:number;
-    initialCoverage?:number;
-    initialFailure?:string;
-    rejection?:string;
-    lastCoverage?:number;
-    cyanRejected?:number;
-    tintRejected?:number;
-    repairSource?:'private'|'preview'|'resume'|'fresh';
-    repairCoverage?:number;
-    repairLeaks?:number;
-    exchangeRound?:number;
-    exchangeTrials?:number;
-    exchangeGains?:number;
+    route: 'wave' | 'spiral' | 'concave';
+    round: number;
+    initialCoverage?: number;
+    initialFailure?: string;
+    rejection?: string;
+    lastCoverage?: number;
+    cyanRejected?: number;
+    tintRejected?: number;
+    repairSource?: 'private' | 'preview' | 'resume' | 'fresh';
+    repairCoverage?: number;
+    repairLeaks?: number;
+    exchangeRound?: number;
+    exchangeTrials?: number;
+    exchangeGains?: number;
   };
-  seed:number; branch:'verify'|'compact'|'patch'; attempts:number;
-  outside:number; color:number; noGain:number; limit:number; empty:number;
-  mode?:'coverage'|'compact';
-  paused?:boolean;
-  autoCompacted?:boolean;
+  seed: number;
+  branch: 'verify' | 'compact' | 'patch';
+  attempts: number;
+  outside: number;
+  color: number;
+  noGain: number;
+  limit: number;
+  empty: number;
+  mode?: 'coverage' | 'compact';
+  paused?: boolean;
+  autoCompacted?: boolean;
 }
 export interface BlackFillV2Progress {
-  precision?:PrecisionStats;
+  precision?: PrecisionStats;
   phase: Phase;
   layouts: number;
   pass: number;

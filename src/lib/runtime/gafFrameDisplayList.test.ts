@@ -47,10 +47,10 @@ describe('GAF frame-one display-list resolver', () => {
   it('preserves the three-layer painter order for third_xmas_deco_05', () => {
     const items = resolveGafFrameOneDisplayList(decorations(), 'third_xmas_deco_05');
 
-    expect(items.map((item) => item.objectId)).toEqual(['823', '433', '825']);
-    expect(items.map((item) => item.zIndexPath)).toEqual([[0], [1], [2]]);
-    expect(items.map((item) => item.alpha)).toEqual([1, 0.39800000190734863, 1]);
-    expect(items.map((item) => item.elementId)).toEqual(['822', '42', '824']);
+    expect(items.map(item => item.objectId)).toEqual(['823', '433', '825']);
+    expect(items.map(item => item.zIndexPath)).toEqual([[0], [1], [2]]);
+    expect(items.map(item => item.alpha)).toEqual([1, 0.39800000190734863, 1]);
+    expect(items.map(item => item.elementId)).toEqual(['822', '42', '824']);
     expectMatrix(items[0].matrix, {
       a: 1,
       b: 0,
@@ -80,8 +80,8 @@ describe('GAF frame-one display-list resolver', () => {
   it('preserves royal_xmas_deco_06 pivot placement and z-order', () => {
     const items = resolveGafFrameOneDisplayList(decorations(), 'royal_xmas_deco_06');
 
-    expect(items.map((item) => item.objectId)).toEqual(['827', '433', '441']);
-    expect(items.map((item) => item.elementId)).toEqual(['826', '42', '50']);
+    expect(items.map(item => item.objectId)).toEqual(['827', '433', '441']);
+    expect(items.map(item => item.elementId)).toEqual(['826', '42', '50']);
     expectMatrix(items[0].matrix, {
       a: 1,
       b: 0,
@@ -119,14 +119,16 @@ describe('GAF frame-one display-list resolver', () => {
         leaf: { regionId: 'element', type: 'texture', mask: false }
       },
       frames: {
-        '1': [{
-          objectId: 'leaf',
-          zIndex: 4,
-          alpha: 0.25,
-          maskId: null,
-          colorTransform: null,
-          matrix: { a: 1, b: 0, c: 0, d: 1, tx: 1, ty: 2 }
-        }]
+        '1': [
+          {
+            objectId: 'leaf',
+            zIndex: 4,
+            alpha: 0.25,
+            maskId: null,
+            colorTransform: null,
+            matrix: { a: 1, b: 0, c: 0, d: 1, tx: 1, ty: 2 }
+          }
+        ]
       }
     };
     const root: GafTimelineSerialized = {
@@ -190,7 +192,7 @@ describe('GAF frame-one display-list resolver', () => {
 
     const items = resolveGafFrameOneDisplayList(manifest, 'nested-test');
 
-    expect(items.map((item) => item.objectId)).toEqual(['leaf', 'top']);
+    expect(items.map(item => item.objectId)).toEqual(['leaf', 'top']);
     expect(items[0].zIndexPath).toEqual([1, 4]);
     expect(items[0].objectIdPath).toEqual(['childInstance', 'leaf']);
     expect(items[0].alpha).toBe(0.125);

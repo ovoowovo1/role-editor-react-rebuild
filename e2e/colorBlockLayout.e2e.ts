@@ -13,7 +13,7 @@ const colorBlockPresets: ColorBlockPreset[] = Array.from({ length: 6 }, (_, inde
 
 test('color block choices wrap into the next row without large vertical gaps', async ({ page }) => {
   const monitor = watchPageErrors(page);
-  await page.route('**/api/color-block-presets**', async (route) => {
+  await page.route('**/api/color-block-presets**', async route => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -24,7 +24,7 @@ test('color block choices wrap into the next row without large vertical gaps', a
   await page.setViewportSize({ width: 1000, height: 760 });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByTestId('tab-color-block-button').click();
-  await page.locator('.choice-list').evaluate((element) => {
+  await page.locator('.choice-list').evaluate(element => {
     const panel = element as HTMLElement;
     panel.style.width = '430px';
     panel.style.minWidth = '430px';
@@ -32,14 +32,19 @@ test('color block choices wrap into the next row without large vertical gaps', a
   });
   await expect(page.locator('.color-block-choice')).toHaveCount(colorBlockPresets.length);
 
-  const boxes = await page.locator('.color-block-choice').evaluateAll((items) =>
-    items.map((item) => {
+  const boxes = await page.locator('.color-block-choice').evaluateAll(items =>
+    items.map(item => {
       const rect = item.getBoundingClientRect();
       return { top: rect.top, height: rect.height };
     })
   );
   const firstRowTop = boxes[0].top;
-  const nextRowTop = Math.min(...boxes.slice(1).map((box) => box.top).filter((top) => top > firstRowTop + 1));
+  const nextRowTop = Math.min(
+    ...boxes
+      .slice(1)
+      .map(box => box.top)
+      .filter(top => top > firstRowTop + 1)
+  );
 
   expect(nextRowTop - firstRowTop).toBeGreaterThanOrEqual(boxes[0].height);
   expect(nextRowTop - firstRowTop).toBeLessThanOrEqual(boxes[0].height + 16);
@@ -52,11 +57,11 @@ test('choice list honors a user-resized width', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
   const choiceList = page.locator('.choice-list');
-  await choiceList.evaluate((element) => {
+  await choiceList.evaluate(element => {
     (element as HTMLElement).style.width = '430px';
   });
 
-  const resized = await choiceList.evaluate((element) => {
+  const resized = await choiceList.evaluate(element => {
     const style = getComputedStyle(element);
     return {
       flexBasis: style.flexBasis,
@@ -76,7 +81,7 @@ test('editor content disables browser text selection', async ({ page }) => {
   const monitor = watchPageErrors(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-  const selectionStyles = await page.locator('#root').evaluate((root) => {
+  const selectionStyles = await page.locator('#root').evaluate(root => {
     const button = root.querySelector('button');
     const input = root.querySelector('input');
     return {
@@ -123,7 +128,7 @@ test('top bar keyboard navigation switches between editor modes', async ({ page 
 
 test('loads color block presets only on first use and reuses them after switching tabs', async ({ page }) => {
   let requests = 0;
-  await page.route('**/api/color-block-presets**', async (route) => {
+  await page.route('**/api/color-block-presets**', async route => {
     requests++;
     await route.fulfill({ json: colorBlockPresets });
   });

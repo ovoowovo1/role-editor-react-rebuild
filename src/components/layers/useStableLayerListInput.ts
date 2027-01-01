@@ -4,15 +4,8 @@ import { samePersistentDecorationArray } from '../../lib/editor/persistentDecora
 import type { DecorationLayer } from '../../types/role';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 
-export function sameLayerListInput<T>(
-  previous: readonly T[],
-  next: readonly T[],
-  sameItem: (left: T, right: T) => boolean
-): boolean {
-  return previous === next || (
-    previous.length === next.length &&
-    previous.every((item, index) => item === next[index] || sameItem(item, next[index]))
-  );
+export function sameLayerListInput<T>(previous: readonly T[], next: readonly T[], sameItem: (left: T, right: T) => boolean): boolean {
+  return previous === next || (previous.length === next.length && previous.every((item, index) => item === next[index] || sameItem(item, next[index])));
 }
 
 type SameItem<T> = (left: T, right: T) => boolean;
@@ -35,8 +28,7 @@ export function projectStableLayerListInput<T>(
   sameInput: SameInput<T> = sameLayerListInput
 ): StableLayerListSnapshot<T> {
   if (!previous) return { source: input, stable: input, sameItem, sameInput };
-  const canUseSource = sameInput !== sameLayerListInput &&
-    previous.sameInput === sameInput && previous.sameItem === sameItem;
+  const canUseSource = sameInput !== sameLayerListInput && previous.sameInput === sameInput && previous.sameItem === sameItem;
   const comparable = canUseSource ? previous.source : previous.stable;
   return {
     source: input,
@@ -46,28 +38,17 @@ export function projectStableLayerListInput<T>(
   };
 }
 
-export function sameDecorationListInput(
-  previous: readonly DecorationLayer[],
-  next: readonly DecorationLayer[],
-  sameItem: SameItem<DecorationLayer>
-): boolean {
+export function sameDecorationListInput(previous: readonly DecorationLayer[], next: readonly DecorationLayer[], sameItem: SameItem<DecorationLayer>): boolean {
   const changes = previous.length === next.length && decorationTransformsBetween(previous, next);
   return changes
     ? changes.every(index => previous[index] === next[index] || sameItem(previous[index], next[index]))
-    : samePersistentDecorationArray(previous, next, sameItem) ?? sameLayerListInput(previous, next, sameItem);
+    : (samePersistentDecorationArray(previous, next, sameItem) ?? sameLayerListInput(previous, next, sameItem));
 }
 
 /** Retain immutable snapshots when only fields irrelevant to a list consumer change. */
-export function useStableLayerListInput<T>(
-  input: readonly T[],
-  sameItem: SameItem<T>,
-  sameInput?: SameInput<T>
-): readonly T[] {
+export function useStableLayerListInput<T>(input: readonly T[], sameItem: SameItem<T>, sameInput?: SameInput<T>): readonly T[] {
   const committed = useRef<StableLayerListSnapshot<T>>();
-  const snapshot = useMemo(
-    () => projectStableLayerListInput(input, sameItem, committed.current, sameInput),
-    [input, sameItem, sameInput]
-  );
+  const snapshot = useMemo(() => projectStableLayerListInput(input, sameItem, committed.current, sameInput), [input, sameItem, sameInput]);
   useLayoutEffect(() => {
     committed.current = snapshot;
   }, [snapshot]);

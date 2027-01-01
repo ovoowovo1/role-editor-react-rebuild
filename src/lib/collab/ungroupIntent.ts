@@ -21,14 +21,19 @@ function encodeRoster(members: readonly Y.ID[]): string {
     if (batch) batch.push(clock);
     else batches.set(client, [clock]);
   }
-  return [...batches].map(([client, batch]) => {
-    let previous = 0;
-    return `${client.toString(36)}:${batch.sort((a, b) => a - b).map(clock => {
-      const delta = clock - previous;
-      previous = clock;
-      return delta.toString(36);
-    }).join('.')}`;
-  }).join(';');
+  return [...batches]
+    .map(([client, batch]) => {
+      let previous = 0;
+      return `${client.toString(36)}:${batch
+        .sort((a, b) => a - b)
+        .map(clock => {
+          const delta = clock - previous;
+          previous = clock;
+          return delta.toString(36);
+        })
+        .join('.')}`;
+    })
+    .join(';');
 }
 
 export function recordUngroupIntent(doc: Y.Doc, generation: string, start: number, members: readonly Y.ID[] = []): void {
@@ -55,10 +60,16 @@ function rosterIntersects(roster: string, clocksByClient: RosterClocks): boolean
       const dot = batch.indexOf('.', start);
       const end = dot === -1 ? batch.length : dot;
       const delta = parseInt(batch.slice(start, end), 36);
-      if (!Number.isSafeInteger(delta) || delta < 0) { stopped = true; break; }
+      if (!Number.isSafeInteger(delta) || delta < 0) {
+        stopped = true;
+        break;
+      }
       at += delta;
       if (wanted.clocks.has(at)) return true;
-      if (at > limit || dot === -1) { stopped = true; break; }
+      if (at > limit || dot === -1) {
+        stopped = true;
+        break;
+      }
       start = dot + 1;
     }
     if (stopped) continue;
@@ -88,8 +99,7 @@ function layerClocksByClient(nextLayerIds: readonly Y.ID[]): RosterClocks {
 
 export type UngroupAck = { key: string; clock: number };
 const ACKS = 'uA';
-const ackKey = (marker: Y.ID, author: number) =>
-  `${marker.client.toString(36)}:${marker.clock.toString(36)}/${author.toString(36)}`;
+const ackKey = (marker: Y.ID, author: number) => `${marker.client.toString(36)}:${marker.clock.toString(36)}/${author.toString(36)}`;
 
 function knownAck(doc: Y.Doc, key: string): number | undefined {
   if (!doc.share.has(ACKS)) return;
@@ -130,8 +140,7 @@ export function needsRootExit(doc: Y.Doc, entity: Y.Map<unknown>, edge: Y.Item):
   for (const { marker, roster } of liveUngroupIntents(doc)) {
     if (!roster || !rosterIntersects(roster, clocksByClient)) continue;
     const clock = knownAck(doc, ackKey(marker, edge.id.client));
-    if (clock === undefined || edge.id.clock < clock ||
-        (typeof historic === 'number' && edge.id.clock <= historic)) return true;
+    if (clock === undefined || edge.id.clock < clock || (typeof historic === 'number' && edge.id.clock <= historic)) return true;
   }
   return false;
 }
@@ -217,9 +226,7 @@ function hasRootExitClock(entity: Y.Map<unknown>, client: number, clock: number)
 const deferredKey = (member: string) => '!d.' + member;
 const edgeIdentity = (edge: Y.Item) => edge.id.client.toString(36) + ':' + edge.id.clock.toString(36);
 
-export function stampDeferredGroupMembers(
-  group: Y.Map<unknown>, groups: Iterable<Y.Map<unknown>>, intents: readonly UngroupIntent[]
-): void {
+export function stampDeferredGroupMembers(group: Y.Map<unknown>, groups: Iterable<Y.Map<unknown>>, intents: readonly UngroupIntent[]): void {
   const members = group.get('members');
   if (!(members instanceof Y.Map)) return;
   const originsByMember = new Map<string, Set<string>>();
@@ -237,7 +244,7 @@ export function stampDeferredGroupMembers(
       for (let edge = rawMap.get(key); edge; edge = edge.left ?? undefined) {
         if (edge.parentSub !== key) break;
         const { client, clock } = edge.id;
-        if (!intents.some(({marker, start}) => marker.client === client && clock >= start && clock < marker.clock)) continue;
+        if (!intents.some(({ marker, start }) => marker.client === client && clock >= start && clock < marker.clock)) continue;
         let origins = originsByMember.get(key);
         if (!origins) {
           origins = new Set();
@@ -269,9 +276,9 @@ export function deferredPromotionIds(group: Y.Map<unknown>, member: string): Y.I
   if (restored !== edgeIdentity(edge)) return [];
   return promotions.flatMap(id => {
     const [rawClient, rawClock] = id.split(':');
-    const client = parseInt(rawClient, 36), clock = parseInt(rawClock, 36);
-    return Number.isSafeInteger(client) && client >= 0 && Number.isSafeInteger(clock) && clock >= 0
-      ? [Y.createID(client, clock)] : [];
+    const client = parseInt(rawClient, 36),
+      clock = parseInt(rawClock, 36);
+    return Number.isSafeInteger(client) && client >= 0 && Number.isSafeInteger(clock) && clock >= 0 ? [Y.createID(client, clock)] : [];
   });
 }
 
@@ -280,8 +287,7 @@ export function suppressDeferredMember(group: Y.Map<unknown>, member: string, en
 }
 
 export const DEFERRED_VISIBILITY = '!v';
-export const deferredVisibilityKey = (generation: string, author: number) =>
-  DEFERRED_VISIBILITY + '.' + generation + '/' + author.toString(36);
+export const deferredVisibilityKey = (generation: string, author: number) => DEFERRED_VISIBILITY + '.' + generation + '/' + author.toString(36);
 
 export function recordDeferredVisibility(entity: Y.Map<unknown>, generation: string, restored: Y.Item): void {
   if (!entity.has(DEFERRED_VISIBILITY)) entity.set(DEFERRED_VISIBILITY, true);
@@ -301,8 +307,8 @@ export function hasActiveDeferredReveal(entity: Y.Map<unknown>, activeGeneration
     const prefix = DEFERRED_VISIBILITY + '.';
     const suffix = '/' + current.id.client.toString(36);
     for (const [key, value] of entity) {
-      if (value === current.id.clock && key.startsWith(prefix) && key.endsWith(suffix) &&
-          activeGenerations().has(key.slice(prefix.length, -suffix.length))) return true;
+      if (value === current.id.clock && key.startsWith(prefix) && key.endsWith(suffix) && activeGenerations().has(key.slice(prefix.length, -suffix.length)))
+        return true;
     }
     return false;
   }

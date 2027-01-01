@@ -1,12 +1,21 @@
-import {build} from 'vite';
-import {chromium} from 'playwright';
-import {readFileSync} from 'node:fs';
-const root='reports/swap-check';
-await build({configFile:false,publicDir:false,logLevel:'error',build:{outDir:root,
-  rollupOptions:{input:'virtual:check',output:{entryFileNames:'test.js'}}},plugins:[{
-  name:'white-gap-parity',
-  resolveId(id){if(id==='virtual:check')return process.cwd()+'/check-entry.ts'},
-  load(id){if(id.endsWith('/check-entry.ts'))return `
+import { build } from 'vite';
+import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
+const root = 'reports/swap-check';
+await build({
+  configFile: false,
+  publicDir: false,
+  logLevel: 'error',
+  build: { outDir: root, rollupOptions: { input: 'virtual:check', output: { entryFileNames: 'test.js' } } },
+  plugins: [
+    {
+      name: 'white-gap-parity',
+      resolveId(id) {
+        if (id === 'virtual:check') return process.cwd() + '/check-entry.ts';
+      },
+      load(id) {
+        if (id.endsWith('/check-entry.ts'))
+          return `
     import {swapGaps} from './src/lib/conversion/black-fill-v2/whiteSwapGaps';
     import {ThirdBackend} from './src/lib/conversion/black-fill-v2/thirdGpu';
     import {batchDelta} from './src/lib/conversion/black-fill-v2/whiteBatch';
@@ -39,19 +48,31 @@ await build({configFile:false,publicDir:false,logLevel:'error',build:{outDir:roo
       backend.close();
       self.postMessage('3 grids and 2 batch comparisons passed');
     }
-  `}
-}]});
-const browser=await chromium.launch({channel:'chrome',headless:true});
-try{
-  const page=await browser.newPage();
-  await page.route('**/*',r=>r.request().url().endsWith('/test.js')
-    ?r.fulfill({body:readFileSync(root+'/test.js'),contentType:'text/javascript'})
-    :r.fulfill({body:'<!doctype html>',contentType:'text/html'}));
+  `;
+      }
+    }
+  ]
+});
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const page = await browser.newPage();
+  await page.route('**/*', r =>
+    r.request().url().endsWith('/test.js')
+      ? r.fulfill({ body: readFileSync(root + '/test.js'), contentType: 'text/javascript' })
+      : r.fulfill({ body: '<!doctype html>', contentType: 'text/html' })
+  );
   await page.goto('https://swap.test/');
-  console.log(await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const w=new Worker('/test.js',{type:'module'});
-    w.onerror=e=>reject(Error(e.message));
-    w.onmessage=e=>resolve(e.data);
-    w.postMessage({});
-  })));
-}finally{await browser.close()}
+  console.log(
+    await page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const w = new Worker('/test.js', { type: 'module' });
+          w.onerror = e => reject(Error(e.message));
+          w.onmessage = e => resolve(e.data);
+          w.postMessage({});
+        })
+    )
+  );
+} finally {
+  await browser.close();
+}

@@ -71,13 +71,7 @@ export function ReferenceImagePanel({ onAddReferenceImage }: ReferenceImagePanel
       />
       {file ? <div className="extra-reference-image-name">{file.name}</div> : null}
       <div className="extra-actions">
-        <button
-          type="button"
-          className="primary-button"
-          data-testid="extra-add-reference-image-button"
-          disabled={!file || adding}
-          onClick={addImage}
-        >
+        <button type="button" className="primary-button" data-testid="extra-add-reference-image-button" disabled={!file || adding} onClick={addImage}>
           {adding ? t('extra.reference.adding') : t('extra.addReferenceImage')}
         </button>
       </div>

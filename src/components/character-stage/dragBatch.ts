@@ -20,9 +20,17 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
   const root = scene.disguiseRoot;
   const positions = scene.remoteDragPositions;
   const glows = scene.peerGlowLayer;
-  if (!positions || positions.size < MIN_BATCH || positions.size !== drag.items.length ||
-      !root || scene.failedTextures.size || scene.selectionDragVisualsById?.size ||
-      !glows || glows.groups.size !== 1) return;
+  if (
+    !positions ||
+    positions.size < MIN_BATCH ||
+    positions.size !== drag.items.length ||
+    !root ||
+    scene.failedTextures.size ||
+    scene.selectionDragVisualsById?.size ||
+    !glows ||
+    glows.groups.size !== 1
+  )
+    return;
   const [group] = glows.groups.values();
   const moving = new Set<Container>();
   for (const item of drag.items) {
@@ -52,7 +60,8 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
   }
   const origin = drag.items[0];
   const point = positions.get(origin.id)!;
-  const dx = point.x - origin.x, dy = point.y - origin.y;
+  const dx = point.x - origin.x,
+    dy = point.y - origin.y;
   return {
     moving: true,
     move(next: DragPreview) {

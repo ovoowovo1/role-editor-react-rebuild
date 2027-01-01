@@ -1,21 +1,8 @@
 import type { CollabCursorPoint } from '../../types/collab';
 import type { FederatedPointerEvent } from 'pixi.js';
-import {
-  appendBrushFillPoint,
-  beginBrushFillDraw,
-  commitBrushFillDraw
-} from './brushFillInteractions';
-import {
-  beginPinOutlinePointerDown,
-  commitPinOutlinePointerUp,
-  updatePinOutlineHover,
-  updatePinOutlinePointerMove
-} from './pinOutlineInteractions';
-import {
-  beginDecorationDrag,
-  commitDecorationDrag,
-  updateDecorationDrag
-} from './dragInteractions';
+import { appendBrushFillPoint, beginBrushFillDraw, commitBrushFillDraw } from './brushFillInteractions';
+import { beginPinOutlinePointerDown, commitPinOutlinePointerUp, updatePinOutlineHover, updatePinOutlinePointerMove } from './pinOutlineInteractions';
+import { beginDecorationDrag, commitDecorationDrag, updateDecorationDrag } from './dragInteractions';
 import {
   beginMarqueeSelection,
   commitMarqueeSelection,
@@ -36,11 +23,7 @@ function pointerPosition(event: FederatedPointerEvent): StagePointerPosition {
   return { x: event.global.x, y: event.global.y };
 }
 
-function isUnselectedReferenceImageTarget(
-  scene: StageSceneState | null,
-  selectedReferenceImageId: string | null,
-  target: unknown
-): boolean {
+function isUnselectedReferenceImageTarget(scene: StageSceneState | null, selectedReferenceImageId: string | null, target: unknown): boolean {
   if (!scene?.referenceImageDisplays || !target) return false;
   for (const [id, record] of scene.referenceImageDisplays) {
     if (record.container === target) {
@@ -50,11 +33,7 @@ function isUnselectedReferenceImageTarget(
   return false;
 }
 
-export function createStagePointerHandlers(
-  refs: StageRuntimeRefs,
-  onRenderRequest?: () => void,
-  combineDragPresence = true
-) {
+export function createStagePointerHandlers(refs: StageRuntimeRefs, onRenderRequest?: () => void, combineDragPresence = true) {
   let pointerDown: { x: number; y: number; pointerId: number; emptyStageTarget: boolean } | null = null;
   // The toolbar can reflow while dragging. Freeze the screen-to-role
   // transform at pointer-down so a canvas resize adds no pointer motion.
@@ -78,9 +57,7 @@ export function createStagePointerHandlers(
     return dx * dx + dy * dy > CLICK_MOVE_TOLERANCE_SQUARED;
   };
 
-  const hasActivePointerOperation = (): boolean => Boolean(
-    refs.brushDrawRef.current || refs.pinOutlineDragRef?.current || refs.dragRef.current || marquee
-  );
+  const hasActivePointerOperation = (): boolean => Boolean(refs.brushDrawRef.current || refs.pinOutlineDragRef?.current || refs.dragRef.current || marquee);
 
   const applyPointerMove = (position: StagePointerPosition, cursor?: CollabCursorPoint | null): boolean => {
     if (marquee) {
@@ -95,14 +72,16 @@ export function createStagePointerHandlers(
     }
     const updated = refs.brushDrawRef.current
       ? appendBrushFillPoint(position, refs)
-      : cursor === undefined ? updateDecorationDrag(position, refs) : updateDecorationDrag(position, refs, cursor);
+      : cursor === undefined
+        ? updateDecorationDrag(position, refs)
+        : updateDecorationDrag(position, refs, cursor);
     if (updated) onRenderRequest?.();
     return updated;
   };
 
   const scheduler = createStagePointerScheduler(refs, {
     onApplyMove: applyPointerMove,
-    onApplyHover: (position) => {
+    onApplyHover: position => {
       if (hasActivePointerOperation()) return;
       applyStageHoverMove(position, refs, clearHover, onRenderRequest);
     }
@@ -147,8 +126,7 @@ export function createStagePointerHandlers(
     if (event.button !== undefined && event.button !== 0) return;
 
     const isPassThroughTarget =
-      event.target === event.currentTarget ||
-      isUnselectedReferenceImageTarget(scene, refs.selectedReferenceImageIdRef.current, event.target);
+      event.target === event.currentTarget || isUnselectedReferenceImageTarget(scene, refs.selectedReferenceImageIdRef.current, event.target);
     pointerDown = {
       x: event.global.x,
       y: event.global.y,
@@ -168,13 +146,7 @@ export function createStagePointerHandlers(
     if (refs.dragRef.current || !isPassThroughTarget) return;
 
     const local = scene.disguiseRoot.toLocal(event.global);
-    const hitId = hitTestStageDecoration(
-      scene,
-      refs.roleRef.current,
-      pointerPosition(event),
-      refs.selectedIdsRef.current,
-      refs.lockedLayerIdsRef?.current
-    );
+    const hitId = hitTestStageDecoration(scene, refs.roleRef.current, pointerPosition(event), refs.selectedIdsRef.current, refs.lockedLayerIdsRef?.current);
     const clickSelectDisabled = refs.stageDecoClickSelectRef?.current === false;
     if (!hitId) {
       if (clickSelectDisabled) {
@@ -201,13 +173,10 @@ export function createStagePointerHandlers(
     pointerDown.emptyStageTarget = false;
     const currentSelected = refs.selectedIdsRef.current;
     const lockedIds = refs.lockedLayerIdsRef?.current;
-    const unlockedForDrag = (ids: readonly string[]) =>
-      lockedIds?.size ? ids.filter((id) => !lockedIds.has(id)) : [...ids];
+    const unlockedForDrag = (ids: readonly string[]) => (lockedIds?.size ? ids.filter(id => !lockedIds.has(id)) : [...ids]);
 
     if (additive) {
-      const nextSelected = currentSelected.includes(hitId)
-        ? currentSelected.filter((id) => id !== hitId)
-        : [...currentSelected, hitId];
+      const nextSelected = currentSelected.includes(hitId) ? currentSelected.filter(id => id !== hitId) : [...currentSelected, hitId];
       refs.selectedIdsRef.current = nextSelected;
       scheduler.scheduleSelect(hitId, true, currentSelected);
       if (nextSelected.includes(hitId)) {
@@ -238,8 +207,7 @@ export function createStagePointerHandlers(
 
   const hasCombinedDragPresence = () => {
     const drag = refs.dragRef.current;
-    return combineDragPresence && Boolean(refs.callbacksRef.current.onCollabDragPreview)
-      && !!drag && drag.visual.kind !== 'reference-image';
+    return combineDragPresence && Boolean(refs.callbacksRef.current.onCollabDragPreview) && !!drag && drag.visual.kind !== 'reference-image';
   };
 
   const handleMove = (event: FederatedPointerEvent) => {
@@ -303,12 +271,7 @@ export function createStagePointerHandlers(
   const handleUp = (event: FederatedPointerEvent) => {
     if (isOtherDragPointer(event)) return;
     const isEmptyUpTarget =
-      event.target === event.currentTarget ||
-      isUnselectedReferenceImageTarget(
-        refs.sceneRef.current,
-        refs.selectedReferenceImageIdRef.current,
-        event.target
-      );
+      event.target === event.currentTarget || isUnselectedReferenceImageTarget(refs.sceneRef.current, refs.selectedReferenceImageIdRef.current, event.target);
     const shouldClearSelection = Boolean(pointerDown?.emptyStageTarget && isEmptyUpTarget);
     pointerDown = null;
 

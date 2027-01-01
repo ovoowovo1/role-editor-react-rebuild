@@ -17,21 +17,11 @@ import { useEditorShellUiState } from './editor-shell/useEditorShellUiState';
 import { useEditorSessionController } from './editor-shell/useEditorSessionController';
 import { useLayerStackController } from './editor-shell/useLayerStackController';
 
-const ShortcutHelpModal = lazy(() =>
-  import('./ShortcutHelpModal').then(({ ShortcutHelpModal }) => ({ default: ShortcutHelpModal }))
-);
-const WeaponAnimationModal = lazy(() =>
-  import('./WeaponAnimationModal').then(({ WeaponAnimationModal }) => ({ default: WeaponAnimationModal }))
-);
-const InsertSettingsDialog = lazy(() =>
-  import('./InsertSettingsDialog').then(({ InsertSettingsDialog }) => ({ default: InsertSettingsDialog }))
-);
-const CollabRoomDialog = lazy(() =>
-  import('./collab/CollabRoomDialog').then(({ CollabRoomDialog }) => ({ default: CollabRoomDialog }))
-);
-const ExportPngDialog = lazy(() =>
-  import('./ExportPngDialog').then(({ ExportPngDialog }) => ({ default: ExportPngDialog }))
-);
+const ShortcutHelpModal = lazy(() => import('./ShortcutHelpModal').then(({ ShortcutHelpModal }) => ({ default: ShortcutHelpModal })));
+const WeaponAnimationModal = lazy(() => import('./WeaponAnimationModal').then(({ WeaponAnimationModal }) => ({ default: WeaponAnimationModal })));
+const InsertSettingsDialog = lazy(() => import('./InsertSettingsDialog').then(({ InsertSettingsDialog }) => ({ default: InsertSettingsDialog })));
+const CollabRoomDialog = lazy(() => import('./collab/CollabRoomDialog').then(({ CollabRoomDialog }) => ({ default: CollabRoomDialog })));
+const ExportPngDialog = lazy(() => import('./ExportPngDialog').then(({ ExportPngDialog }) => ({ default: ExportPngDialog })));
 
 const RecoveryDialog = lazy(() => import('./collab/RecoveryDialog'));
 
@@ -39,24 +29,26 @@ export function EditorShell() {
   const locale = useLocale();
   const history = useGlobalHistory();
   const collabBridgeRef = useRef<RoleCollabBridge | null>(null);
-  const collabBridge = useMemo<RoleCollabBridge>(() => ({
-    isActive: () => collabBridgeRef.current?.isActive() ?? false,
-    commitPatch: (before, after, patch, txId) =>
-      collabBridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
-    commitDiff: (before, after, txId) => collabBridgeRef.current?.commitDiff(before, after, txId) ?? false,
-    previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
-    finishTransformPreview: (commit, txId) => collabBridgeRef.current?.finishTransformPreview?.(commit, txId),
-    committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
-    committedRole: () => collabBridgeRef.current?.committedRole?.(),
-    replaceDocument: (role, txId) => {
-      collabBridgeRef.current?.replaceDocument(role, txId);
-    },
-    undo: (txId) => collabBridgeRef.current?.undo(txId) ?? 'empty',
-    redo: (txId) => collabBridgeRef.current?.redo(txId) ?? 'empty',
-    syncHistoryState: (action, liveRoleCrdtTxIds) => {
-      collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
-    }
-  }), []);
+  const collabBridge = useMemo<RoleCollabBridge>(
+    () => ({
+      isActive: () => collabBridgeRef.current?.isActive() ?? false,
+      commitPatch: (before, after, patch, txId) => collabBridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
+      commitDiff: (before, after, txId) => collabBridgeRef.current?.commitDiff(before, after, txId) ?? false,
+      previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
+      finishTransformPreview: (commit, txId) => collabBridgeRef.current?.finishTransformPreview?.(commit, txId),
+      committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
+      committedRole: () => collabBridgeRef.current?.committedRole?.(),
+      replaceDocument: (role, txId) => {
+        collabBridgeRef.current?.replaceDocument(role, txId);
+      },
+      undo: txId => collabBridgeRef.current?.undo(txId) ?? 'empty',
+      redo: txId => collabBridgeRef.current?.redo(txId) ?? 'empty',
+      syncHistoryState: (action, liveRoleCrdtTxIds) => {
+        collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
+      }
+    }),
+    []
+  );
   const layerViewStore = useLayerViewStateStore(history);
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const [status, setStatus] = useState(t('status.ready'));
@@ -95,12 +87,7 @@ export function EditorShell() {
     onSuppressNextAutoSolo: layerViewStore.suppressNextAutoSolo,
     setStatus
   });
-  const layerView = useResolvedLayerViewState(
-    editor.role,
-    session.reference.images,
-    layerViewStore,
-    editor.lockResolution
-  );
+  const layerView = useResolvedLayerViewState(editor.role, session.reference.images, layerViewStore, editor.lockResolution);
   const {
     reference,
     clearSelection,
@@ -194,7 +181,7 @@ export function EditorShell() {
   const handleWeaponAnimationChange = useCallback(
     (label: string) => {
       shell.setBodyAnimationLabel(label);
-      shell.setBodyAnimationRestartKey((key) => key + 1);
+      shell.setBodyAnimationRestartKey(key => key + 1);
       shell.setBodyAnimationPlaying(true);
       setStatus(t('status.previewWeapon', { label }));
     },
@@ -229,23 +216,26 @@ export function EditorShell() {
     [layerView.activeLockedReferenceImageIds, reference.removeImage]
   );
 
-  const layerViewActions = useMemo(() => ({
-    toggleSoloLayer: layerViewStore.toggleSoloLayer,
-    toggleSoloGroup: layerViewStore.toggleSoloGroup,
-    clearAllSolo: layerViewStore.clearAllSolo,
-    toggleLockLayer: layerViewStore.toggleLockLayer,
-    toggleLockGroup: layerViewStore.toggleLockGroup,
-    toggleLockReferenceImage: layerViewStore.toggleLockReferenceImage,
-    unlockAllLayers: layerViewStore.unlockAllLayers
-  }), [
-    layerViewStore.clearAllSolo,
-    layerViewStore.toggleLockGroup,
-    layerViewStore.toggleLockLayer,
-    layerViewStore.toggleLockReferenceImage,
-    layerViewStore.toggleSoloGroup,
-    layerViewStore.toggleSoloLayer,
-    layerViewStore.unlockAllLayers
-  ]);
+  const layerViewActions = useMemo(
+    () => ({
+      toggleSoloLayer: layerViewStore.toggleSoloLayer,
+      toggleSoloGroup: layerViewStore.toggleSoloGroup,
+      clearAllSolo: layerViewStore.clearAllSolo,
+      toggleLockLayer: layerViewStore.toggleLockLayer,
+      toggleLockGroup: layerViewStore.toggleLockGroup,
+      toggleLockReferenceImage: layerViewStore.toggleLockReferenceImage,
+      unlockAllLayers: layerViewStore.unlockAllLayers
+    }),
+    [
+      layerViewStore.clearAllSolo,
+      layerViewStore.toggleLockGroup,
+      layerViewStore.toggleLockLayer,
+      layerViewStore.toggleLockReferenceImage,
+      layerViewStore.toggleSoloGroup,
+      layerViewStore.toggleSoloLayer,
+      layerViewStore.unlockAllLayers
+    ]
+  );
 
   const openCollabDialog = useCallback(() => setCollabDialogOpen(true), []);
   const closeCollabDialog = useCallback(() => setCollabDialogOpen(false), []);
@@ -256,7 +246,7 @@ export function EditorShell() {
   const handleToggleLocale = useCallback(() => {
     const prevReady = t('status.ready');
     toggleLocale();
-    setStatus((current) => (current === prevReady ? t('status.ready') : current));
+    setStatus(current => (current === prevReady ? t('status.ready') : current));
   }, []);
   const handleExportPng = useCallback(
     async (options: PngExportRequestOptions) => {
@@ -367,14 +357,18 @@ export function EditorShell() {
 
         <Suspense fallback={null}>
           {recoveryOpen && collab.state.roomId && collab.state.status === 'connected' && (
-            <RecoveryDialog room={collab.state.transportMode + ':' + collab.state.roomId}
-              role={editor.role} roleRef={editor.roleRef} lockedLayerIds={editor.lockedLayerIds}
-              lockedGroupIds={editor.lockedGroupIds} canEdit={collab.canRecover}
-              commit={editor.commitRecovery} onClose={closeRecovery} />
+            <RecoveryDialog
+              room={collab.state.transportMode + ':' + collab.state.roomId}
+              role={editor.role}
+              roleRef={editor.roleRef}
+              lockedLayerIds={editor.lockedLayerIds}
+              lockedGroupIds={editor.lockedGroupIds}
+              canEdit={collab.canRecover}
+              commit={editor.commitRecovery}
+              onClose={closeRecovery}
+            />
           )}
-          {shell.shortcutsOpen ? (
-            <ShortcutHelpModal open={shell.shortcutsOpen} onClose={closeShortcuts} />
-          ) : null}
+          {shell.shortcutsOpen ? <ShortcutHelpModal open={shell.shortcutsOpen} onClose={closeShortcuts} /> : null}
           {shell.weaponAnimationOpen ? (
             <WeaponAnimationModal
               open={shell.weaponAnimationOpen}

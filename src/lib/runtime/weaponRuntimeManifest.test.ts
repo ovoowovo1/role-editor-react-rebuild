@@ -33,7 +33,8 @@ describe('on-demand weapon GAF runtime', () => {
 
   it('retries the same hashed URL after network and parse failures', async () => {
     vi.resetModules();
-    const fetchRuntime = vi.fn<typeof fetch>()
+    const fetchRuntime = vi
+      .fn<typeof fetch>()
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(Response.json({ unexpected: true }))
       .mockResolvedValueOnce(Response.json(validRuntime));

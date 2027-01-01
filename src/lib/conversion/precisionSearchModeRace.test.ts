@@ -7,7 +7,9 @@ afterEach(() => vi.unstubAllGlobals());
 it('does not stop the resumed coverage search on a queued compact status', () => {
   const workers: FillWorker[] = [];
   class FillWorker {
-    constructor() { workers.push(this); }
+    constructor() {
+      workers.push(this);
+    }
     postMessage = vi.fn();
     terminate = vi.fn();
     onmessage = vi.fn();
@@ -22,8 +24,9 @@ it('does not stop the resumed coverage search on a queued compact status', () =>
   const session = startBlackFillV2(request, progress, vi.fn());
   try {
     const [verifier, originalSearch] = workers;
-    verifier.onmessage({ data: { revision: 0, stats: { mode: 'coverage' },
-      best: { coveredRatio: 0.91, spillSamples: 0, decorations: [] } } });
+    verifier.onmessage({
+      data: { revision: 0, stats: { mode: 'coverage' }, best: { coveredRatio: 0.91, spillSamples: 0, decorations: [] } }
+    });
     session.setMode?.('compact');
     expect(originalSearch.terminate).toHaveBeenCalledTimes(1);
     session.setMode?.('coverage');

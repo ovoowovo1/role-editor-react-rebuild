@@ -1,12 +1,4 @@
-import type {
-  DecorationGroup,
-  DecorationLayer,
-  HeadLayerTransform,
-  RoleDocument,
-  RolePartFrames,
-  RolePartScales,
-  RoleParts
-} from '../../types/role';
+import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales, RoleParts } from '../../types/role';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { LayerViewState } from './layerViewState';
 import type { PinOutlineDraft } from '../../types/pinOutline';
@@ -111,17 +103,20 @@ export interface RoleCrdtHistoryEntry {
 export type GlobalHistoryLeafEntry =
   | { domain: 'role'; entry: RoleHistoryEntry }
   | RoleCrdtHistoryEntry
-  | { domain: 'reference-image'; before: ReferenceImageHistorySnapshot; after: ReferenceImageHistorySnapshot; preserveLayerOrder?: boolean }
+  | {
+      domain: 'reference-image';
+      before: ReferenceImageHistorySnapshot;
+      after: ReferenceImageHistorySnapshot;
+      preserveLayerOrder?: boolean;
+    }
   | { domain: 'pin-outline'; before: PinOutlineDraft; after: PinOutlineDraft }
   | { domain: 'black-area-fill'; before: BlackAreaFillDraft; after: BlackAreaFillDraft }
   | { domain: 'layer-view'; before: LayerViewState; after: LayerViewState };
 
-export type GlobalHistoryEntry =
-  | GlobalHistoryLeafEntry
-  | { domain: 'composite'; entries: GlobalHistoryLeafEntry[] };
+export type GlobalHistoryEntry = GlobalHistoryLeafEntry | { domain: 'composite'; entries: GlobalHistoryLeafEntry[] };
 
 function sameRecord<T, K extends keyof T>(a: T, b: T, keys: readonly K[]): boolean {
-  return keys.every((key) => a[key] === b[key]);
+  return keys.every(key => a[key] === b[key]);
 }
 
 function sameMembers(a: DecorationGroup['members'], b: DecorationGroup['members']): boolean {
@@ -134,14 +129,23 @@ function sameDecoration(a: DecorationLayer, b: DecorationLayer): boolean {
   // Hot for equality checks on big roles. Compare the same fields in order
   // without constructing a key array/callback for every layer. Keep strict
   // comparison even when records share identity (e.g. malformed NaN input).
-  return a.id === b.id && a.code === b.code && a.assetId === b.assetId && a.name === b.name &&
-    a.x === b.x && a.y === b.y && a.scaleX === b.scaleX && a.scaleY === b.scaleY &&
-    a.rotation === b.rotation && a.visible === b.visible && a.opacity === b.opacity;
+  return (
+    a.id === b.id &&
+    a.code === b.code &&
+    a.assetId === b.assetId &&
+    a.name === b.name &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.scaleX === b.scaleX &&
+    a.scaleY === b.scaleY &&
+    a.rotation === b.rotation &&
+    a.visible === b.visible &&
+    a.opacity === b.opacity
+  );
 }
 
 function sameGroup(a: DecorationGroup, b: DecorationGroup): boolean {
-  return a.id === b.id && a.name === b.name && a.visible === b.visible
-    && sameMembers(a.members, b.members);
+  return a.id === b.id && a.name === b.name && a.visible === b.visible && sameMembers(a.members, b.members);
 }
 
 function sameHead(a: RoleDocument['headLayer'], b: RoleDocument['headLayer']): boolean {

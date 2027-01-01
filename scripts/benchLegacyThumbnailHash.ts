@@ -11,9 +11,9 @@ const samples = Number(sampleArg);
 if (!baseline || !Number.isSafeInteger(samples) || samples < 1) {
   throw new Error('Usage: node --import tsx scripts/benchLegacyThumbnailHash.ts TRUSTED_V16_CHECKOUT [samples]');
 }
-const { md5Hex: previous } = await import(
-  pathToFileURL(resolve(baseline, 'src/lib/serialization/md5.ts')).href
-) as { md5Hex: typeof md5Hex };
+const { md5Hex: previous } = (await import(pathToFileURL(resolve(baseline, 'src/lib/serialization/md5.ts')).href)) as {
+  md5Hex: typeof md5Hex;
+};
 
 function pngChunk(type: string, payload: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from(type), payload]);
@@ -40,7 +40,7 @@ function thumbnail(noiseSide: number): string {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed >>> 24;
   }
-  const noiseFrom = Math.floor((side - noiseSide) * .5);
+  const noiseFrom = Math.floor((side - noiseSide) * 0.5);
   const noiseTo = noiseFrom + noiseSide;
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
@@ -60,10 +60,15 @@ function thumbnail(noiseSide: number): string {
   header.writeUInt32BE(side, 4);
   header[8] = 8;
   header[9] = 6;
-  return 'data:image/png;base64,' + Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))
-  ]).toString('base64');
+  return (
+    'data:image/png;base64,' +
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      pngChunk('IHDR', header),
+      pngChunk('IDAT', deflateSync(raw)),
+      pngChunk('IEND', Buffer.alloc(0))
+    ]).toString('base64')
+  );
 }
 
 function check(input: string) {
@@ -72,7 +77,9 @@ function check(input: string) {
   strictEqual(md5Hex(input), expected);
 }
 const fixtures = [
-  ['small', thumbnail(24)], ['detailed', thumbnail(128)], ['high-entropy stress', thumbnail(256)]
+  ['small', thumbnail(24)],
+  ['detailed', thumbnail(128)],
+  ['high-entropy stress', thumbnail(256)]
 ];
 for (const [, dataUrl] of fixtures) check(dataUrl);
 for (const text of ['', 'abc', '中文與 emoji 🎨', '孤立代理 \ud800x\udc00', 'a\u0000b', 'café']) check(text);
@@ -82,13 +89,16 @@ for (let size = 0; size <= 260; size++) {
 }
 function stats(input: number[]) {
   const sorted = [...input].sort((a, b) => a - b);
-  return { medianMs: +sorted[Math.ceil(sorted.length * .5) - 1].toFixed(4),
-    p95Ms: +sorted[Math.ceil(sorted.length * .95) - 1].toFixed(4) };
+  return {
+    medianMs: +sorted[Math.ceil(sorted.length * 0.5) - 1].toFixed(4),
+    p95Ms: +sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(4)
+  };
 }
 
 let checksum = 0;
 for (const [fixture, dataUrl] of fixtures) {
-  const before: number[] = [], after: number[] = [];
+  const before: number[] = [],
+    after: number[] = [];
   function sample(hash: typeof md5Hex) {
     const start = performance.now();
     const result = hash(dataUrl);
@@ -105,7 +115,14 @@ for (const [fixture, dataUrl] of fixtures) {
       after.push(forward ? second : first);
     }
   }
-  console.log(JSON.stringify({ fixture, pngBytes: Buffer.from(dataUrl.slice(22), 'base64').length,
-    dataUrlLength: dataUrl.length, v16: stats(before), current: stats(after) }));
+  console.log(
+    JSON.stringify({
+      fixture,
+      pngBytes: Buffer.from(dataUrl.slice(22), 'base64').length,
+      dataUrlLength: dataUrl.length,
+      v16: stats(before),
+      current: stats(after)
+    })
+  );
 }
 console.log({ node: process.version, samples, exactNodeCryptoParity: 531, checksum });

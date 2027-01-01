@@ -161,7 +161,8 @@ export const en: Record<string, string> = {
   'extra.whiteFill.invalidCap': 'Enter a positive whole number.',
   'extra.blackAreaFill.unlimited': 'Unlimited layers (∞)',
   'extra.blackAreaFill.unlimitedHint': '8× verification. Search continues after reaching the target to reduce layers until stopped.',
-  'extra.whiteFill.hint': 'The default limit is 500 layers. Enter a custom limit or select unlimited layers. 8× verification and layer reduction continue until stopped.',
+  'extra.whiteFill.hint':
+    'The default limit is 500 layers. Enter a custom limit or select unlimited layers. 8× verification and layer reduction continue until stopped.',
   'extra.whiteFill.royalCoverage': 'Reachable {reachable}% · Full area {full}% · Excluded boundary samples {excluded}',
   'extra.whiteFill.gpu.round': 'Round {count}',
   'extra.whiteFill.gpu.webgpu': 'WebGPU',
@@ -230,9 +231,11 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.stallCompactMinutes': 'Auto-compact after stall (min)',
   'extra.blackAreaFill.stallCompactMinutesHint': 'Locks coverage and starts lossless compaction after no gain for this long (0 = off, default 5 min).',
   'extra.blackAreaFill.compactMaxDropPercent': 'Max coverage drop in Reduce (%)',
-  'extra.blackAreaFill.compactMaxDropPercentHint': 'Default 0% keeps coverage strictly locked. Live-adjustable during Reduce (e.g. 0.02%–0.05%) to drop stubborn duplicate stacks & slivers without drifting.',
+  'extra.blackAreaFill.compactMaxDropPercentHint':
+    'Default 0% keeps coverage strictly locked. Live-adjustable during Reduce (e.g. 0.02%–0.05%) to drop stubborn duplicate stacks & slivers without drifting.',
   'extra.blackAreaFill.minLayerGain': 'Min gain per added layer (8× cells)',
-  'extra.blackAreaFill.minLayerGainHint': 'Each newly added layer during coverage mode must add at least this many cells on average (default 256 ≈ 4 std cells, 0 = off).',
+  'extra.blackAreaFill.minLayerGainHint':
+    'Each newly added layer during coverage mode must add at least this many cells on average (default 256 ≈ 4 std cells, 0 = off).',
   'extra.blackAreaFill.switchToCompact': 'Switch to Reduce',
   'extra.blackAreaFill.switchToCoverage': 'Back to Coverage',
   'extra.blackAreaFill.pause': 'Pause',
@@ -263,7 +266,8 @@ export const en: Record<string, string> = {
   'extra.blackAreaFill.statCoverage': 'Black Coverage',
   'extra.blackAreaFill.statOutsideSpill': 'Outside Spill',
   'extra.blackAreaFill.statNonBlackLeak': 'Fill material leaks',
-  'extra.blackAreaFill.warning.dumpOutsideTarget': 'The Non-Black Dump zone (orange) must stay strictly inside the Black Target (blue). Move highlighted red pins/edges back inside.',
+  'extra.blackAreaFill.warning.dumpOutsideTarget':
+    'The Non-Black Dump zone (orange) must stay strictly inside the Black Target (blue). Move highlighted red pins/edges back inside.',
   'extra.blackAreaFill.warning.partialCoverage': 'Coverage is below target ({coverage}%).',
   'status.blackAreaFillGenerated': 'Inserted {count} black-fill layers ({coverage}% coverage).',
   'status.blackAreaFillCancelled': 'Cancelled black area fill.',
@@ -280,7 +284,8 @@ export const en: Record<string, string> = {
   'extra.pinOutline.deletePin': 'Delete Pin',
   'extra.pinOutline.clearPins': 'Clear',
   'extra.pinOutline.helpSummary': 'Controls & shortcuts',
-  'extra.pinOutline.hint': 'Add & Drag: click to place & hold to position; Move Only: drag pins/handles without adding; click edge to select, Shift+Click edge to insert, right-click or Delete to remove. Supports Ctrl+Z / Ctrl+Y.',
+  'extra.pinOutline.hint':
+    'Add & Drag: click to place & hold to position; Move Only: drag pins/handles without adding; click edge to select, Shift+Click edge to insert, right-click or Delete to remove. Supports Ctrl+Z / Ctrl+Y.',
   'extra.pinOutline.materialTitle': 'Material',
   'extra.pinOutline.materialLockedHint': 'Locked to camp',
   'extra.pinOutline.materialCivilHint': 'Pick 1',
@@ -418,10 +423,12 @@ export const en: Record<string, string> = {
   'autoCreate.filter.listLabel': 'Source titles available to AutoCreate',
   'autoCreate.filter.noMatch': 'No matching titles.',
   'autoCreate.filter.emptyWarning': 'All assets are excluded. Keep at least one title enabled.',
-  'autoCreate.error.workerUnavailable': 'This browser does not support AutoCreate background processing. To prevent the page from freezing, the main-thread fallback is disabled. Use desktop Chrome, Edge, or Firefox.',
+  'autoCreate.error.workerUnavailable':
+    'This browser does not support AutoCreate background processing. To prevent the page from freezing, the main-thread fallback is disabled. Use desktop Chrome, Edge, or Firefox.',
   'autoCreate.error.emptyTarget': 'The target image has no visible pixels. Choose an image with non-transparent content.',
   'autoCreate.error.noPlacementArea': 'The visible area is too thin to safely contain a decoration. Choose an image with a larger opaque interior.',
-  'autoCreate.warning.previewRenderFailed': 'Workspace preview rendering failed: {message}. No output preview is shown because it could differ after insertion.',
+  'autoCreate.warning.previewRenderFailed':
+    'Workspace preview rendering failed: {message}. No output preview is shown because it could differ after insertion.',
   'autoCreate.progressIdle': 'Idle',
   'autoCreate.progress.sources': 'Reading assets',
   'autoCreate.progress.run': 'Optimizing',

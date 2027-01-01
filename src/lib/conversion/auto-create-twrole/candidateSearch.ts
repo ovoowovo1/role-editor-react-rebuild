@@ -1,16 +1,12 @@
 import type { DecorationLayer } from '../../../types/role';
 import { createId, round } from '../../math';
-import {
-  DEFAULT_GRADIENT_COMPLEXITY_THRESHOLD,
-  DEFAULT_ROLE_EXPORT_MAX_SIDE,
-  type AutoCreateTwroleSettings
-} from './contracts';
+import { DEFAULT_GRADIENT_COMPLEXITY_THRESHOLD, DEFAULT_ROLE_EXPORT_MAX_SIDE, type AutoCreateTwroleSettings } from './contracts';
 import type { BBox, Candidate, DecoDraft, SourceTile, Vec3 } from './internalTypes';
-import { AutoCreateDiagnosticsCollector } from './diagnostics';
-import { SeededRandom } from './numericCore';
+import type { AutoCreateDiagnosticsCollector } from './diagnostics';
+import type { SeededRandom } from './numericCore';
 import { clamp } from '../../math';
-import { ExperienceMemory } from './experienceMemory';
-import { VariantCache, variantGeometry } from './variantCache';
+import type { ExperienceMemory } from './experienceMemory';
+import { type VariantCache, variantGeometry } from './variantCache';
 
 export function targetCenterCoords(px: number, py: number, width: number, height: number): { x: number; y: number } {
   return { x: px - width / 2, y: py - height / 2 };
@@ -57,7 +53,16 @@ export function rolePositionForVisualCenter(
   };
 }
 
-export function buildDecoDraft(source: SourceTile, centerX: number, centerY: number, sxInternal: number, syInternal: number, rDeg: number, width: number, height: number): DecoDraft {
+export function buildDecoDraft(
+  source: SourceTile,
+  centerX: number,
+  centerY: number,
+  sxInternal: number,
+  syInternal: number,
+  rDeg: number,
+  width: number,
+  height: number
+): DecoDraft {
   const roleScale = roleExportScaleForTarget(width, height);
   const rawScaleX = sxInternal * source.sFactor * roleScale;
   const rawScaleY = syInternal * source.sFactor * roleScale;
@@ -136,7 +141,7 @@ export function sourceChoiceScores(
       const sg = source.stdRgb[1] - targetStd[1];
       const sb = source.stdRgb[2] - targetStd[2];
       const stdScore = Math.exp(-(sr * sr + sg * sg + sb * sb) / stdDen);
-      base *= (1 - stdWeight) + stdWeight * stdScore;
+      base *= 1 - stdWeight + stdWeight * stdScore;
     }
 
     const alphaBonus = 0.7 + 0.6 * Math.min(1, source.alphaRatio * 2);
@@ -146,11 +151,7 @@ export function sourceChoiceScores(
   return output;
 }
 
-export function stableTopKIndices(
-  scores: ArrayLike<number>,
-  topk: number,
-  output: number[] = []
-): number[] {
+export function stableTopKIndices(scores: ArrayLike<number>, topk: number, output: number[] = []): number[] {
   const limit = Math.max(0, Math.min(scores.length, Math.round(topk)));
   output.length = 0;
   if (limit === 0) return output;
@@ -278,14 +279,7 @@ export function proposeCandidate(
   // Rasterize the exact scale/rotation precision that is exported. This keeps
   // candidate containment, the Worker preview, legacy JSON and the editor
   // layer on one canonical transform.
-  const canonical = canonicalCandidateTransform(
-    source,
-    sxInternal,
-    syInternal,
-    rDeg,
-    targetWidth,
-    targetHeight
-  );
+  const canonical = canonicalCandidateTransform(source, sxInternal, syInternal, rDeg, targetWidth, targetHeight);
   sxInternal = canonical.sxInternal;
   syInternal = canonical.syInternal;
   rDeg = canonical.rDeg;

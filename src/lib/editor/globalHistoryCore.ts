@@ -1,8 +1,4 @@
-import {
-  HISTORY_LIMIT,
-  type GlobalHistoryEntry,
-  type GlobalHistoryLeafEntry
-} from './editorHistoryTypes';
+import { HISTORY_LIMIT, type GlobalHistoryEntry, type GlobalHistoryLeafEntry } from './editorHistoryTypes';
 import { cloneHistoryEntry } from './editorTransformUtils';
 
 export interface GlobalHistoryState {
@@ -11,14 +7,9 @@ export interface GlobalHistoryState {
   prunedGeneration: number;
 }
 
-export type GlobalHistoryResolveResult =
-  | { status: 'applied'; inverse: GlobalHistoryEntry }
-  | { status: 'skip' }
-  | { status: 'abort' };
+export type GlobalHistoryResolveResult = { status: 'applied'; inverse: GlobalHistoryEntry } | { status: 'skip' } | { status: 'abort' };
 
-export type GlobalHistoryResolver = (
-  entry: GlobalHistoryEntry
-) => GlobalHistoryResolveResult | GlobalHistoryEntry | null;
+export type GlobalHistoryResolver = (entry: GlobalHistoryEntry) => GlobalHistoryResolveResult | GlobalHistoryEntry | null;
 
 export interface GlobalHistoryStepResult {
   state: GlobalHistoryState;
@@ -54,19 +45,13 @@ export function cloneGlobalHistoryEntry(entry: GlobalHistoryEntry): GlobalHistor
   return cloneGlobalHistoryLeaf(entry);
 }
 
-function normalizeResolveResult(
-  raw: GlobalHistoryResolveResult | GlobalHistoryEntry | null
-): GlobalHistoryResolveResult {
+function normalizeResolveResult(raw: GlobalHistoryResolveResult | GlobalHistoryEntry | null): GlobalHistoryResolveResult {
   if (raw === null) return { status: 'abort' };
   if ('status' in raw) return raw;
   return { status: 'applied', inverse: raw };
 }
 
-export function pushGlobalHistoryEntry(
-  state: GlobalHistoryState,
-  entry: GlobalHistoryEntry,
-  limit = HISTORY_LIMIT
-): GlobalHistoryState {
+export function pushGlobalHistoryEntry(state: GlobalHistoryState, entry: GlobalHistoryEntry, limit = HISTORY_LIMIT): GlobalHistoryState {
   const cloned = cloneGlobalHistoryEntry(entry);
   const appended = [...state.past, cloned];
   const trimmed = appended.length > limit;
@@ -91,11 +76,7 @@ function stepGlobalHistory(
   let skipped = false;
 
   const buildUnappliedState = (): GlobalHistoryState =>
-    skipped
-      ? direction === 'undo'
-        ? { past: source, future: target, prunedGeneration }
-        : { past: target, future: source, prunedGeneration }
-      : state;
+    skipped ? (direction === 'undo' ? { past: source, future: target, prunedGeneration } : { past: target, future: source, prunedGeneration }) : state;
 
   while (source.length > 0) {
     const entry = direction === 'undo' ? source[source.length - 1] : source[0];
@@ -113,11 +94,7 @@ function stepGlobalHistory(
     const inverse = cloneGlobalHistoryEntry(resolved.inverse);
     const nextTargetRaw = direction === 'undo' ? [inverse, ...target] : [...target, inverse];
     const trimmed = nextTargetRaw.length > limit;
-    const nextTarget = trimmed
-      ? direction === 'undo'
-        ? nextTargetRaw.slice(0, limit)
-        : nextTargetRaw.slice(nextTargetRaw.length - limit)
-      : nextTargetRaw;
+    const nextTarget = trimmed ? (direction === 'undo' ? nextTargetRaw.slice(0, limit) : nextTargetRaw.slice(nextTargetRaw.length - limit)) : nextTargetRaw;
     return {
       applied: true,
       skipped,
@@ -132,19 +109,11 @@ function stepGlobalHistory(
   return { applied: false, skipped, state: buildUnappliedState() };
 }
 
-export function popGlobalUndo(
-  state: GlobalHistoryState,
-  resolveInverse: GlobalHistoryResolver,
-  limit = HISTORY_LIMIT
-): GlobalHistoryStepResult {
+export function popGlobalUndo(state: GlobalHistoryState, resolveInverse: GlobalHistoryResolver, limit = HISTORY_LIMIT): GlobalHistoryStepResult {
   return stepGlobalHistory(state, 'undo', resolveInverse, limit);
 }
 
-export function shiftGlobalRedo(
-  state: GlobalHistoryState,
-  resolveInverse: GlobalHistoryResolver,
-  limit = HISTORY_LIMIT
-): GlobalHistoryStepResult {
+export function shiftGlobalRedo(state: GlobalHistoryState, resolveInverse: GlobalHistoryResolver, limit = HISTORY_LIMIT): GlobalHistoryStepResult {
   return stepGlobalHistory(state, 'redo', resolveInverse, limit);
 }
 

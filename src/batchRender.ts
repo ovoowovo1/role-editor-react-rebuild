@@ -56,8 +56,7 @@ interface RenderBatchRequest {
 }
 
 type RenderBatchItemResponse =
-  | { id: string; ok: true; pngBase64: string; width: number; height: number; renderMs: number }
-  | { id: string; ok: false; error: string };
+  { id: string; ok: true; pngBase64: string; width: number; height: number; renderMs: number } | { id: string; ok: false; error: string };
 
 interface RenderBatchResponse {
   ok: boolean;
@@ -177,7 +176,7 @@ async function renderRoleBatch(request: RenderBatchRequest): Promise<RenderBatch
       items.push({ id: item.id, ok: false, error: errorMessage(error) });
     }
   }
-  return { ok: items.every((item) => item.ok), items };
+  return { ok: items.every(item => item.ok), items };
 }
 
 async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
@@ -194,9 +193,7 @@ async function decodePngBase64ToImageData(base64: string): Promise<ImageData> {
     image.naturalWidth > MAX_RENDER_DIMENSION ||
     image.naturalHeight > MAX_RENDER_DIMENSION
   ) {
-    throw new Error(
-      `Target PNG dimensions (${image.naturalWidth}x${image.naturalHeight}) must be between 1 and ${MAX_RENDER_DIMENSION}.`
-    );
+    throw new Error(`Target PNG dimensions (${image.naturalWidth}x${image.naturalHeight}) must be between 1 and ${MAX_RENDER_DIMENSION}.`);
   }
 
   const canvas = document.createElement('canvas');
@@ -225,10 +222,7 @@ function ablationOptions(mode: RenderMode): FullRoleRenderOptions['debug'] {
   return {};
 }
 
-function mergedDebug(
-  base: FullRoleRenderOptions['debug'] | undefined,
-  override: FullRoleRenderOptions['debug'] | undefined
-): FullRoleRenderOptions['debug'] {
+function mergedDebug(base: FullRoleRenderOptions['debug'] | undefined, override: FullRoleRenderOptions['debug'] | undefined): FullRoleRenderOptions['debug'] {
   return {
     hideParts: [...(base?.hideParts ?? []), ...(override?.hideParts ?? [])],
     hideDecorations: !!base?.hideDecorations || !!override?.hideDecorations,
@@ -265,10 +259,14 @@ async function computePartContribution(
   const deltas = {} as Record<keyof PartContribution, number>;
   for (const [part, mode] of PART_ABLATION_MODES) {
     const existing = cachedByMode?.get(mode);
-    const imageData = existing ?? (await renderImageData(capture, {
-      ...baseOptions,
-      debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
-    })).imageData;
+    const imageData =
+      existing ??
+      (
+        await renderImageData(capture, {
+          ...baseOptions,
+          debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
+        })
+      ).imageData;
     deltas[part] = imageDeltaMagnitude(full, imageData);
   }
   return contributionFromAblations(deltas);
@@ -289,9 +287,7 @@ async function scoreRole(request: ScoreRoleRequest): Promise<ScoreRoleResponse> 
     height
   };
   const candidate = await renderImageData(capture, baseOptions);
-  const contribution = request.metrics.includes('fake_part_score')
-    ? await computePartContribution(capture, candidate.imageData, baseOptions)
-    : undefined;
+  const contribution = request.metrics.includes('fake_part_score') ? await computePartContribution(capture, candidate.imageData, baseOptions) : undefined;
 
   const metrics = computeRenderMetrics(target, candidate.imageData, request.metrics, contribution);
   return {
@@ -310,10 +306,14 @@ async function renderAblation(request: RenderAblationRequest): Promise<RenderAbl
   const imageDataByMode = new Map<RenderMode, ImageData>();
 
   for (const mode of modes) {
-    const rendered = await renderImageData(capture, {
-      ...baseOptions,
-      debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
-    }, true);
+    const rendered = await renderImageData(
+      capture,
+      {
+        ...baseOptions,
+        debug: mergedDebug(baseOptions.debug, ablationOptions(mode))
+      },
+      true
+    );
     renders[mode] = stripPngDataUrlPrefix(rendered.dataUrl);
     imageDataByMode.set(mode, rendered.imageData);
     lastCanvasSize = { width: rendered.width, height: rendered.height };
@@ -379,7 +379,7 @@ async function initializeRenderer(): Promise<void> {
   document.body.textContent = 'twrole batch renderer ready';
 }
 
-void initializeRenderer().catch((error) => {
+void initializeRenderer().catch(error => {
   document.body.dataset.twroleBatchRenderer = 'error';
   document.body.textContent = `twrole batch renderer failed: ${errorMessage(error)}`;
   throw error;

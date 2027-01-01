@@ -10,7 +10,7 @@ const targets = ids.length ? ids : ['hat', 'egg', 'irregular', 'ribbon', 'concav
 const dir = 'reports/v53/';
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');
-const base = parts.find((p) => p.code === 'skydow_deco_302');
+const base = parts.find(p => p.code === 'skydow_deco_302');
 const options = {
   preferredLayerCount: 40,
   blackThreshold: 32,
@@ -25,7 +25,21 @@ for (const id of targets) {
     id === 'hat'
       ? parseRoleBytes(fs.readFileSync('reports/black-fill-visuals/V5/Skydow-hat-V5.twrole')).role.decorations.slice(25)
       : id === 'contrast' && base
-        ? [{ id: 'base', assetId: base.id, code: base.code, name: 'base', x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1 }]
+        ? [
+            {
+              id: 'base',
+              assetId: base.id,
+              code: base.code,
+              name: 'base',
+              x: 0,
+              y: 0,
+              scaleX: 1,
+              scaleY: 1,
+              rotation: 0,
+              visible: true,
+              opacity: 1
+            }
+          ]
         : [];
   const start = performance.now();
   let first;
@@ -33,7 +47,7 @@ for (const id of targets) {
   const req = { draft: fillCases[id], parts, atlas, underlay, options };
   const searchResult = await solveBlackFill(req, {
     stop: () => performance.now() - start >= 75000,
-    onProgress: (p) => {
+    onProgress: p => {
       const ms = performance.now() - start;
       if (p.best && ms <= 75000) {
         first ??= Math.round(ms);
@@ -42,10 +56,7 @@ for (const id of targets) {
     }
   });
   best = searchResult ?? best;
-  if (
-    best &&
-    (best.leakSamples > 0 || (best.visibleColorSamples ?? 0) > 0 || best.exposedSamples > 0)
-  ) {
+  if (best && (best.leakSamples > 0 || (best.visibleColorSamples ?? 0) > 0 || best.exposedSamples > 0)) {
     const repaired = await repairBlackFill(req, best.decorations, {
       stop: () => performance.now() - start >= 90000
     });
@@ -60,10 +71,7 @@ for (const id of targets) {
     }
   }
   if (!best) throw Error(`Missing result for ${id}`);
-  fs.writeFileSync(
-    `${dir}v53-${id}-90.json`,
-    JSON.stringify({ version: 'v53', id, time: 90, first, best })
-  );
+  fs.writeFileSync(`${dir}v53-${id}-90.json`, JSON.stringify({ version: 'v53', id, time: 90, first, best }));
   console.log(
     '[V53]',
     id,

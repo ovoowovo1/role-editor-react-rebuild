@@ -2,14 +2,8 @@ import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { DecorationTransformTarget } from '../lib/editor/editorHistoryTypes';
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { RoleDocument, TransformValues } from '../types/role';
-import type {
-  DecoGroupParentTransform,
-  DecoGroupSnapshot
-} from '../lib/editor/decoGroupTransform';
-import {
-  getFirstSelected,
-  positionRangeFromRole
-} from '../lib/editor/editorRoleUtils';
+import type { DecoGroupParentTransform, DecoGroupSnapshot } from '../lib/editor/decoGroupTransform';
+import { getFirstSelected, positionRangeFromRole } from '../lib/editor/editorRoleUtils';
 import {
   applyGroupTransformToSelectedRole,
   applyGroupTranslation,
@@ -45,12 +39,7 @@ function resolvePositionBaseline(
     return { completeBaseline: null, origin: undefined, origins: undefined };
   }
   const cached = cacheRef.current;
-  if (
-    cached &&
-    cached.rawBaseline === rawBaseline &&
-    cached.selectedDecorationIds === selectedDecorationIds &&
-    cached.firstId === firstId
-  ) {
+  if (cached && cached.rawBaseline === rawBaseline && cached.selectedDecorationIds === selectedDecorationIds && cached.firstId === firstId) {
     return {
       completeBaseline: cached.completeBaseline,
       origin: cached.origin,
@@ -59,13 +48,9 @@ function resolvePositionBaseline(
   }
   const selectedIdSet = new Set(selectedDecorationIds);
   const filteredBaseline = rawBaseline.filter(item => selectedIdSet.has(item.id));
-  const completeBaseline = filteredBaseline.length === selectedDecorationIds.length
-    ? filteredBaseline
-    : null;
+  const completeBaseline = filteredBaseline.length === selectedDecorationIds.length ? filteredBaseline : null;
   const origin = completeBaseline?.find(item => item.id === firstId);
-  const origins = origin && completeBaseline
-    ? new Map(completeBaseline.map(item => [item.id, item]))
-    : undefined;
+  const origins = origin && completeBaseline ? new Map(completeBaseline.map(item => [item.id, item])) : undefined;
   cacheRef.current = {
     rawBaseline,
     selectedDecorationIds,
@@ -111,8 +96,8 @@ export function useEditorGroupTransformCommands({
         if (!first) return;
 
         const currentGroupTransform = syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first);
-        const positionOnly = (patch.posX !== undefined || patch.posY !== undefined) &&
-          patch.rotate === undefined && patch.scale === undefined && patch.ratio === undefined;
+        const positionOnly =
+          (patch.posX !== undefined || patch.posY !== undefined) && patch.rotate === undefined && patch.scale === undefined && patch.ratio === undefined;
         if (positionOnly) {
           // A shared offset preserves each item's dimensions and avoids rounding through the group matrix.
           const { completeBaseline, origin, origins } = resolvePositionBaseline(
@@ -122,7 +107,11 @@ export function useEditorGroupTransformCommands({
             first.id
           );
           const { dx, dy } = groupTranslationForPatch(
-            currentGroupTransform, snapshot, origin ?? first, patch, positionRangeFromRole(currentRole),
+            currentGroupTransform,
+            snapshot,
+            origin ?? first,
+            patch,
+            positionRangeFromRole(currentRole),
             origins ? completeBaseline : null
           );
           setCurrentGroupTransform({
@@ -144,14 +133,11 @@ export function useEditorGroupTransformCommands({
 
         setCurrentGroupTransform(boundedGroupTransform);
 
-        updateRole(
-          (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, boundedGroupTransform),
-          commit
-        );
+        updateRole(current => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, boundedGroupTransform), commit);
         return;
       }
 
-      updateRole((current) => applySingleTransformPatchToSelectedRole(current, selectedDecorationIds, patch), commit);
+      updateRole(current => applySingleTransformPatchToSelectedRole(current, selectedDecorationIds, patch), commit);
     },
     [activeRoleTxRef, ensureGroupSnapshot, groupTransformRef, roleRef, scaleBounds, scaleBoundsRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]
   );
@@ -161,26 +147,15 @@ export function useEditorGroupTransformCommands({
       const snapshot = ensureGroupSnapshot();
       if (snapshot && selectedDecorationIds.length > 1) {
         const first = getFirstSelected(roleRef.current, selectedDecorationIds);
-        const currentGroupTransform = first
-          ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first)
-          : groupTransformRef.current;
-        const boundedParent = nextGroupTransformForNudge(
-          currentGroupTransform,
-          snapshot,
-          dx,
-          dy,
-          positionRangeFromRole(roleRef.current)
-        );
+        const currentGroupTransform = first ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first) : groupTransformRef.current;
+        const boundedParent = nextGroupTransformForNudge(currentGroupTransform, snapshot, dx, dy, positionRangeFromRole(roleRef.current));
         const actualDx = boundedParent.dx - currentGroupTransform.dx;
         const actualDy = boundedParent.dy - currentGroupTransform.dy;
-        updateRole(
-          (current) => applyGroupTranslation(current, selectedDecorationIds, actualDx, actualDy),
-          commit
-        );
+        updateRole(current => applyGroupTranslation(current, selectedDecorationIds, actualDx, actualDy), commit);
         setCurrentGroupTransform(boundedParent);
         return;
       }
-      updateRole((current) => nudgeSelectedRole(current, selectedDecorationIds, dx, dy), commit);
+      updateRole(current => nudgeSelectedRole(current, selectedDecorationIds, dx, dy), commit);
     },
     [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]
   );

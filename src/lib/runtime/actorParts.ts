@@ -4,19 +4,8 @@ import { actorRuntimeManifest } from './gafRuntimeManifest';
 import { createGafClip, type CreateGafClipOptions, type GafMovieClip } from './gafMovieClip';
 import { actorPartRuntime } from './twlibPartRuntime';
 
-export function makeActorPartClip(
-  library: string,
-  failedTextures: Set<string>,
-  options: CreateGafClipOptions = {}
-): GafMovieClip {
-  return createGafClip(
-    failedTextures,
-    library,
-    actorRuntimeManifest,
-    gafSources.actorTexture,
-    actorAtlasFrames[library] ?? [],
-    options
-  );
+export function makeActorPartClip(library: string, failedTextures: Set<string>, options: CreateGafClipOptions = {}): GafMovieClip {
+  return createGafClip(failedTextures, library, actorRuntimeManifest, gafSources.actorTexture, actorAtlasFrames[library] ?? [], options);
 }
 
 /**

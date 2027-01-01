@@ -17,9 +17,7 @@ export type PrecisionProgress = {
   diagnostic?: { width: number; height: number; cells: Uint8Array };
 };
 
-export type PrecisionOutput =
-  | { error: string }
-  | (PrecisionProgress & { revision: number });
+export type PrecisionOutput = { error: string } | (PrecisionProgress & { revision: number });
 
 export const PRECISION_WORKER_CONFIG = {
   thirdMaterialCode: 'third_deco_45',

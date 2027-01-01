@@ -69,7 +69,6 @@ export function auditBilinearWebglComposite(
   const targetPoly = samplePinOutlineBoundary(draft.target, 0.5).polygon;
   const dumpPoly = samplePinOutlineBoundary(draft.dump, 0.5).polygon;
 
-
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -86,20 +85,28 @@ export function auditBilinearWebglComposite(
   const originY = minY - pad;
   const width = Math.ceil((maxX - minX + pad * 2) / step);
   const height = Math.ceil((maxY - minY + pad * 2) / step);
-  const out = renderDecorations(decorations,options,atlas,originX,originY,width,height,step);
+  const out = renderDecorations(decorations, options, atlas, originX, originY, width, height, step);
   return measureBlack(out, targetPoly, dumpPoly, originX, originY, width, height, step, blackThreshold);
 }
 
-export function renderDecorations(decorations: readonly DecorationLayer[], options: readonly PartOption[],
-  atlas: DecodedAtlasRgba, originX:number, originY:number, width:number, height:number, step:number) {
-  const optById = new Map(options.map((o) => [o.id, o]));
+export function renderDecorations(
+  decorations: readonly DecorationLayer[],
+  options: readonly PartOption[],
+  atlas: DecodedAtlasRgba,
+  originX: number,
+  originY: number,
+  width: number,
+  height: number,
+  step: number
+) {
+  const optById = new Map(options.map(o => [o.id, o]));
   const rasters = new Map<string, ReturnType<typeof rasterizeOptionToRgba>>();
   const out = new Uint8Array(width * height * 4);
 
   // Bottom-to-top painter order (`decorations[length - 1]` -> `decorations[0]`)
   for (let i = decorations.length - 1; i >= 0; i -= 1) {
     const deco = decorations[i];
-    if(!deco.visible || deco.opacity<=0)continue;
+    if (!deco.visible || deco.opacity <= 0) continue;
     const opt = optById.get(deco.assetId);
     if (!opt) throw Error('Unknown asset: ' + deco.code);
     let raster = rasters.get(opt.id);
@@ -124,18 +131,8 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
     const ly0 = raster.originY - 1;
     const lx1 = raster.originX + raster.width + 1;
     const ly1 = raster.originY + raster.height + 1;
-    const xs = [
-      a * lx0 + c * ly0 + deco.x,
-      a * lx1 + c * ly0 + deco.x,
-      a * lx0 + c * ly1 + deco.x,
-      a * lx1 + c * ly1 + deco.x
-    ];
-    const ys = [
-      b * lx0 + d * ly0 + deco.y,
-      b * lx1 + d * ly0 + deco.y,
-      b * lx0 + d * ly1 + deco.y,
-      b * lx1 + d * ly1 + deco.y
-    ];
+    const xs = [a * lx0 + c * ly0 + deco.x, a * lx1 + c * ly0 + deco.x, a * lx0 + c * ly1 + deco.x, a * lx1 + c * ly1 + deco.x];
+    const ys = [b * lx0 + d * ly0 + deco.y, b * lx1 + d * ly0 + deco.y, b * lx0 + d * ly1 + deco.y, b * lx1 + d * ly1 + deco.y];
 
     const gx0 = Math.max(0, Math.floor((Math.min(...xs) - originX) / step));
     const gx1 = Math.min(width - 1, Math.ceil((Math.max(...xs) - originX) / step));
@@ -148,8 +145,8 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
 
     const sampleChannel = (px: number, py: number, ch: number): number => {
       if (px < 0 || px >= rw || py < 0 || py >= rh) return 0;
-      const k=(py*rw+px)*4;
-      return ch===3 ? rgba[k+3] : rgba[k+ch]*rgba[k+3]/255;
+      const k = (py * rw + px) * 4;
+      return ch === 3 ? rgba[k + 3] : (rgba[k + ch] * rgba[k + 3]) / 255;
     };
 
     for (let gy = gy0; gy <= gy1; gy += 1) {
@@ -171,28 +168,21 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
         const w01 = (1 - fx) * fy;
         const w11 = fx * fy;
 
-        const srcA = deco.opacity *
-          (sampleChannel(x0, y0, 3) * w00 +
-            sampleChannel(x0 + 1, y0, 3) * w10 +
-            sampleChannel(x0, y0 + 1, 3) * w01 +
-            sampleChannel(x0 + 1, y0 + 1, 3) * w11) / 255;
+        const srcA =
+          (deco.opacity *
+            (sampleChannel(x0, y0, 3) * w00 +
+              sampleChannel(x0 + 1, y0, 3) * w10 +
+              sampleChannel(x0, y0 + 1, 3) * w01 +
+              sampleChannel(x0 + 1, y0 + 1, 3) * w11)) /
+          255;
         if (srcA <= 0.004) continue;
 
         const srcR =
-          sampleChannel(x0, y0, 0) * w00 +
-          sampleChannel(x0 + 1, y0, 0) * w10 +
-          sampleChannel(x0, y0 + 1, 0) * w01 +
-          sampleChannel(x0 + 1, y0 + 1, 0) * w11;
+          sampleChannel(x0, y0, 0) * w00 + sampleChannel(x0 + 1, y0, 0) * w10 + sampleChannel(x0, y0 + 1, 0) * w01 + sampleChannel(x0 + 1, y0 + 1, 0) * w11;
         const srcG =
-          sampleChannel(x0, y0, 1) * w00 +
-          sampleChannel(x0 + 1, y0, 1) * w10 +
-          sampleChannel(x0, y0 + 1, 1) * w01 +
-          sampleChannel(x0 + 1, y0 + 1, 1) * w11;
+          sampleChannel(x0, y0, 1) * w00 + sampleChannel(x0 + 1, y0, 1) * w10 + sampleChannel(x0, y0 + 1, 1) * w01 + sampleChannel(x0 + 1, y0 + 1, 1) * w11;
         const srcB =
-          sampleChannel(x0, y0, 2) * w00 +
-          sampleChannel(x0 + 1, y0, 2) * w10 +
-          sampleChannel(x0, y0 + 1, 2) * w01 +
-          sampleChannel(x0 + 1, y0 + 1, 2) * w11;
+          sampleChannel(x0, y0, 2) * w00 + sampleChannel(x0 + 1, y0, 2) * w10 + sampleChannel(x0, y0 + 1, 2) * w01 + sampleChannel(x0 + 1, y0 + 1, 2) * w11;
 
         const dstIdx = (gy * width + gx) * 4;
         const dstA = out[dstIdx + 3] / 255;
@@ -210,10 +200,20 @@ export function renderDecorations(decorations: readonly DecorationLayer[], optio
   return out;
 }
 
-function measureBlack(out: Uint8Array, targetPoly: readonly {x:number;y:number}[], dumpPoly: readonly {x:number;y:number}[],
-  originX:number, originY:number, width:number, height:number, step:number, blackThreshold:number) {
+function measureBlack(
+  out: Uint8Array,
+  targetPoly: readonly { x: number; y: number }[],
+  dumpPoly: readonly { x: number; y: number }[],
+  originX: number,
+  originY: number,
+  width: number,
+  height: number,
+  step: number,
+  blackThreshold: number
+) {
   let outsideVisiblePixels = 0;
-  let targetSamples = 0, solidSamples = 0;
+  let targetSamples = 0,
+    solidSamples = 0;
   let insideColorLeakPixels = 0;
   for (let gy = 0; gy < height; gy += 1) {
     const wy = originY + (gy + 0.5) * step;

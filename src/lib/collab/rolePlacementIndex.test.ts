@@ -11,9 +11,14 @@ it('shows a slot mutation to early observers and nested synchronous readers', ()
   const root = doc.getMap<Y.Map<unknown>>('fixture');
   const entity = new Y.Map<unknown>();
   root.set('x', entity);
-  const parents = () => indexedPlacements(root).get('x')?.map(p => p.parent) ?? [];
+  const parents = () =>
+    indexedPlacements(root)
+      .get('x')
+      ?.map(p => p.parent) ?? [];
   const observed: Array<ReturnType<typeof parents>> = [];
-  doc.on('beforeObserverCalls', () => { observed.push(parents()); });
+  doc.on('beforeObserverCalls', () => {
+    observed.push(parents());
+  });
   let watchNext = true;
   entity.observe(() => {
     if (watchNext) {
@@ -41,13 +46,14 @@ it('shows a slot mutation to early observers and nested synchronous readers', ()
 });
 
 it('tracks remote recreation, deletion and same-ID group and layer identity across full import Undo/Redo', () => {
-  const writer = new Y.Doc(), reader = new Y.Doc();
+  const writer = new Y.Doc(),
+    reader = new Y.Doc();
   for (const doc of [writer, reader]) enablePlacementSlots(doc, true);
   const seed = makeRoleDocument({
-    decorations: ['x','a','b'].map(id => makeDecorationLayer(id)),
-    groups: [makeDecorationGroup('group', { members: ['a','b'].map(id => ({ type: 'layer', id })) })]
+    decorations: ['x', 'a', 'b'].map(id => makeDecorationLayer(id)),
+    groups: [makeDecorationGroup('group', { members: ['a', 'b'].map(id => ({ type: 'layer', id })) })]
   });
-  const send = () => Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer,Y.encodeStateVector(reader)), 'peer');
+  const send = () => Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer, Y.encodeStateVector(reader)), 'peer');
   const check = (doc: Y.Doc, hasRootClaim: boolean) => {
     const { decorations } = getRoleYRoots(doc);
     const index = indexedPlacements(decorations);
@@ -65,21 +71,21 @@ it('tracks remote recreation, deletion and same-ID group and layer identity acro
       replacement.set('x', 42);
       roots.decorations.delete('x');
       roots.decorations.set('x', replacement);
-      setPlacement(writer,replacement,null);
+      setPlacement(writer, replacement, null);
     }, LOCAL_YJS_ORIGIN);
     send();
-    for (const doc of [writer,reader]) check(doc,true);
+    for (const doc of [writer, reader]) check(doc, true);
     const previousRoot = getRoleYRoots(reader).decorations;
-    replaceYDocFromRole(writer,yDocToRoleDocument(writer));
+    replaceYDocFromRole(writer, yDocToRoleDocument(writer));
     send();
     expect(getRoleYRoots(reader).decorations).not.toBe(previousRoot);
-    check(reader,false);
+    check(reader, false);
     undo.undo();
     send();
-    check(reader,true);
+    check(reader, true);
     undo.redo();
     send();
-    check(reader,false);
+    check(reader, false);
     getRoleYRoots(writer).decorations.delete('x');
     send();
     expect(indexedPlacements(getRoleYRoots(reader).decorations).has('x')).toBe(false);
@@ -91,7 +97,9 @@ it('tracks remote recreation, deletion and same-ID group and layer identity acro
 });
 
 it('retains the warmed index across duplicate and out-of-order dependent packets', () => {
-  const a = new Y.Doc(), b = new Y.Doc(), late = new Y.Doc();
+  const a = new Y.Doc(),
+    b = new Y.Doc(),
+    late = new Y.Doc();
   const docs = [a, b, late];
   const roots = docs.map(doc => doc.getMap<Y.Map<unknown>>('layers'));
   const starts = Y.encodeStateVector(a);
@@ -107,7 +115,10 @@ it('retains the warmed index across duplicate and out-of-order dependent packets
   const afterSecond = Y.encodeStateVector(a);
   setPlacement(a, two, 'new-next-parent');
   const third = Y.encodeStateAsUpdate(a, afterSecond);
-  const active = (i: number) => indexedPlacements(roots[i]).get('x')?.map(p => p.parent) ?? [];
+  const active = (i: number) =>
+    indexedPlacements(roots[i])
+      .get('x')
+      ?.map(p => p.parent) ?? [];
   try {
     expect(active(1)).toEqual([]);
     Y.applyUpdate(b, third, 'arrival');
@@ -130,9 +141,11 @@ it('retains the warmed index across duplicate and out-of-order dependent packets
 });
 
 it('uses a shorter opaque key for new compact slots but retains tombstoned decimal registers', () => {
-  const source = new Y.Doc(), replica = new Y.Doc();
+  const source = new Y.Doc(),
+    replica = new Y.Doc();
   const roots = source.getMap<Y.Map<unknown>>('layers');
-  const existing = new Y.Map<unknown>(), newEntity = new Y.Map<unknown>();
+  const existing = new Y.Map<unknown>(),
+    newEntity = new Y.Map<unknown>();
   // The fixed larger values exercise the same encoded widths as random
   // browser author IDs instead of relying on fixture IDs of 1-3 digits.
   source.clientID = 4_000_000_000;
@@ -182,7 +195,11 @@ it('keeps every batched placement sequence equal to the full document frontier',
         if (i % 2) {
           const before = expected();
           initializeRecreatedPlacement(doc, entity, 'parent', frontier);
-          expect(indexedPlacements(entities).get(String(i))?.some(p => p.sequence === before + 1)).toBe(true);
+          expect(
+            indexedPlacements(entities)
+              .get(String(i))
+              ?.some(p => p.sequence === before + 1)
+          ).toBe(true);
         } else {
           const next = expected();
           setPlacement(doc, entity, 'parent', undefined, frontier());
@@ -194,7 +211,11 @@ it('keeps every batched placement sequence equal to the full document frontier',
       if (!last) throw new Error('Missing recreated entity');
       last.set('placement:older-peer', [1_000_000, null]);
       setPlacement(doc, last, 'new-parent', undefined, frontier());
-      expect(indexedPlacements(entities).get('29')?.some(p => p.sequence === 1_000_001)).toBe(true);
+      expect(
+        indexedPlacements(entities)
+          .get('29')
+          ?.some(p => p.sequence === 1_000_001)
+      ).toBe(true);
       expect(frontier()).toBe(expected());
     });
   } finally {

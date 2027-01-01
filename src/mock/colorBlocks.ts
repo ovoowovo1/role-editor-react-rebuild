@@ -24,7 +24,7 @@ export interface ColorBlockPreset {
 export function colorBlockToRole(preset: ColorBlockPreset, baseRole: RoleDocument): RoleDocument {
   // The source preset is stored in legacy bottom-to-top order. The rebuild UI/runtime
   // uses top-first decoration order, so reverse the block before creating layers.
-  const decorations: DecorationLayer[] = preset.deco.toReversed().map((item) => {
+  const decorations: DecorationLayer[] = preset.deco.toReversed().map(item => {
     const option = findOptionByCode('deco', item.c);
     return {
       id: createId('deco'),
@@ -41,16 +41,17 @@ export function colorBlockToRole(preset: ColorBlockPreset, baseRole: RoleDocumen
     } satisfies DecorationLayer;
   });
 
-  const groups: DecorationGroup[] = decorations.length >= 2
-    ? [
-      {
-        id: createId('group'),
-        name: preset.label,
-        visible: true,
-        members: decorations.map((item) => ({ type: 'layer', id: item.id }))
-      }
-    ]
-    : [];
+  const groups: DecorationGroup[] =
+    decorations.length >= 2
+      ? [
+          {
+            id: createId('group'),
+            name: preset.label,
+            visible: true,
+            members: decorations.map(item => ({ type: 'layer', id: item.id }))
+          }
+        ]
+      : [];
 
   return {
     ...baseRole,

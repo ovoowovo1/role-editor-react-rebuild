@@ -7,10 +7,7 @@ export interface GridTileBlock {
   grid: Grid;
 }
 
-export function sliceGridTiles(
-  grid: Grid,
-  tileSize: number
-): { blocks: GridTileBlock[]; remainingZone1: Int32Array } {
+export function sliceGridTiles(grid: Grid, tileSize: number): { blocks: GridTileBlock[]; remainingZone1: Int32Array } {
   const { width, height, step, zone } = grid;
   const blocks: GridTileBlock[] = [];
   const blockZone1: number[] = [];

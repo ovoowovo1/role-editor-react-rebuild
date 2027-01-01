@@ -51,12 +51,8 @@ export class WhitePrecisionGpuController {
     const isWhite = !!host.request.whiteCamp;
     this.convex = isWhite && planes(host.shape).length >= 3;
     this.backend =
-      isWhite &&
-      host.effectiveMinScale === 0.05 &&
-      host.maxLayerCount >= 32 &&
-      host.verifier.grid.total > 0 &&
-      host.shape.radius > 0
-        ? new ThirdBackend((state) => {
+      isWhite && host.effectiveMinScale === 0.05 && host.maxLayerCount >= 32 && host.verifier.grid.total > 0 && host.shape.radius > 0
+        ? new ThirdBackend(state => {
             host.stats.thirdDevice = state;
             host.control.report({ stats: { ...host.stats } });
           })
@@ -77,11 +73,7 @@ export class WhitePrecisionGpuController {
   private rememberRepair(checked: Checked): void {
     const r = checked.result;
     if (!this.search || r.spillSamples || r.verification?.total !== this.host.verifier.grid.total) return;
-    if (
-      this.repairBase &&
-      r.coveredRatio - 4 * r.leakRatio <=
-        this.repairBase.result.coveredRatio - 4 * this.repairBase.result.leakRatio
-    ) {
+    if (this.repairBase && r.coveredRatio - 4 * r.leakRatio <= this.repairBase.result.coveredRatio - 4 * this.repairBase.result.leakRatio) {
       return;
     }
     this.repairBase = checked;
@@ -91,13 +83,7 @@ export class WhitePrecisionGpuController {
 
   async publishWhite(stack: Pose[], initial = false, prior?: Checked): Promise<void> {
     const { host, search } = this;
-    if (
-      !search ||
-      host.control.modeChanged ||
-      !stack.length ||
-      stack.length > host.maxLayerCount ||
-      stack.some((p) => p.m.part.code !== host.materialCode)
-    ) {
+    if (!search || host.control.modeChanged || !stack.length || stack.length > host.maxLayerCount || stack.some(p => p.m.part.code !== host.materialCode)) {
       return;
     }
     this.phase('checking');
@@ -148,10 +134,7 @@ export class WhitePrecisionGpuController {
     if (!backend || !search || host.hasResume || host.control.userMode !== 'coverage') return;
     this.phase('preparing');
     const wave =
-      host.hasFrontier &&
-      convex &&
-      host.maxLayerCount >= 900 &&
-      isTightAngularThirdPocket(host.shape, 4, host.request.options.concentrateCyan !== false);
+      host.hasFrontier && convex && host.maxLayerCount >= 900 && isTightAngularThirdPocket(host.shape, 4, host.request.options.concentrateCyan !== false);
     let found = false;
     const core = await solveWhiteFill(
       {
@@ -168,7 +151,7 @@ export class WhitePrecisionGpuController {
       },
       {
         gpuSeed: wave ? backend : undefined,
-        onProgress: (p) => {
+        onProgress: p => {
           found = !!p.best;
         },
         stop: () => host.control.modeChanged || (!wave && found)
@@ -177,11 +160,7 @@ export class WhitePrecisionGpuController {
     if (core?.decorations.length) {
       const seed = restoreSeedStack(core.decorations, host.pool, host.request);
       await this.publishWhite(seed, true);
-      for (
-        let count = Math.floor(seed.length * 0.7);
-        !host.getBest() && !host.control.modeChanged && count >= 4;
-        count = Math.floor(count * 0.6)
-      ) {
+      for (let count = Math.floor(seed.length * 0.7); !host.getBest() && !host.control.modeChanged && count >= 4; count = Math.floor(count * 0.6)) {
         await this.publishWhite(seed.slice(-count));
       }
     } else {
@@ -195,9 +174,7 @@ export class WhitePrecisionGpuController {
   private createScorer(capacity: number) {
     const { host, backend } = this;
     if (!backend) throw Error('White GPU backend unavailable');
-    return host.royalWhite
-      ? royalScore(host.verifier.grid, host.pool[0], backend)
-      : backend.scorer(host.verifier.grid, host.pool[0], capacity);
+    return host.royalWhite ? royalScore(host.verifier.grid, host.pool[0], backend) : backend.scorer(host.verifier.grid, host.pool[0], capacity);
   }
 
   private refineStack(
@@ -216,19 +193,7 @@ export class WhitePrecisionGpuController {
     const mode = options.mode ?? false;
     const repair = options.repair ?? false;
     return host.royalWhite
-      ? refineRoyal(
-          host.shape,
-          host.verifier.grid,
-          host.pool[0],
-          input,
-          count,
-          host.thirdCheckpoint,
-          scorer,
-          false,
-          options.preview,
-          repair,
-          mode
-        )
+      ? refineRoyal(host.shape, host.verifier.grid, host.pool[0], input, count, host.thirdCheckpoint, scorer, false, options.preview, repair, mode)
       : refineThird(
           host.shape,
           host.verifier.grid,
@@ -290,20 +255,13 @@ export class WhitePrecisionGpuController {
         source,
         host.verifier.grid,
         mask,
-        Math.min(
-          extra + incumbent.stack.length - base.length,
-          PRECISION_WORKER_CONFIG.shaderPoseCapacity - base.length
-        )
+        Math.min(extra + incumbent.stack.length - base.length, PRECISION_WORKER_CONFIG.shaderPoseCapacity - base.length)
       ).concat(base);
     }
     return source;
   }
 
-  private async runLadderCut(
-    initialSource: Pose[],
-    budget: number,
-    preview: (trial: Pose[]) => Promise<void>
-  ): Promise<{ source: Pose[]; done: boolean }> {
+  private async runLadderCut(initialSource: Pose[], budget: number, preview: (trial: Pose[]) => Promise<void>): Promise<{ source: Pose[]; done: boolean }> {
     const { host, backend, convex } = this;
     let source = initialSource;
     const guardAt = host.royalWhite && !convex ? 999 : 600;
@@ -360,14 +318,7 @@ export class WhitePrecisionGpuController {
     this.phase('running');
     const scorer = this.createScorer(host.maxLayerCount);
     if (host.maxLayerCount === 500 && host.effectiveMinScale === 0.05) {
-      const tuned = await tuneWhite(
-        best.stack,
-        host.shape,
-        host.verifier.grid,
-        backend,
-        host.thirdCheckpoint,
-        search.round
-      );
+      const tuned = await tuneWhite(best.stack, host.shape, host.verifier.grid, backend, host.thirdCheckpoint, search.round);
       if (tuned && !host.control.modeChanged) await this.publishWhite(tuned);
       const cur = host.getBest()!;
       if (cur.result.coveredRatio >= 0.99) {
@@ -440,19 +391,11 @@ export class WhitePrecisionGpuController {
     const budget = host.maxLayerCount;
     const attempt = search.round++;
     const wave =
-      host.hasFrontier &&
-      convex &&
-      !attempt &&
-      !!best &&
-      best.result.coveredRatio >= 0.7 &&
-      best.result.leakRatio <= host.maxLeakRatio &&
-      budget >= 600;
+      host.hasFrontier && convex && !attempt && !!best && best.result.coveredRatio >= 0.7 && best.result.leakRatio <= host.maxLeakRatio && budget >= 600;
     search.route = wave ? 'wave' : convex ? 'spiral' : 'concave';
     this.phase('preparing');
     const incumbent =
-      this.repairBase && (!best || attempt % 2 === 1 || this.repairBase.result.coveredRatio > best.result.coveredRatio)
-        ? this.repairBase
-        : best;
+      this.repairBase && (!best || attempt % 2 === 1 || this.repairBase.result.coveredRatio > best.result.coveredRatio) ? this.repairBase : best;
     const compress = !!oversized && attempt % 4 === 0;
     const repair = !compress && !!incumbent && !wave && attempt % 5 !== 0 && !(oversized && attempt % 4 === 1);
     search.repairSource = compress ? 'resume' : !repair ? 'fresh' : incumbent === this.repairBase ? 'private' : 'preview';
@@ -487,10 +430,7 @@ export class WhitePrecisionGpuController {
       if (candidate) {
         await this.publishWhite(candidate);
         const curBest = host.getBest();
-        if (
-          (search.rejection === 'color' || search.rejection === 'cyan') &&
-          (!curBest || curBest.result.coveredRatio < 0.7)
-        ) {
+        if ((search.rejection === 'color' || search.rejection === 'cyan') && (!curBest || curBest.result.coveredRatio < 0.7)) {
           for (const fraction of [0.85, 0.65, 0.45]) {
             if (host.control.modeChanged) break;
             await this.publishWhite(candidate.slice(-Math.ceil(candidate.length * fraction)));

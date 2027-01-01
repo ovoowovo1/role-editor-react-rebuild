@@ -5,12 +5,7 @@ import type { BlackFillV2Progress, BlackFillV2Result, FillRequest } from './blac
 import type { FillSession } from './blackAreaFillWorkerClient';
 
 export function hasRepairableDefects(result: BlackFillV2Result, targetCoverage: number): boolean {
-  return (
-    result.leakSamples > 0 ||
-    (result.visibleColorSamples ?? 0) > 0 ||
-    result.exposedSamples > 0 ||
-    result.coveredRatio < targetCoverage
-  );
+  return result.leakSamples > 0 || (result.visibleColorSamples ?? 0) > 0 || result.exposedSamples > 0 || result.coveredRatio < targetCoverage;
 }
 
 export function isBetterRepair(candidate: BlackFillV2Result, current: BlackFillV2Result): boolean {
@@ -28,19 +23,11 @@ export function isBetterRepair(candidate: BlackFillV2Result, current: BlackFillV
 }
 
 function resolveSearchWorkerCount(): number {
-  const cores =
-    typeof navigator === 'object' && typeof navigator.hardwareConcurrency === 'number'
-      ? navigator.hardwareConcurrency
-      : 2;
+  const cores = typeof navigator === 'object' && typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 2;
   return Math.max(1, Math.min(4, cores - 2));
 }
 
-export function isBetterWhiteResult(
-  incoming: BlackFillV2Result,
-  current: BlackFillV2Result,
-  penalizeColor: boolean,
-  isThird = true,
-): boolean {
+export function isBetterWhiteResult(incoming: BlackFillV2Result, current: BlackFillV2Result, penalizeColor: boolean, isThird = true): boolean {
   const scoreOf = (r: BlackFillV2Result) => {
     const base = whiteBaseScore(r.coveredRatio, r.leakRatio, penalizeColor, isThird);
     if (!penalizeColor) return base;
@@ -65,8 +52,7 @@ export function startCoarseFill(
   awaitingVerifiedPreview?: () => boolean
 ): FillSession {
   const workerCount = resolveSearchWorkerCount();
-  const penalizeWhiteColor =
-    request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
+  const penalizeWhiteColor = request.whiteCamp === 'third' ? request.options.concentrateCyan !== false : true;
   const searchWorkers: (Worker | undefined)[] = new Array(workerCount);
   const workerLayouts = new Array<number>(workerCount).fill(0);
   const workerPasses = new Array<number>(workerCount).fill(0);
@@ -79,9 +65,7 @@ export function startCoarseFill(
   let diagnostic: BlackFillV2Progress['diagnostic'];
   let repairedCoverage = -1;
   let closed = false;
-  const gate = (request.experimentalV56 || request.experimentalV57)
-    ? new PreviewGate(request.options.maxLayerCount ?? 160)
-    : null;
+  const gate = request.experimentalV56 || request.experimentalV57 ? new PreviewGate(request.options.maxLayerCount ?? 160) : null;
 
   function stopRepair() {
     if (!repairWorker) return;
@@ -167,10 +151,7 @@ export function startCoarseFill(
     rw.onerror = rw.onmessageerror = finishRepair;
     try {
       const rgba = request.atlas.rgba.slice();
-      rw.postMessage(
-        { ...request, mode: 'repair', seedDecorations: target.decorations, atlas: { ...request.atlas, rgba } },
-        [rgba.buffer]
-      );
+      rw.postMessage({ ...request, mode: 'repair', seedDecorations: target.decorations, atlas: { ...request.atlas, rgba } }, [rgba.buffer]);
     } catch {
       stopRepair();
     }
@@ -220,8 +201,13 @@ export function startCoarseFill(
             best = data.result;
             diagnostic = undefined;
             lastProgress = {
-              phase: 'verify', elapsedMs: 0, ...lastProgress,
-              layouts: totalLayouts(), pass: maxPass(), best, diagnostic
+              phase: 'verify',
+              elapsedMs: 0,
+              ...lastProgress,
+              layouts: totalLayouts(),
+              pass: maxPass(),
+              best,
+              diagnostic
             };
             onProgress(lastProgress);
           }
@@ -233,11 +219,13 @@ export function startCoarseFill(
         const incoming = data.progress.best;
         // White workers rank verified previews by purity + coverage.
         // A cleaner result can replace a higher-coverage dirty frame.
-        const accept = incoming && (request.whiteCamp
-          ? !best || workerCount === 1 || isBetterWhiteResult(incoming, best, penalizeWhiteColor, request.whiteCamp === 'third')
-          : (gate
-            ? gate.publish(incoming, data.proof)
-            : !best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best)));
+        const accept =
+          incoming &&
+          (request.whiteCamp
+            ? !best || workerCount === 1 || isBetterWhiteResult(incoming, best, penalizeWhiteColor, request.whiteCamp === 'third')
+            : gate
+              ? gate.publish(incoming, data.proof)
+              : !best || incoming.coveredRatio > best.coveredRatio || isBetterRepair(incoming, best));
         if (accept) {
           best = incoming;
           diagnostic = data.progress.diagnostic ?? diagnostic;
@@ -257,10 +245,7 @@ export function startCoarseFill(
       w.onmessageerror = () => handleWorkerError(i, 'Cannot decode search worker response.');
       w.onerror = event => handleWorkerError(i, event.message);
       const rgba = request.atlas.rgba.slice();
-      w.postMessage(
-        { ...request, mode: 'search', searchOffset: i, searchStride: workerCount, atlas: { ...request.atlas, rgba } },
-        [rgba.buffer]
-      );
+      w.postMessage({ ...request, mode: 'search', searchOffset: i, searchStride: workerCount, atlas: { ...request.atlas, rgba } }, [rgba.buffer]);
     } catch (error) {
       startError ??= error;
       searchError ??= error instanceof Error ? error.message : String(error);

@@ -2,13 +2,7 @@ import { strictEqual } from 'node:assert';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
-import {
-  bestPaletteMatch,
-  buildDecoPalette,
-  IMAGE_TO_DECO_PRESETS,
-  type ColorMatchAlgorithm,
-  type DecoPaletteEntry
-} from '../src/lib/conversion/imageToDeco';
+import { bestPaletteMatch, buildDecoPalette, IMAGE_TO_DECO_PRESETS, type ColorMatchAlgorithm, type DecoPaletteEntry } from '../src/lib/conversion/imageToDeco';
 import { partOptions } from '../src/mock/options';
 
 const baselineDirectory = process.argv[2];
@@ -16,9 +10,12 @@ const pixels = Number(process.argv[3] ?? 5_000);
 if (!baselineDirectory || !Number.isSafeInteger(pixels) || pixels < 32 || pixels > 2 ** 24) {
   throw new Error('Usage: node --import tsx scripts/benchPaletteMatching.ts <v11 source directory> [sampled pixels]');
 }
-const old = (await import(pathToFileURL(resolve(
-  baselineDirectory, 'src/lib/conversion/imageToDeco.ts'
-)).href) as Pick<typeof import('../src/lib/conversion/imageToDeco'), 'bestPaletteMatch'>).bestPaletteMatch;
+const old = (
+  (await import(pathToFileURL(resolve(baselineDirectory, 'src/lib/conversion/imageToDeco.ts')).href)) as Pick<
+    typeof import('../src/lib/conversion/imageToDeco'),
+    'bestPaletteMatch'
+  >
+).bestPaletteMatch;
 
 const warmups = 5;
 const samples = 20;
@@ -49,20 +46,38 @@ async function makePalette(): Promise<DecoPaletteEntry[]> {
     }
   }
   Object.defineProperties(globalThis, {
-    document: { configurable: true, value: { createElement() {
-      let key = 0;
-      return { getContext: () => ({
-        drawImage(image: FixtureImage) { key = image.rgb; },
-        getImageData() { return { data: new Uint8ClampedArray([...channels(key), 255]) }; }
-      }) };
-    } } },
+    document: {
+      configurable: true,
+      value: {
+        createElement() {
+          let key = 0;
+          return {
+            getContext: () => ({
+              drawImage(image: FixtureImage) {
+                key = image.rgb;
+              },
+              getImageData() {
+                return { data: new Uint8ClampedArray([...channels(key), 255]) };
+              }
+            })
+          };
+        }
+      }
+    },
     Image: { configurable: true, value: FixtureImage },
-    requestAnimationFrame: { configurable: true, value: (callback: FrameRequestCallback) => setImmediate(() => callback(performance.now())) }
+    requestAnimationFrame: {
+      configurable: true,
+      value: (callback: FrameRequestCallback) => setImmediate(() => callback(performance.now()))
+    }
   });
   try {
-    const options = partOptions.deco.filter((option) => option.atlas).map((option) => ({
-      ...option, atlas: undefined, icon: 'palette-fixture:' + colorKey()
-    }));
+    const options = partOptions.deco
+      .filter(option => option.atlas)
+      .map(option => ({
+        ...option,
+        atlas: undefined,
+        icon: 'palette-fixture:' + colorKey()
+      }));
     const palette = await buildDecoPalette(options, { ...IMAGE_TO_DECO_PRESETS.detail, minSourceOpaquePixels: 1 });
     strictEqual(palette.length, options.length);
     if (palette.length < 10) throw new Error('Expected a real decoration catalog in the fixture.');
@@ -86,7 +101,10 @@ for (const mode of modes) {
     const rgb = channels(key);
     strictEqual(bestPaletteMatch(...rgb, palette, mode), old(...rgb, palette, mode), mode + ':' + key);
   }
-  for (const pair of [[tieFirst, tieSecond], [tieSecond, tieFirst]]) {
+  for (const pair of [
+    [tieFirst, tieSecond],
+    [tieSecond, tieFirst]
+  ]) {
     strictEqual(old(tieFirst.r, tieFirst.g, tieFirst.b, pair, mode), pair[0], mode + ' original tie');
     strictEqual(bestPaletteMatch(tieFirst.r, tieFirst.g, tieFirst.b, pair, mode), pair[0], mode + ' current tie');
   }
@@ -136,14 +154,25 @@ function compare(keys: number[], mode: ColorMatchAlgorithm, memoize: boolean) {
   }
   return { scans, v11: stats(oldTimes), current: stats(newTimes) };
 }
-const results = modes.map((mode) => ({
+const results = modes.map(mode => ({
   mode,
   distinct: compare(distinct, mode, false),
   repeatedDirect: compare(repeated, mode, false),
   repeatedWithConversionMemo: compare(repeated, mode, true)
 }));
-console.log(JSON.stringify({
-  node: process.version, entries: palette.length, pixels, warmups, samples,
-  parity: { winners: pixels * modes.length, orderingTies: modes.length * 2 },
-  results, checksum
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      node: process.version,
+      entries: palette.length,
+      pixels,
+      warmups,
+      samples,
+      parity: { winners: pixels * modes.length, orderingTies: modes.length * 2 },
+      results,
+      checksum
+    },
+    null,
+    2
+  )
+);

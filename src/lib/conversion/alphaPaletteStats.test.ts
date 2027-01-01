@@ -26,7 +26,12 @@ it('matches the original per-pixel scan exactly for every byte boundary and unus
   const thresholds = [
     ...Array.from({ length: 256 }, (_, i) => i),
     ...Array.from({ length: 257 }, (_, i) => i - 0.5),
-    -Infinity, Infinity, -1000, 1000, -0, Number.NaN
+    -Infinity,
+    Infinity,
+    -1000,
+    1000,
+    -0,
+    Number.NaN
   ];
   for (const threshold of thresholds) {
     expect(averageOpaqueColorAtThreshold(totals, minimumPaletteAlpha(threshold))).toEqual(legacyAverage(data, threshold));

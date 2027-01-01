@@ -55,7 +55,7 @@ function numberOrDefault(value, fallback) {
 }
 export function validateRenderRoleRequest(body) {
     const request = requireObject(body, 'Request body');
-    if (!Object.prototype.hasOwnProperty.call(request, 'payload'))
+    if (!Object.hasOwn(request, 'payload'))
         throw new Error('payload is required.');
     const width = numberOrDefault(request.width, 128);
     return {
@@ -100,7 +100,7 @@ export function validateScoreRequest(body) {
     if (typeof request.targetPngBase64 !== 'string' || !request.targetPngBase64) {
         throw new Error('targetPngBase64 is required.');
     }
-    if (!Object.prototype.hasOwnProperty.call(request, 'candidate'))
+    if (!Object.hasOwn(request, 'candidate'))
         throw new Error('candidate is required.');
     if (!Array.isArray(request.metrics))
         throw new Error('metrics must be an array.');
@@ -131,7 +131,7 @@ export function validateScoreRequest(body) {
 }
 export function validateAblationRequest(body) {
     const request = requireObject(body, 'Request body');
-    if (!Object.prototype.hasOwnProperty.call(request, 'payload'))
+    if (!Object.hasOwn(request, 'payload'))
         throw new Error('payload is required.');
     if (!Array.isArray(request.modes))
         throw new Error('modes must be an array.');

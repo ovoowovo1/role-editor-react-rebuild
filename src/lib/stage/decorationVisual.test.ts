@@ -4,10 +4,7 @@ import { GafMovieClip } from '../runtime/gafMovieClip';
 import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { gafSources } from '../../mock/gafManifest';
 import { makeDecorationLayer } from '../../test/roleFixtures';
-import {
-  applyDecorationVisualTransform,
-  createDecorationVisual as createSharedDecorationVisual
-} from './decorationVisual';
+import { applyDecorationVisualTransform, createDecorationVisual as createSharedDecorationVisual } from './decorationVisual';
 import { createDecorationVisual as createWorkspaceDecorationVisual } from '../../components/character-stage/pixiVisuals';
 
 describe('shared decoration visual factory', () => {
@@ -17,15 +14,18 @@ describe('shared decoration visual factory', () => {
 
   it('applies the canonical display transform', () => {
     const visual = new Container();
-    applyDecorationVisualTransform(visual, makeDecorationLayer('deco', {
-      x: 12,
-      y: -8,
-      rotation: 90,
-      scaleX: 2,
-      scaleY: -3,
-      opacity: 2,
-      visible: false
-    }));
+    applyDecorationVisualTransform(
+      visual,
+      makeDecorationLayer('deco', {
+        x: 12,
+        y: -8,
+        rotation: 90,
+        scaleX: 2,
+        scaleY: -3,
+        opacity: 2,
+        visible: false
+      })
+    );
 
     expect(visual.position).toMatchObject({ x: 12, y: -8 });
     expect(visual.rotation).toBe(Math.PI / 2);
@@ -38,13 +38,24 @@ describe('shared decoration visual factory', () => {
     const manifest = decorationRuntimeManifest!;
     const linkage = 'third_xmas_deco_05';
     const deco = makeDecorationLayer('multi-piece', {
-      assetId: `deco-${linkage}`, code: linkage, x: 12, y: -8, scaleX: -1.2, scaleY: 2, rotation: 27, opacity: 0.6
+      assetId: `deco-${linkage}`,
+      code: linkage,
+      x: 12,
+      y: -8,
+      scaleX: -1.2,
+      scaleY: 2,
+      rotation: 27,
+      opacity: 0.6
     });
     const atlas = Texture.fromBuffer(new Uint8Array(2048 * 2048 * 4), 2048, 2048);
     const from = vi.spyOn(Texture, 'from').mockReturnValue(atlas);
     const legacy = new GafMovieClip(new Set(), {
-      kind: 'timeline', manifest, timelineId: manifest.timelinesByLinkage[linkage],
-      textureUrl: gafSources.decorationsTexture, timelineScale: manifest.timelineScale, frameOneDisplayList: true
+      kind: 'timeline',
+      manifest,
+      timelineId: manifest.timelinesByLinkage[linkage],
+      textureUrl: gafSources.decorationsTexture,
+      timelineScale: manifest.timelineScale,
+      frameOneDisplayList: true
     });
     const first = createSharedDecorationVisual(deco, new Set())!;
     const second = createSharedDecorationVisual(deco, new Set())!;

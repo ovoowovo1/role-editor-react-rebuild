@@ -1,10 +1,7 @@
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
 import type { LayerDragState } from './layerListVirtualization';
 
-type DragDropFields = Pick<
-  LayerDragState,
-  'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'
->;
+type DragDropFields = Pick<LayerDragState, 'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'>;
 
 export function reorderOptionsForDragState(state: LayerDragState): LayerReorderOptions {
   return {
@@ -16,13 +13,15 @@ export function reorderOptionsForDragState(state: LayerDragState): LayerReorderO
 }
 
 export function dragDropStateMatches(current: LayerDragState | null, next: DragDropFields): boolean {
-  return !!current &&
+  return (
+    !!current &&
     current.overRowId === next.overRowId &&
     current.intent === next.intent &&
     current.placement === next.placement &&
     current.joinGroupId === next.joinGroupId &&
     current.parentGroupId === next.parentGroupId &&
-    current.anchorGroupId === next.anchorGroupId;
+    current.anchorGroupId === next.anchorGroupId
+  );
 }
 
 export function insertionIndicatorTopForDrag({

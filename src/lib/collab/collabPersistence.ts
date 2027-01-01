@@ -1,7 +1,13 @@
 import * as Y from 'yjs';
 import { equalBytes } from './byteEquality';
 import { bytesToBase64 } from './collabFrameProtocol';
-import { clearClosingCheckpoints, decodeStoredCheckpoint, readClosingCheckpoints, saveClosingCheckpoint, type ClosingCheckpointReceipt } from './closingCheckpoint';
+import {
+  clearClosingCheckpoints,
+  decodeStoredCheckpoint,
+  readClosingCheckpoints,
+  saveClosingCheckpoint,
+  type ClosingCheckpointReceipt
+} from './closingCheckpoint';
 import { restoreCollabRoomCache, writeCollabRoomUpdate } from './roomCacheWriter';
 import { hasPendingStoreState } from './yjsInternals';
 
@@ -90,8 +96,7 @@ export class CollabPersistenceManager {
     const stored = readReloadUpdate(this.roomId);
     // A reconnect can re-read the same records while a recovery is still pending.
     const checkpoint = this.recoverySources?.get(reload) === stored ? null : stored;
-    const closing = readClosingCheckpoints(this.roomId)
-      .filter(record => this.recoverySources?.get(record.key) !== record.encoded);
+    const closing = readClosingCheckpoints(this.roomId).filter(record => this.recoverySources?.get(record.key) !== record.encoded);
     const updates = closing.map(record => record.update);
     let recoveredSameTab = false;
     if (checkpoint && !closing.some(record => record.encoded === checkpoint)) {
@@ -105,8 +110,7 @@ export class CollabPersistenceManager {
   }
 
   applyCachedAndReloadCheckpoint(doc: Y.Doc, cached: RestoredSessionState | null): void {
-    const canCheckDuplicate = cached?.durable === true && doc.store.clients.size === 0 &&
-      !hasPendingStoreState(doc);
+    const canCheckDuplicate = cached?.durable === true && doc.store.clients.size === 0 && !hasPendingStoreState(doc);
     if (cached?.update?.length) Y.applyUpdate(doc, cached.update, IDB_ORIGIN);
     const { reload, checkpoint, closing, updates, recoveredSameTab } = this.collectPendingCheckpoints();
     if (!updates.length) return;
@@ -126,7 +130,9 @@ export class CollabPersistenceManager {
       // unchanged apply when the starting document came entirely from IDB.
       // Unresolved structs or deletions may not emit an update event yet.
       let changed = false;
-      const markChanged = () => { changed = true; };
+      const markChanged = () => {
+        changed = true;
+      };
       doc.on('update', markChanged);
       try {
         Y.applyUpdate(doc, update, IDB_ORIGIN);
@@ -177,7 +183,10 @@ export class CollabPersistenceManager {
       callbacks.push(callback);
     }
     if (callbacks.length === 1) return callbacks[0];
-    if (callbacks.length > 1) return () => { for (const callback of callbacks) callback(); };
+    if (callbacks.length > 1)
+      return () => {
+        for (const callback of callbacks) callback();
+      };
   }
 
   private clearReloadCheckpoint(checkpoint: string): void {
@@ -210,12 +219,10 @@ export class CollabPersistenceManager {
     this.idbUpdates = [];
     // The queue grows only by push/unshift until it is drained. A matching
     // queue and length certify exactly the batch saved at pagehide.
-    const checkpoint = receipt?.batch === updates && receipt.count === updates.length
-      ? receipt.encoded : undefined;
+    const checkpoint = receipt?.batch === updates && receipt.count === updates.length ? receipt.encoded : undefined;
     const update = updates.length === 1 ? updates[0] : Y.mergeUpdates(updates);
     const onSaved = this.takeRecoveryCallbacks(updates);
-    if (this.destroyed && typeof indexedDB === 'undefined' &&
-        (checkpoint || this.saveReloadCheckpoint([update]))) return;
+    if (this.destroyed && typeof indexedDB === 'undefined' && (checkpoint || this.saveReloadCheckpoint([update]))) return;
     const pending = pendingRoomWrites.get(this.roomId) ?? new Set<Uint8Array>();
     pendingRoomWrites.set(this.roomId, pending);
     pending.add(update);
@@ -241,8 +248,7 @@ export class CollabPersistenceManager {
       // was unavailable then, the final pagehide is another chance to copy it.
       if (shareWithNextTab) {
         const checkpoint = readReloadUpdate(this.roomId);
-        const shared = checkpoint && decodeStoredCheckpoint(checkpoint)
-          ? saveClosingCheckpoint(this.roomId, checkpoint) : undefined;
+        const shared = checkpoint && decodeStoredCheckpoint(checkpoint) ? saveClosingCheckpoint(this.roomId, checkpoint) : undefined;
         if (requireShared) return Boolean(shared);
       }
       return !requireShared;
@@ -287,19 +293,13 @@ export class CollabPersistenceManager {
     this.refreshExitGuard();
   }
 
-  private async persistDestroyedUpdate(
-    update: Uint8Array,
-    save: () => Promise<boolean>
-  ): Promise<{ saved: boolean; exitCheckpoint?: string }> {
+  private async persistDestroyedUpdate(update: Uint8Array, save: () => Promise<boolean>): Promise<{ saved: boolean; exitCheckpoint?: string }> {
     // A failed checkpoint must not discard the last unsaved update.
     // Same-tab storage alone is not safe after leaving, regardless of
     // whether the bytes originated from an edit or a restored checkpoint.
     const fallback = this.saveReloadCheckpoint([update], true);
     if (fallback?.shared) return { saved: false };
-    const exitCheckpoint =
-      fallback && (!fallback.mergedPrior || fallback.encoded === bytesToBase64(update))
-        ? fallback.encoded
-        : undefined;
+    const exitCheckpoint = fallback && (!fallback.mergedPrior || fallback.encoded === bytesToBase64(update)) ? fallback.encoded : undefined;
     let delay = IDB_SAVE_DEBOUNCE_MS;
     let attempts = 0;
     let saved = false;
@@ -323,7 +323,7 @@ export class CollabPersistenceManager {
     const save = () => writeCollabRoomUpdate(this.roomId, update, onCommitted).catch(() => false);
     let saved = await save();
     if (!saved) {
-      if (!this.destroyed) await new Promise((resolve) => setTimeout(resolve, IDB_SAVE_DEBOUNCE_MS));
+      if (!this.destroyed) await new Promise(resolve => setTimeout(resolve, IDB_SAVE_DEBOUNCE_MS));
       saved = await save();
     }
     let exitCheckpoint: string | undefined;

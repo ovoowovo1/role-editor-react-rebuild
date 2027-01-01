@@ -34,17 +34,14 @@ export {
 
 function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
+    canvas.toBlob(blob => {
       if (blob) resolve(blob);
       else reject(new Error('Failed to encode PNG blob.'));
     }, 'image/png');
   });
 }
 
-export async function renderRolePngBlob(
-  role: RoleDocument,
-  options: RolePngExportOptions
-): Promise<Blob> {
+export async function renderRolePngBlob(role: RoleDocument, options: RolePngExportOptions): Promise<Blob> {
   const { mode, scale, background, trimTransparent, facingQuarterTurns, bodyAnimationLabel } = options;
   const cellSize = BASE_PNG_SIZE * scale;
 
@@ -62,17 +59,12 @@ export async function renderRolePngBlob(
         bodyAnimationLabel,
         computeAlphaBounds: shouldTrim
       },
-      async (frame) => {
+      async frame => {
         if (!shouldTrim) {
           resultBlob = await canvasToPngBlob(frame.canvas);
           return;
         }
-        const crop = computeTrimmedBounds(
-          frame.nonTransparentBounds,
-          frame.width,
-          frame.height,
-          BASE_TRIM_PADDING * scale
-        );
+        const crop = computeTrimmedBounds(frame.nonTransparentBounds, frame.width, frame.height, BASE_TRIM_PADDING * scale);
         if (crop.x === 0 && crop.y === 0 && crop.width === frame.width && crop.height === frame.height) {
           resultBlob = await canvasToPngBlob(frame.canvas);
           return;
@@ -128,7 +120,7 @@ export async function renderRolePngBlob(
         bodyAnimationLabel,
         computeAlphaBounds: false
       },
-      (frame) => {
+      frame => {
         const i = frameIndex++;
         const x = layout.padX + i * (layout.cellSize + layout.gap);
         const y = layout.padTop;
@@ -155,7 +147,7 @@ export async function renderRolePngBlob(
     );
 
     if (background === 'dark') {
-      const campEntry = camps.find((c) => c.code === role.camp);
+      const campEntry = camps.find(c => c.code === role.camp);
       const campName = campEntry ? t(`camp.${campEntry.code}`) : role.camp;
       const genderLabel = t(role.gender === 'female' ? 'gender.female' : 'gender.male');
       const layersLabel = t('exportPng.layersCount', { count: role.decorations.length + 1 });

@@ -59,14 +59,20 @@ function instrumentation() {
       for (const array of Object.values(samples)) array.length = 0;
     },
     samples,
-    frame(dx) { if (lastInput) frames.set(dx, { input: lastInput, at: now() }); },
+    frame(dx) {
+      if (lastInput) frames.set(dx, { input: lastInput, at: now() });
+    },
     accept(client, seq, drag) {
       if (!drag) return;
       const key = client + ':' + seq;
       currentMotion = { key, arrived: arrivals.get(key), accepted: now(), x: drag.dx };
     },
-    apply() { if (syncReceived !== undefined) roleApplied = now(); },
-    committed() { return finalFrame; },
+    apply() {
+      if (syncReceived !== undefined) roleApplied = now();
+    },
+    committed() {
+      return finalFrame;
+    },
     paint(start) {
       const scene = window.__latency.scene;
       const point = scene?.remoteDragPositions?.get('latency-0');
@@ -88,18 +94,28 @@ function instrumentation() {
       if (created) samples[kind].push(now() - start);
     },
     now,
-    release() { return release; }
+    release() {
+      return release;
+    }
   };
   window.__latency = probe;
 
-  document.addEventListener('pointermove', event => {
-    if (event.buttons !== 1 || !event.target.matches?.('.pixi-host canvas')) return;
-    lastInput = { at: performance.timeOrigin + event.timeStamp, x: event.clientX };
-    samples.inputs.push(lastInput);
-  }, true);
-  document.addEventListener('pointerup', event => {
-    if (event.target.matches?.('.pixi-host canvas')) release = performance.timeOrigin + event.timeStamp;
-  }, true);
+  document.addEventListener(
+    'pointermove',
+    event => {
+      if (event.buttons !== 1 || !event.target.matches?.('.pixi-host canvas')) return;
+      lastInput = { at: performance.timeOrigin + event.timeStamp, x: event.clientX };
+      samples.inputs.push(lastInput);
+    },
+    true
+  );
+  document.addEventListener(
+    'pointerup',
+    event => {
+      if (event.target.matches?.('.pixi-host canvas')) release = performance.timeOrigin + event.timeStamp;
+    },
+    true
+  );
 
   window.WebSocket = class extends WebSocket {
     constructor(...args) {
@@ -113,7 +129,9 @@ function instrumentation() {
         }
       });
     }
-    get bufferedAmount() { return probe.pressure ? 96_000 : super.bufferedAmount; }
+    get bufferedAmount() {
+      return probe.pressure ? 96_000 : super.bufferedAmount;
+    }
     send(data) {
       if (data[0] === 0 && data[1] === 2) samples.updates.push(now());
       if (data[0] === 3 || data[0] === 5) {
@@ -130,35 +148,55 @@ function instrumentation() {
 
 const hooks = new Map([
   ['stageInteractions.ts', []],
-  ['dragInteractions.ts', [[
-    '    if (cursor === undefined) publish(preview);',
-    '    window.__latency.frame(preview.dx); if (cursor === undefined) publish(preview);'
-  ]]],
-  ['remoteDrag.ts', [
-    ['scene.dragBatch = beginDragBatch(scene, preview);',
-      'const cacheStart = window.__latency.now(); scene.dragBatch = beginDragBatch(scene, preview) ?? (window.__latency.cacheEnabled ? beginStaticDragCache(scene, preview) : undefined); window.__latency.cache("caches", cacheStart, !!scene.dragBatch);']
-  ]],
-  ['dragBatch.ts', [
-    ['scene.dragBatch?.release();',
-      'const releaseStart = window.__latency.now(); scene.dragBatch?.release(); window.__latency.cache("releases", releaseStart, !!scene.dragBatch);']
-  ]],
-  ['collabPresenceController.ts', [
-    ["import { decodeMotion, encodeMotion, type Motion } from './livePresence';",
-      "import { decodeMotion, encodeMotion, type Motion } from './livePresence';\nif (typeof window !== 'undefined' && window.__latency) window.__latency.decodeMotion = decodeMotion;"],
-    ['this.motions.set(motion.client,',
-      'window.__latency.accept(motion.client, motion.sequence, nextPreview); this.motions.set(motion.client,']
-  ]],
-  ['collabSession.ts', [
-    ['this.callbacks.onRemoteRoleChange(this.readRole(), replaced);',
-      'this.callbacks.onRemoteRoleChange(this.readRole(), replaced); window.__latency.apply();']
-  ]],
+  [
+    'dragInteractions.ts',
+    [['    if (cursor === undefined) publish(preview);', '    window.__latency.frame(preview.dx); if (cursor === undefined) publish(preview);']]
+  ],
+  [
+    'remoteDrag.ts',
+    [
+      [
+        'scene.dragBatch = beginDragBatch(scene, preview);',
+        'const cacheStart = window.__latency.now(); scene.dragBatch = beginDragBatch(scene, preview) ?? (window.__latency.cacheEnabled ? beginStaticDragCache(scene, preview) : undefined); window.__latency.cache("caches", cacheStart, !!scene.dragBatch);'
+      ]
+    ]
+  ],
+  [
+    'dragBatch.ts',
+    [
+      [
+        'scene.dragBatch?.release();',
+        'const releaseStart = window.__latency.now(); scene.dragBatch?.release(); window.__latency.cache("releases", releaseStart, !!scene.dragBatch);'
+      ]
+    ]
+  ],
+  [
+    'collabPresenceController.ts',
+    [
+      [
+        "import { decodeMotion, encodeMotion, type Motion } from './livePresence';",
+        "import { decodeMotion, encodeMotion, type Motion } from './livePresence';\nif (typeof window !== 'undefined' && window.__latency) window.__latency.decodeMotion = decodeMotion;"
+      ],
+      ['this.motions.set(motion.client,', 'window.__latency.accept(motion.client, motion.sequence, nextPreview); this.motions.set(motion.client,']
+    ]
+  ],
+  [
+    'collabSession.ts',
+    [
+      [
+        'this.callbacks.onRemoteRoleChange(this.readRole(), replaced);',
+        'this.callbacks.onRemoteRoleChange(this.readRole(), replaced); window.__latency.apply();'
+      ]
+    ]
+  ],
   ['stageSceneLifecycle.ts', [['sceneRef.current = scene;', 'sceneRef.current = scene; window.__latency.scene = scene;']]],
   ['stageApplicationLifecycle.ts', [['app.render();', 'const renderStart = window.__latency.now(); app.render(); window.__latency.paint(renderStart);']]]
 ]);
 
 function probePlugin() {
   return {
-    name: 'collab-latency-benchmark', enforce: 'pre',
+    name: 'collab-latency-benchmark',
+    enforce: 'pre',
     transform(code, path) {
       const file = path.split(/[\\/]/).at(-1);
       const targets = hooks.get(file);
@@ -183,7 +221,7 @@ async function setup(senderBrowser, viewerBrowser) {
   const makePage = async browser => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addInitScript(instrumentation);
-    await context.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
+    await context.route('**/*', route => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
     return context.newPage();
   };
   const sender = await makePage(senderBrowser);
@@ -194,7 +232,7 @@ async function setup(senderBrowser, viewerBrowser) {
     page.on('pageerror', error => errors.push(error.message));
   }
 
-  const role = makeBenchCollabRole(layers, (i) => `latency-${i}`);
+  const role = makeBenchCollabRole(layers, i => `latency-${i}`);
   const { url, badge } = await importRoleAndCreateRoom(sender, origin, role, 'latency.json', id);
   await viewer.goto(url);
   await viewer.getByTestId('layer-row-' + id).waitFor();
@@ -204,16 +242,22 @@ async function setup(senderBrowser, viewerBrowser) {
   const input = await sender.context().newCDPSession(sender);
   const box = await sender.locator('.pixi-host canvas').first().boundingBox();
   if (!box) throw new Error('Sender canvas is missing');
-  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+  const x = Math.round(box.x + box.width / 2),
+    y = Math.round(box.y + box.height / 2);
   return { sender, viewer, input, x, y, errors };
 }
 
 async function runTrial({ sender, viewer, input, x, y, errors }, enabled, trial, interval = regularInterval) {
   const cacheEnabled = !senderScheduler && enabled;
-  const mouse = (type, offset, buttons) => input.send('Input.dispatchMouseEvent', {
-    type, x: x + offset, y, buttons, pointerType: 'mouse',
-    ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 })
-  });
+  const mouse = (type, offset, buttons) =>
+    input.send('Input.dispatchMouseEvent', {
+      type,
+      x: x + offset,
+      y,
+      buttons,
+      pointerType: 'mouse',
+      ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 })
+    });
   await viewer.evaluate(cache => {
     window.__latency.reset();
     window.__latency.cacheEnabled = cache;
@@ -247,25 +291,44 @@ async function runTrial({ sender, viewer, input, x, y, errors }, enabled, trial,
     // The fixture has unit scale and starts at x=0. Match the exact event
     // coordinate as well as client/sequence to reject stale input samples.
     if (!packet || !Number.isFinite(position.arrived) || packet.sent >= source.release || Math.abs(packet.input.x - x - position.x) > 0.25) return [];
-    return [{
-      inputToSend: packet.sent - packet.input.at,
-      inputToFrame: packet.frameAt - packet.input.at,
-      frameToSend: packet.sent - packet.frameAt,
-      sendToArrival: position.arrived - packet.sent,
-      arrivalToAccept: position.accepted - position.arrived,
-      acceptToPaint: position.painted - position.accepted,
-      inputToPaint: position.painted - packet.input.at,
-      renderMs: position.renderMs
-    }];
+    return [
+      {
+        inputToSend: packet.sent - packet.input.at,
+        inputToFrame: packet.frameAt - packet.input.at,
+        frameToSend: packet.sent - packet.frameAt,
+        sendToArrival: position.arrived - packet.sent,
+        arrivalToAccept: position.accepted - position.arrived,
+        acceptToPaint: position.painted - position.accepted,
+        inputToPaint: position.painted - packet.input.at,
+        renderMs: position.renderMs
+      }
+    ];
   });
   const intervals = source.inputs.slice(1).map((sample, index) => sample.at - source.inputs[index].at);
   const motionPackets = source.motionPackets.filter(at => at >= source.inputs[0]?.at && at < source.release).length;
   if (senderScheduler && enabled && interval >= 33 && motionPackets > source.inputs.length) throw new Error('Combined updates sent extra frames');
   if (errors.length) throw new Error(errors.join('\n'));
-  if (timings.length < (interval < 33 ? 3 : 12) || source.inputs.length !== steps || !source.release || !source.updates.length ||
-      committed.x !== senderX || (target.caches.length > 0) !== cacheEnabled) {
-    throw new Error(JSON.stringify({ trial, cacheEnabled, matches: timings.length, inputs: source.inputs.length,
-      paints: target.positions.length, committed, senderX, caches: target.caches, release: source.release }));
+  if (
+    timings.length < (interval < 33 ? 3 : 12) ||
+    source.inputs.length !== steps ||
+    !source.release ||
+    !source.updates.length ||
+    committed.x !== senderX ||
+    target.caches.length > 0 !== cacheEnabled
+  ) {
+    throw new Error(
+      JSON.stringify({
+        trial,
+        cacheEnabled,
+        matches: timings.length,
+        inputs: source.inputs.length,
+        paints: target.positions.length,
+        committed,
+        senderX,
+        caches: target.caches,
+        release: source.release
+      })
+    );
   }
   await sender.keyboard.press('Control+z');
   for (const page of [sender, viewer]) {
@@ -277,9 +340,18 @@ async function runTrial({ sender, viewer, input, x, y, errors }, enabled, trial,
   await wait(150);
 
   return {
-    trial, enabled, cacheEnabled, interval, scheduled, intervals, timings,
+    trial,
+    enabled,
+    cacheEnabled,
+    interval,
+    scheduled,
+    intervals,
+    timings,
     motionPackets,
-    previewP95: percentile(timings.map(t => t.inputToPaint), 0.95),
+    previewP95: percentile(
+      timings.map(t => t.inputToPaint),
+      0.95
+    ),
     release: {
       total: committed.painted - source.release,
       inputToSend: source.updates[0] - source.release,
@@ -287,7 +359,8 @@ async function runTrial({ sender, viewer, input, x, y, errors }, enabled, trial,
       receiveToRole: committed.roleApplied - committed.syncReceived,
       roleToPaint: committed.painted - committed.roleApplied
     },
-    cacheCreate: target.caches, cacheRelease: target.releases
+    cacheCreate: target.caches,
+    cacheRelease: target.releases
   };
 }
 
@@ -305,56 +378,110 @@ try {
     await runTrial(pages, false, 'warm-up-off', interval);
     await runTrial(pages, true, 'warm-up-on', interval);
     const rows = [];
-    const pairedOrder = senderScheduler
-      ? Array.from({ length: 4 }, () => [false, true, true, false]).flat()
-      : [false, true, true, false, false, true];
+    const pairedOrder = senderScheduler ? Array.from({ length: 4 }, () => [false, true, true, false]).flat() : [false, true, true, false, false, true];
     for (const [i, enabled] of pairedOrder.entries()) {
       const row = await runTrial(pages, enabled, i + 1, interval);
       rows.push(row);
-      console.log(interval, enabled ? 'candidate' : 'baseline', row.previewP95.toFixed(2), row.release.total.toFixed(2),
-        'matched', row.timings.length, 'packets', row.motionPackets,
-        'input median', percentile(row.intervals, 0.5).toFixed(2));
+      console.log(
+        interval,
+        enabled ? 'candidate' : 'baseline',
+        row.previewP95.toFixed(2),
+        row.release.total.toFixed(2),
+        'matched',
+        row.timings.length,
+        'packets',
+        row.motionPackets,
+        'input median',
+        percentile(row.intervals, 0.5).toFixed(2)
+      );
     }
-    const summary = Object.fromEntries([false, true].map(enabled => {
-      const trials = rows.filter(row => row.enabled === enabled);
-      const durations = trials.map(row => row.intervals.reduce((total, intervalMs) => total + intervalMs, 0));
-      const timings = trials.flatMap(row => row.timings);
-      const p95 = key => percentile(timings.map(t => t[key]), 0.95);
-      return [enabled ? 'on' : 'off', {
-        matched: timings.length,
-        packetsMedian: percentile(trials.map(row => row.motionPackets), 0.5),
-        inputMedian: percentile(trials.flatMap(row => row.intervals), 0.5),
-        durationMedian: percentile(durations, 0.5),
-        previewP95: p95('inputToPaint'),
-        inputToSendP95: p95('inputToSend'),
-        inputToFrameP95: p95('inputToFrame'),
-        frameToSendP95: p95('frameToSend'),
-        sendToArrivalP95: p95('sendToArrival'),
-        arrivalToAcceptP95: p95('arrivalToAccept'),
-        acceptToPaintP95: p95('acceptToPaint'),
-        releaseMedian: percentile(trials.map(row => row.release.total), 0.5),
-        cacheCreateMedian: percentile(trials.flatMap(row => row.cacheCreate), 0.5),
-        cacheReleaseMedian: percentile(trials.flatMap(row => row.cacheRelease), 0.5)
-      }];
-    }));
-    const comparable = Math.abs(summary.on.durationMedian - summary.off.durationMedian) <= interval
-      && Math.abs(summary.on.inputMedian - summary.off.inputMedian) <= 10;
-    const passed = comparable && summary.on.previewP95 < summary.off.previewP95 &&
-      summary.on.releaseMedian <= summary.off.releaseMedian;
+    const summary = Object.fromEntries(
+      [false, true].map(enabled => {
+        const trials = rows.filter(row => row.enabled === enabled);
+        const durations = trials.map(row => row.intervals.reduce((total, intervalMs) => total + intervalMs, 0));
+        const timings = trials.flatMap(row => row.timings);
+        const p95 = key =>
+          percentile(
+            timings.map(t => t[key]),
+            0.95
+          );
+        return [
+          enabled ? 'on' : 'off',
+          {
+            matched: timings.length,
+            packetsMedian: percentile(
+              trials.map(row => row.motionPackets),
+              0.5
+            ),
+            inputMedian: percentile(
+              trials.flatMap(row => row.intervals),
+              0.5
+            ),
+            durationMedian: percentile(durations, 0.5),
+            previewP95: p95('inputToPaint'),
+            inputToSendP95: p95('inputToSend'),
+            inputToFrameP95: p95('inputToFrame'),
+            frameToSendP95: p95('frameToSend'),
+            sendToArrivalP95: p95('sendToArrival'),
+            arrivalToAcceptP95: p95('arrivalToAccept'),
+            acceptToPaintP95: p95('acceptToPaint'),
+            releaseMedian: percentile(
+              trials.map(row => row.release.total),
+              0.5
+            ),
+            cacheCreateMedian: percentile(
+              trials.flatMap(row => row.cacheCreate),
+              0.5
+            ),
+            cacheReleaseMedian: percentile(
+              trials.flatMap(row => row.cacheRelease),
+              0.5
+            )
+          }
+        ];
+      })
+    );
+    const comparable =
+      Math.abs(summary.on.durationMedian - summary.off.durationMedian) <= interval && Math.abs(summary.on.inputMedian - summary.off.inputMedian) <= 10;
+    const passed = comparable && summary.on.previewP95 < summary.off.previewP95 && summary.on.releaseMedian <= summary.off.releaseMedian;
     scenarios.push({ interval, comparable, passed, summary, rows });
     console.log({ interval, comparable, passed, summary });
   }
   const decision = senderScheduler
     ? scenarios[0].summary.off.previewP95 - scenarios[0].summary.on.previewP95 >= 5 &&
-      scenarios.every(({ comparable, summary }) => comparable && summary.on.packetsMedian <= summary.off.packetsMedian &&
-        summary.on.releaseMedian <= summary.off.releaseMedian && summary.on.previewP95 <= summary.off.previewP95) ? 'on' : 'off'
-    : scenarios[0].passed ? 'on' : 'off';
+      scenarios.every(
+        ({ comparable, summary }) =>
+          comparable &&
+          summary.on.packetsMedian <= summary.off.packetsMedian &&
+          summary.on.releaseMedian <= summary.off.releaseMedian &&
+          summary.on.previewP95 <= summary.off.previewP95
+      )
+      ? 'on'
+      : 'off'
+    : scenarios[0].passed
+      ? 'on'
+      : 'off';
   const result = senderScheduler ? { scenarios } : scenarios[0];
-  writeFileSync(reportDir + '/results.json', JSON.stringify({
-    chrome: senderBrowser.version(), layers, steps, decision, ...result
-  }, null, 2) + '\n');
+  writeFileSync(
+    reportDir + '/results.json',
+    JSON.stringify(
+      {
+        chrome: senderBrowser.version(),
+        layers,
+        steps,
+        decision,
+        ...result
+      },
+      null,
+      2
+    ) + '\n'
+  );
   console.log({ decision });
 } finally {
   await Promise.all([senderBrowser?.close(), viewerBrowser?.close()]);
-  try { await vite?.close(); } finally { await server.close(); }
+  try {
+    await vite?.close();
+  } finally {
+    await server.close();
+  }
 }

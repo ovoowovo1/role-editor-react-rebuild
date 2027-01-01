@@ -49,7 +49,7 @@ export function degreesToNormalized(raw: unknown): number {
 
 export function readRotationDegrees(input: unknown): number {
   const record = asRecord(input);
-  if (record && Object.prototype.hasOwnProperty.call(record, 'r')) return radiansToDegrees(readProperty(record, 'r'));
+  if (record && Object.hasOwn(record, 'r')) return radiansToDegrees(readProperty(record, 'r'));
   return degreesToNormalized(readProperty(record, 'rotation'));
 }
 

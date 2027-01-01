@@ -1,7 +1,4 @@
-import {
-  HEAD_ATOM,
-  HEAD_LAYER_ID
-} from '../../constants/layers';
+import { HEAD_ATOM, HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationGroup, RoleDocument } from '../../types/role';
 import type { LayerReorderOptions } from './editorLayerDrag';
 import {
@@ -15,12 +12,7 @@ import {
   parseLayerDragTarget,
   type LayerDragTarget
 } from './layerOrdering';
-import {
-  applyGroupVisibilityToDraft,
-  buildUngroupedRoleDraft,
-  groupForItem,
-  nextGroupName
-} from './editorGroupMutations';
+import { applyGroupVisibilityToDraft, buildUngroupedRoleDraft, groupForItem, nextGroupName } from './editorGroupMutations';
 import { syncGroups } from './editorRoleUtils';
 import {
   createGroupTreeIndex,
@@ -36,43 +28,43 @@ function atomsForTarget(role: RoleDocument, target: LayerDragTarget, options: La
   if (options.intent !== 'join-group') {
     if (target.kind === 'head') return [HEAD_ATOM];
     if (target.kind === 'group') {
-      const group = role.groups?.find((item) => item.id === target.id);
+      const group = role.groups?.find(item => item.id === target.id);
       return group ? orderedLayerIds(role, descendantLayerIdsForGroup(role.groups ?? [], group.id)).map(layerIdToAtom) : [];
     }
-    return role.decorations.some((item) => item.id === target.id) ? [target.id] : [];
+    return role.decorations.some(item => item.id === target.id) ? [target.id] : [];
   }
 
   if (options.anchorGroupId) {
-    const anchorGroup = role.groups?.find((item) => item.id === options.anchorGroupId);
+    const anchorGroup = role.groups?.find(item => item.id === options.anchorGroupId);
     if (anchorGroup) return orderedLayerIds(role, descendantLayerIdsForGroup(role.groups ?? [], anchorGroup.id)).map(layerIdToAtom);
   }
   if (target.kind === 'head') return [HEAD_ATOM];
   if (target.kind === 'group') {
-    const group = role.groups?.find((item) => item.id === target.id);
+    const group = role.groups?.find(item => item.id === target.id);
     return group ? orderedLayerIds(role, descendantLayerIdsForGroup(role.groups ?? [], group.id)).map(layerIdToAtom) : [];
   }
-  return role.decorations.some((item) => item.id === target.id) ? [target.id] : [];
+  return role.decorations.some(item => item.id === target.id) ? [target.id] : [];
 }
 
 function atomsForActive(role: RoleDocument, target: LayerDragTarget, selectedIds: string[]): string[] {
   if (target.kind === 'head') return [HEAD_ATOM];
   if (target.kind === 'group') return atomsForTarget(role, target);
 
-  const activeExists = role.decorations.some((item) => item.id === target.id);
+  const activeExists = role.decorations.some(item => item.id === target.id);
   if (!activeExists) return [];
 
   const sourceGroup = groupForItem(role.groups ?? [], target.id);
   const selected = new Set(selectedIds);
   if (!sourceGroup && selected.has(target.id)) {
-    return atomsForRole(role).filter((atom) => selected.has(atomToLayerId(atom)));
+    return atomsForRole(role).filter(atom => selected.has(atomToLayerId(atom)));
   }
   return [target.id];
 }
 
 function groupForTarget(role: RoleDocument, target: LayerDragTarget, options: LayerReorderOptions = {}): DecorationGroup | null {
   if (options.intent !== 'join-group') return null;
-  if (options.parentGroupId) return role.groups?.find((group) => group.id === options.parentGroupId) ?? null;
-  if (target.kind === 'group') return role.groups?.find((group) => group.id === target.id) ?? null;
+  if (options.parentGroupId) return role.groups?.find(group => group.id === options.parentGroupId) ?? null;
+  if (target.kind === 'group') return role.groups?.find(group => group.id === target.id) ?? null;
   if (target.kind === 'item') return groupForItem(role.groups ?? [], target.id) ?? null;
   if (target.kind === 'head') return groupForItem(role.groups ?? [], HEAD_LAYER_ID) ?? null;
   return null;
@@ -80,7 +72,7 @@ function groupForTarget(role: RoleDocument, target: LayerDragTarget, options: La
 
 function hasMoveTarget(movingAtoms: string[], overAtoms: string[]): boolean {
   const movingSet = new Set(movingAtoms);
-  return overAtoms.some((atom) => !movingSet.has(atom));
+  return overAtoms.some(atom => !movingSet.has(atom));
 }
 
 function syncGroupsForMovedAtoms(
@@ -94,22 +86,21 @@ function syncGroupsForMovedAtoms(
   const targetGroup = groupForTarget(role, over, options);
   const targetGroupId = targetGroup?.id ?? null;
   const canJoinTargetGroup = Boolean(targetGroup && !options.collapsedGroupIds?.has(targetGroup.id));
-  const anchorId = canJoinTargetGroup && !options.anchorGroupId && over.kind === 'item' ? over.id : canJoinTargetGroup && !options.anchorGroupId && over.kind === 'head' ? HEAD_LAYER_ID : undefined;
+  const anchorId =
+    canJoinTargetGroup && !options.anchorGroupId && over.kind === 'item'
+      ? over.id
+      : canJoinTargetGroup && !options.anchorGroupId && over.kind === 'head'
+        ? HEAD_LAYER_ID
+        : undefined;
   const anchorGroupId = canJoinTargetGroup ? options.anchorGroupId : undefined;
-  const movingMembers = active.kind === 'group'
-    ? [{ type: 'group' as const, id: active.id }]
-    : movingIds.map((id) => ({ type: 'layer' as const, id }));
+  const movingMembers = active.kind === 'group' ? [{ type: 'group' as const, id: active.id }] : movingIds.map(id => ({ type: 'layer' as const, id }));
 
   if (canJoinTargetGroup && targetGroupId) {
     const baseGroups = removeMembersFromAllGroups(role.groups ?? [], movingMembers);
-    role.groups = baseGroups.map((group) => {
+    role.groups = baseGroups.map(group => {
       if (group.id !== targetGroupId) return group;
       const members = membersForGroup(group);
-      return withGroupMembers(
-        group,
-        insertMembersAtAnchor(members, movingMembers, anchorId, anchorGroupId, options.placement),
-        baseGroups
-      );
+      return withGroupMembers(group, insertMembersAtAnchor(members, movingMembers, anchorId, anchorGroupId, options.placement), baseGroups);
     });
     return;
   }
@@ -137,7 +128,12 @@ export function reorderIncludingHead(
   const over = parseLayerDragTarget(overRowId);
   if (options.intent === 'join-group' && active.kind === 'group') {
     const targetGroup = groupForTarget(role, over, options);
-    if (!targetGroup || options.collapsedGroupIds?.has(targetGroup.id) || targetGroup.id === active.id || isGroupDescendant(role.groups ?? [], active.id, targetGroup.id)) {
+    if (
+      !targetGroup ||
+      options.collapsedGroupIds?.has(targetGroup.id) ||
+      targetGroup.id === active.id ||
+      isGroupDescendant(role.groups ?? [], active.id, targetGroup.id)
+    ) {
       return role;
     }
   }
@@ -174,7 +170,12 @@ export function nextGroupId(): string {
   // Group IDs are opaque. Nine random bytes give a 72-bit identifier with
   // no timestamp or padding to repeat in every collaborative placement.
   const random = globalThis.crypto.getRandomValues(new Uint8Array(9));
-  return 'g-' + btoa(String.fromCharCode(...random)).replace(/\+/g, '-').replace(/\//g, '_');
+  return (
+    'g-' +
+    btoa(String.fromCharCode(...random))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+  );
 }
 
 interface GroupSelectionTarget {
@@ -198,7 +199,7 @@ function groupSelectionTarget(role: RoleDocument, selectedIds: string[]): GroupS
   const itemIds: string[] = [];
   for (const id of orderedLayerIds(role, selectedIds)) {
     if (!selected.has(id) || id === HEAD_LAYER_ID) continue;
-    const currentParentId = directParentByLayerId.has(id) ? directParentByLayerId.get(id) ?? null : null;
+    const currentParentId = directParentByLayerId.has(id) ? (directParentByLayerId.get(id) ?? null) : null;
     if (parentGroupId === undefined) {
       parentGroupId = currentParentId;
     } else if (parentGroupId !== currentParentId) {
@@ -209,22 +210,18 @@ function groupSelectionTarget(role: RoleDocument, selectedIds: string[]): GroupS
 
   if (itemIds.length < 2 || parentGroupId === undefined) return null;
   if (parentGroupId) {
-    const parent = groups.find((group) => group.id === parentGroupId);
+    const parent = groups.find(group => group.id === parentGroupId);
     if (!parent) return null;
     const selectedItemIds = new Set(itemIds);
     const orderedParentIds = membersForGroup(parent)
-      .filter((member) => member.type === 'layer' && selectedItemIds.has(member.id))
-      .map((member) => member.id);
+      .filter(member => member.type === 'layer' && selectedItemIds.has(member.id))
+      .map(member => member.id);
     return orderedParentIds.length >= 2 ? { itemIds: orderedParentIds, parentGroupId } : null;
   }
   return { itemIds, parentGroupId };
 }
 
-export function hasGroupableSelectedLayerIds(
-  groups: DecorationGroup[],
-  selectedDecorationIds: readonly string[],
-  headLayerSelected: boolean
-): boolean {
+export function hasGroupableSelectedLayerIds(groups: DecorationGroup[], selectedDecorationIds: readonly string[], headLayerSelected: boolean): boolean {
   if (headLayerSelected || selectedDecorationIds.length < 2) return false;
 
   const selected = new Set(selectedDecorationIds);
@@ -263,16 +260,16 @@ export function createGroupFromLayerSelection(role: RoleDocument, selectedIds: s
   const childGroup: DecorationGroup = {
     id: nextGroupId(),
     name: nextGroupName(role),
-    members: target.itemIds.map((id) => ({ type: 'layer', id })),
+    members: target.itemIds.map(id => ({ type: 'layer', id })),
     visible: true
   };
 
   if (target.parentGroupId) {
-    const nextGroups = groups.map((group) => {
+    const nextGroups = groups.map(group => {
       if (group.id !== target.parentGroupId) return group;
       const selectedSet = new Set(target.itemIds);
       let inserted = false;
-      const members = membersForGroup(group).flatMap((member) => {
+      const members = membersForGroup(group).flatMap(member => {
         if (member.type !== 'layer' || !selectedSet.has(member.id)) return [member];
         if (inserted) return [];
         inserted = true;
@@ -289,10 +286,7 @@ export function createGroupFromLayerSelection(role: RoleDocument, selectedIds: s
 
   return {
     ...role,
-    groups: [
-      ...groups,
-      childGroup
-    ],
+    groups: [...groups, childGroup],
     updatedAt: new Date().toISOString()
   };
 }
@@ -314,8 +308,7 @@ export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleD
     ...role,
     groups,
     decorations,
-    headLayer: descendantIds.has(HEAD_LAYER_ID) && role.headLayer.visible !== true
-      ? { ...role.headLayer, visible: true } : role.headLayer,
+    headLayer: descendantIds.has(HEAD_LAYER_ID) && role.headLayer.visible !== true ? { ...role.headLayer, visible: true } : role.headLayer,
     updatedAt: new Date().toISOString()
   };
 }
@@ -327,8 +320,8 @@ export function groupContainsHeadLayer(role: RoleDocument, groupId: string): boo
 export function toggleLayerSelection(current: string[], ids: string[], additive: boolean): string[] {
   if (!additive) return ids;
   const next = new Set(current);
-  const allSelected = ids.every((id) => next.has(id));
-  ids.forEach((id) => {
+  const allSelected = ids.every(id => next.has(id));
+  ids.forEach(id => {
     if (allSelected) next.delete(id);
     else next.add(id);
   });

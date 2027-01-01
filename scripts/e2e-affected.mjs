@@ -31,7 +31,9 @@ function runPackageCli(name, args, capture = false) {
 }
 
 const gitBase = spawnSync('git', ['rev-parse', '--verify', '--end-of-options', `${values.base}^{commit}`], {
-  cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+  cwd: root,
+  encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'pipe']
 });
 let mode;
 let selected = [];

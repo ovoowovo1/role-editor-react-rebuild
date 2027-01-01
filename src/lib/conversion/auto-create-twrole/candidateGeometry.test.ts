@@ -37,7 +37,8 @@ describe('auto-create candidate geometry rejection', () => {
     const get = vi.fn();
     const cache = { get } as unknown as VariantCache;
     const diagnostics = new AutoCreateDiagnosticsCollector();
-    const next = vi.fn()
+    const next = vi
+      .fn()
       .mockReturnValueOnce(1) // horizontal flip
       .mockReturnValueOnce(1) // vertical flip
       .mockReturnValueOnce(0) // take the rotation branch
@@ -97,36 +98,20 @@ describe('auto-create candidate geometry rejection', () => {
     };
     const get = vi.fn(() => transformed);
     const cache = { get } as unknown as VariantCache;
-    const next = vi.fn()
-      .mockReturnValueOnce(1)
-      .mockReturnValueOnce(1)
-      .mockReturnValueOnce(0)
-      .mockReturnValueOnce(0);
+    const next = vi.fn().mockReturnValueOnce(1).mockReturnValueOnce(1).mockReturnValueOnce(0).mockReturnValueOnce(0);
     const rng = {
       normal: vi.fn(() => 0),
       next,
       choice: vi.fn(() => 45)
     } as unknown as SeededRandom;
 
-    const candidate = proposeCandidate(
-      [source],
-      0,
-      8,
-      8,
-      16,
-      16,
-      0,
-      rng,
-      cache,
-      DEFAULT_AUTO_CREATE_TWROLE_SETTINGS,
-      {
-        desiredPx: 16,
-        maxRenderedPx: 16,
-        rotationProb: 1,
-        flipProb: 0,
-        centerJitterPx: 0
-      }
-    );
+    const candidate = proposeCandidate([source], 0, 8, 8, 16, 16, 0, rng, cache, DEFAULT_AUTO_CREATE_TWROLE_SETTINGS, {
+      desiredPx: 16,
+      maxRenderedPx: 16,
+      rotationProb: 1,
+      flipProb: 0,
+      centerJitterPx: 0
+    });
 
     expect(candidate).not.toBeNull();
     expect(candidate?.bbox[2]).toBeGreaterThan(16);

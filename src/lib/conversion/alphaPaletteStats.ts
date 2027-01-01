@@ -33,10 +33,7 @@ export function buildAlphaPaletteTotals(data: Uint8ClampedArray): Float64Array {
   return totals;
 }
 
-export function averageOpaqueColorAtThreshold(
-  totals: Float64Array,
-  minimumAlpha: number
-): OpaqueColorAverage | null {
+export function averageOpaqueColorAtThreshold(totals: Float64Array, minimumAlpha: number): OpaqueColorAverage | null {
   if (minimumAlpha === ALPHA_LEVELS) return null;
   const bin = minimumAlpha * CHANNELS;
   const count = totals[bin + 3];

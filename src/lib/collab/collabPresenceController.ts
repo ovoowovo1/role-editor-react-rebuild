@@ -1,12 +1,6 @@
 import * as awarenessProtocol from 'y-protocols/awareness';
 import type * as Y from 'yjs';
-import type {
-  CollabCursorPoint,
-  CollabPeerProfile,
-  CollabTransportMode,
-  DragPreview,
-  RemotePeerPresence
-} from '../../types/collab';
+import type { CollabCursorPoint, CollabPeerProfile, CollabTransportMode, DragPreview, RemotePeerPresence } from '../../types/collab';
 import { encodePrefixedFrame, MSG_AWARENESS, QUEUED_LIVE } from './collabFrameProtocol';
 import { isQueueableMotion } from './liveBatch';
 import { encodeCompact } from './compactTransform';
@@ -33,13 +27,7 @@ function validPreview(value: DragPreview | null | undefined): value is DragPrevi
     Number.isFinite(value.dy) &&
     Array.isArray(value.items) &&
     value.items.length > 0 &&
-    value.items.every(
-      (item) =>
-        item &&
-        typeof item.id === 'string' &&
-        Number.isFinite(item.x) &&
-        Number.isFinite(item.y)
-    )
+    value.items.every(item => item && typeof item.id === 'string' && Number.isFinite(item.x) && Number.isFinite(item.y))
   );
 }
 
@@ -47,28 +35,18 @@ function validPreview(value: DragPreview | null | undefined): value is DragPrevi
 // Only a changed preview should acquire a newer overlap order. Relative
 // translations share their immutable origin list, so the hot path is O(1).
 function sameDragPreview(a: DragPreview, b: DragPreview): boolean {
-	if (a === b) return true;
-	if (
-		a.dragId !== b.dragId ||
-		a.transform !== b.transform ||
-		a.dx !== b.dx ||
-		a.dy !== b.dy ||
-		a.items.length !== b.items.length
-	)
-		return false;
-	if (a.items === b.items) return true;
-	return a.items.every((item, index) => {
-		const other = b.items[index];
-		return (
-			item.id === other.id &&
-			Object.is(item.x, other.x) &&
-			Object.is(item.y, other.y) &&
-			(!a.transform ||
-				(Object.is(item.rotation, other.rotation) &&
-					Object.is(item.scaleX, other.scaleX) &&
-					Object.is(item.scaleY, other.scaleY)))
-		);
-	});
+  if (a === b) return true;
+  if (a.dragId !== b.dragId || a.transform !== b.transform || a.dx !== b.dx || a.dy !== b.dy || a.items.length !== b.items.length) return false;
+  if (a.items === b.items) return true;
+  return a.items.every((item, index) => {
+    const other = b.items[index];
+    return (
+      item.id === other.id &&
+      Object.is(item.x, other.x) &&
+      Object.is(item.y, other.y) &&
+      (!a.transform || (Object.is(item.rotation, other.rotation) && Object.is(item.scaleX, other.scaleX) && Object.is(item.scaleY, other.scaleY)))
+    );
+  });
 }
 
 export interface PresenceTransportBridge {
@@ -106,13 +84,7 @@ export class CollabPresenceController {
   private pendingDragCursor: CollabCursorPoint | null | undefined;
   private pendingCursor: CollabCursorPoint | null | undefined = undefined;
 
-  constructor(
-    doc: Y.Doc,
-    transportMode: CollabTransportMode,
-    profile: CollabPeerProfile,
-    remoteOrigin: string,
-    bridge: PresenceTransportBridge
-  ) {
+  constructor(doc: Y.Doc, transportMode: CollabTransportMode, profile: CollabPeerProfile, remoteOrigin: string, bridge: PresenceTransportBridge) {
     this.doc = doc;
     this.transportMode = transportMode;
     this.profile = { ...profile };
@@ -132,9 +104,7 @@ export class CollabPresenceController {
 
   enableLocalBroadcastLive(): void {
     this.supportsLive = true;
-    this.live = [...this.awareness.getStates()].every(
-      ([id, state]) => id === this.doc.clientID || state.live === 1
-    );
+    this.live = [...this.awareness.getStates()].every(([id, state]) => id === this.doc.clientID || state.live === 1);
     // Page-cache suspension clears advertised capabilities. Restore them
     // before the new channel sends its initial presence handshake.
     this.publishLocalAwareness();
@@ -164,7 +134,7 @@ export class CollabPresenceController {
     if (!motion) return;
     const state = this.awareness.getStates().get(motion.client);
     if (state?.live !== 1 || 'cursor' in state) return;
-    const index = this.peers.findIndex((peer) => peer.clientId === motion.client);
+    const index = this.peers.findIndex(peer => peer.clientId === motion.client);
     if (index < 0) return;
     const peer = this.peers[index];
     const { cursor, dragPreview } = motion;
@@ -177,11 +147,7 @@ export class CollabPresenceController {
     this.peers = this.peers.slice();
     const dragOrder = unchanged ? peer.dragOrder : dragPreview ? ++this.dragOrder : undefined;
     this.peers[index] = { ...peer, cursor, dragPreview: nextPreview, dragOrder };
-    if (
-      !this.bridge.onMotion ||
-      !!peer.cursor !== !!cursor ||
-      peer.dragPreview?.dragId !== dragPreview?.dragId
-    ) {
+    if (!this.bridge.onMotion || !!peer.cursor !== !!cursor || peer.dragPreview?.dragId !== dragPreview?.dragId) {
       this.bridge.onPeersChange(this.peers);
     } else {
       const dragging = !!dragPreview && !unchanged;
@@ -225,10 +191,7 @@ export class CollabPresenceController {
   }
 
   setLocalSelection(selectedIds: readonly string[]): void {
-    if (
-      selectedIds.length === this.selectedIds.length &&
-      selectedIds.every((id, idx) => id === this.selectedIds[idx])
-    ) {
+    if (selectedIds.length === this.selectedIds.length && selectedIds.every((id, idx) => id === this.selectedIds[idx])) {
       return;
     }
     this.selectedIds = [...selectedIds];
@@ -261,7 +224,7 @@ export class CollabPresenceController {
     this.pendingCursor = this.pendingDragCursor = undefined;
     this.cursor = this.dragPreview = null;
     this.supportsLive = this.live = this.supportsLiveBatch = this.supportsCompactTransform = false;
-    const peers = [...this.awareness.getStates().keys()].filter((id) => id !== this.doc.clientID);
+    const peers = [...this.awareness.getStates().keys()].filter(id => id !== this.doc.clientID);
     awarenessProtocol.removeAwarenessStates(this.awareness, peers, this.remoteOrigin);
     // A fresh WebSocket cannot receive frames from the closed socket. Peers
     // that stayed connected can reply with their unchanged awareness clock.
@@ -286,10 +249,7 @@ export class CollabPresenceController {
     this.awareness.destroy();
   }
 
-  private handleAwarenessUpdate = (
-    changes: { added: number[]; updated: number[]; removed: number[] },
-    origin: unknown
-  ): void => {
+  private handleAwarenessUpdate = (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown): void => {
     if (this.bridge.isDestroyed() || !this.bridge.isAuthed()) return;
     if (origin === this.remoteOrigin) return;
     const changedClients = [...changes.added, ...changes.updated, ...changes.removed];
@@ -298,21 +258,11 @@ export class CollabPresenceController {
     this.bridge.send(encodePrefixedFrame(MSG_AWARENESS, encoded));
   };
 
-  private handleAwarenessChange = ({
-    added,
-    updated,
-    removed
-  }: {
-    added: number[];
-    updated: number[];
-    removed: number[];
-  }): void => {
+  private handleAwarenessChange = ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }): void => {
     if (this.bridge.isDestroyed()) return;
     const states = this.awareness.getStates();
-    if ([...added, ...updated, ...removed].every((id) => id === this.doc.clientID)) return;
-    const live =
-      this.supportsLive &&
-      [...states].every(([id, state]) => id === this.doc.clientID || state.live === 1);
+    if ([...added, ...updated, ...removed].every(id => id === this.doc.clientID)) return;
+    const live = this.supportsLive && [...states].every(([id, state]) => id === this.doc.clientID || state.live === 1);
     if (live !== this.live && this.bridge.isAuthed()) {
       this.live = live;
       if (!live) this.clearLocalPreview(true, false);
@@ -336,15 +286,10 @@ export class CollabPresenceController {
         this.remoteDrags.set(id, { preview: next, order: ++this.dragOrder });
       }
     }
-    const currentById = new Map(this.peers.map((peer) => [peer.clientId, peer]));
+    const currentById = new Map(this.peers.map(peer => [peer.clientId, peer]));
     // Awareness retains clocks for removed clients. On reconnect it emits
     // "updated" instead of "added", so compare against visible membership.
-    const returning = changed.some(
-      (id) =>
-        id !== this.doc.clientID &&
-        states.has(id) &&
-        !currentById.has(id)
-    );
+    const returning = changed.some(id => id !== this.doc.clientID && states.has(id) && !currentById.has(id));
     const affected = new Set(changed);
     const peers: RemotePeerPresence[] = [];
     this.awareness.getStates().forEach((rawState, clientId) => {
@@ -360,13 +305,11 @@ export class CollabPresenceController {
       const previous = current?.selectedIds;
       const rawIds = state.selectedIds;
       let selectedIds: string[];
-      if (Array.isArray(rawIds) && previous?.length === rawIds.length &&
-          previous.every((id, index) => id === rawIds[index])) {
+      if (Array.isArray(rawIds) && previous?.length === rawIds.length && previous.every((id, index) => id === rawIds[index])) {
         selectedIds = previous;
       } else {
         const sanitized = Array.isArray(rawIds) ? rawIds.filter((id): id is string => typeof id === 'string') : [];
-        selectedIds = previous?.length === sanitized.length &&
-          previous.every((id, index) => id === sanitized[index]) ? previous : sanitized;
+        selectedIds = previous?.length === sanitized.length && previous.every((id, index) => id === sanitized[index]) ? previous : sanitized;
       }
       peers.push({
         clientId,
@@ -375,13 +318,7 @@ export class CollabPresenceController {
         dragOrder: motion ? current?.dragOrder : this.remoteDrags.get(clientId)?.order,
         color: typeof state.color === 'string' ? state.color : '#38bdf8',
         selectedIds,
-        cursor: motion
-          ? motion.cursor
-          : state.cursor &&
-              typeof state.cursor.x === 'number' &&
-              typeof state.cursor.y === 'number'
-            ? state.cursor
-            : null
+        cursor: motion ? motion.cursor : state.cursor && typeof state.cursor.x === 'number' && typeof state.cursor.y === 'number' ? state.cursor : null
       });
     });
     peers.sort((a, b) => a.clientId - b.clientId);
@@ -432,16 +369,9 @@ export class CollabPresenceController {
       cursor: this.cursor,
       dragPreview: this.dragPreview
     };
-    const compact = this.supportsCompactTransform && this.dragPreview?.inspector
-      ? encodeCompact(this.doc.clientID, motion)
-      : null;
+    const compact = this.supportsCompactTransform && this.dragPreview?.inspector ? encodeCompact(this.doc.clientID, motion) : null;
     const frame = compact ?? encodeMotion(this.doc.clientID, motion, start);
-    if (
-      this.supportsLiveBatch &&
-      replaceable &&
-      !this.dragPreview?.transform &&
-      isQueueableMotion(frame)
-    ) {
+    if (this.supportsLiveBatch && replaceable && !this.dragPreview?.transform && isQueueableMotion(frame)) {
       frame[0] = QUEUED_LIVE;
     }
     this.bridge.send(frame);
@@ -449,8 +379,7 @@ export class CollabPresenceController {
 
   private schedulePresence(): void {
     if (this.throttle.isArmed || this.bridge.isDestroyed()) return;
-    const cursor =
-      this.pendingDragCursor === undefined ? this.pendingCursor : this.pendingDragCursor;
+    const cursor = this.pendingDragCursor === undefined ? this.pendingCursor : this.pendingDragCursor;
     const drag = this.pendingDrag;
     if (cursor === undefined && !drag) return;
     const start = !!drag && drag.dragId !== this.dragPreview?.dragId;
@@ -463,8 +392,7 @@ export class CollabPresenceController {
     this.pendingCursor = undefined;
     this.pendingDragCursor = undefined;
     this.pendingDrag = undefined;
-    const moved =
-      cursor !== undefined && (cursor?.x !== this.cursor?.x || cursor?.y !== this.cursor?.y);
+    const moved = cursor !== undefined && (cursor?.x !== this.cursor?.x || cursor?.y !== this.cursor?.y);
     if (!drag && !moved) return;
     const visibilityChanged = cursor !== undefined && Boolean(cursor) !== Boolean(this.cursor);
     if (cursor !== undefined) this.cursor = cursor;

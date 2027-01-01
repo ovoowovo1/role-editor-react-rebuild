@@ -37,19 +37,7 @@ export async function runBlackCompactRebuildStep(params: {
   compactFloor: { cells?: number; ratio?: number };
   shouldAbort: () => boolean;
 }): Promise<Checked | null> {
-  const {
-    state,
-    best,
-    shape,
-    pool,
-    verifier,
-    threshold,
-    minScale,
-    maxLeakRatio,
-    compactMaxDropRatio,
-    compactFloor,
-    shouldAbort
-  } = params;
+  const { state, best, shape, pool, verifier, threshold, minScale, maxLeakRatio, compactMaxDropRatio, compactFloor, shouldAbort } = params;
   const fineShape = await state.getFineShape();
   const useClean = state.lnsConsecutiveFails >= 6 && best.stack.length > 60;
   const improved = useClean
@@ -109,8 +97,7 @@ export async function stripBlackFreeRiders(
     return accepted;
   }
   const added = accepted.stack.length - prior.stack.length;
-  const prepended =
-    accepted.stack.length >= added && prior.stack.every((p, i) => accepted.stack[added + i] === p);
+  const prepended = accepted.stack.length >= added && prior.stack.every((p, i) => accepted.stack[added + i] === p);
   if (!prepended) return accepted;
 
   const rep = verifier.rankRedundancy(accepted, added);
@@ -127,15 +114,11 @@ export async function stripBlackFreeRiders(
     if (!dropSet.size || dropSet.size >= added) return null;
     const trimmed: Pose[] = accepted.stack.filter((_, idx) => !dropSet.has(idx));
     const recheck = await verifier.check(trimmed, prior, false);
-    if (
-      typeof recheck !== 'string' &&
-      improves(recheck.result, prior.result, targetCoverage, false, maxLeakRatio, minLayerGainCells)
-    ) {
+    if (typeof recheck !== 'string' && improves(recheck.result, prior.result, targetCoverage, false, maxLeakRatio, minLayerGainCells)) {
       return recheck;
     }
     return null;
   };
-  const stripped =
-    (await tryStrip(dropLow)) ?? (dropZero.size < dropLow.size ? await tryStrip(dropZero) : null);
+  const stripped = (await tryStrip(dropLow)) ?? (dropZero.size < dropLow.size ? await tryStrip(dropZero) : null);
   return stripped ?? accepted;
 }

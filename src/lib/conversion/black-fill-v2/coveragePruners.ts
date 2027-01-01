@@ -35,11 +35,17 @@ export function createCoveragePruner(rank: (checked: Checked) => RedundancyRepor
 }
 
 function longestRankedRun(count: number, eligible: (index: number) => boolean) {
-  let start = 0, length = 0, bestStart = 0, bestLength = 0;
+  let start = 0,
+    length = 0,
+    bestStart = 0,
+    bestLength = 0;
   for (let i = 0; i < count; i++) {
     if (eligible(i)) {
       if (!length) start = i;
-      if (++length > bestLength) { bestLength = length; bestStart = start; }
+      if (++length > bestLength) {
+        bestLength = length;
+        bestStart = start;
+      }
     } else length = 0;
   }
   return { start: bestStart, length: bestLength };
@@ -88,8 +94,7 @@ export function createWeakWhitePruner(rank: (checked: Checked) => RedundancyRepo
     if (attempted === current || current.stack.length < 32) return null;
     attempted = current;
     const report = rank(current);
-    const run = longestRankedRun(current.stack.length, i =>
-      report.soleSolid[i] > 0 && report.soleSolid[i] <= 4 && report.soleMask[i] <= 4);
+    const run = longestRankedRun(current.stack.length, i => report.soleSolid[i] > 0 && report.soleSolid[i] <= 4 && report.soleMask[i] <= 4);
     if (run.length < 2) return null;
     const end = run.start + Math.min(8, run.length);
     return current.stack.filter((_, i) => i < run.start || i >= end);
@@ -113,7 +118,8 @@ export function createCoverageBandReplacement(
     if (ranked !== current) {
       ranked = current;
       const report = rank(current);
-      weak = stack.map((_, i) => i)
+      weak = stack
+        .map((_, i) => i)
         .filter(i => report.soleMask[i] === 0)
         .sort((a, b) => report.soleSolid[a] - report.soleSolid[b] || a - b)
         .slice(0, 3);
@@ -123,8 +129,7 @@ export function createCoverageBandReplacement(
     if (!weak.length) return null;
     if (pending.length) return pending.shift() ?? null;
     const expanded = plan(stack, cells, round++, stack.length + 1);
-    if (!expanded || expanded.length !== stack.length + 1 ||
-      !stack.every((p, i) => expanded[i + 1] === p)) return null;
+    if (!expanded || expanded.length !== stack.length + 1 || !stack.every((p, i) => expanded[i + 1] === p)) return null;
     const patch = expanded[0];
     const key = poseKey(patch);
     if (seen.has(key)) return null;
@@ -142,4 +147,3 @@ export function createCoverageBandReplacement(
     return pending.shift() ?? null;
   };
 }
-

@@ -5,8 +5,10 @@ it('holds only one bounded reply and never returns it for a different document',
   vi.useFakeTimers();
   try {
     const cache = new FullSyncReplyCache();
-    const first = {}, second = {};
-    const frameA = new Uint8Array(256 * 1024), frameB = new Uint8Array(1536 * 1024);
+    const first = {},
+      second = {};
+    const frameA = new Uint8Array(256 * 1024),
+      frameB = new Uint8Array(1536 * 1024);
     cache.set(first, frameA, 0);
     expect(cache.get(first, 1)).toBe(frameA);
     expect(cache.get(second, 1)).toBeUndefined();

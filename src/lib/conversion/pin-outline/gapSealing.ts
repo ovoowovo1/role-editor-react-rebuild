@@ -1,17 +1,9 @@
 import { clamp } from '../../math';
-import {
-  distancePointToSegmentSquared,
-  type EdgeBbox,
-  type Vec2
-} from '../pinOutlineGeometry';
+import { distancePointToSegmentSquared, type EdgeBbox, type Vec2 } from '../pinOutlineGeometry';
 import type { PinOutlineMaterialSpec } from '../pinOutlineMaterials';
 import { tryPlaceFlatEdgeOnSegment, tryThinnedOnSegment } from './placement';
 import { maxInwardExcursion } from './simplify';
-import {
-  EDGE_CONTAINMENT_PAD,
-  MIN_ADAPTIVE_SCALE,
-  type PlacedSegmentDeco
-} from './types';
+import { EDGE_CONTAINMENT_PAD, MIN_ADAPTIVE_SCALE, type PlacedSegmentDeco } from './types';
 
 export interface PerimeterSample {
   x: number;
@@ -87,11 +79,7 @@ function isSampleCoveredByPrecomputedEdge(sample: PerimeterSample, edge: Precomp
   return Math.abs(rx * -edge.uy + ry * edge.ux) <= 0.36;
 }
 
-function countNewlyCovered(
-  candidate: PlacedSegmentDeco,
-  samples: readonly PerimeterSample[],
-  covered: Uint8Array
-): number {
+function countNewlyCovered(candidate: PlacedSegmentDeco, samples: readonly PerimeterSample[], covered: Uint8Array): number {
   const edge = precomputeBlackEdge(candidate);
   if (!edge) return 0;
   let hits = 0;
@@ -175,10 +163,7 @@ function trySealSingleGapRun(
             tryThinnedOnSegment(capA, capB, Math.min(sPerpTarget, 0.9), MIN_ADAPTIVE_SCALE, extraIn, material, polygon, edgeBboxes);
           if (!cand) continue;
           const hits = countNewlyCovered(cand, allSamples, covered);
-          if (
-            hits > bestCapHits ||
-            (hits > 0 && hits === bestCapHits && extraIn < bestCapExtraIn)
-          ) {
+          if (hits > bestCapHits || (hits > 0 && hits === bestCapHits && extraIn < bestCapExtraIn)) {
             bestCap = cand;
             bestCapHits = hits;
             bestCapExtraIn = extraIn;
@@ -247,15 +232,11 @@ function trySealSingleGapRun(
           const pB = { x: midSample.x + tx * hl, y: midSample.y + ty * hl };
           const cand = tryPlaceFlatEdgeOnSegment(pA, pB, sPerpCand, extraIn, true, material, polygon, edgeBboxes);
           if (!cand || cand.blackThickness < 0.2) continue;
-          const { distSq } = distancePointToSegmentSquared(
-            midSample.x,
-            midSample.y,
-            cand.flatA.x,
-            cand.flatA.y,
-            cand.flatB.x,
-            cand.flatB.y
-          );
-          if (distSq <= 0.68 * 0.68 && (distSq < bestTipDistSq || (bestTip && Math.abs(distSq - bestTipDistSq) < 0.05 && cand.blackThickness > bestTip.blackThickness))) {
+          const { distSq } = distancePointToSegmentSquared(midSample.x, midSample.y, cand.flatA.x, cand.flatA.y, cand.flatB.x, cand.flatB.y);
+          if (
+            distSq <= 0.68 * 0.68 &&
+            (distSq < bestTipDistSq || (bestTip && Math.abs(distSq - bestTipDistSq) < 0.05 && cand.blackThickness > bestTip.blackThickness))
+          ) {
             bestTip = cand;
             bestTipDistSq = distSq;
           }
@@ -359,9 +340,9 @@ export function sealRemainingBoundaryGaps(
 
       for (const sub of subRuns) {
         if (placed.length >= maxLayers) break;
-        const stillUncovered = sub.filter((k) => !covered[k]);
+        const stillUncovered = sub.filter(k => !covered[k]);
         if (!stillUncovered.length) continue;
-        const subSamples = stillUncovered.map((k) => samples[k]);
+        const subSamples = stillUncovered.map(k => samples[k]);
         const sealers = trySealSingleGapRun(subSamples, samples, covered, sPerpTarget, material, polygon, edgeBboxes);
         for (const sealer of sealers) {
           if (placed.length >= maxLayers) break;
@@ -383,14 +364,7 @@ export function sealRemainingBoundaryGaps(
             let nearHits = 0;
             for (const k of stillUncovered) {
               if (covered[k]) continue;
-              const { distSq } = distancePointToSegmentSquared(
-                samples[k].x,
-                samples[k].y,
-                sealer.flatA.x,
-                sealer.flatA.y,
-                sealer.flatB.x,
-                sealer.flatB.y
-              );
+              const { distSq } = distancePointToSegmentSquared(samples[k].x, samples[k].y, sealer.flatA.x, sealer.flatA.y, sealer.flatB.x, sealer.flatB.y);
               if (distSq <= 0.68 * 0.68) nearHits += 1;
             }
             if (nearHits > 0) {
@@ -398,14 +372,7 @@ export function sealRemainingBoundaryGaps(
               addedInPass += 1;
               for (let k = 0; k < n; k += 1) {
                 if (covered[k]) continue;
-                const { distSq } = distancePointToSegmentSquared(
-                  samples[k].x,
-                  samples[k].y,
-                  sealer.flatA.x,
-                  sealer.flatA.y,
-                  sealer.flatB.x,
-                  sealer.flatB.y
-                );
+                const { distSq } = distancePointToSegmentSquared(samples[k].x, samples[k].y, sealer.flatA.x, sealer.flatA.y, sealer.flatB.x, sealer.flatB.y);
                 if (distSq <= 0.68 * 0.68) {
                   covered[k] = 1;
                   coveredCount += 1;

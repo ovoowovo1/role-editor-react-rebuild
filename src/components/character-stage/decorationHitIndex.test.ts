@@ -4,13 +4,7 @@ import { HEAD_LAYER_ID } from '../../constants/layers';
 import type { DecorationLayer } from '../../types/role';
 import type { AlphaSampler } from './atlasAlphaMap';
 import type { DecoDisplayRecord } from './types';
-import {
-  flushTranslations,
-  buildDecorationHitIndex,
-  createHeadOccluder,
-  hitTestDecorationAt,
-  hitTestDecorationsInRect
-} from './decorationHitIndex';
+import { flushTranslations, buildDecorationHitIndex, createHeadOccluder, hitTestDecorationAt, hitTestDecorationsInRect } from './decorationHitIndex';
 
 function makeDeco(overrides: Partial<DecorationLayer> & { id: string }): DecorationLayer {
   return {
@@ -38,11 +32,7 @@ function makeRecord(bounds: Rectangle): DecoDisplayRecord {
   };
 }
 
-function makeSpriteRecord(
-  baseTexture: BaseTexture,
-  frame: Rectangle,
-  displayKey: string
-): DecoDisplayRecord {
+function makeSpriteRecord(baseTexture: BaseTexture, frame: Rectangle, displayKey: string): DecoDisplayRecord {
   const container = new Container();
   const sprite = new Sprite(new Texture(baseTexture, frame));
   sprite.anchor.set(0.5, 0.5);
@@ -60,7 +50,10 @@ describe('decorationHitIndex', () => {
     const top = makeDeco({ id: 'top', x: 5, y: 5 });
     const hidden = makeDeco({ id: 'hidden', x: 5, y: 5, visible: false });
     const transparent = makeDeco({ id: 'transparent', x: 5, y: 5, opacity: 0 });
-    const undefinedVisible = { ...makeDeco({ id: 'undef-vis', x: 50, y: 50 }), visible: undefined as unknown as boolean };
+    const undefinedVisible = {
+      ...makeDeco({ id: 'undef-vis', x: 50, y: 50 }),
+      visible: undefined as unknown as boolean
+    };
 
     const displays = new Map<string, DecoDisplayRecord>([
       ['bottom', makeRecord(new Rectangle(-20, -20, 40, 40))],
@@ -70,11 +63,13 @@ describe('decorationHitIndex', () => {
       ['undef-vis', makeRecord(new Rectangle(-10, -10, 20, 20))]
     ]);
 
-    const index = buildDecorationHitIndex(
-      [hidden, transparent, top, bottom, undefinedVisible],
-      displays,
-      ['bottom', 'top', 'transparent', 'hidden', 'undef-vis']
-    );
+    const index = buildDecorationHitIndex([hidden, transparent, top, bottom, undefinedVisible], displays, [
+      'bottom',
+      'top',
+      'transparent',
+      'hidden',
+      'undef-vis'
+    ]);
 
     expect(hitTestDecorationAt(index, 0, 0)).toBe('top');
     expect(hitTestDecorationAt(index, -18, -18)).toBe('bottom');
@@ -91,9 +86,7 @@ describe('decorationHitIndex', () => {
       scaleY: 0.5,
       rotation: 45
     });
-    const displays = new Map<string, DecoDisplayRecord>([
-      ['rotated', makeRecord(new Rectangle(-20, -10, 40, 20))]
-    ]);
+    const displays = new Map<string, DecoDisplayRecord>([['rotated', makeRecord(new Rectangle(-20, -10, 40, 20))]]);
 
     const index = buildDecorationHitIndex([rotated], displays);
 
@@ -196,11 +189,7 @@ describe('decorationHitIndex', () => {
     const headOccluder = createHeadOccluder(headClip, disguiseRoot);
     expect(headOccluder).not.toBeNull();
 
-    const index = buildDecorationHitIndex(
-      [frontDeco, backDeco],
-      displays,
-      ['back', HEAD_LAYER_ID, 'front']
-    );
+    const index = buildDecorationHitIndex([frontDeco, backDeco], displays, ['back', HEAD_LAYER_ID, 'front']);
 
     // (0, 0) is covered by opaque head -> backDeco is occluded!
     expect(hitTestDecorationAt(index, 0, 0, { headOccluder, alphaSampler: sampler, toleranceRadius: 4.5 })).toBeNull();
@@ -215,9 +204,7 @@ describe('decorationHitIndex', () => {
   it('samples pixels accurately for flipped and rotated decorations', () => {
     const atlas = new BaseTexture();
     const flipped = makeDeco({ id: 'flipped', x: 0, y: 0, scaleX: -1, scaleY: 1, rotation: 90 });
-    const displays = new Map<string, DecoDisplayRecord>([
-      ['flipped', makeSpriteRecord(atlas, new Rectangle(0, 0, 20, 10), 'half')]
-    ]);
+    const displays = new Map<string, DecoDisplayRecord>([['flipped', makeSpriteRecord(atlas, new Rectangle(0, 0, 20, 10), 'half')]]);
 
     // Only right half of unflipped sprite (atlas x in [10..20)) is opaque
     const sampler: AlphaSampler = (_bt, x, y) => (x >= 10 && x < 20 && y >= 0 && y < 10 ? 255 : 0);
@@ -297,11 +284,7 @@ describe('decorationHitIndex', () => {
     };
 
     // Case 1: Only upperRing + lowerWide (no topAbove)
-    const indexTwo = buildDecorationHitIndex(
-      [upperRing, lowerWide],
-      displays,
-      ['lower-wide', 'upper-ring']
-    );
+    const indexTwo = buildDecorationHitIndex([upperRing, lowerWide], displays, ['lower-wide', 'upper-ring']);
 
     // Unselected upperRing still passes through its transparent center (0, 0) to hit lowerWide
     expect(hitTestDecorationAt(indexTwo, 0, 0, { alphaSampler: sampler, selectedIds: [] })).toBe('lower-wide');
@@ -343,11 +326,7 @@ describe('decorationHitIndex', () => {
     ).toBe('lower-wide');
 
     // Case 2: Unselected topAbove ABOVE selected upperRing still wins at (0, 0)
-    const indexThree = buildDecorationHitIndex(
-      [topAbove, upperRing, lowerWide],
-      displays,
-      ['lower-wide', 'upper-ring', 'top-above']
-    );
+    const indexThree = buildDecorationHitIndex([topAbove, upperRing, lowerWide], displays, ['lower-wide', 'upper-ring', 'top-above']);
     expect(
       hitTestDecorationAt(indexThree, 0, 0, {
         alphaSampler: sampler,
@@ -364,11 +343,7 @@ describe('decorationHitIndex', () => {
     headClip.addChild(headSprite);
     disguiseRoot.addChild(headClip);
     const headOccluder = createHeadOccluder(headClip, disguiseRoot);
-    const indexBehindHead = buildDecorationHitIndex(
-      [upperRing],
-      displays,
-      ['upper-ring', HEAD_LAYER_ID]
-    );
+    const indexBehindHead = buildDecorationHitIndex([upperRing], displays, ['upper-ring', HEAD_LAYER_ID]);
     expect(
       hitTestDecorationAt(indexBehindHead, 0, 0, {
         alphaSampler: sampler,
@@ -381,16 +356,18 @@ describe('decorationHitIndex', () => {
 });
 
 it('moves only dirty hit shapes and drops stale point and marquee cells', () => {
-  const layers = ['a','b'].map(id => makeDeco({ id, rotation: 30, scaleX: -1 }));
-  const index = buildDecorationHitIndex(layers, new Map(layers.map(({id}) =>
-    [id, makeRecord(new Rectangle(-5,-5,10,10))])));
+  const layers = ['a', 'b'].map(id => makeDeco({ id, rotation: 30, scaleX: -1 }));
+  const index = buildDecorationHitIndex(layers, new Map(layers.map(({ id }) => [id, makeRecord(new Rectangle(-5, -5, 10, 10))])));
   const before = index.entriesById.get('a');
-  index.pending = new Map([['a', {x: 100, y: -120}], ['b', {x: 100, y: -120}]]);
+  index.pending = new Map([
+    ['a', { x: 100, y: -120 }],
+    ['b', { x: 100, y: -120 }]
+  ]);
   flushTranslations(index);
   expect(index.entriesById.get('a')).toBe(before);
-  expect(hitTestDecorationAt(index,0,0)).toBeNull();
-  expect(hitTestDecorationAt(index,100,-120)).toBe('a');
-  expect(hitTestDecorationsInRect(index,80,-140,120,-100)).toEqual(['a','b']);
+  expect(hitTestDecorationAt(index, 0, 0)).toBeNull();
+  expect(hitTestDecorationAt(index, 100, -120)).toBe('a');
+  expect(hitTestDecorationsInRect(index, 80, -140, 120, -100)).toEqual(['a', 'b']);
   expect(index.rows.has(0)).toBe(false);
 });
 
@@ -418,17 +395,19 @@ it('passes clicks through excluded (locked) decorations and skips them in marque
 
 it('ignores non-finite pending translations without poisoning hit entries and supports >16 selected ids', () => {
   const layers = Array.from({ length: 20 }, (_, i) => makeDeco({ id: `d-${i}`, x: 0, y: 0 }));
-  const displays = new Map<string, DecoDisplayRecord>(
-    layers.map(({ id }) => [id, makeRecord(new Rectangle(-10, -10, 20, 20))])
+  const displays = new Map<string, DecoDisplayRecord>(layers.map(({ id }) => [id, makeRecord(new Rectangle(-10, -10, 20, 20))]));
+  const index = buildDecorationHitIndex(
+    layers,
+    displays,
+    layers.map(l => l.id)
   );
-  const index = buildDecorationHitIndex(layers, displays, layers.map((l) => l.id));
 
   index.pending = new Map([['d-19', { x: Number.NaN, y: 10 }]]);
   flushTranslations(index);
   expect(hitTestDecorationAt(index, 0, 0)).toBe('d-19');
 
   const hit = hitTestDecorationAt(index, 0, 0, {
-    selectedIds: layers.map((l) => l.id),
+    selectedIds: layers.map(l => l.id),
     selectedBoundsPadding: 4
   });
   expect(hit).toBe('d-19');

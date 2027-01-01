@@ -55,19 +55,11 @@ export function insertIndexForVirtualLength(virtualLength: number, settings: Ins
   return clamp(numeric, 0, virtualLength);
 }
 
-function insertViaAtoms(
-  role: RoleDocument,
-  decorations: DecorationLayer[],
-  settings: InsertDraftSettings
-): RoleDocument {
+function insertViaAtoms(role: RoleDocument, decorations: DecorationLayer[], settings: InsertDraftSettings): RoleDocument {
   const atoms = atomsForRole(role);
   const insertIndex = insertIndexForVirtualLength(atoms.length, settings);
-  const nextAtoms = [
-    ...atoms.slice(0, insertIndex),
-    ...decorations.map((item) => item.id),
-    ...atoms.slice(insertIndex)
-  ];
-  const extras = new Map(decorations.map((item) => [item.id, item]));
+  const nextAtoms = [...atoms.slice(0, insertIndex), ...decorations.map(item => item.id), ...atoms.slice(insertIndex)];
+  const extras = new Map(decorations.map(item => [item.id, item]));
   return deriveRoleFromAtoms(role, nextAtoms, extras);
 }
 

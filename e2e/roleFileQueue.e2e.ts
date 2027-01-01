@@ -12,7 +12,10 @@ async function holdFirstRead(page: Page) {
       return read.call(this);
     };
   });
-  return () => page.evaluate(() => { window.dispatchEvent(new Event('allow-read')); });
+  return () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event('allow-read'));
+    });
 }
 
 test('a slow replacement runs before the next merge and undo removes just the merge', async ({ page }, info) => {
@@ -34,7 +37,9 @@ test('a failed import skips its dependent merge and allows a fresh import', asyn
   const release = await holdFirstRead(page);
   const valid = await writeRoleFixture(info, 'valid', makeEditorSmokeRole(2));
   await page.getByTestId('import-file-input').setInputFiles({
-    name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{')
+    name: 'broken.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{')
   });
   await expect(page.locator('body')).toHaveAttribute('data-reading', 'yes');
   await page.getByTestId('merge-file-input').setInputFiles(valid);

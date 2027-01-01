@@ -18,8 +18,7 @@ it('counts target cells after overlapping dumps have replaced them', () => {
       const wx = grid.x + (x + 0.5) * grid.step;
       const wy = grid.y + (y + 0.5) * grid.step;
       const inTarget = wx > -2 && wx < 8 && wy > -1 && wy < 6;
-      const inDump = (wx > 0 && wx < 4 && wy > 0 && wy < 4) ||
-        (wx > 2 && wx < 6 && wy > 2 && wy < 5);
+      const inDump = (wx > 0 && wx < 4 && wy > 0 && wy < 4) || (wx > 2 && wx < 6 && wy > 2 && wy < 5);
       const expected = inDump ? 2 : inTarget ? 1 : 0;
       expect(grid.zone[y * grid.width + x]).toBe(expected);
       count[expected]++;
@@ -31,9 +30,14 @@ it('counts target cells after overlapping dumps have replaced them', () => {
 
 it('keeps empty span rows clear in a concave target, with either polygon winding', () => {
   const target = [
-    { x: -4.2, y: -4.2 }, { x: 4.2, y: -4.2 }, { x: 4.2, y: 4.2 },
-    { x: 1.2, y: 4.2 }, { x: 1.2, y: -1.2 }, { x: -1.2, y: -1.2 },
-    { x: -1.2, y: 4.2 }, { x: -4.2, y: 4.2 }
+    { x: -4.2, y: -4.2 },
+    { x: 4.2, y: -4.2 },
+    { x: 4.2, y: 4.2 },
+    { x: 1.2, y: 4.2 },
+    { x: 1.2, y: -1.2 },
+    { x: -1.2, y: -1.2 },
+    { x: -1.2, y: 4.2 },
+    { x: -4.2, y: 4.2 }
   ];
   const forward = makeGrid(target, [], 0.5);
   const backward = makeGrid(target.slice().reverse(), [], 0.5);

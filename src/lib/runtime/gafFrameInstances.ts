@@ -1,11 +1,14 @@
 import type {
-  GafFrameInstanceSerialized, GafMatrixSerialized, GafPackedMatrix, GafPackedTimeline, GafRuntimeManifest, GafTimeline
+  GafFrameInstanceSerialized,
+  GafMatrixSerialized,
+  GafPackedMatrix,
+  GafPackedTimeline,
+  GafRuntimeManifest,
+  GafTimeline
 } from '../../types/gafRuntime';
 
 const NO_INSTANCES: readonly GafFrameInstanceSerialized[] = [];
-const decodedFramesByManifest = new WeakMap<
-  GafRuntimeManifest, WeakMap<GafPackedTimeline, Map<string, readonly GafFrameInstanceSerialized[]>>
->();
+const decodedFramesByManifest = new WeakMap<GafRuntimeManifest, WeakMap<GafPackedTimeline, Map<string, readonly GafFrameInstanceSerialized[]>>>();
 
 const BYTES_PER_PACKED_MATRIX = 6 * 4;
 const binaryPoolsByManifest = new WeakMap<GafRuntimeManifest, DataView>();
@@ -25,11 +28,7 @@ function binaryMatrixPool(manifest: GafRuntimeManifest): DataView {
   return view;
 }
 
-function readMatrix(
-  pool: readonly GafPackedMatrix[] | undefined,
-  binary: DataView | undefined,
-  index: number
-): GafMatrixSerialized {
+function readMatrix(pool: readonly GafPackedMatrix[] | undefined, binary: DataView | undefined, index: number): GafMatrixSerialized {
   if (binary) {
     const offset = index * BYTES_PER_PACKED_MATRIX;
     return {
@@ -46,13 +45,9 @@ function readMatrix(
 }
 
 /** Decode on first display, not during startup; repeated previews reuse the frame. */
-export function gafFrameInstances(
-  manifest: GafRuntimeManifest,
-  timeline: GafTimeline,
-  frame: string
-): readonly GafFrameInstanceSerialized[] {
+export function gafFrameInstances(manifest: GafRuntimeManifest, timeline: GafTimeline, frame: string): readonly GafFrameInstanceSerialized[] {
   if ('frames' in timeline) return timeline.frames[frame] ?? NO_INSTANCES;
-  if (!Object.prototype.hasOwnProperty.call(timeline.packedFrames, frame)) return NO_INSTANCES;
+  if (!Object.hasOwn(timeline.packedFrames, frame)) return NO_INSTANCES;
   const packed = timeline.packedFrames[frame];
   const matrixPool = manifest.matrixPool;
   if (!packed.length || (!matrixPool && !manifest.matrixPoolFloat32LE)) return NO_INSTANCES;
@@ -71,7 +66,9 @@ export function gafFrameInstances(
   if (cached) return cached;
   const binary = matrixPool ? undefined : binaryMatrixPool(manifest);
   const instances = packed.map(([objectId, zIndex, alpha, matrixIndex, maskId, colorTransform]) => ({
-    objectId, zIndex, alpha,
+    objectId,
+    zIndex,
+    alpha,
     maskId: maskId ?? null,
     colorTransform: colorTransform ?? null,
     matrix: readMatrix(matrixPool, binary, matrixIndex)

@@ -33,15 +33,17 @@ describe('AutoCreate workspace preview', () => {
       groups: [makeDecorationGroup('existing-group', { members: [{ type: 'layer', id: existing.id }] })]
     });
 
-    await expect(renderAutoCreateWorkspacePreview({
-      role,
-      result: {
-        decorations: [generated],
-        targetWidth: 512,
-        targetHeight: 384,
-        insertScale: 0.5
-      }
-    })).resolves.toMatchObject({ dataUrl: 'data:image/png;base64,workspace' });
+    await expect(
+      renderAutoCreateWorkspacePreview({
+        role,
+        result: {
+          decorations: [generated],
+          targetWidth: 512,
+          targetHeight: 384,
+          insertScale: 0.5
+        }
+      })
+    ).resolves.toMatchObject({ dataUrl: 'data:image/png;base64,workspace' });
 
     expect(mocks.renderFullRoleToDataUrl).toHaveBeenCalledOnce();
     const [previewRole, options] = mocks.renderFullRoleToDataUrl.mock.calls[0];
@@ -114,9 +116,7 @@ describe('AutoCreate workspace preview', () => {
       { result: finalResult, running: false }
     ];
 
-    expect(lifecycle.filter(({ result, running }) => (
-      shouldRenderAutoCreateWorkspacePreview(result, running)
-    ))).toHaveLength(1);
+    expect(lifecycle.filter(({ result, running }) => shouldRenderAutoCreateWorkspacePreview(result, running))).toHaveLength(1);
     expect(shouldRenderAutoCreateWorkspacePreview(checkpointResult, true)).toBe(false);
     expect(shouldRenderAutoCreateWorkspacePreview(finalResult, false)).toBe(true);
   });

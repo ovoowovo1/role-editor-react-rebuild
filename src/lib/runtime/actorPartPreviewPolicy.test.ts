@@ -18,10 +18,14 @@ describe('actor part runtime preview policy', () => {
     }
     expect(shouldUseActorPartRuntimePreview(cape(1))).toBe(false);
     expect(shouldUseActorPartRuntimePreview(cape(2, true))).toBe(false);
-    expect(shouldUseActorPartRuntimePreview(makePartOption('head', {
-      category: 'head',
-      actorLibrary: 'lib_actor_head',
-      frame: 2
-    }))).toBe(false);
+    expect(
+      shouldUseActorPartRuntimePreview(
+        makePartOption('head', {
+          category: 'head',
+          actorLibrary: 'lib_actor_head',
+          frame: 2
+        })
+      )
+    ).toBe(false);
   });
 });

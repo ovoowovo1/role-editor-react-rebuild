@@ -17,7 +17,8 @@ vi.mock('../stage/fullRoleRenderer', () => ({
       width: 256,
       height: 256,
       nonTransparentBounds: { minX: 100, minY: 100, maxX: 101, maxY: 101 }
-    }))
+    })
+  )
 }));
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {
@@ -118,9 +119,7 @@ describe('role serialization', () => {
   it('normalizes legacy schema v1 roles with headLayerIndex and warns about missing deco symbols', () => {
     const legacyBase = role({
       positionRange: '20000' as unknown as number,
-      decorations: [
-        { id: 'm1', code: 'missing_deco', x: '5', y: '6', sx: '-2', sy: '0.5', r: Math.PI / 2 }
-      ] as unknown as DecorationLayer[]
+      decorations: [{ id: 'm1', code: 'missing_deco', x: '5', y: '6', sx: '-2', sy: '0.5', r: Math.PI / 2 }] as unknown as DecorationLayer[]
     });
     const { layerOrder: _omit, ...legacyWithoutLayerOrder } = legacyBase;
     const result = normalizeImportedRole({
@@ -139,7 +138,7 @@ describe('role serialization', () => {
       rotation: 90
     });
     expect(isMissingDecoAssetId(result.role.decorations[0].assetId)).toBe(true);
-    expect(result.warnings.some((warning) => warning.includes('Missing deco symbols'))).toBe(true);
+    expect(result.warnings.some(warning => warning.includes('Missing deco symbols'))).toBe(true);
   });
 
   it('prefers explicit layerOrder over legacy headLayerIndex and syncs decorations order on v1 import', () => {
@@ -152,7 +151,7 @@ describe('role serialization', () => {
     });
 
     expect(result.role.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'a']);
-    expect(result.role.decorations.map((item) => item.id)).toEqual(['b', 'a']);
+    expect(result.role.decorations.map(item => item.id)).toEqual(['b', 'a']);
   });
 
   it('parses JSON role bytes', () => {
@@ -171,12 +170,7 @@ describe('role serialization', () => {
     const jsonBytes = new TextEncoder().encode(json);
     const compressed = gzip(json);
     const base64 = Buffer.from(compressed).toString('base64');
-    const formats = [
-      jsonBytes,
-      withTwroleHeader(compressed),
-      compressed,
-      new TextEncoder().encode(base64)
-    ];
+    const formats = [jsonBytes, withTwroleHeader(compressed), compressed, new TextEncoder().encode(base64)];
     const expectedPayload = JSON.parse(json);
     const expectedResult = parseRoleBytes(jsonBytes);
 
@@ -189,10 +183,13 @@ describe('role serialization', () => {
   it('terminates a stalled import worker and retries from the original buffer', async () => {
     vi.useFakeTimers();
     const terminate = vi.fn();
-    vi.stubGlobal('Worker', class {
-      terminate = terminate;
-      postMessage() {}
-    });
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate = terminate;
+        postMessage() {}
+      }
+    );
     const { file, arrayBuffer } = mockFile(new TextEncoder().encode(JSON.stringify(role({ name: 'stalled' }))));
     const pending = parseRoleFileWithWorkerFallback(file);
     await vi.advanceTimersByTimeAsync(30_000);
@@ -224,11 +221,14 @@ describe('role serialization', () => {
     vi.setSystemTime(new Date('2026-01-02T03:04:05.000Z'));
     const bytes = new TextEncoder().encode(JSON.stringify(role({ name: 'constructor-fallback' })));
     const { file, arrayBuffer } = mockFile(bytes);
-    vi.stubGlobal('Worker', class {
-      constructor() {
-        throw new Error('Worker unavailable');
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('Worker unavailable');
+        }
       }
-    });
+    );
 
     const result = await parseRoleFileWithWorkerFallback(file);
 
@@ -272,12 +272,7 @@ describe('role serialization', () => {
     };
     const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
     const compressed = gzip(jsonBytes);
-    const formats = [
-      jsonBytes,
-      withTwroleHeader(compressed),
-      compressed,
-      new TextEncoder().encode(Buffer.from(compressed).toString('base64'))
-    ];
+    const formats = [jsonBytes, withTwroleHeader(compressed), compressed, new TextEncoder().encode(Buffer.from(compressed).toString('base64'))];
     const expected = parseRoleBytes(jsonBytes);
 
     for (const bytes of formats) {
@@ -286,11 +281,14 @@ describe('role serialization', () => {
       const workerResult = await parseRoleFileWithWorkerFallback(workerFile.file);
 
       const fallbackFile = mockFile(bytes);
-      vi.stubGlobal('Worker', class {
-        constructor() {
-          throw new Error('Worker unavailable');
+      vi.stubGlobal(
+        'Worker',
+        class {
+          constructor() {
+            throw new Error('Worker unavailable');
+          }
         }
-      });
+      );
       const fallbackResult = await parseRoleFileWithWorkerFallback(fallbackFile.file);
 
       expect(workerResult).toEqual(expected);
@@ -302,7 +300,7 @@ describe('role serialization', () => {
     expect(expected.role.groups[0]).toMatchObject({ id: 'metadata-group' });
   });
 
-  it.each(['false', '0', '""'])('continues to reject the legacy-invalid falsy JSON payload %s', (json) => {
+  it.each(['false', '0', '""'])('continues to reject the legacy-invalid falsy JSON payload %s', json => {
     expect(() => decodeRolePayload(new TextEncoder().encode(json))).toThrow('Unsupported role file');
   });
 
@@ -334,11 +332,11 @@ describe('role serialization', () => {
     const result = parseRoleBytes(new TextEncoder().encode(JSON.stringify(payload)));
     expect(result.role.camp).toBe('third');
     expect(result.role.gender).toBe('female');
-    const ids = result.role.decorations.map((d) => d.id);
+    const ids = result.role.decorations.map(d => d.id);
     expect(new Set(ids).size).toBe(4);
     expect(ids).not.toContain('__head_layer__');
-    expect(ids.every((id) => id.trim().length > 0)).toBe(true);
-    expect(result.role.decorations.map((d) => d.opacity)).toEqual([1, 0, 0.5, 0.25]);
+    expect(ids.every(id => id.trim().length > 0)).toBe(true);
+    expect(result.role.decorations.map(d => d.opacity)).toEqual([1, 0, 0.5, 0.25]);
   });
 
   it('preserves object-form part scale in v1 imports when top-level partScales is omitted', () => {

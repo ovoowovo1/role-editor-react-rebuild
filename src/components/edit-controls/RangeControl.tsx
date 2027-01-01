@@ -43,13 +43,16 @@ export const RangeControl = memo(function RangeControl({
     }
   }, [disabled]);
 
-  useEffect(() => () => {
-    if (!activeSessionRef.current) return;
-    const shouldCancel = cancelledRange.current || cancelNumberOnBlur.current;
-    activeSessionRef.current = false;
-    if (shouldCancel && onCancelRef.current) onCancelRef.current();
-    else onCommitRef.current();
-  }, []);
+  useEffect(
+    () => () => {
+      if (!activeSessionRef.current) return;
+      const shouldCancel = cancelledRange.current || cancelNumberOnBlur.current;
+      activeSessionRef.current = false;
+      if (shouldCancel && onCancelRef.current) onCancelRef.current();
+      else onCommitRef.current();
+    },
+    []
+  );
 
   const beginSession = () => {
     activeSessionRef.current = true;
@@ -63,7 +66,9 @@ export const RangeControl = memo(function RangeControl({
 
   return (
     <div className="range-box">
-      <span id={labelId} className="range-label">{label}</span>
+      <span id={labelId} className="range-label">
+        {label}
+      </span>
       <input
         type="range"
         aria-labelledby={labelId}
@@ -73,21 +78,27 @@ export const RangeControl = memo(function RangeControl({
         step={step}
         value={value}
         disabled={disabled}
-        onFocus={() => { if (!cancelledRange.current) beginSession(); }}
-        onPointerDown={(event) => {
+        onFocus={() => {
+          if (!cancelledRange.current) beginSession();
+        }}
+        onPointerDown={event => {
           cancelledRange.current = false;
           // Chromium can change the range value before blurring the previous control.
           if (onCancel) event.currentTarget.focus({ preventScroll: true });
           beginSession();
         }}
         onPointerUp={finishRange}
-        onPointerCancel={onCancel ? () => {
-          activeSessionRef.current = false;
-          cancelledRange.current = true;
-          onCancel();
-        } : undefined}
+        onPointerCancel={
+          onCancel
+            ? () => {
+                activeSessionRef.current = false;
+                cancelledRange.current = true;
+                onCancel();
+              }
+            : undefined
+        }
         onBlur={finishRange}
-        onKeyDown={(event) => {
+        onKeyDown={event => {
           // Keep native slider increments from triggering the canvas nudge shortcuts.
           if (isRangeValueKey(event.key)) {
             event.stopPropagation();
@@ -105,7 +116,7 @@ export const RangeControl = memo(function RangeControl({
             event.currentTarget.blur();
           }
         }}
-        onChange={(event) => {
+        onChange={event => {
           if (cancelledRange.current) return;
           if (onCancel) beginSession();
           onChange(Number(event.target.value), false);
@@ -122,7 +133,7 @@ export const RangeControl = memo(function RangeControl({
         value={numberDraft ?? (Number.isFinite(value) ? value : 0)}
         disabled={disabled}
         onFocus={beginSession}
-        onBlur={(event) => {
+        onBlur={event => {
           const invalidDraft = numberDraft !== null && !Number.isFinite(event.currentTarget.valueAsNumber);
           const cancelled = cancelNumberOnBlur.current || invalidDraft;
           activeSessionRef.current = false;
@@ -131,14 +142,14 @@ export const RangeControl = memo(function RangeControl({
           if (cancelled && onCancel) onCancel();
           else onCommit();
         }}
-        onChange={(event) => {
+        onChange={event => {
           const { value, valueAsNumber } = event.currentTarget;
           setNumberDraft(value);
           if (!Number.isFinite(valueAsNumber)) return;
           if (onCancel) beginSession();
           onChange(valueAsNumber, false);
         }}
-        onKeyDown={(event) => {
+        onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Escape' && onCancel) {
             event.preventDefault();

@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ORIGINAL_DECO_MAX_RATIO,
-  ORIGINAL_DECO_MAX_SCALE,
-  ORIGINAL_DECO_MIN_RATIO,
-  ORIGINAL_DECO_MIN_SCALE
-} from '../../constants/editor';
+import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../constants/editor';
 import { filterPartOptionsByCamp } from '../../mock/options';
 import type { PinOutlineDraft } from '../../types/pinOutline';
-import {
-  buildEdgeBboxes,
-  isConvexHullStrictlyInsidePolygon,
-  samplePinOutlineBoundary,
-  transformLocalHull
-} from './pinOutlineGeometry';
+import { buildEdgeBboxes, isConvexHullStrictlyInsidePolygon, samplePinOutlineBoundary, transformLocalHull } from './pinOutlineGeometry';
 import { resolvePinOutlineMaterial } from './pinOutlineMaterials';
 import { generatePinOutlineDecos } from './pinOutlineToDeco';
 
@@ -49,16 +39,7 @@ function assertAllDecosStrictlyInside(
     expect(ratio).toBeLessThanOrEqual(ORIGINAL_DECO_MAX_RATIO + 1e-6);
 
     const rad = (deco.rotation * Math.PI) / 180;
-    const worldHull = transformLocalHull(
-      spec.localHull,
-      deco.x,
-      deco.y,
-      Math.cos(rad),
-      Math.sin(rad),
-      deco.scaleX,
-      deco.scaleY,
-      0
-    );
+    const worldHull = transformLocalHull(spec.localHull, deco.x, deco.y, Math.cos(rad), Math.sin(rad), deco.scaleX, deco.scaleY, 0);
 
     expect(isConvexHullStrictlyInsidePolygon(worldHull, sampled.polygon, bboxes)).toBe(true);
   }
@@ -162,7 +143,15 @@ describe('pinOutlineToDeco V3', () => {
 
     expect(() =>
       generatePinOutlineDecos(
-        { pins: [{ id: 'p1', x: 0, y: 0 }, { id: 'p2', x: 10, y: 0 }], edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null },
+        {
+          pins: [
+            { id: 'p1', x: 0, y: 0 },
+            { id: 'p2', x: 10, y: 0 }
+          ],
+          edgesByPinId: {},
+          selectedPinId: null,
+          selectedEdgePinId: null
+        },
         spec,
         option,
         { targetThickness: 1.2, precision: 'balanced', maxLayers: 200 }
@@ -172,7 +161,11 @@ describe('pinOutlineToDeco V3', () => {
     expect(() =>
       generatePinOutlineDecos(
         {
-          pins: [{ id: 'p1', x: 0, y: 0 }, { id: 'p2', x: 20, y: 0 }, { id: 'p3', x: 10, y: 20 }],
+          pins: [
+            { id: 'p1', x: 0, y: 0 },
+            { id: 'p2', x: 20, y: 0 },
+            { id: 'p3', x: 10, y: 20 }
+          ],
           edgesByPinId: { p1: { mode: 'formula', formula: 'invalid_fn(t)' } },
           selectedPinId: null,
           selectedEdgePinId: null

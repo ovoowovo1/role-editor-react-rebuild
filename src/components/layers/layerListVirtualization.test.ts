@@ -42,10 +42,7 @@ function itemRow(id: string, groupValue?: DecorationGroup): LayerRowModel {
   };
 }
 
-function groupRow(
-  groupValue: DecorationGroup,
-  overrides: { grouped?: boolean; depth?: number; collapsed?: boolean } = {}
-): LayerRowModel {
+function groupRow(groupValue: DecorationGroup, overrides: { grouped?: boolean; depth?: number; collapsed?: boolean } = {}): LayerRowModel {
   return {
     key: groupValue.id,
     rowId: `${GROUP_ROW_PREFIX}${groupValue.id}`,
@@ -77,18 +74,14 @@ describe('layer list virtualization helpers', () => {
   });
 
   it('builds visible virtual rows and draggable targets', () => {
-    const rows: VirtualLayerRow[] = [
-      itemRow('a'),
-      itemRow('b'),
-      { key: 'spacer', rowId: 'spacer', type: 'spacer' as const, selected: false }
-    ];
+    const rows: VirtualLayerRow[] = [itemRow('a'), itemRow('b'), { key: 'spacer', rowId: 'spacer', type: 'spacer' as const, selected: false }];
 
     const geometry = buildVirtualGeometry(rows);
     const visibleItems = virtualItemsInViewport(rows, geometry, 70, 80, 0);
 
     expect(geometry.totalHeight).toBe(252);
-    expect(visibleItems.map((item) => item.row.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
-    expect(geometry.draggableTargets.map((item) => item.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
+    expect(visibleItems.map(item => item.row.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
+    expect(geometry.draggableTargets.map(item => item.rowId)).toEqual([`${ITEM_ROW_PREFIX}a`, `${ITEM_ROW_PREFIX}b`]);
     expect(closestDraggableTarget(geometry.draggableTargets, 90)?.rowId).toBe(`${ITEM_ROW_PREFIX}b`);
     expect(nextDraggableRowId(rows, 1, 1)).toBeNull();
   });
@@ -107,8 +100,7 @@ describe('layer list virtualization helpers', () => {
 
     const resized = updateVirtualWindow(movedPastBoundary, geometry, 386, 500, 2);
     expect(resized.endIndex).toBeGreaterThan(movedPastBoundary.endIndex);
-    expect(virtualItemsInWindow(rows, geometry, resized))
-      .toEqual(virtualItemsInViewport(rows, geometry, 386, 500, 2));
+    expect(virtualItemsInWindow(rows, geometry, resized)).toEqual(virtualItemsInViewport(rows, geometry, 386, 500, 2));
   });
 
   it('refreshes row bounds after a same-height group reorder and tolerates shrinking rows', () => {
@@ -121,8 +113,8 @@ describe('layer list virtualization helpers', () => {
 
     const initial = updateVirtualWindow(undefined, beforeGeometry, 62, 10, 0);
     const reordered = updateVirtualWindow(initial, afterGeometry, 62, 10, 0);
-    expect(virtualItemsInWindow(before, beforeGeometry, initial).map((item) => item.row.rowId)).toEqual(['item:a']);
-    expect(virtualItemsInWindow(after, afterGeometry, reordered).map((item) => item.row.rowId)).toEqual(['item:a']);
+    expect(virtualItemsInWindow(before, beforeGeometry, initial).map(item => item.row.rowId)).toEqual(['item:a']);
+    expect(virtualItemsInWindow(after, afterGeometry, reordered).map(item => item.row.rowId)).toEqual(['item:a']);
     expect(reordered.startIndex).toBe(0);
 
     const nearBottom = updateVirtualWindow(undefined, afterGeometry, 140, 50, 0);
@@ -130,7 +122,7 @@ describe('layer list virtualization helpers', () => {
     const smallerGeometry = buildVirtualGeometry(smaller);
     expect(virtualItemsInWindow(smaller, smallerGeometry, nearBottom)).toEqual([]);
     const clamped = updateVirtualWindow(undefined, smallerGeometry, 27, 50, 0);
-    expect(virtualItemsInWindow(smaller, smallerGeometry, clamped).map((item) => item.row.rowId)).toEqual(['item:a']);
+    expect(virtualItemsInWindow(smaller, smallerGeometry, clamped).map(item => item.row.rowId)).toEqual(['item:a']);
   });
 
   it('detects join targets and pointer drop states', () => {
@@ -213,8 +205,9 @@ describe('layer list virtualization helpers', () => {
         expect(canJoinTargetGroup(active, target, groups, queries, collapsedGroupIds)).toBe(expectedJoin);
         for (const y of [target.top + 1, target.center, target.bottom - 1]) {
           for (const mode of ['pointer', 'keyboard'] as const) {
-            expect(dropStateForTarget(target, y, mode, expectedJoin, active, groups, queries, collapsedGroupIds))
-              .toEqual(dropStateForTarget(target, y, mode, expectedJoin, active, groups, undefined, collapsedGroupIds));
+            expect(dropStateForTarget(target, y, mode, expectedJoin, active, groups, queries, collapsedGroupIds)).toEqual(
+              dropStateForTarget(target, y, mode, expectedJoin, active, groups, undefined, collapsedGroupIds)
+            );
           }
         }
       }
@@ -231,7 +224,10 @@ describe('layer list virtualization helpers', () => {
 
   it('terminates ancestry checks without duplicating members even in a malformed cycle', () => {
     const a = group('a', [{ type: 'group', id: 'b' }]);
-    const b = group('b', [{ type: 'group', id: 'a' }, { type: 'group', id: 'c' }]);
+    const b = group('b', [
+      { type: 'group', id: 'a' },
+      { type: 'group', id: 'c' }
+    ]);
     const queries = createLayerDragGroupQueries([a, b]);
     expect(queries.isDescendant('a', 'b')).toBe(true);
     expect(queries.isDescendant('a', 'c')).toBe(true);
@@ -249,10 +245,12 @@ describe('layer list virtualization helpers', () => {
     };
     expect(canJoinTargetGroup('reference-image:ref', target, [])).toBe(false);
     expect(dropStateForTarget(target, 10, 'pointer', false, 'reference-image:ref', [])).toMatchObject({
-      intent: 'sort', placement: 'before'
+      intent: 'sort',
+      placement: 'before'
     });
     expect(dropStateForTarget(target, 70, 'pointer', false, 'reference-image:ref', [])).toMatchObject({
-      intent: 'sort', placement: 'after'
+      intent: 'sort',
+      placement: 'after'
     });
   });
 

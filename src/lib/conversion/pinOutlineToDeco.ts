@@ -17,12 +17,7 @@ import {
   type PlacedSegmentDeco
 } from './pin-outline/types';
 
-export {
-  EDGE_CONTAINMENT_PAD,
-  type PinOutlineConversionResult,
-  type PinOutlineGenerationOptions,
-  type PinOutlineWarning
-};
+export { EDGE_CONTAINMENT_PAD, type PinOutlineConversionResult, type PinOutlineGenerationOptions, type PinOutlineWarning };
 
 export function generatePinOutlineDecos(
   draft: PinOutlineDraft,
@@ -48,11 +43,7 @@ export function generatePinOutlineDecos(
   const polygon = sampled.polygon;
   const edgeBboxes = buildEdgeBboxes(polygon);
   const maxLayers = Math.max(1, Math.min(2000, Math.floor(options.maxLayers)));
-  const sPerpTarget = clamp(
-    options.targetThickness / Math.max(0.1, material.borderThickness),
-    MIN_ADAPTIVE_SCALE,
-    ORIGINAL_DECO_MAX_SCALE
-  );
+  const sPerpTarget = clamp(options.targetThickness / Math.max(0.1, material.borderThickness), MIN_ADAPTIVE_SCALE, ORIGINAL_DECO_MAX_SCALE);
 
   let simplifyTol = baseTol;
   let segments = buildNormalizedSegments(sampled, simplifyTol);
@@ -74,34 +65,13 @@ export function generatePinOutlineDecos(
     const { maxIn } = seg.isCurved ? maxInwardExcursion(seg.a, seg.b, seg.densePoints) : { maxIn: 0 };
     const inwardOffset = Math.max(0, maxIn) + EDGE_CONTAINMENT_PAD;
 
-    fitSegmentRecursive(
-      seg.a,
-      seg.b,
-      inwardOffset,
-      sPerpTarget,
-      seg.isCurved,
-      material,
-      polygon,
-      edgeBboxes,
-      placed,
-      maxLayers,
-      0,
-      state
-    );
+    fitSegmentRecursive(seg.a, seg.b, inwardOffset, sPerpTarget, seg.isCurved, material, polygon, edgeBboxes, placed, maxLayers, 0, state);
     if (state.truncated) break;
   }
 
   // Seal any remaining corner/curve gaps so the outer black border is continuous.
   const perimeterSamples = buildPerimeterSamples(polygon, 0.5);
-  const coveredRatio = sealRemainingBoundaryGaps(
-    perimeterSamples,
-    placed,
-    sPerpTarget,
-    material,
-    polygon,
-    edgeBboxes,
-    maxLayers
-  );
+  const coveredRatio = sealRemainingBoundaryGaps(perimeterSamples, placed, sPerpTarget, material, polygon, edgeBboxes, maxLayers);
 
   const decorations: DecorationLayer[] = placed.map((item, idx) => ({
     id: createId('deco'),

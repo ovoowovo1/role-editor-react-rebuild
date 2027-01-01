@@ -107,7 +107,7 @@ export function rgbaMseAlphaWeighted(target: ImageDataLike, candidate: ImageData
     const dg = targetBytes[index + 1] - candidateBytes[index + 1];
     const db = targetBytes[index + 2] - candidateBytes[index + 2];
     const da = targetAlpha - candidateAlpha;
-    weightedError += (((dr * dr + dg * dg + db * db) / 3) + da * da) * weight;
+    weightedError += ((dr * dr + dg * dg + db * db) / 3 + da * da) * weight;
     weightTotal += weight;
   }
 
@@ -146,9 +146,7 @@ const ALPHA_IOU = 'full_role_alpha_iou';
 const ALPHA_MAE = 'full_role_alpha_mae';
 
 /** One pass if all three are requested; accumulation order for each is unchanged. */
-function comparePixels(target: ImageDataLike, candidate: ImageDataLike): Record<
-  typeof RGBA_MSE | typeof ALPHA_IOU | typeof ALPHA_MAE, number
-> {
+function comparePixels(target: ImageDataLike, candidate: ImageDataLike): Record<typeof RGBA_MSE | typeof ALPHA_IOU | typeof ALPHA_MAE, number> {
   assertSameSize(target, candidate);
   const targetBytes = target.data;
   const candidateBytes = candidate.data;
@@ -165,7 +163,7 @@ function comparePixels(target: ImageDataLike, candidate: ImageDataLike): Record<
     const dr = targetBytes[index] - candidateBytes[index];
     const dg = targetBytes[index + 1] - candidateBytes[index + 1];
     const db = targetBytes[index + 2] - candidateBytes[index + 2];
-    weightedError += (((dr * dr + dg * dg + db * db) / 3) + da * da) * weight;
+    weightedError += ((dr * dr + dg * dg + db * db) / 3 + da * da) * weight;
     weightTotal += weight;
     if (a > 0 && b > 0) intersection += 1;
     if (a > 0 || b > 0) union += 1;
@@ -283,9 +281,8 @@ export function computeRenderMetrics(
   // Keep the pair local to this call: arrays may be reused and mutated by
   // callers between requests, and alpha-only metrics don't need the bounds.
   let bounds: [AlphaBounds | null, AlphaBounds | null] | undefined;
-  const getBounds = () => bounds ??= [alphaBounds(target), alphaBounds(candidate)];
-  const wantsPixelSuite = requested.length >= 3 &&
-    requested.includes(RGBA_MSE) && requested.includes(ALPHA_IOU) && requested.includes(ALPHA_MAE);
+  const getBounds = () => (bounds ??= [alphaBounds(target), alphaBounds(candidate)]);
+  const wantsPixelSuite = requested.length >= 3 && requested.includes(RGBA_MSE) && requested.includes(ALPHA_IOU) && requested.includes(ALPHA_MAE);
   let pixelSuite: ReturnType<typeof comparePixels> | undefined;
   for (const metric of requested) {
     if (metric === RGBA_MSE || metric === ALPHA_IOU || metric === ALPHA_MAE) {

@@ -75,7 +75,7 @@ export function makeEditorSmokeRole(decoCount: number, options: { grouped?: bool
           {
             id: 'e2e-group-1',
             name: 'E2E Group',
-            members: decorations.slice(0, 2).map((deco) => ({ type: 'layer', id: deco.id })),
+            members: decorations.slice(0, 2).map(deco => ({ type: 'layer', id: deco.id })),
             visible: true
           }
         ]
@@ -120,9 +120,7 @@ export async function importRoleFile(page: Page, filePath: string, expectedDecoC
   await expect(page.getByTestId('import-file-input')).toBeAttached();
   await page.getByTestId('import-file-input').setInputFiles(filePath);
   if (expectedDecoCount != null) {
-    await expect
-      .poll(async () => visibleLayerIds(page), { timeout: 20_000 })
-      .toHaveLength(expectedDecoCount + 1);
+    await expect.poll(async () => visibleLayerIds(page), { timeout: 20_000 }).toHaveLength(expectedDecoCount + 1);
     return;
   }
   await expect(page.locator('[data-layer-id]').first()).toBeVisible({ timeout: 20_000 });
@@ -130,10 +128,10 @@ export async function importRoleFile(page: Page, filePath: string, expectedDecoC
 
 export function watchPageErrors(page: Page, expectedConsoleError?: (text: string) => boolean): PageErrorMonitor {
   const monitor: PageErrorMonitor = { errors: [] };
-  page.on('pageerror', (error) => {
+  page.on('pageerror', error => {
     monitor.errors.push(`pageerror: ${error.message}`);
   });
-  page.on('console', (message) => {
+  page.on('console', message => {
     if (message.type() === 'error') {
       const text = message.text();
       const sourceUrl = message.location().url;
@@ -156,7 +154,7 @@ function isIgnorableConsoleError(text: string, sourceUrl = ''): boolean {
     text.includes('Failed to load resource: net::ERR_FAILED') ||
     text.includes('Failed to load resource: net::ERR_CONNECTION_REFUSED') ||
     text.includes('Failed to load resource: the server responded with a status of 502') ||
-    text.includes('Access to XMLHttpRequest') && details.includes('cloudflareinsights.com')
+    (text.includes('Access to XMLHttpRequest') && details.includes('cloudflareinsights.com'))
   );
 }
 
@@ -177,11 +175,9 @@ export async function pointerDrag(
   const { steps = 6, release = true } = options;
   await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(
-    targetBox.x + targetBox.width / 2,
-    targetBox.y + targetBox.height * targetVerticalRatio,
-    { steps }
-  );
+  await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height * targetVerticalRatio, {
+    steps
+  });
   if (release) {
     await page.mouse.up();
   }
@@ -229,23 +225,21 @@ export async function firstGroupId(page: Page): Promise<string> {
 }
 
 export function nonHeadDecoCodes(payload: LegacyPayload): string[] {
-  return payload.data.cr.deco.filter((deco) => deco.c !== 'head').map((deco) => deco.c);
+  return payload.data.cr.deco.filter(deco => deco.c !== 'head').map(deco => deco.c);
 }
 
 export function nonHeadDecoEntries(payload: LegacyPayload): LegacyDecoEntry[] {
-  return payload.data.cr.deco.filter((deco) => deco.c !== 'head');
+  return payload.data.cr.deco.filter(deco => deco.c !== 'head');
 }
 
 export function findDecoEntry(payload: LegacyPayload, code: string): LegacyDecoEntry {
-  const entry = nonHeadDecoEntries(payload).find((deco) => deco.c === code);
+  const entry = nonHeadDecoEntries(payload).find(deco => deco.c === code);
   if (!entry) throw new Error(`Expected exported deco code ${code}`);
   return entry;
 }
 
 export async function visibleLayerIds(page: Page): Promise<string[]> {
-  return page.locator('[data-testid^="layer-row-"]').evaluateAll((nodes) =>
-    nodes
-      .map((node) => node.getAttribute('data-testid')?.replace(/^layer-row-/, ''))
-      .filter((id): id is string => Boolean(id))
-  );
+  return page
+    .locator('[data-testid^="layer-row-"]')
+    .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')?.replace(/^layer-row-/, '')).filter((id): id is string => Boolean(id)));
 }

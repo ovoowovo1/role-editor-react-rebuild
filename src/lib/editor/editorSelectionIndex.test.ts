@@ -36,7 +36,13 @@ describe('selection index', () => {
     expect(decorationSelectionIndex(first, index)).toBe(index);
     const independent = updateDecorationArray(plain, new Map([[12, { ...plain[12], rotation: 3 }]]));
     expect(decorationSelectionIndex(independent, index)).toBe(index);
-    const reordered = updateDecorationArray(later, new Map([[1, later[2]], [2, later[1]]]));
+    const reordered = updateDecorationArray(
+      later,
+      new Map([
+        [1, later[2]],
+        [2, later[1]]
+      ])
+    );
     const next = decorationSelectionIndex(reordered, index);
     expect(next).not.toBe(index);
     expect(next.positions.get('1')).toBe(2);

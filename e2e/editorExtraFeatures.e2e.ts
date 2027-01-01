@@ -1,15 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { expectNoPageErrors, watchPageErrors } from './editorSmoke.helpers';
 
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=',
-  'base64'
-);
+const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=', 'base64');
 
 test('loads the Extra tools module only when its tab is opened', async ({ page }) => {
   const extraModule = /\/(?:src\/components\/extra\/ExtraPanel\.tsx|assets\/ExtraPanel-[^/]+\.js)(?:\?|$)/;
   let extraRequested = false;
-  page.on('request', (request) => {
+  page.on('request', request => {
     if (extraModule.test(request.url())) extraRequested = true;
   });
 

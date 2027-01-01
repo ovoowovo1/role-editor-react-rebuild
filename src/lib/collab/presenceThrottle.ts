@@ -20,9 +20,7 @@ export class PresenceThrottle {
   }
 
   updateCongestion(bufferedAmount: number): boolean {
-    this.congested = this.congested
-      ? bufferedAmount >= CONGESTION_LOW_WATER_BYTES
-      : bufferedAmount > CONGESTION_HIGH_WATER_BYTES;
+    this.congested = this.congested ? bufferedAmount >= CONGESTION_LOW_WATER_BYTES : bufferedAmount > CONGESTION_HIGH_WATER_BYTES;
     return this.congested;
   }
 

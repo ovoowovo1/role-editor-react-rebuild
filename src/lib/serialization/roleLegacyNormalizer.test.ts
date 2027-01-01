@@ -36,16 +36,15 @@ function previousNormalize(rawList: unknown, fallbackHeadScale = 1): ReturnType<
   });
 
   const decorations = decorationsBottomToTop.slice().reverse();
-  const nonHeadAbove = headOriginalIndex >= 0
-    ? list.slice(headOriginalIndex + 1).filter((item) => {
-      const raw = asRecord(item);
-      const code = readProperty(raw, 'code') ?? readProperty(raw, 'c') ?? readProperty(raw, 'assetId');
-      return Boolean(code) && !isHeadDecoCode(code);
-    }).length
-    : 0;
-  const headLayerIndex = headOriginalIndex >= 0
-    ? normalizeHeadLayerIndex(nonHeadAbove, decorations.length, decorations.length)
-    : decorations.length;
+  const nonHeadAbove =
+    headOriginalIndex >= 0
+      ? list.slice(headOriginalIndex + 1).filter(item => {
+          const raw = asRecord(item);
+          const code = readProperty(raw, 'code') ?? readProperty(raw, 'c') ?? readProperty(raw, 'assetId');
+          return Boolean(code) && !isHeadDecoCode(code);
+        }).length
+      : 0;
+  const headLayerIndex = headOriginalIndex >= 0 ? normalizeHeadLayerIndex(nonHeadAbove, decorations.length, decorations.length) : decorations.length;
   return { decorations, originalIndexToId, layerOrder: buildLayerOrder(decorations, headLayerIndex), headLayer };
 }
 
@@ -69,7 +68,7 @@ describe('single-pass legacy role decoration normalization', () => {
     expect(result).toEqual(old);
     expect(result.layerOrder).toEqual(['top', 'missing', HEAD_LAYER_ID, 'middle', 'bottom']);
     expect(result.headLayer).toMatchObject({ x: 12, opacity: 0.72, visible: false });
-    expect(result.decorations.map((deco) => deco.id)).toEqual(['top', 'missing', 'middle', 'bottom']);
+    expect(result.decorations.map(deco => deco.id)).toEqual(['top', 'missing', 'middle', 'bottom']);
     expect(result.decorations[1].assetId).toBe('deco:missing:foreign-deco');
     expect(Object.keys(result.originalIndexToId)).toEqual(['1', '2', '4', '6', '7', '8', '9', '11']);
     expect(result.originalIndexToId[4]).toBeNull();
@@ -87,13 +86,26 @@ describe('single-pass legacy role decoration normalization', () => {
       const input: unknown[] = [];
       for (let i = 0; i < 40; i++) {
         switch (rand() % 7) {
-          case 0: continue;
-          case 1: input[i] = 42; break;
-          case 2: input[i] = { code: false, c: sprite.code }; break;
-          case 3: input[i] = { c: '__head__', x: i }; break;
-          case 4: input[i] = { assetId: sprite.id, id: `sprite-${i}` }; break;
-          case 5: input[i] = { c: sprite.code, id: `c-sprite-${i}` }; break;
-          case 6: input[i] = { code: 'missing', id: `missing-${i}` }; break;
+          case 0:
+            continue;
+          case 1:
+            input[i] = 42;
+            break;
+          case 2:
+            input[i] = { code: false, c: sprite.code };
+            break;
+          case 3:
+            input[i] = { c: '__head__', x: i };
+            break;
+          case 4:
+            input[i] = { assetId: sprite.id, id: `sprite-${i}` };
+            break;
+          case 5:
+            input[i] = { c: sprite.code, id: `c-sprite-${i}` };
+            break;
+          case 6:
+            input[i] = { code: 'missing', id: `missing-${i}` };
+            break;
         }
       }
       if (iteration % 4 === 0) input.unshift({ c: 'actor_head', x: 999 });
@@ -122,24 +134,42 @@ describe('single-pass legacy role decoration normalization', () => {
         ]
       },
       decoGroups: [
-        { id: 'child', members: [{ type: 'layer', itemIndex: 0 }, { type: 'layer', itemIndex: 1 }] },
-        { id: 'parent', members: [
-          { type: 'group', id: 'child' },
-          { type: 'layer', itemIndex: 2 },
-          { type: 'layer', id: 'top' }
-        ] }
+        {
+          id: 'child',
+          members: [
+            { type: 'layer', itemIndex: 0 },
+            { type: 'layer', itemIndex: 1 }
+          ]
+        },
+        {
+          id: 'parent',
+          members: [
+            { type: 'group', id: 'child' },
+            { type: 'layer', itemIndex: 2 },
+            { type: 'layer', id: 'top' }
+          ]
+        }
       ]
     });
 
     expect(result.layerOrder).toEqual(['top', HEAD_LAYER_ID, 'middle', 'bottom']);
     expect(result.headLayer.x).toBe(50);
     expect(result.groups.map(({ id, members }) => ({ id, members }))).toEqual([
-      { id: 'child', members: [{ type: 'layer', id: 'bottom' }, { type: 'layer', id: 'middle' }] },
-      { id: 'parent', members: [
-        { type: 'group', id: 'child' },
-        { type: 'layer', id: HEAD_LAYER_ID },
-        { type: 'layer', id: 'top' }
-      ] }
+      {
+        id: 'child',
+        members: [
+          { type: 'layer', id: 'bottom' },
+          { type: 'layer', id: 'middle' }
+        ]
+      },
+      {
+        id: 'parent',
+        members: [
+          { type: 'group', id: 'child' },
+          { type: 'layer', id: HEAD_LAYER_ID },
+          { type: 'layer', id: 'top' }
+        ]
+      }
     ]);
   });
 });

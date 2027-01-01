@@ -57,16 +57,10 @@ export function useRoleLayerCommands({
         }
       }
 
-      const unlockedSelectedLayerIds = lockedLayers?.size
-        ? selectedLayerIds.filter((id) => !lockedLayers.has(id))
-        : selectedLayerIds;
-      const unlockedSelectedDecorationIds = lockedLayers?.size
-        ? selectedDecorationIds.filter((id) => !lockedLayers.has(id))
-        : selectedDecorationIds;
+      const unlockedSelectedLayerIds = lockedLayers?.size ? selectedLayerIds.filter(id => !lockedLayers.has(id)) : selectedLayerIds;
+      const unlockedSelectedDecorationIds = lockedLayers?.size ? selectedDecorationIds.filter(id => !lockedLayers.has(id)) : selectedDecorationIds;
 
-      const commitDrag = (next: RoleDocument) => commitRole(
-        active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next
-      );
+      const commitDrag = (next: RoleDocument) => commitRole(active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next);
       const resolvedOptions: LayerReorderOptions = {
         ...options,
         collapsedGroupIds: options.collapsedGroupIds ?? collapsedGroupIdsRef.current
@@ -78,25 +72,13 @@ export function useRoleLayerCommands({
         return;
       }
 
-      const headNextRole = reorderIncludingHead(
-        roleRef.current,
-        activeRowId,
-        overRowId,
-        unlockedSelectedLayerIds,
-        resolvedOptions
-      );
+      const headNextRole = reorderIncludingHead(roleRef.current, activeRowId, overRowId, unlockedSelectedLayerIds, resolvedOptions);
       if (headNextRole) {
         commitDrag(headNextRole);
         return;
       }
 
-      const baseNextRole = reorderBaseEditorLayersImmutable(
-        roleRef.current,
-        activeRowId,
-        overRowId,
-        unlockedSelectedDecorationIds,
-        resolvedOptions
-      );
+      const baseNextRole = reorderBaseEditorLayersImmutable(roleRef.current, activeRowId, overRowId, unlockedSelectedDecorationIds, resolvedOptions);
       if (baseNextRole) commitDrag(baseNextRole);
     },
     [collapsedGroupIdsRef, commitRole, lockedGroupIdsRef, lockedLayerIdsRef, roleRef, selectedDecorationIds, selectedLayerIds]
@@ -105,9 +87,7 @@ export function useRoleLayerCommands({
   const moveSelectedToBoundary = useCallback(
     (boundary: 'top' | 'bottom') => {
       const locked = lockedLayerIdsRef?.current;
-      const unlockedIds = locked?.size
-        ? selectedDecorationIds.filter((id) => !locked.has(id))
-        : selectedDecorationIds;
+      const unlockedIds = locked?.size ? selectedDecorationIds.filter(id => !locked.has(id)) : selectedDecorationIds;
       if (!unlockedIds.length) return;
       const moved = roleWithMovedSelectedToBoundary(roleRef.current, unlockedIds, boundary);
       if (moved === roleRef.current) return;

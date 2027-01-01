@@ -43,9 +43,7 @@ async function loadWasmBytes(): Promise<ArrayBuffer | Uint8Array | null> {
   return null;
 }
 
-export function createBlackFillWasmLoader<TKernel>(
-  createKernel: (exports: BlackFillWasmExports) => TKernel
-) {
+export function createBlackFillWasmLoader<TKernel>(createKernel: (exports: BlackFillWasmExports) => TKernel) {
   let wasmEnabled = true;
   let cachedPromise: Promise<TKernel | null> | null = null;
   let cachedKernel: TKernel | null = null;

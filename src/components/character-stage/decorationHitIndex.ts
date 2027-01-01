@@ -14,12 +14,7 @@ import {
 } from './hitShapes';
 import type { DecoDisplayRecord } from './types';
 
-export {
-  createDecorationHitEntry,
-  createHeadOccluder,
-  type DecorationHitEntry,
-  type StageHeadOccluder
-};
+export { createDecorationHitEntry, createHeadOccluder, type DecorationHitEntry, type StageHeadOccluder };
 
 const DEFAULT_CELL_SIZE = 32;
 const MAX_COVERED_CELLS_PER_ENTRY = 64;
@@ -77,7 +72,8 @@ export function flushTranslations(index: DecorationHitIndex): void {
     const entry = index.entriesById.get(id);
     if (!entry || (entry.tx === x && entry.ty === y)) continue;
     const old = cells(index, entry);
-    const dx = x - entry.tx, dy = y - entry.ty;
+    const dx = x - entry.tx,
+      dy = y - entry.ty;
     entry.minX += dx;
     entry.maxX += dx;
     entry.minY += dy;
@@ -85,14 +81,14 @@ export function flushTranslations(index: DecorationHitIndex): void {
     entry.tx = x;
     entry.ty = y;
     const next = cells(index, entry);
-    if (old?.minCellX === next?.minCellX && old?.maxCellX === next?.maxCellX
-      && old?.minCellY === next?.minCellY && old?.maxCellY === next?.maxCellY) continue;
+    if (old?.minCellX === next?.minCellX && old?.maxCellX === next?.maxCellX && old?.minCellY === next?.minCellY && old?.maxCellY === next?.maxCellY) continue;
     moved.add(entry);
     if (!old) touched.set(index.wideEntries, null);
-    else for (let row = old.minCellY; row <= old.maxCellY; row++) {
-      const buckets = index.rows.get(row)!;
-      for (let col = old.minCellX; col <= old.maxCellX; col++) touched.set(buckets.get(col)!, [row, col]);
-    }
+    else
+      for (let row = old.minCellY; row <= old.maxCellY; row++) {
+        const buckets = index.rows.get(row)!;
+        for (let col = old.minCellX; col <= old.maxCellX; col++) touched.set(buckets.get(col)!, [row, col]);
+      }
   }
   for (const [bucket, cell] of touched) {
     let size = 0;
@@ -145,9 +141,7 @@ export function buildDecorationHitIndex(
     }
   }
 
-  const headOrderIndex = hasExplicitOrder
-    ? (orderById.get(HEAD_LAYER_ID) ?? -Infinity)
-    : -Infinity;
+  const headOrderIndex = hasExplicitOrder ? (orderById.get(HEAD_LAYER_ID) ?? -Infinity) : -Infinity;
 
   const index: DecorationHitIndex = {
     cellSize: Math.max(1, cellSize),
@@ -173,11 +167,7 @@ export function buildDecorationHitIndex(
   return index;
 }
 
-function collectPointCandidates(
-  index: DecorationHitIndex,
-  x: number,
-  y: number
-): DecorationHitEntry[] {
+function collectPointCandidates(index: DecorationHitIndex, x: number, y: number): DecorationHitEntry[] {
   const candidates: DecorationHitEntry[] = [];
   const cellX = Math.floor(x / index.cellSize);
   const cellY = Math.floor(y / index.cellSize);
@@ -283,12 +273,7 @@ function findRingHit(
  * Pass 1 checks exact pixel alpha (respecting head layer occlusion).
  * Pass 2 (optional `toleranceRadius`) checks nearby pixels only when Pass 1 misses.
  */
-export function hitTestDecorationAt(
-  index: DecorationHitIndex | null | undefined,
-  x: number,
-  y: number,
-  options?: DecorationHitTestOptions
-): string | null {
+export function hitTestDecorationAt(index: DecorationHitIndex | null | undefined, x: number, y: number, options?: DecorationHitTestOptions): string | null {
   if (!index || !Number.isFinite(x) || !Number.isFinite(y)) return null;
 
   const headOccluder = options?.headOccluder;
@@ -328,14 +313,7 @@ export function hitTestDecorationAt(
         selectedIdSetCache.set(selectedIds, selectedSet);
       }
       const minOrder = headOccluder && checkHeadAtCenter() ? index.headOrderIndex : -Infinity;
-      const nearbySelected = collectBoxCandidates(
-        index,
-        x - selectedPad,
-        y - selectedPad,
-        x + selectedPad,
-        y + selectedPad,
-        minOrder
-      );
+      const nearbySelected = collectBoxCandidates(index, x - selectedPad, y - selectedPad, x + selectedPad, y + selectedPad, minOrder);
       for (let i = 0; i < nearbySelected.length; i += 1) {
         const entry = nearbySelected[i];
         if (!selectedSet.has(entry.id) || excludedIds?.has(entry.id)) continue;
@@ -375,30 +353,10 @@ export function hitTestDecorationAt(
   const nearby = collectBoxCandidates(index, x - radius, y - radius, x + radius, y + radius, minOrder);
   if (!nearby.length) return null;
 
-  const ring1Hit = findRingHit(
-    nearby,
-    x,
-    y,
-    radius,
-    RING_1_OFFSETS,
-    index.headOrderIndex,
-    headOccluder,
-    alphaSampler,
-    excludedIds
-  );
+  const ring1Hit = findRingHit(nearby, x, y, radius, RING_1_OFFSETS, index.headOrderIndex, headOccluder, alphaSampler, excludedIds);
   if (ring1Hit) return ring1Hit;
 
-  return findRingHit(
-    nearby,
-    x,
-    y,
-    radius,
-    RING_2_OFFSETS,
-    index.headOrderIndex,
-    headOccluder,
-    alphaSampler,
-    excludedIds
-  );
+  return findRingHit(nearby, x, y, radius, RING_2_OFFSETS, index.headOrderIndex, headOccluder, alphaSampler, excludedIds);
 }
 
 /**
@@ -422,5 +380,5 @@ export function hitTestDecorationsInRect(
     return [];
   }
 
-  return collectBoxCandidates(index, left, top, right, bottom, -Infinity, excludedIds).map((entry) => entry.id);
+  return collectBoxCandidates(index, left, top, right, bottom, -Infinity, excludedIds).map(entry => entry.id);
 }

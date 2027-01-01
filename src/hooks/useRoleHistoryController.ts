@@ -1,36 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import {
-  selectionIdsToRestoreForRole,
-  type BaseRoleAppearanceUpdate
-} from '../lib/editor/editorRoleCommands';
-import {
-  applyBaseGroupVisibilityUpdate,
-  type GroupRoleUpdate
-} from '../lib/editor/editorGroupMutations';
+import { selectionIdsToRestoreForRole, type BaseRoleAppearanceUpdate } from '../lib/editor/editorRoleCommands';
+import { applyBaseGroupVisibilityUpdate, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
 import { useRoleTransientTransaction } from './useRoleTransientTransaction';
-import {
-  resolveRoleHistoryRedo,
-  resolveRoleHistoryUndo
-} from '../lib/editor/editorHistoryCommands';
-import {
-  createHistoryIdPool,
-  createRoleHistoryPatch,
-  isDirectYjsPatch
-} from '../lib/editor/editorRoleHistoryPatch';
-import {
-  dispatchGlobalHistoryRedo,
-  dispatchGlobalHistoryUndo
-} from '../lib/editor/historyDispatcher';
-import {
-  createRoleTransactionDraft,
-  type ActiveRoleTransaction,
-  type RoleDraftCommit
-} from '../lib/editor/roleTransactionDraft';
+import { resolveRoleHistoryRedo, resolveRoleHistoryUndo } from '../lib/editor/editorHistoryCommands';
+import { createHistoryIdPool, createRoleHistoryPatch, isDirectYjsPatch } from '../lib/editor/editorRoleHistoryPatch';
+import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from '../lib/editor/historyDispatcher';
+import { createRoleTransactionDraft, type ActiveRoleTransaction, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
-import {
-  removeSelectedDecos
-} from '../lib/editor/editorTransformUtils';
+import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';
 import type { HistoryIdPool, RoleHistoryEntry, RoleHistoryPatch } from '../lib/editor/editorHistoryTypes';
 import type { RoleCollabBridge } from '../types/collab';
 import type { DecorationLayer, RoleDocument } from '../types/role';
@@ -76,7 +54,7 @@ export function useRoleHistoryController({
   // whenever the history stack is cleared (e.g., new design, import, or room switch).
   useEffect(
     () =>
-      subscribeSync((action) => {
+      subscribeSync(action => {
         if (action === 'clear') {
           activeRoleTxRef.current = null;
           historyIdPoolRef.current = createHistoryIdPool();
@@ -96,23 +74,21 @@ export function useRoleHistoryController({
   );
 
   const commitCollabResult = useCallback(
-    (
-      before: RoleDocument,
-      after: RoleDocument,
-      selectionBefore?: string[],
-      selectionAfter?: string[],
-      directPatch?: RoleHistoryPatch
-    ): boolean => {
+    (before: RoleDocument, after: RoleDocument, selectionBefore?: string[], selectionAfter?: string[], directPatch?: RoleHistoryPatch): boolean => {
       if (!collabBridge) return false;
       const txId = nextHistoryTxId();
-      const written = directPatch && collabBridge.commitPatch
-        ? collabBridge.commitPatch(before, after, directPatch, txId)
-        : collabBridge.commitDiff(before, after, txId);
+      const written =
+        directPatch && collabBridge.commitPatch ? collabBridge.commitPatch(before, after, directPatch, txId) : collabBridge.commitDiff(before, after, txId);
       if (!written) return false;
       push(
         selectionBefore === undefined && selectionAfter === undefined
           ? { domain: 'role-crdt', txId }
-          : { domain: 'role-crdt', txId, selectionIds: selectionBefore, inverseSelectionIds: selectionAfter ?? selectionBefore }
+          : {
+              domain: 'role-crdt',
+              txId,
+              selectionIds: selectionBefore,
+              inverseSelectionIds: selectionAfter ?? selectionBefore
+            }
       );
       return true;
     },
@@ -120,14 +96,13 @@ export function useRoleHistoryController({
   );
 
   const commitDraftResult = useCallback(
-    (
-      committed: RoleDraftCommit,
-      selectionBefore?: string[],
-      selectionAfter?: string[]
-    ): boolean => {
+    (committed: RoleDraftCommit, selectionBefore?: string[], selectionAfter?: string[]): boolean => {
       if (collabBridge?.isActive()) {
         return commitCollabResult(
-          committed.before, committed.after, selectionBefore, selectionAfter,
+          committed.before,
+          committed.after,
+          selectionBefore,
+          selectionAfter,
           committed.directYjsEligible ? committed.patch : undefined
         );
       }
@@ -147,15 +122,18 @@ export function useRoleHistoryController({
     [collabBridge, commitCollabResult, push]
   );
 
-  const {
-    beginTransient,
-    applySilentTransformUpdate,
-    flushActiveTransient,
-    cancelTransient,
-    withTransformHistory
-  } = useRoleTransientTransaction({
-    activeRoleTxRef, collabBridge, roleRef, setRoleDirect, stableSelectedIds,
-    selectedIdsRef, restoreSelection, historyIdPoolRef, push, commitDraftResult, nextHistoryTxId
+  const { beginTransient, applySilentTransformUpdate, flushActiveTransient, cancelTransient, withTransformHistory } = useRoleTransientTransaction({
+    activeRoleTxRef,
+    collabBridge,
+    roleRef,
+    setRoleDirect,
+    stableSelectedIds,
+    selectedIdsRef,
+    restoreSelection,
+    historyIdPoolRef,
+    push,
+    commitDraftResult,
+    nextHistoryTxId
   });
 
   const publishRoleCommit = useCallback(
@@ -255,7 +233,7 @@ export function useRoleHistoryController({
 
   const commitDirectTranslate = useCallback(
     (ids: readonly string[], dx: number, dy: number, selectionIds: string[]) => {
-      runDraftTransaction((draft) => draft.translateDecorations(ids, dx, dy), {
+      runDraftTransaction(draft => draft.translateDecorations(ids, dx, dy), {
         selectionBefore: selectionIds,
         selectionAfter: selectionIds,
         restoreSelectionIds: selectionIds
@@ -265,12 +243,7 @@ export function useRoleHistoryController({
   );
 
   const commitDirectDecorationPatch = useCallback(
-    (
-      id: string,
-      patch: Partial<DecorationLayer>,
-      selectedIds: string[],
-      commit: boolean
-    ) => {
+    (id: string, patch: Partial<DecorationLayer>, selectedIds: string[], commit: boolean) => {
       if (!commit) {
         const tx = activeRoleTxRef.current;
         if (tx) {
@@ -283,7 +256,7 @@ export function useRoleHistoryController({
         return;
       }
 
-      runDraftTransaction((draft) => draft.patchDecorationForSelectionDrag(id, patch, selectedIds), {
+      runDraftTransaction(draft => draft.patchDecorationForSelectionDrag(id, patch, selectedIds), {
         selectionBefore: selectedIds,
         selectionAfter: selectedIds,
         publishSelection: selectedIds
@@ -295,7 +268,7 @@ export function useRoleHistoryController({
   const commitDirectVisibility = useCallback(
     (ids: readonly string[], visible: boolean) => {
       const sel = selectedIdsRef.current;
-      runDraftTransaction((draft) => draft.setDecorationsVisibility(ids, visible), {
+      runDraftTransaction(draft => draft.setDecorationsVisibility(ids, visible), {
         selectionBefore: sel,
         selectionAfter: sel
       });
@@ -306,7 +279,7 @@ export function useRoleHistoryController({
   const commitDirectToggleVisibility = useCallback(
     (id: string) => {
       const sel = selectedIdsRef.current;
-      runDraftTransaction((draft) => draft.toggleDecorationVisibility(id), {
+      runDraftTransaction(draft => draft.toggleDecorationVisibility(id), {
         selectionBefore: sel,
         selectionAfter: sel
       });
@@ -316,7 +289,7 @@ export function useRoleHistoryController({
 
   const updateBaseRoleAppearance = useCallback(
     (update: BaseRoleAppearanceUpdate) => {
-      runDraftTransaction((draft) => draft.patchBaseAppearance(update));
+      runDraftTransaction(draft => draft.patchBaseAppearance(update));
     },
     [runDraftTransaction]
   );
@@ -324,7 +297,7 @@ export function useRoleHistoryController({
   const updateGroupRole = useCallback(
     (update: GroupRoleUpdate): boolean => {
       if (update.type === 'rename') {
-        return runDraftTransaction((draft) => draft.patchGroupFields(update.groupId, { name: update.name }));
+        return runDraftTransaction(draft => draft.patchGroupFields(update.groupId, { name: update.name }));
       }
       flushActiveTransient(false);
       const nextRole = applyBaseGroupVisibilityUpdate(roleRef.current, update.groupId, update.visible);
@@ -358,19 +331,22 @@ export function useRoleHistoryController({
     flushActiveTransient(true);
   }, [flushActiveTransient]);
 
-  const navigateHistory = useCallback((direction: 'undo' | 'redo') => {
-    commitTransient();
-    const handlers = {
-      role: { applyUndo: applyUndoEntry, applyRedo: applyRedoEntry },
-      roleCrdt: {
-        bridge: collabBridge,
-        getCurrentRole: () => roleRef.current,
-        restoreSelection: restoreHistorySelection
-      }
-    };
-    if (direction === 'undo') undoHistory(entry => dispatchGlobalHistoryUndo(entry, handlers));
-    else redoHistory(entry => dispatchGlobalHistoryRedo(entry, handlers));
-  }, [applyRedoEntry, applyUndoEntry, collabBridge, commitTransient, undoHistory, redoHistory, restoreHistorySelection, roleRef]);
+  const navigateHistory = useCallback(
+    (direction: 'undo' | 'redo') => {
+      commitTransient();
+      const handlers = {
+        role: { applyUndo: applyUndoEntry, applyRedo: applyRedoEntry },
+        roleCrdt: {
+          bridge: collabBridge,
+          getCurrentRole: () => roleRef.current,
+          restoreSelection: restoreHistorySelection
+        }
+      };
+      if (direction === 'undo') undoHistory(entry => dispatchGlobalHistoryUndo(entry, handlers));
+      else redoHistory(entry => dispatchGlobalHistoryRedo(entry, handlers));
+    },
+    [applyRedoEntry, applyUndoEntry, collabBridge, commitTransient, undoHistory, redoHistory, restoreHistorySelection, roleRef]
+  );
 
   const undo = useCallback(() => navigateHistory('undo'), [navigateHistory]);
   const redo = useCallback(() => navigateHistory('redo'), [navigateHistory]);

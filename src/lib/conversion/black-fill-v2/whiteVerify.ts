@@ -1,6 +1,6 @@
 import { composite } from './compositor';
 import { LEAK_BRIGHTNESS_PAD, LEAK_MIN_ALPHA } from './pixelClassification';
-import { ensureBlackFillWasm } from './wasmKernel';
+import type { ensureBlackFillWasm } from './wasmKernel';
 import { hasNarrowWhitePocket, resolveMaxOutsideCyan, type PinwheelVerifyResult } from './whiteFillGeometry';
 import type { BlackFillV2Result, Grid, Pose, Shape } from './types';
 
@@ -38,12 +38,7 @@ export interface WhiteVerification {
  * Pure TypeScript reference implementation of white-fill verification.
  * Bit-identical to Rust WASM `bf_validate_white` for parity testing and fallback.
  */
-export function verifyWhiteTs(
-  stack: readonly Pose[],
-  grid: Grid,
-  threshold: number,
-  concentrateCyan: boolean | number,
-): WhiteVerification | null {
+export function verifyWhiteTs(stack: readonly Pose[], grid: Grid, threshold: number, concentrateCyan: boolean | number): WhiteVerification | null {
   const n = grid.zone.length;
   const pixels = new Uint8Array(n * 4);
   composite(stack, grid, pixels);
@@ -157,10 +152,10 @@ export function verifyWhiteTs(
       white: true,
       originalLayerCount: stack.length,
       exposedSamples,
-      backgroundLoss: 0,
+      backgroundLoss: 0
     },
     mask,
-    diagnostic: { width: grid.width, height: grid.height, cells },
+    diagnostic: { width: grid.width, height: grid.height, cells }
   };
 }
 
@@ -169,7 +164,7 @@ export function verifyWhite(
   grid: Grid,
   threshold: number,
   wasm: Awaited<ReturnType<typeof ensureBlackFillWasm>>,
-  concentrateCyan: boolean | number,
+  concentrateCyan: boolean | number
 ): WhiteVerification | null {
   if (!stack.length) return null;
   if (wasm) {
@@ -188,21 +183,16 @@ export function verifyWhite(
         white: true,
         originalLayerCount: stack.length,
         exposedSamples: metrics.exposedSamples,
-        backgroundLoss: 0,
+        backgroundLoss: 0
       },
       mask,
-      diagnostic: { width: grid.width, height: grid.height, cells },
+      diagnostic: { width: grid.width, height: grid.height, cells }
     };
   }
   return verifyWhiteTs(stack, grid, threshold, concentrateCyan);
 }
 
-export function whiteBaseScore(
-  coveredRatio: number,
-  leakRatio: number,
-  penalizeColor: boolean,
-  isThird = true
-): number {
+export function whiteBaseScore(coveredRatio: number, leakRatio: number, penalizeColor: boolean, isThird = true): number {
   const denom = Math.max(1e-6, coveredRatio + leakRatio);
   const purity = coveredRatio / denom;
   if (!penalizeColor) {
@@ -217,7 +207,7 @@ export function whiteScore(
   extent: number,
   cap: number,
   penalizeColor: boolean,
-  isThird = true,
+  isThird = true
 ) {
   const base = whiteBaseScore(b.coveredRatio, b.leakRatio, penalizeColor, isThird);
   const seamNorm = (b.lineLength ?? 0) / Math.max(1, extent);
@@ -243,25 +233,19 @@ interface WhiteReplacementContext {
 }
 
 /** Distinguish independent finite Royal layouts from edits to an incumbent. */
-export function classifyWhiteReplacement(
-  old: WhiteCandidateMetrics | undefined, next: WhiteCandidateMetrics, context: WhiteReplacementContext
-) {
-  const gain = !!old && next.coveredRatio > old.coveredRatio &&
-    next.leakSamples <= old.leakSamples && next.largestLeakArea <= old.largestLeakArea && !next.spillSamples;
+export function classifyWhiteReplacement(old: WhiteCandidateMetrics | undefined, next: WhiteCandidateMetrics, context: WhiteReplacementContext) {
+  const gain =
+    !!old && next.coveredRatio > old.coveredRatio && next.leakSamples <= old.leakSamples && next.largestLeakArea <= old.largestLeakArea && !next.spillSamples;
   // A timed intermediate preview must not lock out a cleaner, higher
   // coverage independent layout. Keep the live search schedule unchanged.
-  const independentPareto = !context.live && !context.third && context.phase === 'verify' &&
-    gain && context.score > context.previousScore;
-  const fewer = context.forceFewer || (!!old && context.nextCount < context.previousCount &&
-    (context.singlePocket || context.score <= context.previousScore) && !independentPareto);
+  const independentPareto = !context.live && !context.third && context.phase === 'verify' && gain && context.score > context.previousScore;
+  const fewer =
+    context.forceFewer ||
+    (!!old && context.nextCount < context.previousCount && (context.singlePocket || context.score <= context.previousScore) && !independentPareto);
   return { gain, fewer };
 }
 
-export function coarseWhiteScore(
-  ev: Pick<PinwheelVerifyResult, 'coveredRatio' | 'leakRatio'>,
-  penalizeColor: boolean,
-  isThird: boolean,
-) {
+export function coarseWhiteScore(ev: Pick<PinwheelVerifyResult, 'coveredRatio' | 'leakRatio'>, penalizeColor: boolean, isThird: boolean) {
   return whiteBaseScore(ev.coveredRatio, ev.leakRatio, penalizeColor, isThird);
 }
 
@@ -276,4 +260,3 @@ export { hasNarrowWhitePocket } from './whiteFillGeometry';
 export function shouldTryRoyalCentralSeed(shape: Pick<Shape, 'dump' | 'radius'>, cap: number, centered: boolean) {
   return centered && cap >= 300 && !hasNarrowWhitePocket(shape);
 }
-

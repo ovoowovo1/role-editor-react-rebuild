@@ -11,12 +11,14 @@ function setup(count = 128) {
   const visuals = new Map<string, { visual: Container }>();
   const layers = Array.from({ length: count }, (_, i) => makeDecorationLayer(String(i), { x: i, y: 1 }));
   const role = makeRoleDocument({ decorations: layers });
-  const decoDisplays = new Map(layers.map(layer => {
-    const container = root.addChild(new Container());
-    const visual = group.addChild(new Container());
-    visuals.set(layer.id, { visual });
-    return [layer.id, { container }];
-  }));
+  const decoDisplays = new Map(
+    layers.map(layer => {
+      const container = root.addChild(new Container());
+      const visual = group.addChild(new Container());
+      visuals.set(layer.id, { visual });
+      return [layer.id, { container }];
+    })
+  );
   const scene = {
     disguiseRoot: root,
     decoDisplays,
@@ -28,16 +30,24 @@ function setup(count = 128) {
     decorationsById: new Map(layers.map(layer => [layer.id, layer])),
     displaySync: { decorations: layers, pending: new Set() }
   } as unknown as StageSceneState;
-  const items = layers.map(({id, x, y}) => ({id, x, y}));
+  const items = layers.map(({ id, x, y }) => ({ id, x, y }));
   const peer = (clientId: number, dx: number, dragOrder: number): RemotePeerPresence => ({
-    clientId, name: String(clientId), color: '#ff0000', cursor: null, selectedIds: [],
-    dragPreview: { items, dx, dy: 0, dragId: '1' }, dragOrder
+    clientId,
+    name: String(clientId),
+    color: '#ff0000',
+    cursor: null,
+    selectedIds: [],
+    dragPreview: { items, dx, dy: 0, dragId: '1' },
+    dragOrder
   });
   return { root, group, scene, role, peer };
 }
 
 describe('remote drag rendering', () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('moves a consecutive run as one unit even with spectators and restores its exact order', () => {
     vi.stubGlobal('window', { devicePixelRatio: 1 });
@@ -90,7 +100,7 @@ describe('remote drag rendering', () => {
     expect(root.children[0].x).toBe(0);
   });
 
-  it.each([false, true])('keeps remote transforms correct when overlap is %s', (overlaps) => {
+  it.each([false, true])('keeps remote transforms correct when overlap is %s', overlaps => {
     const { root, scene, role, peer } = setup(2);
     const drag = peer(1, 4, 1);
     drag.dragPreview = { ...drag.dragPreview!, items: drag.dragPreview!.items.slice(0, 1) };
@@ -125,7 +135,8 @@ describe('remote drag rendering', () => {
 
   it('keeps the same points while ownership changes between two active peers', () => {
     const { root, scene, role, peer } = setup(1);
-    const a = peer(1, 6, 1), b = peer(2, -2, 2);
+    const a = peer(1, 6, 1),
+      b = peer(2, -2, 2);
     syncRemoteDrags(scene, role, [a, b], null);
     const point = scene.remoteDragPositions?.get('0');
     expect(root.children[0].x).toBe(-2);

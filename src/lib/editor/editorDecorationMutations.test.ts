@@ -64,7 +64,7 @@ describe('editor decoration mutations', () => {
 
     const next = roleWithSelectedVisibility(current, ['a', 'c'], false);
 
-    expect(next.decorations.map((item) => [item.id, item.visible])).toEqual([
+    expect(next.decorations.map(item => [item.id, item.visible])).toEqual([
       ['a', false],
       ['b', true],
       ['c', false]
@@ -93,10 +93,10 @@ describe('editor decoration mutations', () => {
   it('updates all duplicate IDs independently, using each previous visibility when toggling', () => {
     const current = { ...role(), decorations: [layer('dup'), layer('unrelated'), layer('dup', { visible: false })] };
     const toggled = roleWithToggledDecorationVisibility(current, 'dup');
-    expect(toggled.decorations.map((entry) => entry.visible)).toEqual([false, true, true]);
+    expect(toggled.decorations.map(entry => entry.visible)).toEqual([false, true, true]);
     expect(toggled.decorations[1]).toBe(current.decorations[1]);
     const hidden = roleWithSelectedVisibility(current, ['dup', 'dup'], false);
-    expect(hidden.decorations.map((entry) => entry.visible)).toEqual([false, true, false]);
+    expect(hidden.decorations.map(entry => entry.visible)).toEqual([false, true, false]);
     expect(hidden.decorations[2]).toBe(current.decorations[2]);
   });
 
@@ -140,14 +140,17 @@ describe('editor decoration mutations', () => {
     expect(next.headLayer).toBe(duplicate.headLayer);
     expect(next.partFrames).toBe(duplicate.partFrames);
     expect(next.groups[0].members).toEqual([{ type: 'layer', id: 'c' }]);
-    expect(duplicate.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'c' }]);
+    expect(duplicate.groups[0].members).toEqual([
+      { type: 'layer', id: 'a' },
+      { type: 'layer', id: 'c' }
+    ]);
   });
 
   it('keeps image stack order and selection through delete, undo and redo', () => {
     const before = role();
     const after = roleWithDeletedDecoration(before, 'b');
     const beforeSelection = ['a', 'b'];
-    const afterSelection = beforeSelection.filter((id) => id !== 'b');
+    const afterSelection = beforeSelection.filter(id => id !== 'b');
     const entry = makeRoleHistoryEntry(before, after, beforeSelection, afterSelection);
     if (entry?.kind !== 'patch') throw new Error('Expected a deletion history patch.');
     expect(entry.selectionIds).toEqual(beforeSelection);
@@ -174,7 +177,7 @@ describe('editor decoration mutations', () => {
 
     const next = removeSelectedDecos(current, ['a', 'c'])!;
 
-    expect(next.decorations.map((item) => item.id)).toEqual(['b']);
+    expect(next.decorations.map(item => item.id)).toEqual(['b']);
     expect(next.layerOrder).toEqual(['b', HEAD_LAYER_ID]);
     expect(next.groups).toEqual([]);
   });
@@ -189,7 +192,7 @@ describe('editor decoration mutations', () => {
     const result = roleWithPastedBaseClipboard(current, clipboard, ['a'], 5)!;
 
     expect(result.pastedIds).toHaveLength(2);
-    expect(result.role.decorations.map((item) => item.code)).toEqual(['a', 'x', 'y', 'b', 'c']);
+    expect(result.role.decorations.map(item => item.code)).toEqual(['a', 'x', 'y', 'b', 'c']);
     expect(result.role.decorations[1]).toMatchObject({ x: 6, y: 7 });
     expect(result.role.decorations[2]).toMatchObject({ x: 8, y: 9 });
     expect(result.role.layerOrder).toEqual(['a', result.pastedIds[0], result.pastedIds[1], 'b', HEAD_LAYER_ID, 'c']);

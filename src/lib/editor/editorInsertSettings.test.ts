@@ -18,8 +18,8 @@ function originalInsert(role: RoleDocument, incoming: DecorationLayer[], setting
     const index = Number(settings.index);
     return Number.isInteger(index) && index >= 1 ? clamp(index, 0, atoms.length) : atoms.length;
   })();
-  const nextAtoms = [...atoms.slice(0, insertIndex), ...incoming.map((layer) => layer.id), ...atoms.slice(insertIndex)];
-  const extras = new Map(incoming.map((layer) => [layer.id, layer]));
+  const nextAtoms = [...atoms.slice(0, insertIndex), ...incoming.map(layer => layer.id), ...atoms.slice(insertIndex)];
+  const extras = new Map(incoming.map(layer => [layer.id, layer]));
   return deriveRoleFromAtoms(role, nextAtoms, extras);
 }
 
@@ -44,8 +44,8 @@ describe('direct decoration insertion', () => {
   });
 
   it('preserves dense order and the HEAD boundary for all placements', () => {
-    const previous = ['a', 'b', 'c', 'd'].map((id) => makeDecorationLayer(id));
-    const incoming = ['x', 'y'].map((id) => makeDecorationLayer(id));
+    const previous = ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id));
+    const incoming = ['x', 'y'].map(id => makeDecorationLayer(id));
     for (const headPos of [0, 1, 2, 4]) {
       const role = makeRoleDocument({ decorations: previous, layerOrder: buildLayerOrder(previous, headPos) });
       assertParity(role, incoming, settings('top'));
@@ -57,17 +57,23 @@ describe('direct decoration insertion', () => {
     const role = makeRoleDocument({ decorations: previous, layerOrder: ['a', 'b', HEAD_LAYER_ID, 'c', 'd'] });
     const atHead = assertParity(role, incoming, settings('after_index', '2'));
     expect(atHead.layerOrder).toEqual(['a', 'b', 'x', 'y', HEAD_LAYER_ID, 'c', 'd']);
-    expect(atHead.decorations.map((layer) => layer.id)).toEqual(['a', 'b', 'x', 'y', 'c', 'd']);
+    expect(atHead.decorations.map(layer => layer.id)).toEqual(['a', 'b', 'x', 'y', 'c', 'd']);
     const pastHead = assertParity(role, incoming, settings('after_index', '3'));
     expect(pastHead.layerOrder).toEqual(['a', 'b', HEAD_LAYER_ID, 'x', 'y', 'c', 'd']);
-    expect(pastHead.decorations.map((layer) => layer.id)).toEqual(['a', 'b', 'x', 'y', 'c', 'd']);
+    expect(pastHead.decorations.map(layer => layer.id)).toEqual(['a', 'b', 'x', 'y', 'c', 'd']);
   });
 
   it('does not read the index for top and bottom placements', () => {
     const role = makeRoleDocument({ decorations: [makeDecorationLayer('a')] });
     const incoming = [makeDecorationLayer('x')];
     for (const placement of ['top', 'bottom'] as const) {
-      const mode: InsertDraftSettings = { ...DEFAULT_INSERT_SETTINGS, placement, get index(): string { throw new Error('index not needed'); } };
+      const mode: InsertDraftSettings = {
+        ...DEFAULT_INSERT_SETTINGS,
+        placement,
+        get index(): string {
+          throw new Error('index not needed');
+        }
+      };
       expect(getInsertVirtualIndex(role, mode)).toBe(placement === 'top' ? 0 : 2);
       assertParity(role, incoming, mode);
     }
@@ -84,7 +90,7 @@ describe('direct decoration insertion', () => {
     });
     assertParity(role, [incomingA, incomingB], settings('after_index', '1'));
     const cross = assertParity(role, [incomingB], settings('bottom'));
-    expect(cross.decorations.filter((layer) => layer.id === 'dup').every((layer) => layer === incomingB)).toBe(true);
+    expect(cross.decorations.filter(layer => layer.id === 'dup').every(layer => layer === incomingB)).toBe(true);
   });
 
   it('matches fallback for reserved IDs, non-string IDs, and sparse arrays', () => {
@@ -115,14 +121,21 @@ describe('direct decoration insertion', () => {
 
   it('preserves groups, inserted selection, and reference image order through Undo and Redo', () => {
     const group = makeDecorationGroup('g', {
-      members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
+      members: [
+        { type: 'layer', id: 'a' },
+        { type: 'layer', id: 'b' }
+      ]
     });
     const before = makeRoleDocument({
-      decorations: ['a', 'b', 'c'].map((id) => makeDecorationLayer(id)),
+      decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
       groups: [group],
       layerOrder: ['a', HEAD_LAYER_ID, 'b', 'c']
     });
-    const after = assertParity(before, ['x', 'y'].map((id) => makeDecorationLayer(id)), settings('after_index', '2'));
+    const after = assertParity(
+      before,
+      ['x', 'y'].map(id => makeDecorationLayer(id)),
+      settings('after_index', '2')
+    );
     const history = makeRoleHistoryEntry(before, after, ['a'], ['x', 'y']);
     if (history?.kind !== 'patch') throw new Error('Expected insertion history patch.');
     expect(history.selectionIds).toEqual(['a']);

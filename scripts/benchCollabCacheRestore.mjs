@@ -7,7 +7,9 @@ import { getRoleYRoots, replaceYDocFromRole } from '../src/lib/collab/roleYjsSch
 
 const role = makeEditorSmokeRole(1);
 role.decorations = Array.from({ length: 3000 }, (_, i) => ({
-  ...role.decorations[0], id: 'cache-bench-' + i, x: i % 31
+  ...role.decorations[0],
+  id: 'cache-bench-' + i,
+  x: i % 31
 }));
 const doc = new Y.Doc();
 replaceYDocFromRole(doc, role);
@@ -19,16 +21,20 @@ for (let i = 1; i <= 32; i++) layer.set('x', i);
 doc.destroy();
 
 const server = await createServer({
-  configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 18926, strictPort: true },
-  plugins: [{
-    name: 'cache-restore-benchmark',
-    configureServer(vite) {
-      vite.middlewares.use('/cache-benchmark', (_, response) => {
-        response.setHeader('Content-Type', 'text/html');
-        response.end('<!doctype html><title>Cache restore benchmark</title>');
-      });
+  configFile: false,
+  logLevel: 'error',
+  server: { host: '127.0.0.1', port: 18926, strictPort: true },
+  plugins: [
+    {
+      name: 'cache-restore-benchmark',
+      configureServer(vite) {
+        vite.middlewares.use('/cache-benchmark', (_, response) => {
+          response.setHeader('Content-Type', 'text/html');
+          response.end('<!doctype html><title>Cache restore benchmark</title>');
+        });
+      }
     }
-  }]
+  ]
 });
 let browser;
 try {
@@ -37,16 +43,19 @@ try {
   browser = await chromium.launch({ executablePath: existsSync(chrome) ? chrome : undefined });
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:18926/cache-benchmark');
-  await page.evaluate(async ({ base, journal }) => {
-    const storage = await import('/src/lib/collab/indexedDbStore.ts');
-    await storage.saveCollabRoomState('restore-benchmark', Uint8Array.from(base));
-    for (const delta of journal) {
-      if (!await storage.appendCollabRoomUpdate('restore-benchmark', Uint8Array.from(delta))) {
-        throw new Error('Unable to write benchmark journal');
+  await page.evaluate(
+    async ({ base, journal }) => {
+      const storage = await import('/src/lib/collab/indexedDbStore.ts');
+      await storage.saveCollabRoomState('restore-benchmark', Uint8Array.from(base));
+      for (const delta of journal) {
+        if (!(await storage.appendCollabRoomUpdate('restore-benchmark', Uint8Array.from(delta)))) {
+          throw new Error('Unable to write benchmark journal');
+        }
       }
-    }
-    window.restoreCache = (await import('/src/lib/collab/roomCacheWriter.ts')).restoreCollabRoomCache;
-  }, { base: [...base], journal });
+      window.restoreCache = (await import('/src/lib/collab/roomCacheWriter.ts')).restoreCollabRoomCache;
+    },
+    { base: [...base], journal }
+  );
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
@@ -62,7 +71,9 @@ try {
         constructor(...args) {
           if (mode === 'main') throw new Error('Benchmark main-thread fallback');
           super(...args);
-          this.addEventListener('message', event => { if (event.data instanceof Uint8Array) completed++; });
+          this.addEventListener('message', event => {
+            if (event.data instanceof Uint8Array) completed++;
+          });
         }
       };
       try {
@@ -81,16 +92,33 @@ try {
     const ordered = [...input].sort((a, b) => a - b);
     return (ordered[ordered.length / 2 - 1] + ordered[ordered.length / 2]) / 2;
   };
-  const summary = Object.fromEntries(['main', 'worker'].map(mode => {
-    const rows = result.filter(row => row.mode === mode);
-    return [mode, { wallMs: median(rows.map(x => x.wallMs)), mainTaskMs: median(rows.map(x => x.mainTaskMs)) }];
-  }));
+  const summary = Object.fromEntries(
+    ['main', 'worker'].map(mode => {
+      const rows = result.filter(row => row.mode === mode);
+      return [mode, { wallMs: median(rows.map(x => x.wallMs)), mainTaskMs: median(rows.map(x => x.mainTaskMs)) }];
+    })
+  );
   mkdirSync('reports/collab-receive', { recursive: true });
-  writeFileSync('reports/collab-receive/cache.json', JSON.stringify({
-    layers: role.decorations.length, snapshotBytes: base.length, journalUpdates: journal.length,
-    chrome: browser.version(), summary, result
-  }, null, 2) + '\n');
+  writeFileSync(
+    'reports/collab-receive/cache.json',
+    JSON.stringify(
+      {
+        layers: role.decorations.length,
+        snapshotBytes: base.length,
+        journalUpdates: journal.length,
+        chrome: browser.version(),
+        summary,
+        result
+      },
+      null,
+      2
+    ) + '\n'
+  );
   console.log(summary);
 } finally {
-  try { await browser?.close(); } finally { await server.close(); }
+  try {
+    await browser?.close();
+  } finally {
+    await server.close();
+  }
 }

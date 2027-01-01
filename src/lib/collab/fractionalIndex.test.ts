@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localOrderUpdates } from "./role-yjs/orderKeys";
+import { localOrderUpdates } from './role-yjs/orderKeys';
 import {
   compareOrderKeys,
   generateAppendKey,
@@ -76,7 +76,11 @@ describe('fractional indexing', () => {
   });
 
   it('keeps common single-insert gaps identical while bounding a long prefix run', () => {
-    for (const [left, right] of [['G', 'V'], ['V', 'V0001'], ['V', 'V0000V0']]) {
+    for (const [left, right] of [
+      ['G', 'V'],
+      ['V', 'V0001'],
+      ['V', 'V0000V0']
+    ]) {
       expect(generateLayerInsertKey(left, right)).toBe(generateKeyBetween(left, right));
     }
     const left = 'V';
@@ -98,7 +102,12 @@ describe('fractional indexing', () => {
   });
 
   it('uses denser successors before a fixed anchor only after a long high-digit run', () => {
-    for (const [left, right] of [['UzV', 'V'], ['UzzzzzV', 'V'], ['Uzzzzzz0', 'V'], ['AzzzzzzV', 'AzzzzzzW']]) {
+    for (const [left, right] of [
+      ['UzV', 'V'],
+      ['UzzzzzV', 'V'],
+      ['Uzzzzzz0', 'V'],
+      ['AzzzzzzV', 'AzzzzzzW']
+    ]) {
       expect(generateLayerInsertKey(left, right)).toBe(generateKeyBetween(left, right));
     }
     const right = 'V';
@@ -127,7 +136,7 @@ describe('fractional indexing', () => {
     for (let i = 1; i < keys.length; i += 1) {
       expect(compareOrderKeys(keys[i - 1], keys[i])).toBeLessThan(0);
     }
-    const maxLen = Math.max(...keys.map((k) => k.length));
+    const maxLen = Math.max(...keys.map(k => k.length));
     expect(maxLen).toBeLessThan(16);
 
     const largeKeys = generateNKeysBetween(null, null, 5001);
@@ -191,58 +200,75 @@ describe('fractional indexing', () => {
 
 describe('compact global layer order edges', () => {
   it('leaves remote additions and their order keys intact', () => {
-    const current = new Map([['old', 'u'], ['remote', 'x']]);
+    const current = new Map([
+      ['old', 'u'],
+      ['remote', 'x']
+    ]);
     const existing = ['old'];
     const local = ['old', 'new'];
     // The remote layer still follows the just-added layer, so this is
     // bounded even though the local snapshot called it the tail.
-    expect(localOrderUpdates(existing, local, current, 'all'))
-      .toEqual(localOrderUpdates(existing, local, current));
+    expect(localOrderUpdates(existing, local, current, 'all')).toEqual(localOrderUpdates(existing, local, current));
     expect([...localOrderUpdates(existing, local, current, 'all').keys()]).toEqual(['new']);
-    expect(localOrderUpdates(existing, local, new Map([['old', 'u']]), 'all'))
-      .toEqual(new Map([['new', 'v']]));
+    expect(localOrderUpdates(existing, local, new Map([['old', 'u']]), 'all')).toEqual(new Map([['new', 'v']]));
   });
 
   it('compacts only a truly first insertion without moving existing keys', () => {
     const before = ['old'];
     const after = ['new', 'old'];
-    expect(localOrderUpdates(before, after, new Map([['old', 'u']]), 'all'))
-      .toEqual(new Map([['new', 't']]));
-    for (const current of [new Map([['old', 'u'], ['remote', 'A']]), new Map([['old', '0']])]) {
-      expect(localOrderUpdates(before, after, current, 'all'))
-        .toEqual(localOrderUpdates(before, after, current));
+    expect(localOrderUpdates(before, after, new Map([['old', 'u']]), 'all')).toEqual(new Map([['new', 't']]));
+    for (const current of [
+      new Map([
+        ['old', 'u'],
+        ['remote', 'A']
+      ]),
+      new Map([['old', '0']])
+    ]) {
+      expect(localOrderUpdates(before, after, current, 'all')).toEqual(localOrderUpdates(before, after, current));
     }
   });
 
   it('can restrict a single insertion to bounded member gaps without changing edge keys', () => {
     const before = ['lower', 'upper'];
     const between = ['lower', 'new', 'upper'];
-    const keys = new Map([['lower', 'UzzzzzzV'], ['upper', 'V']]);
-    expect(localOrderUpdates(before, between, keys, 'bounded'))
-      .toEqual(new Map([['new', 'UzzzzzzW']]));
+    const keys = new Map([
+      ['lower', 'UzzzzzzV'],
+      ['upper', 'V']
+    ]);
+    expect(localOrderUpdates(before, between, keys, 'bounded')).toEqual(new Map([['new', 'UzzzzzzW']]));
     const atEdge = ['lower', 'upper', 'new'];
-    expect(localOrderUpdates(before, atEdge, keys, 'bounded'))
-      .toEqual(localOrderUpdates(before, atEdge, keys));
-    expect(localOrderUpdates(before, ['upper', 'lower'], keys, 'bounded'))
-      .toEqual(localOrderUpdates(before, ['upper', 'lower'], keys));
+    expect(localOrderUpdates(before, atEdge, keys, 'bounded')).toEqual(localOrderUpdates(before, atEdge, keys));
+    expect(localOrderUpdates(before, ['upper', 'lower'], keys, 'bounded')).toEqual(localOrderUpdates(before, ['upper', 'lower'], keys));
   });
 
   it('compacts a single existing move between anchors, not bulk movement or an edge', () => {
     const before = ['moved', 'front', 'lo', 'hi', 'end'];
-    const current = new Map([['moved', 'A'], ['front', 'G'], ['lo', 'UzzzzzzV'], ['hi', 'V'], ['end', 'y']]);
+    const current = new Map([
+      ['moved', 'A'],
+      ['front', 'G'],
+      ['lo', 'UzzzzzzV'],
+      ['hi', 'V'],
+      ['end', 'y']
+    ]);
     const bounded = ['front', 'lo', 'moved', 'hi', 'end'];
-    expect(localOrderUpdates(before, bounded, current, 'move'))
-      .toEqual(new Map([['moved', 'UzzzzzzW']]));
-    for (const after of [['front', 'lo', 'hi', 'end', 'moved'], ['end', 'hi', 'lo', 'front', 'moved']]) {
-      expect(localOrderUpdates(before, after, current, 'move'))
-        .toEqual(localOrderUpdates(before, after, current));
+    expect(localOrderUpdates(before, bounded, current, 'move')).toEqual(new Map([['moved', 'UzzzzzzW']]));
+    for (const after of [
+      ['front', 'lo', 'hi', 'end', 'moved'],
+      ['end', 'hi', 'lo', 'front', 'moved']
+    ]) {
+      expect(localOrderUpdates(before, after, current, 'move')).toEqual(localOrderUpdates(before, after, current));
     }
   });
 
   it('keeps the LIS tie-break for an adjacent swap', () => {
     const original = ['front', 'left', 'right', 'end'];
     const target = ['front', 'right', 'left', 'end'];
-    const current = new Map([['front', 'G'], ['left', 'U'], ['right', 'V'], ['end', 'y']]);
+    const current = new Map([
+      ['front', 'G'],
+      ['left', 'U'],
+      ['right', 'V'],
+      ['end', 'y']
+    ]);
     // The ordinary LIS keeps the lower original rank (left).
     const updates = localOrderUpdates(original, target, current, 'move');
     expect([...updates.keys()]).toEqual(['right']);
@@ -252,11 +278,15 @@ describe('compact global layer order edges', () => {
   it('uses the ordinary planner if a remote key changes the anchor order', () => {
     const original = ['front', 'moving', 'mid', 'anchor', 'end'];
     const target = ['front', 'mid', 'anchor', 'moving', 'end'];
-    const current = new Map([['front', 'G'], ['moving', 'U'], ['mid', 'W'], ['anchor', 'V'], ['end', 'y']]);
-    expect(localOrderUpdates(original, target, current, 'move'))
-      .toEqual(localOrderUpdates(original, target, current));
+    const current = new Map([
+      ['front', 'G'],
+      ['moving', 'U'],
+      ['mid', 'W'],
+      ['anchor', 'V'],
+      ['end', 'y']
+    ]);
+    expect(localOrderUpdates(original, target, current, 'move')).toEqual(localOrderUpdates(original, target, current));
     current.set('remote', 'X');
-    expect(localOrderUpdates(original, target, current, 'move'))
-      .toEqual(localOrderUpdates(original, target, current));
+    expect(localOrderUpdates(original, target, current, 'move')).toEqual(localOrderUpdates(original, target, current));
   });
 });

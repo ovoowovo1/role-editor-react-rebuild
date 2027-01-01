@@ -39,20 +39,7 @@ export function isRangeValueKey(key: string): boolean {
   return RANGE_VALUE_KEYS.has(key);
 }
 
-const TEXT_INPUT_TYPES = new Set([
-  'date',
-  'datetime-local',
-  'email',
-  'month',
-  'number',
-  'password',
-  'search',
-  'tel',
-  'text',
-  'time',
-  'url',
-  'week'
-]);
+const TEXT_INPUT_TYPES = new Set(['date', 'datetime-local', 'email', 'month', 'number', 'password', 'search', 'tel', 'text', 'time', 'url', 'week']);
 
 interface EditableTargetLike {
   isContentEditable?: boolean;
@@ -70,10 +57,7 @@ export function isEditableShortcutTarget(target: EventTarget | null | undefined)
   return TEXT_INPUT_TYPES.has((element.type ?? 'text').toLowerCase());
 }
 
-export function resolveKeyboardShortcutCommand(
-  event: KeyboardEventLike,
-  state: KeyboardShortcutState
-): KeyboardShortcutCommand | null {
+export function resolveKeyboardShortcutCommand(event: KeyboardEventLike, state: KeyboardShortcutState): KeyboardShortcutCommand | null {
   // A nested control (keyboard drag, tab navigation, etc.) already owns this key.
   // Also skip Alt-modified keys so browser navigation (Alt+ArrowLeft/Right, Alt+D)
   // and European AltGr (Ctrl+Alt) layouts are never hijacked.
@@ -101,9 +85,7 @@ export function resolveKeyboardShortcutCommand(
     }
     switch (key) {
       case 'z':
-        return event.shiftKey
-          ? { action: 'redo', preventDefault: true }
-          : { action: 'undo', preventDefault: true };
+        return event.shiftKey ? { action: 'redo', preventDefault: true } : { action: 'undo', preventDefault: true };
       case 'y':
         return { action: 'redo', preventDefault: true };
       case 'c':
@@ -150,13 +132,9 @@ export function resolveKeyboardShortcutCommand(
     case 'v':
       return { action: 'rotateBy', degrees: -0.25, preventDefault: true };
     case 'z':
-      return event.shiftKey
-        ? { action: 'ratioBy', amount: 0.01, preventDefault: true }
-        : { action: 'scaleBy', amount: 0.001, preventDefault: true };
+      return event.shiftKey ? { action: 'ratioBy', amount: 0.01, preventDefault: true } : { action: 'scaleBy', amount: 0.001, preventDefault: true };
     case 'x':
-      return event.shiftKey
-        ? { action: 'ratioBy', amount: -0.01, preventDefault: true }
-        : { action: 'scaleBy', amount: -0.001, preventDefault: true };
+      return event.shiftKey ? { action: 'ratioBy', amount: -0.01, preventDefault: true } : { action: 'scaleBy', amount: -0.001, preventDefault: true };
     case '+':
     case '=':
       return { action: 'scaleBy', amount: clamp(0.002, 0.001, 0.1), preventDefault: true };

@@ -4,10 +4,7 @@ import { editDecorationArray, layerIndex, rememberDecorationTransforms } from '.
 import { PERSISTENT_VECTOR_THRESHOLD } from './persistentDecorationArray';
 
 /** Only for pure transform commands; structural/mutating commands use updateRole. */
-export function applyTransformUpdate(
-  current: RoleDocument,
-  updater: (role: RoleDocument) => RoleDocument
-): RoleDocument {
+export function applyTransformUpdate(current: RoleDocument, updater: (role: RoleDocument) => RoleDocument): RoleDocument {
   const next = updater(current);
   return next === current ? current : touch(next);
 }
@@ -24,18 +21,16 @@ export function mapSelectedDecorationTransforms(
   if (!selected.size) return role;
   const keepUnchanged = (before: DecorationLayer) => {
     const after = transform(before);
-    return before === after || (
-      before.x === after.x && before.y === after.y &&
-      before.scaleX === after.scaleX && before.scaleY === after.scaleY &&
-      before.rotation === after.rotation
-    ) ? before : after;
+    return before === after ||
+      (before.x === after.x && before.y === after.y && before.scaleX === after.scaleX && before.scaleY === after.scaleY && before.rotation === after.rotation)
+      ? before
+      : after;
   };
 
   const items = role.decorations;
   // A sparse transform can reuse the ID index and persistent array. Fall
   // back to the full scan for dense selection or duplicate legacy IDs.
-  if (items.length > PERSISTENT_VECTOR_THRESHOLD && selected.size < items.length / 4 &&
-    layerIndex(items).size === items.length) {
+  if (items.length > PERSISTENT_VECTOR_THRESHOLD && selected.size < items.length / 4 && layerIndex(items).size === items.length) {
     const decorations = editDecorationArray(items, selected, keepUnchanged);
     return decorations === items ? role : { ...role, decorations };
   }

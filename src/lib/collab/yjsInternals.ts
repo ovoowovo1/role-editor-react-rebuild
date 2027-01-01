@@ -47,5 +47,5 @@ export function hasPendingStoreState(doc: Y.Doc): boolean {
 export function encodePendingStoreUpdate(store: Y.Doc['store']): Uint8Array | null {
   const structs = store.pendingStructs?.update;
   const deletions = store.pendingDs;
-  return structs && deletions ? Y.mergeUpdatesV2([structs, deletions]) : structs ?? deletions;
+  return structs && deletions ? Y.mergeUpdatesV2([structs, deletions]) : (structs ?? deletions);
 }

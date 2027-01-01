@@ -6,12 +6,7 @@ import { royalScore, refineRoyal } from './royalOptimize';
 import { pruneThird } from './thirdPrune';
 import { solveWhiteFill } from './whiteFill';
 import { createWhiteOpacityPruner } from './whiteBudget';
-import {
-  canRefineResumedBlackBudget,
-  canReuseIndependentBudgetRefinement,
-  canUseAnchoredBudgetRefinement,
-  createBudgetRefiner
-} from './budgetRefinement';
+import { canRefineResumedBlackBudget, canReuseIndependentBudgetRefinement, canUseAnchoredBudgetRefinement, createBudgetRefiner } from './budgetRefinement';
 import {
   createDirectedWhiteGrowth,
   createRoyalDirectedWhiteGrowth,
@@ -23,10 +18,10 @@ import {
 } from './whitePrecision';
 import { fringeCandidates, opaqueSeamRepairs, reinforce } from './fringeRepair';
 import { bandSearch, rimFinisher } from './edgeBands';
-import { gapMap, propose } from './adaptiveFill';
+import { type gapMap, propose } from './adaptiveFill';
 import { buildFineOptShape } from './cleanRebuild';
 import {
-  createCompactor,
+  type createCompactor,
   createCoverageBandReplacement,
   createCoveragePruner,
   createFineCoveragePruner,
@@ -104,39 +99,16 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
   } = opts;
 
   const whitePatch = isWhite
-    ? whitePatchSearch(
-        shape,
-        pool,
-        verifier.grid,
-        blackThreshold,
-        cyanLimit,
-        effectiveMinScale,
-        maxLayerCount,
-        request.whiteCamp === 'third',
-        maxLeakRatio
-      )
+    ? whitePatchSearch(shape, pool, verifier.grid, blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, request.whiteCamp === 'third', maxLeakRatio)
     : null;
-  const frontier =
-    request.whiteCamp === 'third'
-      ? createThirdFrontier(shape, verifier.grid, blackThreshold, cyanLimit, maxLayerCount)
-      : null;
+  const frontier = request.whiteCamp === 'third' ? createThirdFrontier(shape, verifier.grid, blackThreshold, cyanLimit, maxLayerCount) : null;
   const growWhite = royalWhite ? createRoyalDirectedWhiteGrowth : createDirectedWhiteGrowth;
-  const whiteGrowth = isWhite
-    ? growWhite(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio)
-    : null;
+  const whiteGrowth = isWhite ? growWhite(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio) : null;
   const whiteBoundaryGrowth =
-    angularHighGrowth && pool[0]
-      ? createWhiteBoundaryGrowth(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio)
-      : null;
-  const whiteRefinement = isWhite
-    ? createWhiteRunRefinement(shape, request.whiteCamp === 'third', blackThreshold, cyanLimit, effectiveMinScale)
-    : null;
-  const bandsFor = isWhite
-    ? null
-    : bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells);
-  const finishFor = isWhite
-    ? null
-    : rimFinisher(shape, pool, verifier.grid, false, blackThreshold, cyanLimit, effectiveMinScale, minLayerGainCells);
+    angularHighGrowth && pool[0] ? createWhiteBoundaryGrowth(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount, maxLeakRatio) : null;
+  const whiteRefinement = isWhite ? createWhiteRunRefinement(shape, request.whiteCamp === 'third', blackThreshold, cyanLimit, effectiveMinScale) : null;
+  const bandsFor = isWhite ? null : bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells);
+  const finishFor = isWhite ? null : rimFinisher(shape, pool, verifier.grid, false, blackThreshold, cyanLimit, effectiveMinScale, minLayerGainCells);
   const royalReallocate =
     royalWhite && hasResume && Number.isFinite(maxLayerCount) && maxLayerCount >= 160
       ? createRoyalWhiteReallocation(shape, pool[0], blackThreshold, cyanLimit, effectiveMinScale, maxLayerCount)
@@ -145,18 +117,12 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
   const weakWhitePrune = royalWhite ? createWeakWhitePruner(rankForCoverage) : null;
   const opacityPrune = royalWhite ? createWhiteOpacityPruner(shape.grid, rankForCoverage) : null;
   const thirdCompactBatch = isWhite && !royalWhite ? createCoveragePruner(rankForCoverage, 4) : null;
-  const fineThirdCompactBatch = thirdCompactBatch
-    ? createFineCoveragePruner(rankForCoverage, verifier.rankCandidateRedundancy)
-    : null;
-  const fringeBatch =
-    isWhite && !royalWhite && maxLayerCount >= 300 ? createWhiteFringeBatch(verifier.grid, blackThreshold) : null;
+  const fineThirdCompactBatch = thirdCompactBatch ? createFineCoveragePruner(rankForCoverage, verifier.rankCandidateRedundancy) : null;
+  const fringeBatch = isWhite && !royalWhite && maxLayerCount >= 300 ? createWhiteFringeBatch(verifier.grid, blackThreshold) : null;
   const whiteExchange = isWhite ? createWhiteFringeExchange(verifier.grid, blackThreshold, rankForCoverage) : null;
   const bandReplacement = isWhite
     ? null
-    : createCoverageBandReplacement(
-        rankForCoverage,
-        bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells)
-      );
+    : createCoverageBandReplacement(rankForCoverage, bandSearch(shape, pool, verifier.grid, false, blackThreshold, effectiveMinScale, minLayerGainCells));
 
   const compactState = {
     lastTightSeedPrune: undefined as Checked | undefined,
@@ -188,12 +154,9 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
     budgetRefiner: undefined as ReturnType<typeof createBudgetRefiner> | undefined
   };
 
-  const canRetryWhiteGrowth = (current: Checked) =>
-    isWhite && !royalWhite && current.result.coveredRatio >= 0.6 && current.result.leakSamples === 0;
-  const tightBlackBudget = (current: Checked) =>
-    !isWhite && maxLayerCount <= 64 && current.stack.length === maxLayerCount && current.result.coveredRatio < 0.9;
-  const highFullBlackBudget = (current: Checked) =>
-    canRefineResumedBlackBudget(request, hasResume, current.stack.length, current.result.coveredRatio);
+  const canRetryWhiteGrowth = (current: Checked) => isWhite && !royalWhite && current.result.coveredRatio >= 0.6 && current.result.leakSamples === 0;
+  const tightBlackBudget = (current: Checked) => !isWhite && maxLayerCount <= 64 && current.stack.length === maxLayerCount && current.result.coveredRatio < 0.9;
+  const highFullBlackBudget = (current: Checked) => canRefineResumedBlackBudget(request, hasResume, current.stack.length, current.result.coveredRatio);
 
   async function nextCompactTrial(current: Checked, seed: number): Promise<LocalTrialResult> {
     const stack = current.stack;
@@ -217,15 +180,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
         if (core && core.decorations.length < limit) {
           const base = restoreSeedStack(core.decorations, pool, request);
           if (base.length) {
-            const trial = await growThirdWave(
-              shape,
-              verifier.grid,
-              pool[0],
-              base,
-              effectiveMinScale,
-              limit,
-              opts.thirdCheckpoint
-            );
+            const trial = await growThirdWave(shape, verifier.grid, pool[0], base, effectiveMinScale, limit, opts.thirdCheckpoint);
             if (trial) return { stack: trial, viaPropose: false, coveragePrune: true };
           }
         }
@@ -262,8 +217,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
       (compactState.lastThirdCompactBatchSeed === -Infinity || seed - compactState.lastCompactSuccessSeed >= 4)
     ) {
       compactState.lastThirdCompactBatchSeed = seed;
-      const trial =
-        (current.result.leakSamples === 0 ? fineThirdCompactBatch?.(current) : null) ?? thirdCompactBatch(current);
+      const trial = (current.result.leakSamples === 0 ? fineThirdCompactBatch?.(current) : null) ?? thirdCompactBatch(current);
       if (trial) return { stack: trial, viaPropose: false, coveragePrune: true, weakWhiteTrial: true };
     }
     if (
@@ -321,13 +275,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
       const trial = frontier(current, cells);
       if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
     }
-    if (
-      royalReallocate &&
-      stack.length === maxLayerCount &&
-      current.result.coveredRatio >= 0.3 &&
-      current.result.leakSamples === 0 &&
-      seed % 6 === 0
-    ) {
+    if (royalReallocate && stack.length === maxLayerCount && current.result.coveredRatio >= 0.3 && current.result.leakSamples === 0 && seed % 6 === 0) {
       const trial = royalReallocate(current);
       if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, weakWhiteTrial: true };
     }
@@ -350,11 +298,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
       const trial = blackState.budgetRefiner(current);
       if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
     }
-    if (
-      whiteExchange &&
-      seed % 8 === 6 &&
-      (stack.length >= maxLayerCount - 3 || current.result.leakRatio > maxLeakRatio)
-    ) {
+    if (whiteExchange && seed % 8 === 6 && (stack.length >= maxLayerCount - 3 || current.result.leakRatio > maxLeakRatio)) {
       const trial = whiteExchange(current, cells);
       if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
     }
@@ -381,12 +325,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
       stack.length >= 64 &&
       current.result.leakRatio > maxLeakRatio * 1.5 &&
       (whiteState.continueGrowth || seed - whiteState.lastSevereCleanupSeed >= 2);
-    if (
-      !severeCleanupReady &&
-      whiteRefinement &&
-      seed % 4 === 2 &&
-      (request.whiteCamp === 'third' || stack.length >= maxLayerCount - 3)
-    ) {
+    if (!severeCleanupReady && whiteRefinement && seed % 4 === 2 && (request.whiteCamp === 'third' || stack.length >= maxLayerCount - 3)) {
       const trial = whiteRefinement(current);
       if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true, whiteRunTrial: true };
     }
@@ -413,8 +352,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
     }
 
     const royalGrowthReady = !royalWhite || (stack.length >= 64 && (whiteState.continueGrowth || seed - whiteState.lastCoverageSeed >= 4));
-    const tightGrowthReady =
-      tightCentralGrowth && stack.length >= 320 && current.result.coveredRatio >= 0.23 && !needsCleanup && seed % 4 === 0;
+    const tightGrowthReady = tightCentralGrowth && stack.length >= 320 && current.result.coveredRatio >= 0.23 && !needsCleanup && seed % 4 === 0;
     if (
       whiteGrowth &&
       royalGrowthReady &&
@@ -442,18 +380,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
           const turn = blackState.fringeRound++ % (ids.length + 1);
           return { stack: reinforce(stack, turn ? [ids[turn - 1]] : ids, room), viaPropose: false };
         }
-        const seamFix = opaqueSeamRepairs(
-          stack,
-          shape,
-          pool,
-          verifier.grid,
-          cells,
-          false,
-          blackThreshold,
-          room,
-          blackState.opaqueRound++,
-          effectiveMinScale
-        );
+        const seamFix = opaqueSeamRepairs(stack, shape, pool, verifier.grid, cells, false, blackThreshold, room, blackState.opaqueRound++, effectiveMinScale);
         if (seamFix) return { stack: seamFix, viaPropose: false };
       }
       if (finishFor!.hasPending() || (current.result.coveredRatio > 0.975 && seed % 4 === 2)) {
@@ -474,33 +401,17 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
 
   async function nextTrial(current: Checked, seed: number, compact: boolean): Promise<LocalTrialResult> {
     const stack = current.stack;
-    if (
-      royalWhite &&
-      !whiteState.polishedRoyal &&
-      stats.thirdGpu !== 'accepted' &&
-      stack.length >= 32 &&
-      effectiveMinScale === 0.05 &&
-      blackThreshold === 16
-    ) {
+    if (royalWhite && !whiteState.polishedRoyal && stats.thirdGpu !== 'accepted' && stack.length >= 32 && effectiveMinScale === 0.05 && blackThreshold === 16) {
       whiteState.polishedRoyal = true;
       const ownedGpu = opts.sharedBackend
         ? null
-        : new ThirdBackend((state) => {
+        : new ThirdBackend(state => {
             stats.thirdDevice = state;
           });
       const gpu = opts.sharedBackend ?? ownedGpu!;
       try {
         const budget = compact ? stack.length - 1 : stack.length;
-        const trial = await refineRoyal(
-          shape,
-          verifier.grid,
-          pool[0],
-          stack,
-          budget,
-          opts.thirdCheckpoint,
-          royalScore(verifier.grid, pool[0], gpu),
-          true
-        );
+        const trial = await refineRoyal(shape, verifier.grid, pool[0], stack, budget, opts.thirdCheckpoint, royalScore(verifier.grid, pool[0], gpu), true);
         if (trial) return { stack: trial, viaPropose: false, strictCoverageTrial: true };
       } finally {
         ownedGpu?.close();
@@ -537,12 +448,7 @@ export function createLocalTrialScheduler(opts: LocalTrialSchedulerOptions) {
         whiteState.growthRetry = { current: best, rejected: stack };
       }
     },
-    onAccepted: (params: {
-      whiteGrowthTrial: boolean;
-      improvedCoverage: boolean;
-      compact: boolean;
-      seed: number;
-    }) => {
+    onAccepted: (params: { whiteGrowthTrial: boolean; improvedCoverage: boolean; compact: boolean; seed: number }) => {
       if (params.whiteGrowthTrial) {
         whiteState.consecutiveGrowth++;
         whiteState.continueGrowth = whiteState.consecutiveGrowth < 3;

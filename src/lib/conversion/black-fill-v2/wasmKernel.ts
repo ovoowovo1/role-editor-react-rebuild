@@ -10,25 +10,22 @@ import {
 } from './wasmExports';
 import { createBlackFillWasmLoader } from './wasmLoader';
 
-export type {
-  BlackFillWasmExports,
-  WasmPrecisionTileResult,
-  WasmSinkRect,
-  WasmValidationMetrics,
-  WasmWhiteValidationMetrics
-};
+export type { BlackFillWasmExports, WasmPrecisionTileResult, WasmSinkRect, WasmValidationMetrics, WasmWhiteValidationMetrics };
 
 export class BlackFillWasmKernel {
   private engPtr: number;
   private spriteIds = new WeakMap<Sprite, number>();
   private spriteGeomRegistered = new WeakSet<Material>();
-  private readonly gridIds = new WeakMap<object, {
-    id: number;
-    distance?: Float32Array;
-    contrast?: Float32Array;
-    backdropRgba?: Float32Array;
-    geometry?: Shape;
-  }>();
+  private readonly gridIds = new WeakMap<
+    object,
+    {
+      id: number;
+      distance?: Float32Array;
+      contrast?: Float32Array;
+      backdropRgba?: Float32Array;
+      geometry?: Shape;
+    }
+  >();
   private lastPrecisionCells: Uint8Array | null = null;
   private disposed = false;
 
@@ -118,13 +115,7 @@ export class BlackFillWasmKernel {
     return id;
   }
 
-  ensureGrid(
-    key: object,
-    grid: Grid,
-    distance?: Float32Array,
-    contrast?: Float32Array,
-    backdropRgba?: Float32Array
-  ): number {
+  ensureGrid(key: object, grid: Grid, distance?: Float32Array, contrast?: Float32Array, backdropRgba?: Float32Array): number {
     const cached = this.gridIds.get(key);
     const n = grid.zone.length;
     if (n !== grid.width * grid.height) throw new RangeError('Invalid grid dimensions');
@@ -260,15 +251,7 @@ export class BlackFillWasmKernel {
     const gridId = this.ensureGrid(grid, grid, undefined, undefined, backdropRgba);
     const posesPtr = this.writePoses(poses);
     const maskPtr = this.byteScratchSlot.ensure(outMask.length);
-    const ok = this.wasm.bf_validate_stack(
-      this.engPtr,
-      gridId,
-      threshold,
-      posesPtr,
-      poses.length,
-      maskPtr,
-      this.metricsSlot.ptr
-    );
+    const ok = this.wasm.bf_validate_stack(this.engPtr, gridId, threshold, posesPtr, poses.length, maskPtr, this.metricsSlot.ptr);
     if (!ok) return null;
     outMask.set(new Uint8Array(this.wasm.memory.buffer, maskPtr, outMask.length));
     const m = new Float64Array(this.wasm.memory.buffer, this.metricsSlot.ptr, 8);
@@ -280,7 +263,7 @@ export class BlackFillWasmKernel {
       largestLeakArea: m[4],
       visibleColorSamples: m[5],
       backgroundLoss: m[6],
-      exposedSamples: m[7],
+      exposedSamples: m[7]
     };
   }
 
@@ -298,17 +281,7 @@ export class BlackFillWasmKernel {
     const maskPtr = this.byteScratchSlot.ensure(outMask.length);
     const cellsPtr = this.cellsScratchSlot.ensure(outCells.length);
     const cyanArg = typeof concentrateCyan === 'number' ? Math.trunc(concentrateCyan) : concentrateCyan ? 1 : 0;
-    const ok = this.wasm.bf_validate_white(
-      this.engPtr,
-      gridId,
-      threshold,
-      cyanArg,
-      posesPtr,
-      poses.length,
-      maskPtr,
-      cellsPtr,
-      this.metricsSlot.ptr
-    );
+    const ok = this.wasm.bf_validate_white(this.engPtr, gridId, threshold, cyanArg, posesPtr, poses.length, maskPtr, cellsPtr, this.metricsSlot.ptr);
     if (!ok) return null;
     outMask.set(new Uint8Array(this.wasm.memory.buffer, maskPtr, outMask.length));
     outCells.set(new Uint8Array(this.wasm.memory.buffer, cellsPtr, outCells.length));
@@ -320,7 +293,7 @@ export class BlackFillWasmKernel {
       spillSamples: m[3],
       largestLeakArea: m[4],
       exposedSamples: m[5],
-      lineLength: m[6],
+      lineLength: m[6]
     };
   }
 
@@ -418,18 +391,11 @@ export class BlackFillWasmKernel {
       exposed: m[2],
       visible: m[3],
       loss: m[4],
-      leakIndices,
+      leakIndices
     };
   }
 
-  scorePoseRim(
-    p: Pose<Sprite>,
-    grid: Grid,
-    cells: Uint8Array,
-    white: boolean,
-    threshold: number,
-    cyanLimit: number
-  ): number {
+  scorePoseRim(p: Pose<Sprite>, grid: Grid, cells: Uint8Array, white: boolean, threshold: number, cyanLimit: number): number {
     this.syncPrecisionCells(cells);
     const spriteId = this.ensureSprite(p.m);
     return this.wasm.bf_score_pose_rim(
@@ -500,18 +466,7 @@ export class BlackFillWasmKernel {
           idxView[i] = list[Math.min(k, list.length - 1)];
           used.set(p, k + 1);
         }
-        this.wasm.bf_accumulate_tile_redundancy(
-          this.engPtr,
-          gridId,
-          posesPtr,
-          idxPtr,
-          count,
-          total,
-          white ? 1 : 0,
-          threshold,
-          solidPtr,
-          maskPtr
-        );
+        this.wasm.bf_accumulate_tile_redundancy(this.engPtr, gridId, posesPtr, idxPtr, count, total, white ? 1 : 0, threshold, solidPtr, maskPtr);
       }
       soleSolid.set(new Uint32Array(this.wasm.memory.buffer, solidPtr, total));
       soleMask.set(new Uint32Array(this.wasm.memory.buffer, maskPtr, total));
@@ -550,29 +505,13 @@ export class BlackFillWasmKernel {
       sy: out[3],
       deg: out[4],
       cos: out[5],
-      sin: out[6],
+      sin: out[6]
     };
   }
 
-  private optSearchLayer(
-    searchFn: BlackFillWasmExports['bf_opt_search_layout_layer'],
-    gridId: number,
-    p: Pose
-  ): { pose: Pose; score: number } {
+  private optSearchLayer(searchFn: BlackFillWasmExports['bf_opt_search_layout_layer'], gridId: number, p: Pose): { pose: Pose; score: number } {
     const sid = this.ensureMaterialGeom(p.m);
-    const score = searchFn(
-      this.engPtr,
-      gridId,
-      sid,
-      p.x,
-      p.y,
-      p.sx,
-      p.sy,
-      p.deg,
-      p.cos,
-      p.sin,
-      this.outPoseSlot.ptr
-    );
+    const score = searchFn(this.engPtr, gridId, sid, p.x, p.y, p.sx, p.sy, p.deg, p.cos, p.sin, this.outPoseSlot.ptr);
     return { pose: this.readOutPose(p.m), score };
   }
 
@@ -587,9 +526,7 @@ export class BlackFillWasmKernel {
   optRepackFindWorst(shape: Shape, stack: readonly Pose[], threshold: number, penalty: number) {
     const gridId = this.ensureShapeGrid(shape);
     const posesPtr = this.writePoses(stack);
-    const index = this.wasm.bf_opt_repack_find_worst(
-      this.engPtr, gridId, posesPtr, stack.length, threshold, penalty, this.metricsSlot.ptr
-    );
+    const index = this.wasm.bf_opt_repack_find_worst(this.engPtr, gridId, posesPtr, stack.length, threshold, penalty, this.metricsSlot.ptr);
     const cost = index < 0 ? Infinity : new Float64Array(this.wasm.memory.buffer, this.metricsSlot.ptr, 1)[0];
     return { index, cost };
   }
@@ -599,22 +536,7 @@ export class BlackFillWasmKernel {
     const sid = this.ensureMaterialGeom(p.m);
     const maskPtr = this.maskScratchSlot.ensure(mask.length * 4);
     new Int32Array(this.wasm.memory.buffer, maskPtr, mask.length).set(mask);
-    this.wasm.bf_opt_grow_stroke(
-      this.engPtr,
-      gridId,
-      sid,
-      p.x,
-      p.y,
-      p.sx,
-      p.sy,
-      p.deg,
-      p.cos,
-      p.sin,
-      maskPtr,
-      mask.length,
-      threshold,
-      this.outPoseSlot.ptr
-    );
+    this.wasm.bf_opt_grow_stroke(this.engPtr, gridId, sid, p.x, p.y, p.sx, p.sy, p.deg, p.cos, p.sin, maskPtr, mask.length, threshold, this.outPoseSlot.ptr);
     return this.readOutPose(p.m);
   }
 
@@ -634,12 +556,7 @@ export class BlackFillWasmKernel {
     this.sinkOutSlot.ensure(n, 4096);
   }
 
-  buildSinkMask(
-    zone: Uint8Array,
-    mask: Uint8Array | null,
-    width: number,
-    height: number
-  ): Uint8Array | null {
+  buildSinkMask(zone: Uint8Array, mask: Uint8Array | null, width: number, height: number): Uint8Array | null {
     const n = width * height;
     if (n === 0 || zone.length < n || (mask && mask.length < n)) return null;
     this.ensureSinkScratch(n);
@@ -647,13 +564,7 @@ export class BlackFillWasmKernel {
     if (mask) {
       new Uint8Array(this.wasm.memory.buffer, this.sinkMaskSlot.ptr, n).set(mask.subarray(0, n));
     }
-    this.wasm.bf_build_sink_mask(
-      this.sinkZoneSlot.ptr,
-      mask ? this.sinkMaskSlot.ptr : 0,
-      width,
-      height,
-      this.sinkOutSlot.ptr
-    );
+    this.wasm.bf_build_sink_mask(this.sinkZoneSlot.ptr, mask ? this.sinkMaskSlot.ptr : 0, width, height, this.sinkOutSlot.ptr);
     return new Uint8Array(this.wasm.memory.buffer, this.sinkOutSlot.ptr, n).slice();
   }
 
@@ -701,31 +612,20 @@ export class BlackFillWasmKernel {
         width: data[o + 4],
         depth: data[o + 5],
         area: data[o + 6],
-        red: data[o + 7],
+        red: data[o + 7]
       });
     }
     return out;
   }
 
-  splitConnectedMask(
-    width: number,
-    height: number,
-    sink: Uint8Array
-  ): number[][] | null {
+  splitConnectedMask(width: number, height: number, sink: Uint8Array): number[][] | null {
     const n = width * height;
     if (n === 0 || sink.length < n) return null;
     this.ensureSinkScratch(n);
     const indicesPtr = this.ccIndicesSlot.ensure(n * 4, 4096 * 4);
     const offsetsPtr = this.ccOffsetsSlot.ensure((n + 1) * 4, 4097 * 4);
     new Uint8Array(this.wasm.memory.buffer, this.sinkMaskSlot.ptr, n).set(sink.subarray(0, n));
-    const compCount = this.wasm.bf_split_connected_mask(
-      width,
-      height,
-      this.sinkMaskSlot.ptr,
-      this.sinkOutSlot.ptr,
-      indicesPtr,
-      offsetsPtr
-    );
+    const compCount = this.wasm.bf_split_connected_mask(width, height, this.sinkMaskSlot.ptr, this.sinkOutSlot.ptr, indicesPtr, offsetsPtr);
     if (compCount === 0) return [];
     const offsets = new Uint32Array(this.wasm.memory.buffer, offsetsPtr, compCount + 1);
     const totalIdx = offsets[compCount];
@@ -824,7 +724,7 @@ export class BlackFillWasmKernel {
   }
 }
 
-const wasmLoader = createBlackFillWasmLoader((exports) => new BlackFillWasmKernel(exports));
+const wasmLoader = createBlackFillWasmLoader(exports => new BlackFillWasmKernel(exports));
 
 export function setBlackFillWasmEnabled(enabled: boolean): void {
   wasmLoader.setEnabled(enabled);
@@ -842,12 +742,7 @@ export function ensureBlackFillWasm(_legacySolidProof?: boolean): Promise<BlackF
   return wasmLoader.ensure(_legacySolidProof);
 }
 
-export function buildSinkMaskWasm(
-  zone: Uint8Array,
-  mask: Uint8Array | null,
-  width: number,
-  height: number
-): Uint8Array | null {
+export function buildSinkMaskWasm(zone: Uint8Array, mask: Uint8Array | null, width: number, height: number): Uint8Array | null {
   return getBlackFillWasmSync()?.buildSinkMask(zone, mask, width, height) ?? null;
 }
 
@@ -865,11 +760,7 @@ export function findSinkRectsWasm(
   return getBlackFillWasmSync()?.findSinkRects(width, height, gx0, gy0, step, zone, sink, cells, angle) ?? null;
 }
 
-export function splitConnectedMaskWasm(
-  width: number,
-  height: number,
-  sink: Uint8Array
-): number[][] | null {
+export function splitConnectedMaskWasm(width: number, height: number, sink: Uint8Array): number[][] | null {
   return getBlackFillWasmSync()?.splitConnectedMask(width, height, sink) ?? null;
 }
 

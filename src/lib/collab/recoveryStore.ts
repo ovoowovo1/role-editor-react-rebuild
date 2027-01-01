@@ -41,11 +41,11 @@ function database() {
       timeoutMs: 5000,
       timeoutErrorMessage: 'Local history database did not open',
       openErrorMessage: 'Local history database failed to open',
-      onUpgrade: (db) => {
+      onUpgrade: db => {
         db.createObjectStore('rooms');
         db.createObjectStore('entries', { keyPath: ['room', 'operation'] });
       },
-      onOpen: (db) => {
+      onOpen: db => {
         db.onversionchange = db.onclose = () => {
           db.close();
           opening = undefined;
@@ -63,10 +63,7 @@ function isInvalidStateError(error: unknown): boolean {
   return error instanceof Error && error.name === 'InvalidStateError';
 }
 
-async function withRecoveryTransaction<T>(
-  mode: IDBTransactionMode,
-  run: (tx: IDBTransaction) => Promise<T>
-): Promise<T> {
+async function withRecoveryTransaction<T>(mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const db = await database();
     try {
@@ -84,7 +81,11 @@ async function withRecoveryTransaction<T>(
 }
 
 export async function saveRecovery(entry: RecoveryEntry, onFailure?: () => void) {
-  const item = { operation: entry.operation, created: entry.created, bytes: new TextEncoder().encode(JSON.stringify(entry)).length };
+  const item = {
+    operation: entry.operation,
+    created: entry.created,
+    bytes: new TextEncoder().encode(JSON.stringify(entry)).length
+  };
   if (item.bytes > MAX_BYTES) throw new Error('Recovery entry exceeds room quota');
   try {
     await writeEntry(entry, item);
@@ -118,41 +119,51 @@ function scheduleRetry(entry: RecoveryEntry, item: Summary, attempt: number) {
 }
 
 async function writeEntry(entry: RecoveryEntry, item: Summary) {
-  await withRecoveryTransaction('readwrite', (tx) => new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('Recovery write aborted'));
-    const rooms = tx.objectStore('rooms');
-    const entries = tx.objectStore('entries');
-    const read = rooms.get(entry.room);
-    read.onsuccess = () => {
-      try {
-        const previous: Summary[] = read.result ?? [];
-        const index = nextIndex(previous, item);
-        const keep = new Set(index.map(row => row.operation));
-        for (const row of previous) {
-          if (!keep.has(row.operation)) entries.delete([entry.room, row.operation]);
-        }
-        if (keep.has(entry.operation)) entries.put(entry);
-        rooms.put(index, entry.room);
-      } catch (error) {
-        tx.abort();
-        reject(error);
-      }
-    };
-  }));
+  await withRecoveryTransaction(
+    'readwrite',
+    tx =>
+      new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Recovery write aborted'));
+        const rooms = tx.objectStore('rooms');
+        const entries = tx.objectStore('entries');
+        const read = rooms.get(entry.room);
+        read.onsuccess = () => {
+          try {
+            const previous: Summary[] = read.result ?? [];
+            const index = nextIndex(previous, item);
+            const keep = new Set(index.map(row => row.operation));
+            for (const row of previous) {
+              if (!keep.has(row.operation)) entries.delete([entry.room, row.operation]);
+            }
+            if (keep.has(entry.operation)) entries.put(entry);
+            rooms.put(index, entry.room);
+          } catch (error) {
+            tx.abort();
+            reject(error);
+          }
+        };
+      })
+  );
 }
 
 export async function readRecovery(room: string): Promise<RecoveryEntry[]> {
-  return withRecoveryTransaction('readonly', (tx) => new Promise((resolve, reject) => {
-    const rows: RecoveryEntry[] = [];
-    tx.oncomplete = () => resolve(rows);
-    tx.onabort = () => reject(tx.error ?? new Error('Recovery read aborted'));
-    const index = tx.objectStore('rooms').get(room);
-    index.onsuccess = () => {
-      for (const { operation } of index.result ?? []) {
-        const read = tx.objectStore('entries').get([room, operation]);
-        read.onsuccess = () => { if (read.result) rows.push(read.result); };
-      }
-    };
-  }));
+  return withRecoveryTransaction(
+    'readonly',
+    tx =>
+      new Promise((resolve, reject) => {
+        const rows: RecoveryEntry[] = [];
+        tx.oncomplete = () => resolve(rows);
+        tx.onabort = () => reject(tx.error ?? new Error('Recovery read aborted'));
+        const index = tx.objectStore('rooms').get(room);
+        index.onsuccess = () => {
+          for (const { operation } of index.result ?? []) {
+            const read = tx.objectStore('entries').get([room, operation]);
+            read.onsuccess = () => {
+              if (read.result) rows.push(read.result);
+            };
+          }
+        };
+      })
+  );
 }

@@ -11,7 +11,8 @@ describe('choice grid viewport', () => {
           const columns = Math.max(2, Math.floor(width / 86));
           const viewportHeight = height || 520;
           expect(viewport).toEqual({
-            columns, viewportHeight,
+            columns,
+            viewportHeight,
             firstRow: Math.max(0, Math.floor(scrollTop / 86) - 6),
             lastRowExclusive: Math.ceil((scrollTop + viewportHeight) / 86) + 6
           });

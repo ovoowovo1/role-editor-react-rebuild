@@ -2,12 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import { preloadAutoCreateMseChartCanvas } from '../auto-create/AutoCreateMseChart';
 import { AutoCreateTwrolePanelContent } from '../auto-create/AutoCreateTwrolePanel';
-import {
-  ExtraActionBar,
-  ExtraProgressView,
-  ExtraStatsView,
-  ExtraWarnings
-} from './ExtraActionStatus';
+import { ExtraActionBar, ExtraProgressView, ExtraStatsView, ExtraWarnings } from './ExtraActionStatus';
 import { ExtraConversionSettings } from './ExtraConversionSettings';
 import { BrushFillPanel, ExtraModeSwitch, ImageImportPanel } from './ExtraModePanels';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
@@ -98,10 +93,13 @@ export function ExtraPanel({
     }
   }, [blackAreaFillMode, entry, onBlackAreaFillModeChange, onPinOutlineModeChange, pinOutlineMode]);
 
-  useEffect(() => () => {
-    onPinOutlineModeChange?.('off');
-    onBlackAreaFillModeChange?.('off');
-  }, [onBlackAreaFillModeChange, onPinOutlineModeChange]);
+  useEffect(
+    () => () => {
+      onPinOutlineModeChange?.('off');
+      onBlackAreaFillModeChange?.('off');
+    },
+    [onBlackAreaFillModeChange, onPinOutlineModeChange]
+  );
 
   const enterPinOutline = useCallback(() => {
     setEntry('pinOutline');
@@ -163,36 +161,16 @@ export function ExtraPanel({
               <strong>{t('extra.entry.prompt')}</strong>
             </div>
             <div className="extra-actions extra-entry-actions">
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="extra-entry-reference-image-button"
-                onClick={() => setEntry('referenceImage')}
-              >
+              <button type="button" className="primary-button" data-testid="extra-entry-reference-image-button" onClick={() => setEntry('referenceImage')}>
                 {t('extra.entry.referenceImage')}
               </button>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="extra-entry-image-to-twrole-button"
-                onClick={() => setEntry('imageToTwrole')}
-              >
+              <button type="button" className="primary-button" data-testid="extra-entry-image-to-twrole-button" onClick={() => setEntry('imageToTwrole')}>
                 {t('extra.entry.imageToTwrole')}
               </button>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="extra-entry-pin-outline-button"
-                onClick={enterPinOutline}
-              >
+              <button type="button" className="primary-button" data-testid="extra-entry-pin-outline-button" onClick={enterPinOutline}>
                 {t('extra.entry.pinOutline')}
               </button>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="extra-entry-black-area-fill-button"
-                onClick={enterBlackAreaFill}
-              >
+              <button type="button" className="primary-button" data-testid="extra-entry-black-area-fill-button" onClick={enterBlackAreaFill}>
                 {t('extra.entry.blackAreaFill')}
               </button>
             </div>
@@ -209,15 +187,12 @@ export function ExtraPanel({
               mode={pinOutlineMode}
               draft={pinOutlineDraft}
               lastGroupId={pinOutlineLastGroupId}
-              onModeChange={(next) => onPinOutlineModeChange?.(next)}
+              onModeChange={next => onPinOutlineModeChange?.(next)}
               onDraftChange={(next, opts) => onPinOutlineDraftChange?.(next, opts)}
               onDeleteSelectedPin={() => onPinOutlineDeleteSelected?.()}
               onClearDraft={() => onPinOutlineClear?.()}
-              onLastGroupIdChange={(id) => onPinOutlineLastGroupIdChange?.(id)}
-              onReplaceGroupBatch={
-                onReplaceGroupBatch ??
-                ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))
-              }
+              onLastGroupIdChange={id => onPinOutlineLastGroupIdChange?.(id)}
+              onReplaceGroupBatch={onReplaceGroupBatch ?? ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))}
               onStatus={onStatus}
             />
           </div>
@@ -230,21 +205,18 @@ export function ExtraPanel({
               mode={blackAreaFillMode}
               draft={blackAreaFillDraft}
               lastGroupId={blackAreaFillLastGroupId}
-              onModeChange={(next) => onBlackAreaFillModeChange?.(next)}
+              onModeChange={next => onBlackAreaFillModeChange?.(next)}
               onDraftChange={(next, opts) => onBlackAreaFillDraftChange?.(next, opts)}
-              onActiveZoneChange={(zone) => onBlackAreaFillActiveZoneChange?.(zone)}
+              onActiveZoneChange={zone => onBlackAreaFillActiveZoneChange?.(zone)}
               onDeleteSelectedPin={() => onBlackAreaFillDeleteSelected?.()}
-              onClearZone={(zone) => onBlackAreaFillClearZone?.(zone)}
+              onClearZone={zone => onBlackAreaFillClearZone?.(zone)}
               onAddDumpZone={onBlackAreaFillAddDumpZone}
               onSelectDumpZone={onBlackAreaFillSelectDumpZone}
               onRemoveDumpZone={onBlackAreaFillRemoveDumpZone}
               onClearAll={() => onBlackAreaFillClearAll?.()}
-              onLastGroupIdChange={(id) => onBlackAreaFillLastGroupIdChange?.(id)}
-              onPreviewChange={(preview) => onBlackAreaFillPreviewChange?.(preview)}
-              onReplaceGroupBatch={
-                onReplaceGroupBatch ??
-                ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))
-              }
+              onLastGroupIdChange={id => onBlackAreaFillLastGroupIdChange?.(id)}
+              onPreviewChange={preview => onBlackAreaFillPreviewChange?.(preview)}
+              onReplaceGroupBatch={onReplaceGroupBatch ?? ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))}
               onStatus={onStatus}
             />
           </div>
@@ -252,7 +224,7 @@ export function ExtraPanel({
           <div id="extra-panel-image-to-twrole" role="region" aria-label={t('extra.entry.imageToTwrole')}>
             <div className="extra-section extra-section-first extra-tool-tabs">
               <div className="extra-segmented extra-tool-tab-list" role="tablist" aria-label={t('extra.method.label')}>
-                {toolTabs.map((tab) => (
+                {toolTabs.map(tab => (
                   <button
                     key={tab}
                     type="button"
@@ -271,11 +243,7 @@ export function ExtraPanel({
             </div>
 
             {toolTab === 'autoCreate' ? (
-              <div
-                id="extra-panel-autoCreate"
-                role="tabpanel"
-                aria-labelledby="extra-tool-tab-autoCreate"
-              >
+              <div id="extra-panel-autoCreate" role="tabpanel" aria-labelledby="extra-tool-tab-autoCreate">
                 <AutoCreateTwrolePanelContent
                   decoOptions={decoOptions}
                   role={role}
@@ -335,7 +303,7 @@ export function ExtraPanel({
 
                 <label className="extra-group-name">
                   <span>{t('extra.groupName')}</span>
-                  <input value={controller.groupName} onChange={(event) => controller.setGroupName(event.target.value)} />
+                  <input value={controller.groupName} onChange={event => controller.setGroupName(event.target.value)} />
                 </label>
 
                 <ExtraWarnings warnings={controller.toolMode === 'image' ? controller.resultWarnings : controller.brushResultWarnings} />

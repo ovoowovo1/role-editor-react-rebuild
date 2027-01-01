@@ -31,10 +31,6 @@ export function updateChoiceGridViewport(
 
 export const initialChoiceGridViewport = updateChoiceGridViewport(undefined, 0, 4, DEFAULT_VIEWPORT_HEIGHT);
 
-export function resizeChoiceGridViewport(
-  previous: ChoiceGridViewport, width: number, height: number, scrollTop: number
-): ChoiceGridViewport {
-  return updateChoiceGridViewport(
-    previous, scrollTop, Math.max(2, Math.floor(width / CHOICE_ITEM_WIDTH)), height || DEFAULT_VIEWPORT_HEIGHT
-  );
+export function resizeChoiceGridViewport(previous: ChoiceGridViewport, width: number, height: number, scrollTop: number): ChoiceGridViewport {
+  return updateChoiceGridViewport(previous, scrollTop, Math.max(2, Math.floor(width / CHOICE_ITEM_WIDTH)), height || DEFAULT_VIEWPORT_HEIGHT);
 }

@@ -41,7 +41,7 @@ function group(id: string, members: DecorationGroup['members']): DecorationGroup
 
 function role(patch: Partial<RoleDocument> = {}): RoleDocument {
   const decorations = patch.decorations ?? [layer('a'), layer('b'), layer('c')];
-  const defaultOrder = [decorations[0]?.id, HEAD_LAYER_ID, ...decorations.slice(1).map((item) => item.id)].filter((id): id is string => Boolean(id));
+  const defaultOrder = [decorations[0]?.id, HEAD_LAYER_ID, ...decorations.slice(1).map(item => item.id)].filter((id): id is string => Boolean(id));
   return {
     schemaVersion: 1,
     name: 'role',
@@ -63,53 +63,97 @@ describe('head layer mutations', () => {
   it('reorders the head layer among decoration rows', () => {
     const next = reorderIncludingHead(role(), HEAD_ROW_ID, `${ITEM_ROW_PREFIX}c`, [], { placement: 'after' });
 
-    expect(next?.decorations.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+    expect(next?.decorations.map(item => item.id)).toEqual(['a', 'b', 'c']);
     expect(next?.layerOrder).toEqual(['a', 'b', 'c', HEAD_LAYER_ID]);
   });
 
-  it.each(['before','after'] as const)('moves a grouped item across HEAD and dissolves its undersized group (%s)', placement => {
-    const current=role({groups:[group('g',[{type:'layer',id:'a'},{type:'layer',id:'b'}])]});
-    const before=JSON.stringify(current);
-    const next=reorderIncludingHead(current,`${ITEM_ROW_PREFIX}a`,HEAD_ROW_ID,[],{placement});
-    expect(next?.layerOrder).toEqual(placement==='before'?['a',HEAD_LAYER_ID,'b','c']:[HEAD_LAYER_ID,'a','b','c']);
+  it.each(['before', 'after'] as const)('moves a grouped item across HEAD and dissolves its undersized group (%s)', placement => {
+    const current = role({
+      groups: [
+        group('g', [
+          { type: 'layer', id: 'a' },
+          { type: 'layer', id: 'b' }
+        ])
+      ]
+    });
+    const before = JSON.stringify(current);
+    const next = reorderIncludingHead(current, `${ITEM_ROW_PREFIX}a`, HEAD_ROW_ID, [], { placement });
+    expect(next?.layerOrder).toEqual(placement === 'before' ? ['a', HEAD_LAYER_ID, 'b', 'c'] : [HEAD_LAYER_ID, 'a', 'b', 'c']);
     expect(next?.groups).toEqual([]);
-    expect(next?.decorations.map(d=>d.id)).toEqual(['a','b','c']);
+    expect(next?.decorations.map(d => d.id)).toEqual(['a', 'b', 'c']);
     expect(JSON.stringify(current)).toBe(before);
   });
 
-  it.each([90,250])('retains valid deeply nested groups and history when dragging one item across HEAD (%i)', depth => {
-    const decorations=Array.from({length:100},(_,i)=>layer(`d${i}`));
-    const groups=Array.from({length:depth},(_,i)=>group(`g${i}`,i===depth-1
-      ? [{type:'layer',id:'d0'},{type:'layer',id:'d1'},{type:'layer',id:HEAD_LAYER_ID},{type:'layer',id:'d2'}]
-      : [{type:'group',id:`g${i+1}`}]));
-    const current=role({decorations,groups,layerOrder:['d0',HEAD_LAYER_ID,...decorations.slice(1).map(d=>d.id)]});
-    const next=reorderIncludingHead(current,`${ITEM_ROW_PREFIX}d0`,HEAD_ROW_ID,[],{placement:'after'});
+  it.each([90, 250])('retains valid deeply nested groups and history when dragging one item across HEAD (%i)', depth => {
+    const decorations = Array.from({ length: 100 }, (_, i) => layer(`d${i}`));
+    const groups = Array.from({ length: depth }, (_, i) =>
+      group(
+        `g${i}`,
+        i === depth - 1
+          ? [
+              { type: 'layer', id: 'd0' },
+              { type: 'layer', id: 'd1' },
+              { type: 'layer', id: HEAD_LAYER_ID },
+              { type: 'layer', id: 'd2' }
+            ]
+          : [{ type: 'group', id: `g${i + 1}` }]
+      )
+    );
+    const current = role({
+      decorations,
+      groups,
+      layerOrder: ['d0', HEAD_LAYER_ID, ...decorations.slice(1).map(d => d.id)]
+    });
+    const next = reorderIncludingHead(current, `${ITEM_ROW_PREFIX}d0`, HEAD_ROW_ID, [], { placement: 'after' });
     if (!next) throw new Error('Expected a reorder');
-    expect(next.layerOrder.slice(0,3)).toEqual([HEAD_LAYER_ID,'d0','d1']);
+    expect(next.layerOrder.slice(0, 3)).toEqual([HEAD_LAYER_ID, 'd0', 'd1']);
     expect(next.groups).toHaveLength(depth);
-    expect(next.groups.at(-1)?.members).toEqual([{type:'layer',id:'d1'},{type:'layer',id:HEAD_LAYER_ID},{type:'layer',id:'d2'}]);
-    const entry=makeRoleHistoryEntry(current,next,['d0'],['d0']);
-    if (entry?.kind!=='patch') throw new Error('Expected history patch');
-    const undo=applyRoleHistoryPatch(next,entry.patch,'before');
+    expect(next.groups.at(-1)?.members).toEqual([
+      { type: 'layer', id: 'd1' },
+      { type: 'layer', id: HEAD_LAYER_ID },
+      { type: 'layer', id: 'd2' }
+    ]);
+    const entry = makeRoleHistoryEntry(current, next, ['d0'], ['d0']);
+    if (entry?.kind !== 'patch') throw new Error('Expected history patch');
+    const undo = applyRoleHistoryPatch(next, entry.patch, 'before');
     expect(undo).toEqual(current);
-    expect(applyRoleHistoryPatch(undo,entry.patch,'after')).toEqual(next);
+    expect(applyRoleHistoryPatch(undo, entry.patch, 'after')).toEqual(next);
   });
 
   it('preserves unrelated groups when an ungrouped multi-selection crosses HEAD', () => {
-    const current=role({decorations:['a','b','c','d'].map(layer),groups:[group('g',[{type:'layer',id:'c'},{type:'layer',id:'d'}])]});
-    const next=reorderIncludingHead(current,`${ITEM_ROW_PREFIX}a`,HEAD_ROW_ID,['a','b'],{placement:'after'});
-    expect(next?.layerOrder).toEqual([HEAD_LAYER_ID,'a','b','c','d']);
+    const current = role({
+      decorations: ['a', 'b', 'c', 'd'].map(layer),
+      groups: [
+        group('g', [
+          { type: 'layer', id: 'c' },
+          { type: 'layer', id: 'd' }
+        ])
+      ]
+    });
+    const next = reorderIncludingHead(current, `${ITEM_ROW_PREFIX}a`, HEAD_ROW_ID, ['a', 'b'], { placement: 'after' });
+    expect(next?.layerOrder).toEqual([HEAD_LAYER_ID, 'a', 'b', 'c', 'd']);
     expect(next?.groups).toEqual(current.groups);
   });
 
-  it.each([false,true])('retains join semantics for an expanded or collapsed HEAD group (collapsed: %s)', collapsed => {
-    const current=role({decorations:['a','b','c','d'].map(layer),groups:[group('g',[{type:'layer',id:HEAD_LAYER_ID},{type:'layer',id:'b'}])]});
-    const next=reorderIncludingHead(current,`${ITEM_ROW_PREFIX}a`,HEAD_ROW_ID,[],{
-      placement:'after',intent:'join-group',parentGroupId:'g',collapsedGroupIds:new Set(collapsed?['g']:[])
+  it.each([false, true])('retains join semantics for an expanded or collapsed HEAD group (collapsed: %s)', collapsed => {
+    const current = role({
+      decorations: ['a', 'b', 'c', 'd'].map(layer),
+      groups: [
+        group('g', [
+          { type: 'layer', id: HEAD_LAYER_ID },
+          { type: 'layer', id: 'b' }
+        ])
+      ]
     });
-    const members=next?.groups.find(g=>g.id==='g')?.members;
-    expect(members?.some(m=>m.type==='layer'&&m.id==='a')).toBe(!collapsed);
-    expect(members?.some(m=>m.type==='layer'&&m.id===HEAD_LAYER_ID)).toBe(true);
+    const next = reorderIncludingHead(current, `${ITEM_ROW_PREFIX}a`, HEAD_ROW_ID, [], {
+      placement: 'after',
+      intent: 'join-group',
+      parentGroupId: 'g',
+      collapsedGroupIds: new Set(collapsed ? ['g'] : [])
+    });
+    const members = next?.groups.find(g => g.id === 'g')?.members;
+    expect(members?.some(m => m.type === 'layer' && m.id === 'a')).toBe(!collapsed);
+    expect(members?.some(m => m.type === 'layer' && m.id === HEAD_LAYER_ID)).toBe(true);
   });
 
   it('creates a group from selected non-head layers', () => {
@@ -143,8 +187,14 @@ describe('head layer mutations', () => {
 
   it('keeps grouping eligibility tied to the selected layers after presentation and topology changes', () => {
     const selected = ['a', 'b'];
-    const first = group('first', [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
-    const other = group('other', [{ type: 'layer', id: 'c' }, { type: 'layer', id: 'd' }]);
+    const first = group('first', [
+      { type: 'layer', id: 'a' },
+      { type: 'layer', id: 'b' }
+    ]);
+    const other = group('other', [
+      { type: 'layer', id: 'c' },
+      { type: 'layer', id: 'd' }
+    ]);
     expect(hasGroupableSelectedLayerIds([{ ...first, name: 'Remote rename', visible: false }, other], selected, false)).toBe(true);
 
     const claim = { ...other, members: [...other.members, { type: 'layer' as const, id: 'b' }] };
@@ -185,8 +235,8 @@ describe('head layer mutations', () => {
     });
 
     const next = createGroupFromLayerSelection(current, ['c', 'b']);
-    const child = next?.groups.find((item) => item.id === 'child');
-    const nested = next?.groups.find((item) => item.id !== 'parent' && item.id !== 'child');
+    const child = next?.groups.find(item => item.id === 'child');
+    const nested = next?.groups.find(item => item.id !== 'parent' && item.id !== 'child');
 
     expect(nested?.members).toEqual([
       { type: 'layer', id: 'b' },
@@ -199,7 +249,7 @@ describe('head layer mutations', () => {
     ]);
   });
 
-  it.each([5_000, 10_000])('handles a large validated selection of %i layers', (count) => {
+  it.each([5_000, 10_000])('handles a large validated selection of %i layers', count => {
     const selectedIds = Array.from({ length: count }, (_, index) => `layer-${index}`);
 
     expect(hasGroupableSelectedLayerIds([], selectedIds, false)).toBe(true);
@@ -251,8 +301,14 @@ describe('head layer mutations', () => {
       headLayer: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: !hidden, opacity: 1 },
       decorations: [{ ...layer('a'), visible: !hidden }, layer('b'), { ...layer('c'), visible: false }],
       groups: [
-        group('parent', [{ type: 'group', id: 'child' }, { type: 'layer', id: 'b' }]),
-        group('child', [{ type: 'layer', id: HEAD_LAYER_ID }, { type: 'layer', id: 'a' }])
+        group('parent', [
+          { type: 'group', id: 'child' },
+          { type: 'layer', id: 'b' }
+        ]),
+        group('child', [
+          { type: 'layer', id: HEAD_LAYER_ID },
+          { type: 'layer', id: 'a' }
+        ])
       ]
     });
     const serialized = JSON.stringify(current);

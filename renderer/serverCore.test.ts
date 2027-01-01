@@ -46,13 +46,13 @@ function fakeRenderer(calls: RendererCall[] = []): RendererClient {
 
 async function withServer<T>(app: express.Express, run: (baseUrl: string) => Promise<T>): Promise<T> {
   const server = app.listen(0);
-  await new Promise<void>((resolve) => server.once('listening', resolve));
+  await new Promise<void>(resolve => server.once('listening', resolve));
   const address = server.address() as AddressInfo;
   try {
     return await run(`http://127.0.0.1:${address.port}`);
   } finally {
     await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
+      server.close(error => (error ? reject(error) : resolve()));
     });
   }
 }
@@ -70,7 +70,7 @@ describe('renderer server core', () => {
     const calls: RendererCall[] = [];
     const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
 
-    await withServer(app, async (baseUrl) => {
+    await withServer(app, async baseUrl => {
       const cases = [
         ['/render-role', {}, 'payload is required.'],
         ['/render-role-batch', {}, 'items must be an array.'],
@@ -92,23 +92,35 @@ describe('renderer server core', () => {
     const calls: RendererCall[] = [];
     const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
 
-    await withServer(app, async (baseUrl) => {
-      await expect((await postJson(baseUrl, '/render-role', { payload: { id: 'role' }, width: '64' })).json())
-        .resolves.toMatchObject({ ok: true, method: 'renderRole' });
-      await expect((await postJson(baseUrl, '/render-role-batch', { items: [], height: '32' })).json())
-        .resolves.toMatchObject({ ok: true, method: 'renderRoleBatch' });
-      await expect((await postJson(baseUrl, '/score-role', {
-        targetPngBase64: 'abc',
-        candidate: { id: 'role' },
-        metrics: []
-      })).json()).resolves.toMatchObject({ ok: true, method: 'scoreRole' });
-      await expect((await postJson(baseUrl, '/render-ablation', {
-        payload: { id: 'role' },
-        modes: ['base'],
-        width: 12,
-        height: 'bad',
-        background: '#fff'
-      })).json()).resolves.toMatchObject({ ok: true, method: 'renderAblation' });
+    await withServer(app, async baseUrl => {
+      await expect((await postJson(baseUrl, '/render-role', { payload: { id: 'role' }, width: '64' })).json()).resolves.toMatchObject({
+        ok: true,
+        method: 'renderRole'
+      });
+      await expect((await postJson(baseUrl, '/render-role-batch', { items: [], height: '32' })).json()).resolves.toMatchObject({
+        ok: true,
+        method: 'renderRoleBatch'
+      });
+      await expect(
+        (
+          await postJson(baseUrl, '/score-role', {
+            targetPngBase64: 'abc',
+            candidate: { id: 'role' },
+            metrics: []
+          })
+        ).json()
+      ).resolves.toMatchObject({ ok: true, method: 'scoreRole' });
+      await expect(
+        (
+          await postJson(baseUrl, '/render-ablation', {
+            payload: { id: 'role' },
+            modes: ['base'],
+            width: 12,
+            height: 'bad',
+            background: '#fff'
+          })
+        ).json()
+      ).resolves.toMatchObject({ ok: true, method: 'renderAblation' });
     });
 
     expect(calls).toEqual([
@@ -137,7 +149,7 @@ describe('renderer server core', () => {
       await writeFile(join(directory, 'index.html'), '<title>Editor</title>');
       await writeFile(join(directory, 'batch-render.html'), '<title>Batch</title>');
       const app = createRendererApp({ renderer: fakeRenderer(), commit: 'test', staticDir: directory });
-      await withServer(app, async (baseUrl) => {
+      await withServer(app, async baseUrl => {
         const batch = await fetch(`${baseUrl}/batch-render?preview=1`, { redirect: 'manual' });
         expect(batch.status).toBe(200);
         await expect(batch.text()).resolves.toContain('<title>Batch</title>');
@@ -151,7 +163,11 @@ describe('renderer server core', () => {
 
   it('continues queued tasks after a task fails', async () => {
     const queue = createTaskQueue();
-    const failed = queue.enqueue({ run: async () => { throw new Error('first failed'); } });
+    const failed = queue.enqueue({
+      run: async () => {
+        throw new Error('first failed');
+      }
+    });
     const passed = queue.enqueue({ run: async () => 'second passed' });
 
     await expect(failed).rejects.toThrow('first failed');
@@ -162,7 +178,7 @@ describe('renderer server core', () => {
     const calls: RendererCall[] = [];
     const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
 
-    await withServer(app, async (baseUrl) => {
+    await withServer(app, async baseUrl => {
       const badJson = await fetch(`${baseUrl}/render-role`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -198,14 +214,16 @@ describe('renderer server core', () => {
     const queue = createTaskQueue(1);
     const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test', queue });
 
-    await withServer(app, async (baseUrl) => {
+    await withServer(app, async baseUrl => {
       const oversized = await postJson(baseUrl, '/render-role-batch', {
         items: Array.from({ length: MAX_BATCH_ITEMS + 1 }, () => ({ payload: {} }))
       });
       expect(oversized.status).toBe(400);
 
       let release!: () => void;
-      const blocker = new Promise<void>((resolve) => { release = resolve; });
+      const blocker = new Promise<void>(resolve => {
+        release = resolve;
+      });
       const held = queue.enqueue({ run: () => blocker });
       const rejected = await postJson(baseUrl, '/render-role', { payload: { id: 'queued' } });
       expect(rejected.status).toBe(503);
@@ -220,7 +238,7 @@ describe('renderer server core', () => {
     const calls: RendererCall[] = [];
     const app = createRendererApp({ renderer: fakeRenderer(calls), commit: 'test' });
 
-    await withServer(app, async (baseUrl) => {
+    await withServer(app, async baseUrl => {
       const scored = await postJson(baseUrl, '/score-role', {
         targetPngBase64: 'abc',
         candidate: { id: 'role' },

@@ -18,21 +18,31 @@ it.each([
   { count: 65, total: 4096, minimum: 65 }
 ])('compacts $count journal entries after appending $total bytes only when needed', async ({ count, total, minimum }) => {
   const jobs: CacheWorkerJob[] = [];
-  vi.stubGlobal('Worker', class {
-    onmessage?: (event: { data: null }) => void;
-    postMessage(job: CacheWorkerJob) {
-      jobs.push(job);
-      this.onmessage?.({ data: null });
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (event: { data: null }) => void;
+      postMessage(job: CacheWorkerJob) {
+        jobs.push(job);
+        this.onmessage?.({ data: null });
+      }
+      terminate() {}
     }
-    terminate() {}
-  });
+  );
   vi.mocked(appendCollabRoomUpdate).mockResolvedValue(count);
   expect(await writeCollabRoomUpdate('synthetic-room', new Uint8Array(total))).toBe(true);
   expect(jobs).toEqual(minimum === null ? [] : [{ kind: 'compact', roomId: 'synthetic-room', minimum }]);
 });
 
 it('keeps an appended journal restorable when a background worker cannot start', async () => {
-  vi.stubGlobal('Worker', class { constructor() { throw new Error('disabled'); } });
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw new Error('disabled');
+      }
+    }
+  );
   vi.mocked(appendCollabRoomUpdate).mockResolvedValue(8);
   expect(await writeCollabRoomUpdate('synthetic-room', new Uint8Array(180_000))).toBe(true);
 });
@@ -40,11 +50,16 @@ it('keeps an appended journal restorable when a background worker cannot start',
 it('signals durability before compaction but keeps the writer promise tied to completion', async () => {
   vi.useFakeTimers();
   let finish!: () => void;
-  vi.stubGlobal('Worker', class {
-    onmessage?: (event: { data: null }) => void;
-    postMessage() { finish = () => this.onmessage?.({ data: null }); }
-    terminate() {}
-  });
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (event: { data: null }) => void;
+      postMessage() {
+        finish = () => this.onmessage?.({ data: null });
+      }
+      terminate() {}
+    }
+  );
   vi.mocked(appendCollabRoomUpdate).mockResolvedValueOnce(8).mockResolvedValueOnce(0);
   const batch = new Uint8Array(180_000);
   try {
@@ -71,10 +86,15 @@ it('signals durability before compaction but keeps the writer promise tied to co
 it('does not merge an already durable batch again during same-tab reopen while compaction is pending', async () => {
   vi.useFakeTimers();
   let jobs = 0;
-  vi.stubGlobal('Worker', class {
-    postMessage() { jobs++; }
-    terminate() {}
-  });
+  vi.stubGlobal(
+    'Worker',
+    class {
+      postMessage() {
+        jobs++;
+      }
+      terminate() {}
+    }
+  );
   vi.stubGlobal('indexedDB', {});
   const room = 'reopen-during-compaction';
   const doc = new Y.Doc();
@@ -102,14 +122,17 @@ it('does not merge an already durable batch again during same-tab reopen while c
 it('backs off compaction retries when the cache worker reports failure with false', async () => {
   vi.useFakeTimers();
   let spawns = 0;
-  vi.stubGlobal('Worker', class {
-    onmessage?: (event: { data: boolean }) => void;
-    postMessage() {
-      spawns += 1;
-      this.onmessage?.({ data: false });
+  vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (event: { data: boolean }) => void;
+      postMessage() {
+        spawns += 1;
+        this.onmessage?.({ data: false });
+      }
+      terminate() {}
     }
-    terminate() {}
-  });
+  );
   vi.mocked(appendCollabRoomUpdate).mockResolvedValue(65);
   try {
     expect(await writeCollabRoomUpdate('backoff-room', new Uint8Array(64))).toBe(true);

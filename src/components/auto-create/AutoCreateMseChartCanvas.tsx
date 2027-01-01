@@ -1,15 +1,5 @@
 import { useMemo } from 'react';
-import {
-  CategoryScale,
-  Chart as ChartJS,
-  Filler,
-  LinearScale,
-  LineElement,
-  PointElement,
-  Tooltip,
-  type ChartData,
-  type ChartOptions
-} from 'chart.js';
+import { CategoryScale, Chart as ChartJS, Filler, LinearScale, LineElement, PointElement, Tooltip, type ChartData, type ChartOptions } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { t } from '../../i18n';
 import { formatNumber } from './autoCreatePanelUtils';
@@ -24,11 +14,11 @@ interface AutoCreateMseChartCanvasProps {
 export default function AutoCreateMseChartCanvas({ points }: AutoCreateMseChartCanvasProps) {
   const data = useMemo<ChartData<'line'>>(
     () => ({
-      labels: points.map((point) => point.label),
+      labels: points.map(point => point.label),
       datasets: [
         {
           label: t('autoCreate.stat.mse'),
-          data: points.map((point) => point.mse),
+          data: points.map(point => point.mse),
           borderColor: '#35d0ff',
           backgroundColor: 'rgba(53, 208, 255, 0.18)',
           borderWidth: 2,
@@ -61,7 +51,7 @@ export default function AutoCreateMseChartCanvas({ points }: AutoCreateMseChartC
         },
         tooltip: {
           callbacks: {
-            label: (context) => `MSE ${formatNumber(Number(context.parsed.y), 6)}`
+            label: context => `MSE ${formatNumber(Number(context.parsed.y), 6)}`
           },
           displayColors: false
         }
@@ -83,7 +73,7 @@ export default function AutoCreateMseChartCanvas({ points }: AutoCreateMseChartC
           ticks: {
             color: 'rgba(216, 248, 255, 0.72)',
             maxTicksLimit: 4,
-            callback: (value) => formatNumber(Number(value), 5)
+            callback: value => formatNumber(Number(value), 5)
           }
         }
       }

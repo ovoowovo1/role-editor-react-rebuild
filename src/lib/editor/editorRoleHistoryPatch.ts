@@ -1,17 +1,8 @@
-import type {
-  DecorationGroup,
-  DecorationLayer,
-  RoleDocument
-} from '../../types/role';
+import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { decorationTransformsBetween, editDecorationArrayByIds } from './decorationEdits';
 import { diffPersistentDecorationArray } from './persistentDecorationArray';
 import { cloneGroup } from './groupTree';
-import {
-  type HistoryIdPool,
-  type HistoryValueChange,
-  type RoleHistoryEntry,
-  type RoleHistoryPatch
-} from './editorHistoryTypes';
+import type { HistoryIdPool, HistoryValueChange, RoleHistoryEntry, RoleHistoryPatch } from './editorHistoryTypes';
 import {
   applyGroupPatchFields,
   applyHeadLayerPatchValues,
@@ -38,13 +29,7 @@ export function internHistoryId(pool: HistoryIdPool, id: string): number {
 }
 
 export function isDirectYjsPatch(patch: RoleHistoryPatch): boolean {
-  if (
-    patch.layerOrder ||
-    patch.decorations.order ||
-    patch.decorations.presence.length > 0 ||
-    patch.groups.order ||
-    patch.groups.presence.length > 0
-  ) {
+  if (patch.layerOrder || patch.decorations.order || patch.decorations.presence.length > 0 || patch.groups.order || patch.groups.presence.length > 0) {
     return false;
   }
   for (const field of patch.groups.fields) {
@@ -146,7 +131,7 @@ function diffHistoryCollection<T extends { id: string }>(
     }
   }
 
-  const remaining = new Map(after.map((value) => [value.id, value]));
+  const remaining = new Map(after.map(value => [value.id, value]));
   for (const previous of before) {
     const next = remaining.get(previous.id);
     if (!next) presence(previous, undefined, internHistoryId(idPool, previous.id));
@@ -157,8 +142,8 @@ function diffHistoryCollection<T extends { id: string }>(
     presence(undefined, added, internHistoryId(idPool, added.id));
   }
   return {
-    before: Uint32Array.from(before, (item) => internHistoryId(idPool, item.id)),
-    after: Uint32Array.from(after, (item) => internHistoryId(idPool, item.id))
+    before: Uint32Array.from(before, item => internHistoryId(idPool, item.id)),
+    after: Uint32Array.from(after, item => internHistoryId(idPool, item.id))
   };
 }
 
@@ -220,10 +205,7 @@ function groupFieldEqual(group: DecorationGroup, other: DecorationGroup, key: Gr
   return group[key] === other[key];
 }
 
-function copyGroupFields(
-  group: DecorationGroup,
-  keys: readonly GroupFieldKey[]
-): Partial<Omit<DecorationGroup, 'id'>> {
+function copyGroupFields(group: DecorationGroup, keys: readonly GroupFieldKey[]): Partial<Omit<DecorationGroup, 'id'>> {
   const result: Partial<Omit<DecorationGroup, 'id'>> = {};
   for (const key of keys) {
     setGroupPatchField(result, group, key);
@@ -257,51 +239,59 @@ function hasSubstantivePatchChanges(patch: RoleHistoryPatch): boolean {
   );
 }
 
-export function createRoleHistoryPatch(
-  before: RoleDocument,
-  after: RoleDocument,
-  idPool: HistoryIdPool = createHistoryIdPool()
-): RoleHistoryPatch | null {
+export function createRoleHistoryPatch(before: RoleDocument, after: RoleDocument, idPool: HistoryIdPool = createHistoryIdPool()): RoleHistoryPatch | null {
   const patch = createEmptyRoleHistoryPatch(idPool);
 
   diffRoleMetaIntoPatch(before, after, patch);
   if (!sameStringOrder(before.layerOrder, after.layerOrder)) {
     patch.layerOrder = {
-      before: Uint32Array.from(before.layerOrder ?? [], (id) => internHistoryId(idPool, id)),
-      after: Uint32Array.from(after.layerOrder ?? [], (id) => internHistoryId(idPool, id))
+      before: Uint32Array.from(before.layerOrder ?? [], id => internHistoryId(idPool, id)),
+      after: Uint32Array.from(after.layerOrder ?? [], id => internHistoryId(idPool, id))
     };
   }
 
   diffHeadLayerIntoPatch(before.headLayer, after.headLayer, patch);
 
   const decoDiffs = createDecorationDiffCollector(idPool, patch);
-  patch.decorations.order = diffDecorationHistoryCollection(before.decorations, after.decorations, idPool, (beforeLayer, afterLayer) => {
-    decoDiffs.recordPair(beforeLayer, afterLayer);
-  }, (beforeLayer, afterLayer, index) => {
-    patch.decorations.presence.push({
-      index,
-      before: beforeLayer ? cloneLayer(beforeLayer) : null,
-      after: afterLayer ? cloneLayer(afterLayer) : null
-    });
-  });
-  decoDiffs.flushVisibility();
-
-  patch.groups.order = diffHistoryCollection(before.groups ?? EMPTY_GROUPS, after.groups ?? EMPTY_GROUPS, idPool, (beforeGroup, afterGroup) => {
-    const changedKeys = GROUP_FIELD_KEYS.filter((key) => !groupFieldEqual(beforeGroup, afterGroup, key));
-    if (changedKeys.length) {
-      patch.groups.fields.push({
-        index: internHistoryId(idPool, beforeGroup.id),
-        before: copyGroupFields(beforeGroup, changedKeys),
-        after: copyGroupFields(afterGroup, changedKeys)
+  patch.decorations.order = diffDecorationHistoryCollection(
+    before.decorations,
+    after.decorations,
+    idPool,
+    (beforeLayer, afterLayer) => {
+      decoDiffs.recordPair(beforeLayer, afterLayer);
+    },
+    (beforeLayer, afterLayer, index) => {
+      patch.decorations.presence.push({
+        index,
+        before: beforeLayer ? cloneLayer(beforeLayer) : null,
+        after: afterLayer ? cloneLayer(afterLayer) : null
       });
     }
-  }, (beforeGroup, afterGroup, index) => {
-    patch.groups.presence.push({
-      index,
-      before: beforeGroup ? cloneGroupValue(beforeGroup) : null,
-      after: afterGroup ? cloneGroupValue(afterGroup) : null
-    });
-  });
+  );
+  decoDiffs.flushVisibility();
+
+  patch.groups.order = diffHistoryCollection(
+    before.groups ?? EMPTY_GROUPS,
+    after.groups ?? EMPTY_GROUPS,
+    idPool,
+    (beforeGroup, afterGroup) => {
+      const changedKeys = GROUP_FIELD_KEYS.filter(key => !groupFieldEqual(beforeGroup, afterGroup, key));
+      if (changedKeys.length) {
+        patch.groups.fields.push({
+          index: internHistoryId(idPool, beforeGroup.id),
+          before: copyGroupFields(beforeGroup, changedKeys),
+          after: copyGroupFields(afterGroup, changedKeys)
+        });
+      }
+    },
+    (beforeGroup, afterGroup, index) => {
+      patch.groups.presence.push({
+        index,
+        before: beforeGroup ? cloneGroupValue(beforeGroup) : null,
+        after: afterGroup ? cloneGroupValue(afterGroup) : null
+      });
+    }
+  );
 
   if (!hasSubstantivePatchChanges(patch)) return null;
   if (before.updatedAt !== after.updatedAt) patch.updatedAt = { before: before.updatedAt, after: after.updatedAt };
@@ -332,20 +322,13 @@ type HistoryDirection = 'before' | 'after';
 
 const historyValue = pickHistoryValue;
 
-function applyDecorationFields(
-  layer: DecorationLayer,
-  fields: Partial<Omit<DecorationLayer, 'id' | 'visible'>>
-): DecorationLayer {
+function applyDecorationFields(layer: DecorationLayer, fields: Partial<Omit<DecorationLayer, 'id' | 'visible'>>): DecorationLayer {
   return { ...layer, ...fields };
 }
 
 const applyGroupFields = applyGroupPatchFields;
 
-function orderedByHistoryIds<T extends { id: string }>(
-  values: Map<string, T>,
-  order: Uint32Array | null,
-  idPool: HistoryIdPool
-): T[] {
+function orderedByHistoryIds<T extends { id: string }>(values: Map<string, T>, order: Uint32Array | null, idPool: HistoryIdPool): T[] {
   if (!order) return Array.from(values.values());
   const ordered: T[] = [];
   for (const index of order) {
@@ -366,22 +349,18 @@ function applyDecorationFieldOnlyChanges<C>(
   update: (item: DecorationLayer, change: C) => DecorationLayer
 ): DecorationLayer[] {
   if (changes.size === 0) return items;
-  return editDecorationArrayByIds(items, new Set(changes.keys()), (item) => {
+  return editDecorationArrayByIds(items, new Set(changes.keys()), item => {
     const change = changes.get(item.id);
     return change === undefined ? item : update(item, change);
   });
 }
 
 /** Lazily copy only the changed collection; unrelated item references remain stable. */
-function applyFieldOnlyChanges<T extends { id: string }, C>(
-  items: T[],
-  changes: Map<string, C>,
-  update: (item: T, change: C) => T
-): T[] {
+function applyFieldOnlyChanges<T extends { id: string }, C>(items: T[], changes: Map<string, C>, update: (item: T, change: C) => T): T[] {
   if (changes.size === 0) return items;
   if (changes.size === 1) {
     const [id, change] = changes.entries().next().value!;
-    const index = items.findIndex((item) => item.id === id);
+    const index = items.findIndex(item => item.id === id);
     if (index === -1) return items;
     const next = items.slice();
     next[index] = update(items[index], change);
@@ -399,11 +378,7 @@ function applyFieldOnlyChanges<T extends { id: string }, C>(
   return next ?? items;
 }
 
-export function applyRoleHistoryPatch(
-  role: RoleDocument,
-  patch: RoleHistoryPatch,
-  direction: HistoryDirection
-): RoleDocument {
+export function applyRoleHistoryPatch(role: RoleDocument, patch: RoleHistoryPatch, direction: HistoryDirection): RoleDocument {
   const next: RoleDocument = { ...role };
   if (patch.schemaVersion) next.schemaVersion = historyValue(patch.schemaVersion, direction) as RoleDocument['schemaVersion'];
   if (patch.name) next.name = historyValue(patch.name, direction);
@@ -418,7 +393,7 @@ export function applyRoleHistoryPatch(
   if (patch.partFrames) next.partFrames = { ...historyValue(patch.partFrames, direction) };
   if (patch.partScales) next.partScales = { ...historyValue(patch.partScales, direction) };
   if (patch.layerOrder) {
-    next.layerOrder = Array.from(historyValue(patch.layerOrder, direction), (index) => patch.idPool.ids[index]);
+    next.layerOrder = Array.from(historyValue(patch.layerOrder, direction), index => patch.idPool.ids[index]);
   }
 
   if (hasHeadLayerChanges(patch.headLayer)) {
@@ -441,10 +416,13 @@ export function applyRoleHistoryPatch(
           changes.set(id, { ...changes.get(id), visible: values[position] === 1 });
         });
       }
-      next.decorations = applyDecorationFieldOnlyChanges(role.decorations, changes, (layer, change) => ({ ...layer, ...change }));
+      next.decorations = applyDecorationFieldOnlyChanges(role.decorations, changes, (layer, change) => ({
+        ...layer,
+        ...change
+      }));
     }
   } else {
-    const decorationValues = new Map(role.decorations.map((layer) => [layer.id, layer]));
+    const decorationValues = new Map(role.decorations.map(layer => [layer.id, layer]));
     for (const presence of decorations.presence) {
       const id = patch.idPool.ids[presence.index];
       const value = historyValue(presence, direction);
@@ -470,13 +448,11 @@ export function applyRoleHistoryPatch(
   const groups = patch.groups;
   if (!groups.order && groups.presence.length === 0) {
     if (groups.fields.length) {
-      const changes = new Map(groups.fields.map((change) => [
-        patch.idPool.ids[change.index], historyValue(change, direction)
-      ]));
+      const changes = new Map(groups.fields.map(change => [patch.idPool.ids[change.index], historyValue(change, direction)]));
       next.groups = applyFieldOnlyChanges(role.groups ?? [], changes, applyGroupFields);
     }
   } else {
-    const groupValues = new Map((role.groups ?? []).map((group) => [group.id, group]));
+    const groupValues = new Map((role.groups ?? []).map(group => [group.id, group]));
     for (const presence of groups.presence) {
       const id = patch.idPool.ids[presence.index];
       const value = historyValue(presence, direction);

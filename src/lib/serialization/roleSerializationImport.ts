@@ -19,13 +19,12 @@ export function normalizeImportedRole(raw: unknown): ImportResult {
   const envelope = asRecord(raw) ?? {};
   const data = asRecord(readProperty(envelope, 'data'));
   const roleEnvelope = asRecord(readProperty(envelope, 'role'));
-  const candidate = readProperty(data, 'schemaVersion') === 1 ? data
-    : readProperty(roleEnvelope, 'schemaVersion') === 1 ? roleEnvelope
-      : envelope;
+  const candidate = readProperty(data, 'schemaVersion') === 1 ? data : readProperty(roleEnvelope, 'schemaVersion') === 1 ? roleEnvelope : envelope;
 
   let role: RoleDocument;
   let collapsedGroupIds: string[] | undefined;
-  const isV1 = readProperty(candidate, 'schemaVersion') === 1 && asRecord(readProperty(candidate, 'parts')) && Array.isArray(readProperty(candidate, 'decorations'));
+  const isV1 =
+    readProperty(candidate, 'schemaVersion') === 1 && asRecord(readProperty(candidate, 'parts')) && Array.isArray(readProperty(candidate, 'decorations'));
   if (isV1) {
     const normalized = normalizeRoleDocumentWithMeta(candidate, envelope);
     role = normalized.role;
@@ -42,11 +41,9 @@ export function normalizeImportedRole(raw: unknown): ImportResult {
     warnings.push(`Missing deco symbols preserved as placeholders: ${preview}${suffix}.`);
   }
 
-  return applyLegacyPayloadMetadata(
-    { role, warnings, ...(collapsedGroupIds ? { collapsedGroupIds } : {}) },
-    envelope,
-    { preserveExistingGroups: Boolean(isV1 && role.groups.length > 0) }
-  );
+  return applyLegacyPayloadMetadata({ role, warnings, ...(collapsedGroupIds ? { collapsedGroupIds } : {}) }, envelope, {
+    preserveExistingGroups: Boolean(isV1 && role.groups.length > 0)
+  });
 }
 
 export function parseRoleBytes(bytes: Uint8Array): ImportResult {

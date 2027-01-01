@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GROUP_ROW_PREFIX, HEAD_ATOM, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
-import {
-  DEFAULT_INSERT_SETTINGS,
-  getInsertVirtualIndex,
-  insertDecorations,
-  settingsForScope
-} from './editorInsertSettings';
+import { DEFAULT_INSERT_SETTINGS, getInsertVirtualIndex, insertDecorations, settingsForScope } from './editorInsertSettings';
 import {
   atomToLayerId,
   atomsForRole,
@@ -87,7 +82,7 @@ describe('layer ordering and insert settings', () => {
 
     const dupDecos = [layer('dup'), layer('x'), layer('dup')];
     expect(normalizeLayerOrder(['dup', HEAD_LAYER_ID, 'dup', 'x'], dupDecos)).toEqual(['dup', HEAD_LAYER_ID, 'dup', 'x']);
-    expect(syncDecorationsWithLayerOrder(dupDecos, ['x', HEAD_LAYER_ID, 'dup', 'dup']).map((item) => item.id)).toEqual(['x', 'dup', 'dup']);
+    expect(syncDecorationsWithLayerOrder(dupDecos, ['x', HEAD_LAYER_ID, 'dup', 'dup']).map(item => item.id)).toEqual(['x', 'dup', 'dup']);
   });
 
   it('returns a fresh copy from layerIdsForRole so callers reversing it do not mutate role.layerOrder', () => {
@@ -115,11 +110,11 @@ describe('layer ordering and insert settings', () => {
   it('derives decorations and layerOrder from atoms and layerOrder inputs', () => {
     const extra = new Map([['x', layer('x')]]);
     const nextFromAtoms = deriveRoleFromAtoms(role(), ['c', 'x', HEAD_ATOM, 'a'], extra);
-    expect(nextFromAtoms.decorations.map((item) => item.id)).toEqual(['c', 'x', 'a']);
+    expect(nextFromAtoms.decorations.map(item => item.id)).toEqual(['c', 'x', 'a']);
     expect(nextFromAtoms.layerOrder).toEqual(['c', 'x', HEAD_LAYER_ID, 'a']);
 
     const nextFromOrder = deriveRoleFromLayerOrder(role(), ['b', HEAD_LAYER_ID, 'x', 'a'], extra);
-    expect(nextFromOrder.decorations.map((item) => item.id)).toEqual(['b', 'x', 'a']);
+    expect(nextFromOrder.decorations.map(item => item.id)).toEqual(['b', 'x', 'a']);
     expect(nextFromOrder.layerOrder).toEqual(['b', HEAD_LAYER_ID, 'x', 'a']);
   });
 
@@ -132,13 +127,20 @@ describe('layer ordering and insert settings', () => {
     expect(getInsertVirtualIndex(current, { ...DEFAULT_INSERT_SETTINGS, placement: 'after_index', index: 'bad' })).toBe(4);
     expect(settingsForScope(DEFAULT_INSERT_SETTINGS, false).placement).toBe('bottom');
 
-    const next = insertDecorations(current, [layer('x')], { ...DEFAULT_INSERT_SETTINGS, placement: 'after_index', index: '1' });
-    expect(next.decorations.map((item) => item.id)).toEqual(['a', 'x', 'b', 'c']);
+    const next = insertDecorations(current, [layer('x')], {
+      ...DEFAULT_INSERT_SETTINGS,
+      placement: 'after_index',
+      index: '1'
+    });
+    expect(next.decorations.map(item => item.id)).toEqual(['a', 'x', 'b', 'c']);
     expect(next.layerOrder).toEqual(['a', 'x', HEAD_LAYER_ID, 'b', 'c']);
   });
 
   it('keeps sparse slots, duplicate resolution, and extra overrides during reconstruction', () => {
-    const base = role({ decorations: [layer('a'), layer('a'), layer('b')], layerOrder: ['a', 'a', 'b', HEAD_LAYER_ID] });
+    const base = role({
+      decorations: [layer('a'), layer('a'), layer('b')],
+      layerOrder: ['a', 'a', 'b', HEAD_LAYER_ID]
+    });
     const override = { ...layer('a'), x: 15 };
     const extras = new Map([['a', override]]);
     const atoms = ['unknown', 'a', 'b', HEAD_ATOM, HEAD_ATOM, 'a'];

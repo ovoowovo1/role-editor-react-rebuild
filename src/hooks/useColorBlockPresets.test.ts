@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColorBlockPreset } from '../mock/colorBlocks';
-import {
-  colorBlockPresetErrorMessage,
-  colorBlockPresetReducer,
-  initialColorBlockPresetState
-} from './useColorBlockPresets';
+import { colorBlockPresetErrorMessage, colorBlockPresetReducer, initialColorBlockPresetState } from './useColorBlockPresets';
 
 const preset: ColorBlockPreset = {
   id: 'p1',
@@ -17,10 +13,7 @@ const preset: ColorBlockPreset = {
 
 describe('color block preset state', () => {
   it('keeps existing presets while loading a new camp', () => {
-    const state = colorBlockPresetReducer(
-      { presets: [preset], loading: false, error: 'old error' },
-      { type: 'loading' }
-    );
+    const state = colorBlockPresetReducer({ presets: [preset], loading: false, error: 'old error' }, { type: 'loading' });
 
     expect(state).toEqual({ presets: [preset], loading: true, error: null });
   });
@@ -34,10 +27,15 @@ describe('color block preset state', () => {
   });
 
   it('clears presets and records display error on failure', () => {
-    expect(colorBlockPresetReducer({ presets: [preset], loading: true, error: null }, {
-      type: 'failure',
-      error: 'Failed'
-    })).toEqual({
+    expect(
+      colorBlockPresetReducer(
+        { presets: [preset], loading: true, error: null },
+        {
+          type: 'failure',
+          error: 'Failed'
+        }
+      )
+    ).toEqual({
       presets: [],
       loading: false,
       error: 'Failed'

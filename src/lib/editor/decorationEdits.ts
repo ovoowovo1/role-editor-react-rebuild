@@ -28,17 +28,16 @@ export function layerIndex(items: DecorationLayer[]) {
   let index = indexes.get(items);
   if (!index) {
     const built = new Map<string, number>();
-    items.forEach((layer, i) => { built.set(layer.id, i); });
+    items.forEach((layer, i) => {
+      built.set(layer.id, i);
+    });
     index = built;
     indexes.set(items, index);
   }
   return index;
 }
 
-export function applyPartialDecorationPatch(
-  layer: DecorationLayer,
-  patch: Partial<DecorationLayer>
-): DecorationLayer {
+export function applyPartialDecorationPatch(layer: DecorationLayer, patch: Partial<DecorationLayer>): DecorationLayer {
   for (const key of Object.keys(patch) as (keyof DecorationLayer)[]) {
     if (layer[key] !== patch[key]) {
       return { ...layer, ...patch };
@@ -47,22 +46,14 @@ export function applyPartialDecorationPatch(
   return layer;
 }
 
-function finalizeDecorationUpdates(
-  items: DecorationLayer[],
-  updates: Map<number, DecorationLayer>,
-  changed: number[]
-): DecorationLayer[] {
+function finalizeDecorationUpdates(items: DecorationLayer[], updates: Map<number, DecorationLayer>, changed: number[]): DecorationLayer[] {
   if (updates.size === 0) return items;
   const next = updateDecorationArray(items, updates);
   rememberDecorationTransforms(items, next, changed);
   return next;
 }
 
-export function editDecorationArray(
-  items: DecorationLayer[],
-  ids: Iterable<string>,
-  change: (item: DecorationLayer) => DecorationLayer
-): DecorationLayer[] {
+export function editDecorationArray(items: DecorationLayer[], ids: Iterable<string>, change: (item: DecorationLayer) => DecorationLayer): DecorationLayer[] {
   const index = layerIndex(items);
   const updates = new Map<number, DecorationLayer>();
   const changed: number[] = [];
@@ -78,10 +69,7 @@ export function editDecorationArray(
   return finalizeDecorationUpdates(items, updates, changed);
 }
 
-export function editDecorationArrayByPredicate(
-  items: DecorationLayer[],
-  change: (item: DecorationLayer) => DecorationLayer
-): DecorationLayer[] {
+export function editDecorationArrayByPredicate(items: DecorationLayer[], change: (item: DecorationLayer) => DecorationLayer): DecorationLayer[] {
   const updates = new Map<number, DecorationLayer>();
   const changed: number[] = [];
   for (let i = 0; i < items.length; i += 1) {
@@ -104,14 +92,10 @@ export function editDecorationArrayByIds(
   if (layerIndex(items).size === items.length) {
     return editDecorationArray(items, ids, change);
   }
-  return editDecorationArrayByPredicate(items, (item) => (ids.has(item.id) ? change(item) : item));
+  return editDecorationArrayByPredicate(items, item => (ids.has(item.id) ? change(item) : item));
 }
 
-export function editDecorations(
-  role: RoleDocument,
-  ids: Iterable<string>,
-  change: (item: DecorationLayer) => DecorationLayer
-): RoleDocument {
+export function editDecorations(role: RoleDocument, ids: Iterable<string>, change: (item: DecorationLayer) => DecorationLayer): RoleDocument {
   const decorations = editDecorationArray(role.decorations, ids, change);
   if (decorations === role.decorations) return role;
   const changed = decorationTransformsBetween(role.decorations, decorations) ?? [];

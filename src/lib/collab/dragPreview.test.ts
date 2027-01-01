@@ -21,7 +21,15 @@ it('uses one immutable origin list for exact translations and restarts after a s
   const id = () => String(++sequence);
   const start = nextTransformPreview(null, shifted(5), baseline, id)!;
   const move = nextTransformPreview(start, shifted(11), baseline, id)!;
-  expect(start).toEqual({ dragId: '1', items: [{ id: 'a', x: 0, y: 4 }, { id: 'b', x: 8, y: -2 }], dx: 5, dy: 0 });
+  expect(start).toEqual({
+    dragId: '1',
+    items: [
+      { id: 'a', x: 0, y: 4 },
+      { id: 'b', x: 8, y: -2 }
+    ],
+    dx: 5,
+    dy: 0
+  });
   expect(move).toEqual({ ...start, dx: 11 });
   expect(move.items).toBe(start.items);
 
@@ -45,7 +53,9 @@ it('clears only the matching preview source and discards queued inspector moves 
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
   const engine = new CollabSessionEngine({
-    roomId: 'compact-inspector', transportMode: 'local', profile,
+    roomId: 'compact-inspector',
+    transportMode: 'local',
+    profile,
     callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
   });
   try {
@@ -91,7 +101,9 @@ it('throttles absolute transform previews and clears the pending frame without w
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
   const engine = new CollabSessionEngine({
-    roomId: 'transform-preview', transportMode: 'local', profile,
+    roomId: 'transform-preview',
+    transportMode: 'local',
+    profile,
     callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
   });
   try {
@@ -102,10 +114,14 @@ it('throttles absolute transform previews and clears the pending frame without w
     vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(frame => {
       if (frame[0] === 3) packets.push(decodeMotion(frame.subarray(1), new Map())!);
     });
-    const update = (rotation: number) => engine.setLocalTransformPreview({
-      transform: true, dragId: 'transform:1', dx: 0, dy: 0,
-      items: [{ id: 'a', x: 0.675, y: -8.35, rotation, scaleX: -0.123456789, scaleY: 1.6 }]
-    });
+    const update = (rotation: number) =>
+      engine.setLocalTransformPreview({
+        transform: true,
+        dragId: 'transform:1',
+        dx: 0,
+        dy: 0,
+        items: [{ id: 'a', x: 0.675, y: -8.35, rotation, scaleX: -0.123456789, scaleY: 1.6 }]
+      });
     update(12);
     update(24);
     update(36);
@@ -113,7 +129,10 @@ it('throttles absolute transform previews and clears the pending frame without w
     expect(packets).toHaveLength(1);
     vi.advanceTimersByTime(1);
     expect(packets[1].dragPreview).toEqual({
-      transform: true, dragId: 'transform:1', dx: 0, dy: 0,
+      transform: true,
+      dragId: 'transform:1',
+      dx: 0,
+      dy: 0,
       items: [{ id: 'a', x: 0.675, y: -8.35, rotation: 36, scaleX: -0.123456789, scaleY: 1.6 }]
     });
     update(48);
@@ -136,7 +155,9 @@ describe('collaboration drag previews', () => {
     vi.useFakeTimers();
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
     const engine = new CollabSessionEngine({
-      roomId: 'drag-test', transportMode: 'local', profile,
+      roomId: 'drag-test',
+      transportMode: 'local',
+      profile,
       callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
     });
     try {
@@ -178,7 +199,9 @@ describe('collaboration drag previews', () => {
     vi.useFakeTimers();
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
     const engine = new CollabSessionEngine({
-      roomId: 'combined-presence', transportMode: 'local', profile,
+      roomId: 'combined-presence',
+      transportMode: 'local',
+      profile,
       callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
     });
     try {
@@ -222,8 +245,10 @@ describe('collaboration drag previews', () => {
   it('reuses positions across moves and invalidates them on deletion', () => {
     const set = vi.fn();
     const role = makeRoleDocument({ decorations: [makeDecorationLayer('a')] });
-    const scene = { decoDisplays: new Map([['a', { container: { position: { set } } }]]),
-      displaySync: { decorations: role.decorations, pending: new Set() }, decorationsById: new Map([['a', role.decorations[0]]])
+    const scene = {
+      decoDisplays: new Map([['a', { container: { position: { set } } }]]),
+      displaySync: { decorations: role.decorations, pending: new Set() },
+      decorationsById: new Map([['a', role.decorations[0]]])
     } as unknown as StageSceneState;
     const peer = { ...profile, clientId: 1, cursor: null, selectedIds: ['a'], dragPreview: preview };
     syncRemoteDrags(scene, role, [peer], null);
@@ -247,7 +272,11 @@ describe('collaboration drag previews', () => {
       ])
     } as unknown as StageSceneState;
     const peer = (clientId: number, id: string, dx: number) => ({
-      ...profile, clientId, cursor: null, selectedIds: [id], dragOrder: clientId,
+      ...profile,
+      clientId,
+      cursor: null,
+      selectedIds: [id],
+      dragOrder: clientId,
       dragPreview: { dragId: String(clientId), items: [{ id, x: 0, y: 0 }], dx, dy: 0 }
     });
     const a = peer(1, 'a', 10);
@@ -284,11 +313,18 @@ describe('collaboration drag previews', () => {
       ])
     } as unknown as StageSceneState;
     const first = {
-      ...profile, clientId: 1, cursor: null, selectedIds: ['a', 'b'], dragOrder: 1,
+      ...profile,
+      clientId: 1,
+      cursor: null,
+      selectedIds: ['a', 'b'],
+      dragOrder: 1,
       dragPreview: { ...preview, items: [...preview.items, { id: 'b', x: 6, y: 7 }] }
     };
     const second = {
-      ...first, clientId: 2, selectedIds: ['a'], dragOrder: 2,
+      ...first,
+      clientId: 2,
+      selectedIds: ['a'],
+      dragOrder: 2,
       dragPreview: { ...preview, dx: 10 }
     };
     syncRemoteDrags(scene, role, [first, second], null, true);
@@ -340,14 +376,21 @@ describe('collaboration drag previews', () => {
 it('rejects stale, truncated and orphan moves and reuses 600 origins', () => {
   const drag = { ...preview, items: Array.from({ length: 600 }, (_, id) => ({ id: String(id), x: id, y: -id })) };
   const states = new Map<number, Motion>();
-  const packet = (sequence: number, start: boolean, dx: number) => encodeMotion(11, {
-    cursor: { x: 0.1, y: -1 }, sequence, dragPreview: { ...drag, dx }
-  }, start).subarray(1);
+  const packet = (sequence: number, start: boolean, dx: number) =>
+    encodeMotion(
+      11,
+      {
+        cursor: { x: 0.1, y: -1 },
+        sequence,
+        dragPreview: { ...drag, dx }
+      },
+      start
+    ).subarray(1);
   const start = packet(1, true, 1);
   const move = packet(2, false, 52.35);
   expect(move.byteLength).toBeLessThan(500);
   expect(decodeMotion(move, states)).toBeUndefined();
-  expect(decodeMotion(start.slice(0,-1), states)).toBeUndefined();
+  expect(decodeMotion(start.slice(0, -1), states)).toBeUndefined();
   const initial = decodeMotion(start, states)!;
   states.set(11, initial);
   const next = decodeMotion(move, states)!;
@@ -363,7 +406,9 @@ it('holds only the latest motion until low water and never queues the end', asyn
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
   const engine = new CollabSessionEngine({
-    roomId: 'water', transportMode: 'local', profile,
+    roomId: 'water',
+    transportMode: 'local',
+    profile,
     callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
   });
   try {
@@ -383,13 +428,13 @@ it('holds only the latest motion until low water and never queues the end', asyn
     vi.advanceTimersByTime(33);
     expect(send).toHaveBeenCalledTimes(2);
     const start = decodeMotion(send.mock.calls[0][0].subarray(1), new Map())!;
-    expect(decodeMotion(send.mock.calls[1][0].subarray(1), new Map([[start.client,start]]))?.dragPreview?.dx).toBe(10);
+    expect(decodeMotion(send.mock.calls[1][0].subarray(1), new Map([[start.client, start]]))?.dragPreview?.dx).toBe(10);
     bytes = 70000;
     engine.setLocalDragPreview({ ...preview, dx: 13 });
     engine.setLocalDragPreview(null);
     vi.advanceTimersByTime(99);
     expect(send).toHaveBeenCalledTimes(3);
-    expect(decodeMotion(send.mock.calls[2][0].subarray(1),new Map())?.dragPreview).toBeNull();
+    expect(decodeMotion(send.mock.calls[2][0].subarray(1), new Map())?.dragPreview).toBeNull();
   } finally {
     engine.destroy();
     vi.restoreAllMocks();
@@ -402,7 +447,9 @@ it('answers a returning client once even when Awareness reports an update', asyn
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ hasPassword: false, passwordHash: null }) });
   const engine = new CollabSessionEngine({
-    roomId: 'reentry', transportMode: 'local', profile,
+    roomId: 'reentry',
+    transportMode: 'local',
+    profile,
     callbacks: { onStatusChange: vi.fn(), onPeersChange: vi.fn(), onRemoteRoleChange: vi.fn() }
   });
   const doc = new Y.Doc();

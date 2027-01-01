@@ -18,7 +18,11 @@ const originalRaf = globalThis.requestAnimationFrame;
 const originalCreateObjectUrl = URL.createObjectURL;
 const originalRevokeObjectUrl = URL.revokeObjectURL;
 
-interface FakeImageData { width: number; height: number; pixels: Uint8ClampedArray; }
+interface FakeImageData {
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray;
+}
 
 function installImageCanvasMock(images: Record<string, FakeImageData>) {
   const getImageData = vi.fn();
@@ -42,13 +46,17 @@ function installImageCanvasMock(images: Record<string, FakeImageData>) {
         this.onload?.();
       });
     }
-    get src() { return this.value; }
+    get src() {
+      return this.value;
+    }
   }
 
   const createCanvas = () => {
     let drawn: FakeImageData | null = null;
     const context = {
-      drawImage(image: FakeImage) { drawn = images[image.src] ?? null; },
+      drawImage(image: FakeImage) {
+        drawn = images[image.src] ?? null;
+      },
       clearRect() {},
       getImageData() {
         getImageData();
@@ -65,7 +73,13 @@ function installImageCanvasMock(images: Record<string, FakeImageData>) {
 
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => createCanvas() } });
   Object.defineProperty(globalThis, 'Image', { configurable: true, value: FakeImage });
-  Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: (callback: FrameRequestCallback) => { callback(0); return 1; } });
+  Object.defineProperty(globalThis, 'requestAnimationFrame', {
+    configurable: true,
+    value: (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }
+  });
   URL.createObjectURL = vi.fn(() => 'blob:target');
   URL.revokeObjectURL = vi.fn();
   return { getImageData };
@@ -106,8 +120,15 @@ function matchFixtureDigest(match: MatchFn): string {
     return seed;
   };
   const query: Array<[number, number, number]> = [
-    [0, 0, 0], [255, 255, 255], [128, 128, 128], [255, 1, 0], [255, 0, 1],
-    [10.313726, 19.3125, 9.625], [Number.NaN, 12, 35], [Infinity, 1, 2], [-Infinity, 1, 2]
+    [0, 0, 0],
+    [255, 255, 255],
+    [128, 128, 128],
+    [255, 1, 0],
+    [255, 0, 1],
+    [10.313726, 19.3125, 9.625],
+    [Number.NaN, 12, 35],
+    [Infinity, 1, 2],
+    [-Infinity, 1, 2]
   ];
   for (let i = 0; i < 180; i++) {
     query.push([(value() >>> 10) / 16384, (value() >>> 11) / 8192, (value() >>> 12) / 4096]);
@@ -126,54 +147,59 @@ function matchFixtureDigest(match: MatchFn): string {
     entries.push({
       ...middle,
       option: { ...middle.option, id: `nonfinite-${index}` },
-      r: NaN, luminance: Infinity, lab: { ...middle.lab, a: NaN },
-      hsv: { ...middle.hsv, h: NaN }, hsl: { ...middle.hsl, s: NaN }
+      r: NaN,
+      luminance: Infinity,
+      lab: { ...middle.lab, a: NaN },
+      hsv: { ...middle.hsv, h: NaN },
+      hsl: { ...middle.hsl, s: NaN }
     });
     return entries;
   });
 
-  const matches = MATCH_MODES.flatMap((mode) =>
-    palettes.flatMap((palette) => query.map(([r, g, b]) => match(r, g, b, palette, mode)?.option.id))
-  );
+  const matches = MATCH_MODES.flatMap(mode => palettes.flatMap(palette => query.map(([r, g, b]) => match(r, g, b, palette, mode)?.option.id)));
   return createHash('sha256').update(JSON.stringify(matches)).digest('hex');
 }
 
 describe('image to deco helpers', () => {
   it('uses atlas runtime display width before atlas width and fallback size', () => {
     expect(visualWidthForOption(makePartOption('plain'))).toBe(50);
-    expect(visualWidthForOption(makePartOption('atlas', {
-      atlas: {
-        texture: 'atlas.png',
-        x: 0,
-        y: 0,
-        width: 24,
-        height: 16,
-        pivotX: 0,
-        pivotY: 0,
-        scale: 1
-      }
-    }))).toBe(24);
-    expect(visualWidthForOption(makePartOption('runtime', {
-      atlas: {
-        texture: 'atlas.png',
-        x: 0,
-        y: 0,
-        width: 24,
-        height: 16,
-        pivotX: 0,
-        pivotY: 0,
-        scale: 1,
-        runtimeDisplayWidth: 72
-      }
-    }))).toBe(72);
+    expect(
+      visualWidthForOption(
+        makePartOption('atlas', {
+          atlas: {
+            texture: 'atlas.png',
+            x: 0,
+            y: 0,
+            width: 24,
+            height: 16,
+            pivotX: 0,
+            pivotY: 0,
+            scale: 1
+          }
+        })
+      )
+    ).toBe(24);
+    expect(
+      visualWidthForOption(
+        makePartOption('runtime', {
+          atlas: {
+            texture: 'atlas.png',
+            x: 0,
+            y: 0,
+            width: 24,
+            height: 16,
+            pivotX: 0,
+            pivotY: 0,
+            scale: 1,
+            runtimeDisplayWidth: 72
+          }
+        })
+      )
+    ).toBe(72);
   });
 
   it('matches nearest palette entry by selected color algorithm', () => {
-    const palette = [
-      paletteEntry('red', 250, 10, 10),
-      paletteEntry('green', 10, 250, 10),
-      paletteEntry('blue', 10, 10, 250)
-    ];
+    const palette = [paletteEntry('red', 250, 10, 10), paletteEntry('green', 10, 250, 10), paletteEntry('blue', 10, 10, 250)];
 
     expect(bestPaletteMatch(240, 20, 20, palette, 'rgb').option.id).toBe('red');
     expect(bestPaletteMatch(20, 230, 30, palette, 'weighted-rgb').option.id).toBe('green');
@@ -219,11 +245,11 @@ describe('image to deco helpers', () => {
     const progress = vi.fn();
     const options = { ...IMAGE_TO_DECO_PRESETS.performance, alphaThreshold: 10, minSourceOpaquePixels: 1 };
 
-    const palette = await buildDecoPalette([
-      makePartOption('red', { icon: 'red.png' }),
-      makePartOption('clear', { icon: 'clear.png' }),
-      makePartOption('broken', { icon: 'missing.png' })
-    ], options, progress);
+    const palette = await buildDecoPalette(
+      [makePartOption('red', { icon: 'red.png' }), makePartOption('clear', { icon: 'clear.png' }), makePartOption('broken', { icon: 'missing.png' })],
+      options,
+      progress
+    );
 
     expect(palette).toHaveLength(1);
     expect(palette[0]).toMatchObject({ r: 250, g: 10, b: 10, opaquePixels: 1 });
@@ -260,15 +286,19 @@ describe('image to deco helpers', () => {
     const option = makePartOption('concurrent-alpha', { icon: 'concurrent-alpha.png' });
     const base = { ...IMAGE_TO_DECO_PRESETS.performance, minSourceOpaquePixels: 1 };
     const progress = vi.fn();
-    const results = await Promise.all([Number.NaN, -0.5, 0, 99.99, 100, 254.9, 255, Infinity].map((alphaThreshold) =>
-      buildDecoPalette([option], { ...base, alphaThreshold }, progress)
-    ));
-    const channels = results.map((palette) => palette.map(({ r, g, b, opaquePixels }) => [r, g, b, opaquePixels]));
+    const results = await Promise.all(
+      [Number.NaN, -0.5, 0, 99.99, 100, 254.9, 255, Infinity].map(alphaThreshold => buildDecoPalette([option], { ...base, alphaThreshold }, progress))
+    );
+    const channels = results.map(palette => palette.map(({ r, g, b, opaquePixels }) => [r, g, b, opaquePixels]));
     expect(channels).toEqual([
       [[86 / 3, 130 / 3, 205 / 3, 3]],
       [[86 / 3, 130 / 3, 205 / 3, 3]],
-      [[42.5, 50, 57.5, 2]], [[42.5, 50, 57.5, 2]],
-      [[80, 90, 100, 1]], [[80, 90, 100, 1]], [], []
+      [[42.5, 50, 57.5, 2]],
+      [[42.5, 50, 57.5, 2]],
+      [[80, 90, 100, 1]],
+      [[80, 90, 100, 1]],
+      [],
+      []
     ]);
     expect(mock.getImageData).toHaveBeenCalledTimes(1);
     expect(progress.mock.calls).toEqual(Array.from({ length: 8 }, () => [{ stage: 'palette', done: 1, total: 1 }]));
@@ -279,9 +309,7 @@ describe('image to deco helpers', () => {
     const mock = installImageCanvasMock({
       'alpha-limit.png': { width: 1, height: 1, pixels }
     });
-    const options = Array.from({ length: 513 }, (_, index) =>
-      makePartOption(`alpha-limit-${index}`, { icon: 'alpha-limit.png' })
-    );
+    const options = Array.from({ length: 513 }, (_, index) => makePartOption(`alpha-limit-${index}`, { icon: 'alpha-limit.png' }));
     const base = { ...IMAGE_TO_DECO_PRESETS.performance, minSourceOpaquePixels: 1 };
     await buildDecoPalette(options, base);
     await buildDecoPalette([options[512]], { ...base, alphaThreshold: 100 });
@@ -313,14 +341,14 @@ describe('image to deco helpers', () => {
     const { getImageData } = installImageCanvasMock({
       'alpha-readback-retry.png': { width: 1, height: 1, pixels }
     });
-    getImageData.mockImplementationOnce(() => { throw new Error('transient readback'); });
+    getImageData.mockImplementationOnce(() => {
+      throw new Error('transient readback');
+    });
     const option = makePartOption('alpha-readback-retry', { icon: 'alpha-readback-retry.png' });
     const base = { ...IMAGE_TO_DECO_PRESETS.performance, minSourceOpaquePixels: 1 };
 
     await expect(buildDecoPalette([option], base)).resolves.toEqual([]);
-    await expect(buildDecoPalette([option], { ...base, alphaThreshold: 180 })).resolves.toMatchObject([
-      { r: 34, g: 56, b: 78, opaquePixels: 1 }
-    ]);
+    await expect(buildDecoPalette([option], { ...base, alphaThreshold: 180 })).resolves.toMatchObject([{ r: 34, g: 56, b: 78, opaquePixels: 1 }]);
     expect(getImageData).toHaveBeenCalledTimes(2);
   });
 
@@ -337,26 +365,41 @@ describe('image to deco helpers', () => {
       pixels: new Uint8ClampedArray([12, 34, 56, 255])
     };
 
-    await expect(buildDecoPalette([option], options)).resolves.toMatchObject([
-      { r: 12, g: 34, b: 56, opaquePixels: 1 }
-    ]);
+    await expect(buildDecoPalette([option], options)).resolves.toMatchObject([{ r: 12, g: 34, b: 56, opaquePixels: 1 }]);
     expect(mock.getImageData).toHaveBeenCalledTimes(1);
   });
 
   it('converts pixels, skips transparency, limits layers, resizes, and emits progress warnings', async () => {
     installImageCanvasMock({
       'red.png': { width: 1, height: 1, pixels: new Uint8ClampedArray([255, 0, 0, 255]) },
-      'blob:target': { width: 3, height: 1, pixels: new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0]) }
+      'blob:target': {
+        width: 3,
+        height: 1,
+        pixels: new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0])
+      }
     });
     const options: ImageToDecoConversionOptions = {
-      maxSize: 2, alphaThreshold: 10, gapFactor: 2, targetScaleMultiplier: 1, targetRatio: 1,
-      colorAlgorithm: 'rgb', maxLayers: 1, minSourceOpaquePixels: 1
+      maxSize: 2,
+      alphaThreshold: 10,
+      gapFactor: 2,
+      targetScaleMultiplier: 1,
+      targetRatio: 1,
+      colorAlgorithm: 'rgb',
+      maxLayers: 1,
+      minSourceOpaquePixels: 1
     };
     const progress = vi.fn();
 
     const result = await convertImageFileToDecos(new File(['x'], 'sample.png'), [makePartOption('red', { icon: 'red.png' })], options, progress);
 
-    expect(result).toMatchObject({ sourceWidth: 3, outputWidth: 2, outputHeight: 1, opaquePixels: 2, generatedPixels: 1, truncated: true });
+    expect(result).toMatchObject({
+      sourceWidth: 3,
+      outputWidth: 2,
+      outputHeight: 1,
+      opaquePixels: 2,
+      generatedPixels: 1,
+      truncated: true
+    });
     expect(result.warnings).toHaveLength(2);
     expect(result.previewDataUrl).toBe('data:image/png;base64,mock');
     expect(progress).toHaveBeenCalledWith({ stage: 'image', done: 1, total: 1 });
@@ -367,31 +410,35 @@ describe('image to deco helpers', () => {
       'geometry-red.png': { width: 1, height: 1, pixels: Uint8ClampedArray.of(255, 0, 0, 255) },
       'geometry-blue.png': { width: 1, height: 1, pixels: Uint8ClampedArray.of(0, 0, 255, 255) },
       'blob:target': {
-        width: 3, height: 2,
-        pixels: Uint8ClampedArray.of(
-          255, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 0,
-          0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255
-        )
+        width: 3,
+        height: 2,
+        pixels: Uint8ClampedArray.of(255, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 0, 0, 0, 255, 255, 255, 0, 0, 255, 0, 0, 255, 255)
       }
     });
     const options = {
-      ...IMAGE_TO_DECO_PRESETS.performance, minSourceOpaquePixels: 1, gapFactor: 0.7,
-      targetScaleMultiplier: 1.5, targetRatio: 0.25, maxLayers: 4
+      ...IMAGE_TO_DECO_PRESETS.performance,
+      minSourceOpaquePixels: 1,
+      gapFactor: 0.7,
+      targetScaleMultiplier: 1.5,
+      targetRatio: 0.25,
+      maxLayers: 4
     };
-    const result = await convertImageFileToDecos(new File(['x'], 'geometry.png'), [
-      makePartOption('red', { icon: 'geometry-red.png' }),
-      makePartOption('blue', { icon: 'geometry-blue.png' })
-    ], options);
+    const result = await convertImageFileToDecos(
+      new File(['x'], 'geometry.png'),
+      [makePartOption('red', { icon: 'geometry-red.png' }), makePartOption('blue', { icon: 'geometry-blue.png' })],
+      options
+    );
 
     const scaleX = (0.7 / 50) * 1.5;
     expect(result).toMatchObject({
-      opaquePixels: 5, skippedPixels: 1, generatedPixels: 4, truncated: true,
+      opaquePixels: 5,
+      skippedPixels: 1,
+      generatedPixels: 4,
+      truncated: true,
       previewDataUrl: 'data:image/png;base64,mock',
       warnings: ['Layer limit reached. Generated 4 of 5 visible pixels.']
     });
-    expect(result.decorations.map(({ assetId, name, x, y, scaleX, scaleY }) =>
-      ({ assetId, name, x, y, scaleX, scaleY })
-    )).toEqual([
+    expect(result.decorations.map(({ assetId, name, x, y, scaleX, scaleY }) => ({ assetId, name, x, y, scaleX, scaleY }))).toEqual([
       { assetId: 'red', name: 'geometry 0001', x: -0.7, y: -0.35, scaleX, scaleY: scaleX * 0.25 },
       { assetId: 'blue', name: 'geometry 0002', x: 0, y: -0.35, scaleX, scaleY: scaleX * 0.25 },
       { assetId: 'blue', name: 'geometry 0003', x: -0.7, y: 0.35, scaleX, scaleY: scaleX * 0.25 },
@@ -406,11 +453,7 @@ describe('image to deco helpers', () => {
       'blob:target': {
         width: 3,
         height: 1,
-        pixels: new Uint8ClampedArray([
-          255, 0, 0, 255,
-          255, 0, 0, 255,
-          254, 0, 0, 255
-        ])
+        pixels: new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255, 254, 0, 0, 255])
       }
     });
     let algorithmReads = 0;
@@ -429,24 +472,15 @@ describe('image to deco helpers', () => {
         return 'rgb';
       }
     });
-    const decoOptions = [
-      makePartOption('red-255-cache', { icon: 'red-255-cache.png' }),
-      makePartOption('red-254-cache', { icon: 'red-254-cache.png' })
-    ];
+    const decoOptions = [makePartOption('red-255-cache', { icon: 'red-255-cache.png' }), makePartOption('red-254-cache', { icon: 'red-254-cache.png' })];
 
     const first = await convertImageFileToDecos(new File(['x'], 'memo.png'), decoOptions, options);
     const firstReadCount = mock.getImageData.mock.calls.length;
     expect(algorithmReads).toBe(2);
     const second = await convertImageFileToDecos(new File(['x'], 'memo.png'), decoOptions, options);
 
-    expect(first.decorations.map(({ id: _id, ...decoration }) => decoration)).toEqual(
-      second.decorations.map(({ id: _id, ...decoration }) => decoration)
-    );
-    expect(first.decorations.map((decoration) => decoration.assetId)).toEqual([
-      'red-255-cache',
-      'red-255-cache',
-      'red-254-cache'
-    ]);
+    expect(first.decorations.map(({ id: _id, ...decoration }) => decoration)).toEqual(second.decorations.map(({ id: _id, ...decoration }) => decoration));
+    expect(first.decorations.map(decoration => decoration.assetId)).toEqual(['red-255-cache', 'red-255-cache', 'red-254-cache']);
     expect({ ...first, decorations: [] }).toEqual({ ...second, decorations: [] });
     expect(mock.getImageData.mock.calls.length - firstReadCount).toBe(1);
     expect(algorithmReads).toBe(4);
@@ -460,23 +494,32 @@ describe('image to deco helpers', () => {
       'blob:target': { width: 1, height: 256, pixels }
     });
     const options = {
-      ...IMAGE_TO_DECO_PRESETS.performance, maxSize: 256, maxLayers: 3, minSourceOpaquePixels: 1
+      ...IMAGE_TO_DECO_PRESETS.performance,
+      maxSize: 256,
+      maxLayers: 3,
+      minSourceOpaquePixels: 1
     };
     const decoOptions = Array.from({ length: 65 }, (_, i) => makePartOption(`frame-budget-${i}`, { icon: 'frame-budget.png' }));
-    const frame = vi.fn((callback: FrameRequestCallback) => { callback(0); return 1; });
+    const frame = vi.fn((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
     Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: frame });
     const now = vi.spyOn(performance, 'now').mockReturnValue(0);
     try {
       const progress = vi.fn();
       const result = await convertImageFileToDecos(new File(['x'], 'frame-budget.png'), decoOptions, options, progress);
       expect(frame).toHaveBeenCalledTimes(2);
-      expect(progress.mock.calls.flatMap(([item]) => item.stage === 'palette' ? [item.done] : []))
-        .toEqual([1, 17, 33, 49, 65]);
-      expect(progress.mock.calls.flatMap(([item]) => item.stage === 'pixels' ? [item.done] : []))
-        .toEqual([...Array.from({ length: 32 }, (_, i) => 1 + i * 8), 256]);
+      expect(progress.mock.calls.flatMap(([item]) => (item.stage === 'palette' ? [item.done] : []))).toEqual([1, 17, 33, 49, 65]);
+      expect(progress.mock.calls.flatMap(([item]) => (item.stage === 'pixels' ? [item.done] : []))).toEqual([
+        ...Array.from({ length: 32 }, (_, i) => 1 + i * 8),
+        256
+      ]);
       expect(result).toMatchObject({ opaquePixels: 256, generatedPixels: 3, truncated: true });
       expect(result.decorations.map(({ assetId, y }) => [assetId, y])).toEqual([
-        ['frame-budget-0', -255], ['frame-budget-0', -253], ['frame-budget-0', -251]
+        ['frame-budget-0', -255],
+        ['frame-budget-0', -253],
+        ['frame-budget-0', -251]
       ]);
     } finally {
       now.mockRestore();
@@ -489,9 +532,14 @@ describe('image to deco helpers', () => {
       'frame-budget-slow.png': { width: 1, height: 1, pixels }
     });
     let clock = 0;
-    getImageData.mockImplementation(() => { clock += 9; });
+    getImageData.mockImplementation(() => {
+      clock += 9;
+    });
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
-    const frame = vi.fn((callback: FrameRequestCallback) => { callback(clock); return 1; });
+    const frame = vi.fn((callback: FrameRequestCallback) => {
+      callback(clock);
+      return 1;
+    });
     Object.defineProperty(globalThis, 'requestAnimationFrame', { configurable: true, value: frame });
     const options = { ...IMAGE_TO_DECO_PRESETS.performance, minSourceOpaquePixels: 1 };
     const decoOptions = Array.from({ length: 3 }, (_, i) => makePartOption(`slow-${i}`, { icon: 'frame-budget-slow.png' }));

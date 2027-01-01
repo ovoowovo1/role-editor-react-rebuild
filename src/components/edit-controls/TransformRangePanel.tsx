@@ -33,26 +33,11 @@ export const TransformRangePanel = memo(function TransformRangePanel({
   const pr = Math.max(1, positionRange);
   const preview = Boolean(onCancelTransient);
   const handleBegin = useCallback(() => onBeginTransient(preview), [onBeginTransient, preview]);
-  const handleRotateChange = useCallback(
-    (rotate: number, commit?: boolean) => onTransformChange({ rotate }, commit),
-    [onTransformChange]
-  );
-  const handleScaleChange = useCallback(
-    (scale: number, commit?: boolean) => onTransformChange({ scale }, commit),
-    [onTransformChange]
-  );
-  const handleRatioChange = useCallback(
-    (ratio: number, commit?: boolean) => onTransformChange({ ratio }, commit),
-    [onTransformChange]
-  );
-  const handlePosXChange = useCallback(
-    (posX: number, commit?: boolean) => onTransformChange({ posX }, commit),
-    [onTransformChange]
-  );
-  const handlePosYChange = useCallback(
-    (posY: number, commit?: boolean) => onTransformChange({ posY }, commit),
-    [onTransformChange]
-  );
+  const handleRotateChange = useCallback((rotate: number, commit?: boolean) => onTransformChange({ rotate }, commit), [onTransformChange]);
+  const handleScaleChange = useCallback((scale: number, commit?: boolean) => onTransformChange({ scale }, commit), [onTransformChange]);
+  const handleRatioChange = useCallback((ratio: number, commit?: boolean) => onTransformChange({ ratio }, commit), [onTransformChange]);
+  const handlePosXChange = useCallback((posX: number, commit?: boolean) => onTransformChange({ posX }, commit), [onTransformChange]);
+  const handlePosYChange = useCallback((posY: number, commit?: boolean) => onTransformChange({ posY }, commit), [onTransformChange]);
 
   return (
     <div className="range-root">

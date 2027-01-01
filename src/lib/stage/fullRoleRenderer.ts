@@ -5,15 +5,8 @@ import { normalizeImportedRole } from '../serialization/roleSerializationImport'
 import { collectAtlasTextureUrlsForRole, partitionAtlasTextureUrls } from '../runtime/atlasTextureAvailability';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { layerIdsForRole } from '../editor/layerOrdering';
-import {
-  ACTOR_BODY_SCALE,
-  buildActorClipForRole as buildBaseActorClipForRole,
-  prepareDisguiseRoot as prepareBaseDisguiseRoot
-} from './actorVisuals';
-import {
-  addContainerChildrenChunked,
-  quarterTurnRotationRadians
-} from './characterStageHelpers';
+import { ACTOR_BODY_SCALE, buildActorClipForRole as buildBaseActorClipForRole, prepareDisguiseRoot as prepareBaseDisguiseRoot } from './actorVisuals';
+import { addContainerChildrenChunked, quarterTurnRotationRadians } from './characterStageHelpers';
 import { createDecorationVisual } from './decorationVisual';
 import { scanAlphaCoverage } from './renderMetrics';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../runtime/actorBodyAnimation';
@@ -70,7 +63,7 @@ interface BackgroundSpec {
 }
 
 function waitForNextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  return new Promise(resolve => requestAnimationFrame(() => resolve()));
 }
 
 export function normalizeRenderDimensions(options: FullRoleRenderOptions = {}): { width: number; height: number } {
@@ -115,10 +108,7 @@ function parseBackground(background: RenderBackground): BackgroundSpec {
   return { color: 0x000000, alpha: 0 };
 }
 
-function applyDebugActorVisibility(
-  actorClip: ActorClip,
-  debug: Required<FullRoleRenderDebugOptions>
-): ActorClip {
+function applyDebugActorVisibility(actorClip: ActorClip, debug: Required<FullRoleRenderDebugOptions>): ActorClip {
   if (debug.hideParts.includes('foot') || debug.onlyHead || debug.onlyDecorations) {
     actorClip.rightFoot.clip.visible = false;
     actorClip.leftFoot.clip.visible = false;
@@ -150,12 +140,7 @@ function hideRenderableLeaves(container: Container): void {
   }
 }
 
-export function addRoleDisplay(
-  app: Application,
-  role: RoleDocument,
-  failedTextures: Set<string>,
-  options: NormalizedRenderOptions
-): Container {
+export function addRoleDisplay(app: Application, role: RoleDocument, failedTextures: Set<string>, options: NormalizedRenderOptions): Container {
   const actorStage = new Container();
   actorStage.position.set(options.width / 2, options.height / 2);
   actorStage.scale.set(options.stageScale);
@@ -166,18 +151,11 @@ export function addRoleDisplay(
   actorClipRoot.scale.set(ACTOR_BODY_SCALE);
   actorStage.addChild(actorClipRoot);
 
-  const actorClip = applyDebugActorVisibility(
-    buildBaseActorClipForRole(role, failedTextures, options.bodyAnimationLabel),
-    options.debug
-  );
+  const actorClip = applyDebugActorVisibility(buildBaseActorClipForRole(role, failedTextures, options.bodyAnimationLabel), options.debug);
   actorClipRoot.addChild(actorClip);
 
   const { disguiseRoot, headLayerClip } = prepareBaseDisguiseRoot(role, failedTextures);
-  headLayerClip.visible =
-    headLayerClip.visible &&
-    !options.debug.hideHeadLayer &&
-    !options.debug.hideParts.includes('head') &&
-    !options.debug.onlyDecorations;
+  headLayerClip.visible = headLayerClip.visible && !options.debug.hideHeadLayer && !options.debug.hideParts.includes('head') && !options.debug.onlyDecorations;
   actorClip.headClip.setDisguise(disguiseRoot);
 
   const topFirstChildren: Container[] = [];
@@ -241,7 +219,7 @@ function describeRoleForCapture(rawRole: unknown): RoleCaptureInput {
 async function prepareRoleAssets({ urls }: RoleCaptureInput, bodyAnimationLabel: string): Promise<Set<string>> {
   const weaponAtlas = prepareWeaponAtlasForAnimation(bodyAnimationLabel);
   const { failed } = await partitionAtlasTextureUrls(urls);
-  const okUrls = [...new Set(urls.filter((url) => url && !failed.has(url)))];
+  const okUrls = [...new Set(urls.filter(url => url && !failed.has(url)))];
   if (okUrls.length) {
     await Assets.load(okUrls);
   }
@@ -273,13 +251,7 @@ function createOffscreenRoleApp(options: NormalizedRenderOptions): Application {
 async function withOffscreenRoleApp<T>(
   describeRole: () => RoleCaptureInput,
   options: NormalizedRenderOptions,
-  run: (ctx: {
-    app: Application;
-    actorStage: Container;
-    canvas: HTMLCanvasElement;
-    warnings: string[];
-    missingTextureCount: number;
-  }) => Promise<T> | T
+  run: (ctx: { app: Application; actorStage: Container; canvas: HTMLCanvasElement; warnings: string[]; missingTextureCount: number }) => Promise<T> | T
 ): Promise<T> {
   const input = describeRole();
   const failedTextures = await prepareRoleAssets(input, options.bodyAnimationLabel);
@@ -338,45 +310,48 @@ export async function renderRoleDirectionsWithSingleApp(
   if (!directions.length) return;
   const options = normalizeRenderOptions({ ...baseOptions, facingQuarterTurns: directions[0] });
 
-  await withOffscreenRoleApp(() => describeRoleForCapture(rawRole), options, async ({ app, actorStage, canvas }) => {
-    for (const dir of directions) {
-      actorStage.rotation = quarterTurnRotationRadians(Math.round(dir));
-      app.renderer.render(app.stage);
-      const imageData = computeAlphaBounds ? readCanvasImageData(canvas) : null;
-      const nonTransparentBounds = computeAlphaBounds
-        ? alphaStats(canvas, imageData).nonTransparentBounds
-        : null;
-      await onFrame({
-        canvas,
-        imageData,
-        facingQuarterTurns: dir,
-        width: canvas.width,
-        height: canvas.height,
-        nonTransparentBounds
-      });
+  await withOffscreenRoleApp(
+    () => describeRoleForCapture(rawRole),
+    options,
+    async ({ app, actorStage, canvas }) => {
+      for (const dir of directions) {
+        actorStage.rotation = quarterTurnRotationRadians(Math.round(dir));
+        app.renderer.render(app.stage);
+        const imageData = computeAlphaBounds ? readCanvasImageData(canvas) : null;
+        const nonTransparentBounds = computeAlphaBounds ? alphaStats(canvas, imageData).nonTransparentBounds : null;
+        await onFrame({
+          canvas,
+          imageData,
+          facingQuarterTurns: dir,
+          width: canvas.width,
+          height: canvas.height,
+          nonTransparentBounds
+        });
+      }
     }
-  });
+  );
 }
 
-export async function renderFullRoleToDataUrl(
-  rawRole: unknown,
-  renderOptions: FullRoleRenderOptions = {}
-): Promise<FullRoleRenderResult> {
+export async function renderFullRoleToDataUrl(rawRole: unknown, renderOptions: FullRoleRenderOptions = {}): Promise<FullRoleRenderResult> {
   const options = normalizeRenderOptions(renderOptions);
-  return withRenderedRoleCanvas(() => describeRoleForCapture(rawRole), options, ({ canvas, warnings, missingTextureCount }) => {
-    const imageData = readCanvasImageData(canvas);
-    const stats = alphaStats(canvas, imageData);
-    return {
-      dataUrl: canvas.toDataURL('image/png'),
-      imageData: options.includeImageData ? imageData ?? undefined : undefined,
-      width: canvas.width,
-      height: canvas.height,
-      alphaPixels: stats.alphaPixels,
-      nonTransparentBounds: stats.nonTransparentBounds,
-      warnings,
-      missingTextureCount
-    };
-  });
+  return withRenderedRoleCanvas(
+    () => describeRoleForCapture(rawRole),
+    options,
+    ({ canvas, warnings, missingTextureCount }) => {
+      const imageData = readCanvasImageData(canvas);
+      const stats = alphaStats(canvas, imageData);
+      return {
+        dataUrl: canvas.toDataURL('image/png'),
+        imageData: options.includeImageData ? (imageData ?? undefined) : undefined,
+        width: canvas.width,
+        height: canvas.height,
+        alphaPixels: stats.alphaPixels,
+        nonTransparentBounds: stats.nonTransparentBounds,
+        warnings,
+        missingTextureCount
+      };
+    }
+  );
 }
 
 export interface RoleThumbnailCapture {
@@ -392,16 +367,20 @@ export interface RoleThumbnailCapture {
  */
 export async function captureRoleThumbnail<T>(rawRole: unknown, capture: (rendered: RoleThumbnailCapture) => T): Promise<T> {
   const options = normalizeRenderOptions({ imageSize: 256, background: 'transparent' });
-  return withRenderedRoleCanvas(() => describeRoleForCapture(rawRole), options, ({ canvas }) => {
-    const imageData = readCanvasImageData(canvas);
-    return capture({
-      imageData,
-      width: canvas.width,
-      height: canvas.height,
-      nonTransparentBounds: alphaStats(canvas, imageData).nonTransparentBounds,
-      encodeSourcePng: () => canvas.toDataURL('image/png')
-    });
-  });
+  return withRenderedRoleCanvas(
+    () => describeRoleForCapture(rawRole),
+    options,
+    ({ canvas }) => {
+      const imageData = readCanvasImageData(canvas);
+      return capture({
+        imageData,
+        width: canvas.width,
+        height: canvas.height,
+        nonTransparentBounds: alphaStats(canvas, imageData).nonTransparentBounds,
+        encodeSourcePng: () => canvas.toDataURL('image/png')
+      });
+    }
+  );
 }
 
 type BatchCaptureMode = 'png' | 'pixels' | 'both';
@@ -412,11 +391,7 @@ export type FullRoleBatchCapture = Omit<FullRoleRenderResult, 'alphaPixels' | 'n
  * Internal batch endpoints either return a PNG or score raw pixels. Use the
  * identical render lifecycle but omit captures/statistics no caller consumes.
  */
-export async function captureFullRoleForBatch(
-  rawRole: unknown,
-  renderOptions: FullRoleRenderOptions,
-  mode: BatchCaptureMode
-): Promise<FullRoleBatchCapture> {
+export async function captureFullRoleForBatch(rawRole: unknown, renderOptions: FullRoleRenderOptions, mode: BatchCaptureMode): Promise<FullRoleBatchCapture> {
   return captureDescribedRoleForBatch(() => describeRoleForCapture(rawRole), renderOptions, mode);
 }
 
@@ -425,14 +400,10 @@ export async function captureFullRoleForBatch(
  */
 export function createBatchRoleCapture(rawRole: unknown): BatchRoleCapture {
   let input: RoleCaptureInput | undefined;
-  return (options, mode) =>
-    captureDescribedRoleForBatch(() => (input ??= describeRoleForCapture(rawRole)), options, mode);
+  return (options, mode) => captureDescribedRoleForBatch(() => (input ??= describeRoleForCapture(rawRole)), options, mode);
 }
 
-type BatchRoleCapture = (
-  options: FullRoleRenderOptions,
-  mode: BatchCaptureMode
-) => Promise<FullRoleBatchCapture>;
+type BatchRoleCapture = (options: FullRoleRenderOptions, mode: BatchCaptureMode) => Promise<FullRoleBatchCapture>;
 
 async function captureDescribedRoleForBatch(
   describeRole: () => RoleCaptureInput,
@@ -441,7 +412,7 @@ async function captureDescribedRoleForBatch(
 ): Promise<FullRoleBatchCapture> {
   const options = normalizeRenderOptions(renderOptions);
   return withRenderedRoleCanvas(describeRole, options, ({ canvas, warnings, missingTextureCount }) => {
-    const imageData = mode === 'png' ? undefined : readCanvasImageData(canvas) ?? undefined;
+    const imageData = mode === 'png' ? undefined : (readCanvasImageData(canvas) ?? undefined);
     return {
       dataUrl: mode === 'pixels' ? '' : canvas.toDataURL('image/png'),
       imageData,

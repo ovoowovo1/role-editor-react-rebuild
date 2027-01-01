@@ -7,7 +7,9 @@ afterEach(() => vi.unstubAllGlobals());
 it('keeps a repair running through early previews while still forwarding newer seeds', () => {
   const workers: FillWorker[] = [];
   class FillWorker {
-    constructor() { workers.push(this); }
+    constructor() {
+      workers.push(this);
+    }
     postMessage = vi.fn();
     terminate = vi.fn();
     onmessage = vi.fn();
@@ -19,12 +21,16 @@ it('keeps a repair running through early previews while still forwarding newer s
     options: { precisionSearch: true, targetCoverage: 1 }
   } as FillRequest;
   const session = startBlackFillV2(request, vi.fn(), vi.fn());
-  const preview = (coveredRatio: number) => ({ coveredRatio, leakRatio: 0, leakSamples: 0,
-    exposedSamples: 0, spillSamples: 0, decorations: [] });
+  const preview = (coveredRatio: number) => ({
+    coveredRatio,
+    leakRatio: 0,
+    leakSamples: 0,
+    exposedSamples: 0,
+    spillSamples: 0,
+    decorations: []
+  });
   const [verifier, search] = workers;
-  const coarse = (ratio: number) => search.onmessage({ data: { type: 'progress',
-    progress: { best: preview(ratio), layouts: 1, pass: 1 }
-  } });
+  const coarse = (ratio: number) => search.onmessage({ data: { type: 'progress', progress: { best: preview(ratio), layouts: 1, pass: 1 } } });
   try {
     coarse(0.61);
     expect(workers).toHaveLength(3);
@@ -33,7 +39,7 @@ it('keeps a repair running through early previews while still forwarding newer s
     coarse(0.72);
     expect(workers).toHaveLength(3);
     expect(firstRepair.terminate).not.toHaveBeenCalled();
-    const forwarded = verifier.postMessage.mock.calls.flatMap(([m]) => m.candidate ? [m.candidate.coveredRatio] : []);
+    const forwarded = verifier.postMessage.mock.calls.flatMap(([m]) => (m.candidate ? [m.candidate.coveredRatio] : []));
     expect(forwarded).toEqual([0.61, 0.68, 0.72]);
     firstRepair.onmessage({ data: { type: 'done', result: null } });
     expect(firstRepair.terminate).toHaveBeenCalledTimes(1);

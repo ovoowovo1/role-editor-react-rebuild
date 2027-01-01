@@ -7,16 +7,21 @@ import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../.
 import { applyTranslateDelta } from '../editor/editorTransformUtils';
 import { createRoleUndoManager } from './roleUndo';
 import { recordUngroupIntent } from './ungroupIntent';
-import {
-  applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole, yDocToRoleDocument
-} from './roleYjsSchema';
+import { applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 
 function role(name: string, x: number) {
   return makeRoleDocument({
-    name, positionRange: 60, decorations: [makeDecorationLayer('shared', { x }), makeDecorationLayer(name)],
-    groups: [makeDecorationGroup(name, {
-      members: [{ type: 'layer', id: 'shared' }, { type: 'layer', id: name }]
-    })]
+    name,
+    positionRange: 60,
+    decorations: [makeDecorationLayer('shared', { x }), makeDecorationLayer(name)],
+    groups: [
+      makeDecorationGroup(name, {
+        members: [
+          { type: 'layer', id: 'shared' },
+          { type: 'layer', id: name }
+        ]
+      })
+    ]
   });
 }
 
@@ -27,18 +32,24 @@ it('replaying an addition preserves subsequent remote edits and creates no undo 
     ...before,
     decorations: [...before.decorations, makeDecorationLayer('extra'), makeDecorationLayer('other')],
     layerOrder: [...before.layerOrder, 'extra', 'other'],
-    groups: [...(before.groups ?? []), makeDecorationGroup('extra-group', {
-      members: [{ type: 'layer', id: 'extra' }, { type: 'layer', id: 'other' }]
-    })]
+    groups: [
+      ...(before.groups ?? []),
+      makeDecorationGroup('extra-group', {
+        members: [
+          { type: 'layer', id: 'extra' },
+          { type: 'layer', id: 'other' }
+        ]
+      })
+    ]
   };
   expect(applyRoleDiffToYDoc(a, before, added)).toBe(true);
   sync(a, b);
   const remote = yDocToRoleDocument(b);
   applyRoleDiffToYDoc(b, remote, {
     ...remote,
-    decorations: remote.decorations.map(d => d.id === 'extra' ? { ...d, x: 88 } : d),
+    decorations: remote.decorations.map(d => (d.id === 'extra' ? { ...d, x: 88 } : d)),
     layerOrder: ['extra', 'other', ...before.layerOrder],
-    groups: remote.groups!.map(g => g.id === 'extra-group' ? { ...g, name: 'remote' } : g).reverse()
+    groups: remote.groups!.map(g => (g.id === 'extra-group' ? { ...g, name: 'remote' } : g)).reverse()
   });
   sync(b, a);
   const expected = read();
@@ -51,11 +62,13 @@ it('replaying an addition preserves subsequent remote edits and creates no undo 
   expect(changed).toBe(false);
   expect(manager.undoStack).toHaveLength(count);
   // A fresh addition in the same batch must still be applied and undoable.
-  expect(applyRoleDiffToYDoc(a, before, {
-    ...added,
-    decorations: [...added.decorations, makeDecorationLayer('fresh')],
-    layerOrder: [...added.layerOrder, 'fresh']
-  })).toBe(true);
+  expect(
+    applyRoleDiffToYDoc(a, before, {
+      ...added,
+      decorations: [...added.decorations, makeDecorationLayer('fresh')],
+      layerOrder: [...added.layerOrder, 'fresh']
+    })
+  ).toBe(true);
   sync(a, b);
   expect(yDocToRoleDocument(b).layerOrder).toEqual([...expected.layerOrder, 'fresh']);
   manager.undo();
@@ -75,10 +88,14 @@ it.each(['move', 'rename', 'delete', 'reorder'])('ignores stale %s after remote 
   sync(b, a);
   const fresh = read();
   expect(fresh.decorations[0].x).toBe(99);
-  const next = action === 'move' ? applyTranslateDelta(stale, ['shared'], 3, 0)
-    : action === 'delete' ? empty
-    : action === 'rename' ? { ...stale, groups: stale.groups!.map(g => ({ ...g, name: 'late' })) }
-    : { ...stale, layerOrder: [...stale.layerOrder].reverse() };
+  const next =
+    action === 'move'
+      ? applyTranslateDelta(stale, ['shared'], 3, 0)
+      : action === 'delete'
+        ? empty
+        : action === 'rename'
+          ? { ...stale, groups: stale.groups!.map(g => ({ ...g, name: 'late' })) }
+          : { ...stale, layerOrder: [...stale.layerOrder].reverse() };
   expect(applyRoleDiffToYDoc(a, stale, next)).toBe(false);
   expect(read()).toEqual(fresh);
   expect(manager.canUndo()).toBe(false);
@@ -95,12 +112,17 @@ it.each(['transform', 'fields'])('a repeated %s already applied by a peer preser
   manager.undo();
   expect(manager.canRedo()).toBe(true);
   const before = read();
-  const after = kind === 'transform' ? applyTranslateDelta(before, ['shared'], 3, 0) : {
-    ...before, name: 'merged', positionRange: 90,
-    headLayer: { ...before.headLayer, x: 5 },
-    groups: before.groups!.map(g => ({ ...g, name: 'new' })),
-    decorations: before.decorations.map(d => ({ ...d, x: 42 }))
-  };
+  const after =
+    kind === 'transform'
+      ? applyTranslateDelta(before, ['shared'], 3, 0)
+      : {
+          ...before,
+          name: 'merged',
+          positionRange: 90,
+          headLayer: { ...before.headLayer, x: 5 },
+          groups: before.groups!.map(g => ({ ...g, name: 'new' })),
+          decorations: before.decorations.map(d => ({ ...d, x: 42 }))
+        };
   applyRoleDiffToYDoc(b, before, after);
   sync(b, a);
   const state = Y.encodeStateVector(a);
@@ -197,7 +219,8 @@ function sync(from: Y.Doc, to: Y.Doc) {
 }
 
 function pair() {
-  const a = new Y.Doc(), b = new Y.Doc();
+  const a = new Y.Doc(),
+    b = new Y.Doc();
   a.clientID = 300;
   b.clientID = 200;
   replaceYDocFromRole(a, role('seed', 42), 'seed');
@@ -215,8 +238,10 @@ it.each([false, true])('undo retains remote scalars through another local edit a
     const before = yDocToRoleDocument(doc);
     const value = doc === a ? 60 : 90;
     applyRoleDiffToYDoc(doc, before, {
-      ...before, name: String(value), headLayer: { ...before.headLayer, rotation: value },
-      decorations: before.decorations.map(d => d.id === 'shared' ? { ...d, x: value } : d)
+      ...before,
+      name: String(value),
+      headLayer: { ...before.headLayer, rotation: value },
+      decorations: before.decorations.map(d => (d.id === 'shared' ? { ...d, x: value } : d))
     });
   }
   const before = read();
@@ -343,11 +368,13 @@ it.each([false, true])('selects one whole concurrent import and isolates undo (p
     sync(a, b);
   }
   const stale = read();
-  const left = role('left', 30), right = role('right', 77);
+  const left = role('left', 30),
+    right = role('right', 77);
   const remote = createRoleUndoManager(b);
   replaceYDocFromRole(a, left);
   replaceYDocFromRole(b, right);
-  const aUpdate = Y.encodeStateAsUpdate(a), bUpdate = Y.encodeStateAsUpdate(b);
+  const aUpdate = Y.encodeStateAsUpdate(a),
+    bUpdate = Y.encodeStateAsUpdate(b);
   Y.applyUpdate(a, bUpdate);
   Y.applyUpdate(b, aUpdate);
   const restored = new Y.Doc();
@@ -375,7 +402,8 @@ it.each([false, true])('selects one whole concurrent import and isolates undo (p
 it('restores each complete version across sequential import, edit, undo and redo', () => {
   const { a, b, read, manager } = pair();
   const base = read();
-  const first = role('first', 4), second = role('second', 9);
+  const first = role('first', 4),
+    second = role('second', 9);
   replaceYDocFromRole(a, first);
   const edited = applyTranslateDelta(read(), ['shared'], 5, 0);
   applyRoleDiffToYDoc(a, first, edited);
@@ -441,9 +469,12 @@ it('remembers losing visibility writes across a long intent history and two remo
   const [seed, left, right, local] = docs;
   try {
     const ids = Array.from({ length: 80 }, (_, i) => 'visibility-' + i);
-    replaceYDocFromRole(seed, makeRoleDocument({
-      decorations: ids.map(id => makeDecorationLayer(id, { visible: false }))
-    }));
+    replaceYDocFromRole(
+      seed,
+      makeRoleDocument({
+        decorations: ids.map(id => makeDecorationLayer(id, { visible: false }))
+      })
+    );
     seed.transact(() => {
       for (let i = 0; i < 1000; i++) recordUngroupIntent(seed, 'prior-' + i, Y.getState(seed.store, seed.clientID));
     });
@@ -462,7 +493,11 @@ it('remembers losing visibility writes across a long intent history and two remo
       for (const [i, peer] of [left, right].entries()) {
         peer.transact(() => {
           const start = Y.getState(peer.store, peer.clientID);
-          writeVisibility(peer, ids.filter((_, j) => j % 2 === i), true);
+          writeVisibility(
+            peer,
+            ids.filter((_, j) => j % 2 === i),
+            true
+          );
           recordUngroupIntent(peer, 'reveal-' + i, start);
           recordUngroupIntent(peer, 'overlapping-' + i, start);
         });
@@ -494,9 +529,13 @@ it('keeps only the intended move in history when splitting many tied order keys 
   seed.clientID = 100;
   doc.clientID = 200;
   const ids = Array.from({ length: 102 }, (_, i) => 'tied-' + String(i).padStart(3, '0'));
-  replaceYDocFromRole(seed, makeRoleDocument({
-    decorations: ids.map(id => makeDecorationLayer(id)), layerOrder: [...ids, 'head']
-  }));
+  replaceYDocFromRole(
+    seed,
+    makeRoleDocument({
+      decorations: ids.map(id => makeDecorationLayer(id)),
+      layerOrder: [...ids, 'head']
+    })
+  );
   const tiedKey = getRoleYRoots(seed).decorations.get(ids[1])?.get('orderKey');
   // Each independent author's separated writes produce different deletion
   // intervals when an insertion later splits the tied key run.
@@ -530,8 +569,7 @@ it('keeps only the intended move in history when splitting many tied order keys 
     expect(applyRoleDiffToYDoc(doc, before, { ...before, layerOrder: order })).toBe(true);
     const stack = undo.undoStack[0];
     expect(stack).toBeDefined();
-    const retained = [...stack.insertions.clients.values()].reduce((n, ranges) =>
-      n + ranges.reduce((sum, range) => sum + range.len, 0), 0);
+    const retained = [...stack.insertions.clients.values()].reduce((n, ranges) => n + ranges.reduce((sum, range) => sum + range.len, 0), 0);
     // The 99 maintenance keys and their markers are not undoable actions.
     expect(retained).toBeLessThanOrEqual(2);
     sync(doc, peer);
@@ -546,87 +584,77 @@ it('keeps only the intended move in history when splitting many tied order keys 
   } finally {
     undo.destroy();
     for (const author of authors) author.destroy();
-    seed.destroy(); doc.destroy(); peer.destroy();
+    seed.destroy();
+    doc.destroy();
+    peer.destroy();
   }
 });
 
-it.each(["standard", "slots", "compact"] as const)(
-	"undoes nested generated-group replacements without undoing a peer rename (%s)",
-	(mode) => {
-		for (const count of [1, 3]) {
-			const a = new Y.Doc();
-			const b = new Y.Doc();
-			const late = new Y.Doc();
-			if (mode !== "standard") {
-				for (const doc of [a, b, late])
-					enablePlacementSlots(doc, mode === "compact");
-			}
-			const layer = (id: string) => ({ type: "layer" as const, id });
-			const child = { type: "group" as const, id: "generated" };
-			replaceYDocFromRole(
-				a,
-				makeRoleDocument({
-					decorations: ["left", "old-a", "old-b", "right"].map((id) =>
-						makeDecorationLayer(id, { visible: false }),
-					),
-					groups: [
-						makeDecorationGroup("outer", {
-							visible: false,
-							members: [layer("left"), child, layer("right")],
-						}),
-						makeDecorationGroup("generated", {
-							visible: false,
-							members: [layer("old-a"), layer("old-b")],
-						}),
-					],
-				}),
-			);
-			sync(a, b);
-			const read = createRoleProjection(a);
-			const manager = createRoleUndoManager(a);
-			const before = read();
-			const replacement = replaceDecorationGroupBatchIntoRole(
-				before,
-				"generated",
-				Array.from({ length: count }, (_, i) =>
-					makeDecorationLayer("new-" + i),
-				),
-				"Regenerated",
-				DEFAULT_INSERT_SETTINGS,
-			)!;
-			expect(applyRoleDiffToYDoc(a, before, replacement.role)).toBe(true);
-			sync(a, b);
-			const remote = yDocToRoleDocument(b);
-			expect(remote.groups.find((g) => g.id === "outer")?.members).toEqual(
-				replacement.role.groups.find((g) => g.id === "outer")?.members,
-			);
-			expect(remote.decorations.every((item) => !item.visible)).toBe(true);
-			expect(
-				applyRoleDiffToYDoc(b, remote, {
-					...remote,
-					groups: remote.groups.map((g) =>
-						g.id === "outer" ? { ...g, name: "Peer renamed" } : g,
-					),
-				}),
-			).toBe(true);
-			sync(b, a);
-			const after = read();
-			manager.undo();
-			sync(a, b);
-			expect(read().groups.find((g) => g.id === "outer")).toMatchObject({
-				name: "Peer renamed",
-				members: before.groups.find((g) => g.id === "outer")!.members,
-			});
-			expect(read().decorations).toEqual(before.decorations);
-			expect(yDocToRoleDocument(b)).toEqual(read());
-			manager.redo();
-			sync(a, b);
-			expect(read().groups).toEqual(after.groups);
-			expect(read().decorations).toEqual(after.decorations);
-			sync(a, late);
-			expect(yDocToRoleDocument(late)).toEqual(read());
-			manager.destroy();
-			for (const doc of [a, b, late]) doc.destroy();
-		}
-	},
-);
+it.each(['standard', 'slots', 'compact'] as const)('undoes nested generated-group replacements without undoing a peer rename (%s)', mode => {
+  for (const count of [1, 3]) {
+    const a = new Y.Doc();
+    const b = new Y.Doc();
+    const late = new Y.Doc();
+    if (mode !== 'standard') {
+      for (const doc of [a, b, late]) enablePlacementSlots(doc, mode === 'compact');
+    }
+    const layer = (id: string) => ({ type: 'layer' as const, id });
+    const child = { type: 'group' as const, id: 'generated' };
+    replaceYDocFromRole(
+      a,
+      makeRoleDocument({
+        decorations: ['left', 'old-a', 'old-b', 'right'].map(id => makeDecorationLayer(id, { visible: false })),
+        groups: [
+          makeDecorationGroup('outer', {
+            visible: false,
+            members: [layer('left'), child, layer('right')]
+          }),
+          makeDecorationGroup('generated', {
+            visible: false,
+            members: [layer('old-a'), layer('old-b')]
+          })
+        ]
+      })
+    );
+    sync(a, b);
+    const read = createRoleProjection(a);
+    const manager = createRoleUndoManager(a);
+    const before = read();
+    const replacement = replaceDecorationGroupBatchIntoRole(
+      before,
+      'generated',
+      Array.from({ length: count }, (_, i) => makeDecorationLayer('new-' + i)),
+      'Regenerated',
+      DEFAULT_INSERT_SETTINGS
+    )!;
+    expect(applyRoleDiffToYDoc(a, before, replacement.role)).toBe(true);
+    sync(a, b);
+    const remote = yDocToRoleDocument(b);
+    expect(remote.groups.find(g => g.id === 'outer')?.members).toEqual(replacement.role.groups.find(g => g.id === 'outer')?.members);
+    expect(remote.decorations.every(item => !item.visible)).toBe(true);
+    expect(
+      applyRoleDiffToYDoc(b, remote, {
+        ...remote,
+        groups: remote.groups.map(g => (g.id === 'outer' ? { ...g, name: 'Peer renamed' } : g))
+      })
+    ).toBe(true);
+    sync(b, a);
+    const after = read();
+    manager.undo();
+    sync(a, b);
+    expect(read().groups.find(g => g.id === 'outer')).toMatchObject({
+      name: 'Peer renamed',
+      members: before.groups.find(g => g.id === 'outer')!.members
+    });
+    expect(read().decorations).toEqual(before.decorations);
+    expect(yDocToRoleDocument(b)).toEqual(read());
+    manager.redo();
+    sync(a, b);
+    expect(read().groups).toEqual(after.groups);
+    expect(read().decorations).toEqual(after.decorations);
+    sync(a, late);
+    expect(yDocToRoleDocument(late)).toEqual(read());
+    manager.destroy();
+    for (const doc of [a, b, late]) doc.destroy();
+  }
+});

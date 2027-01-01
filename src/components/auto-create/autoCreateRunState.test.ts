@@ -1,20 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  AutoCreateTwroleCheckpoint,
-  AutoCreateTwroleProgress,
-  AutoCreateTwroleResult
-} from '../../lib/conversion/auto-create-twrole/contracts';
-import {
-  autoCreateRunReducer,
-  INITIAL_AUTO_CREATE_RUN_STATE
-} from './autoCreateRunState';
+import type { AutoCreateTwroleCheckpoint, AutoCreateTwroleProgress, AutoCreateTwroleResult } from '../../lib/conversion/auto-create-twrole/contracts';
+import { autoCreateRunReducer, INITIAL_AUTO_CREATE_RUN_STATE } from './autoCreateRunState';
 
-function makeProgress(
-  stage: AutoCreateTwroleProgress['stage'],
-  step: number,
-  total: number,
-  mse = 100
-): AutoCreateTwroleProgress {
+function makeProgress(stage: AutoCreateTwroleProgress['stage'], step: number, total: number, mse = 100): AutoCreateTwroleProgress {
   return {
     stage,
     step,

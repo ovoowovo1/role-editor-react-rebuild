@@ -37,14 +37,22 @@ export function proposeCoalesce(
   const seedT = seedCenter.x * tx + seedCenter.y * ty;
   const seedN = seedCenter.x * nx + seedCenter.y * ny;
 
-  interface Strip { idx: number; tLo: number; tHi: number; nMid: number; thick: number }
-  const group: Strip[] = [{
-    idx: seedIdx,
-    tLo: seedT - seedHalfLen,
-    tHi: seedT + seedHalfLen,
-    nMid: seedN,
-    thick: Math.abs(alongX ? seed.sy : seed.sx)
-  }];
+  interface Strip {
+    idx: number;
+    tLo: number;
+    tHi: number;
+    nMid: number;
+    thick: number;
+  }
+  const group: Strip[] = [
+    {
+      idx: seedIdx,
+      tLo: seedT - seedHalfLen,
+      tHi: seedT + seedHalfLen,
+      nMid: seedN,
+      thick: Math.abs(alongX ? seed.sy : seed.sx)
+    }
+  ];
 
   for (let i = 0; i < stack.length && group.length < 8; i++) {
     if (i === seedIdx) continue;
@@ -70,7 +78,7 @@ export function proposeCoalesce(
 
   if (group.length < 2) return null;
   group.sort((a, b) => a.tLo - b.tLo);
-  const seedPos = group.findIndex((s) => s.idx === seedIdx);
+  const seedPos = group.findIndex(s => s.idx === seedIdx);
   let lo = seedPos;
   let hi = seedPos;
   while (hi + 1 < group.length && hi - lo + 1 < 5 && group[hi + 1].tLo <= group[hi].tHi + 0.6) hi++;
@@ -80,10 +88,10 @@ export function proposeCoalesce(
   const spanDim = alongX ? seed.m.width : seed.m.height;
   for (let end = hi; end > lo; end--) {
     const cluster = group.slice(lo, end + 1);
-    const minT = Math.min(...cluster.map((s) => s.tLo));
-    const maxT = Math.max(...cluster.map((s) => s.tHi));
+    const minT = Math.min(...cluster.map(s => s.tLo));
+    const maxT = Math.max(...cluster.map(s => s.tHi));
     const avgN = cluster.reduce((sum, s) => sum + s.nMid, 0) / cluster.length;
-    const maxThick = Math.max(floorScale, ...cluster.map((s) => s.thick));
+    const maxThick = Math.max(floorScale, ...cluster.map(s => s.thick));
     const neededLenScale = (maxT - minT) / Math.max(1, spanDim);
     const clampedLenScale = Math.min(4.95 * maxThick, Math.max(floorScale, neededLenScale));
     if (clampedLenScale < neededLenScale * 0.92) continue;
@@ -96,8 +104,8 @@ export function proposeCoalesce(
     const host = place(seed.m, worldCenter, sx, sy, (seed.deg * Math.PI) / 180, pivot);
     if (!contained(host, shape)) continue;
 
-    const dropSet = new Set<number>(cluster.map((s) => s.idx));
-    const insertAt = Math.min(...cluster.map((s) => s.idx));
+    const dropSet = new Set<number>(cluster.map(s => s.idx));
+    const insertAt = Math.min(...cluster.map(s => s.idx));
     const out: Pose[] = [];
     for (let i = 0; i < stack.length; i++) {
       if (i === insertAt) out.push(host);
@@ -124,7 +132,7 @@ export function proposeAbsorbMerge(
   if (hasReport) {
     order = stack
       .map((_, i) => i)
-      .filter((i) => soleSolidOf(stack[i]) <= 1200)
+      .filter(i => soleSolidOf(stack[i]) <= 1200)
       .sort((a, b) => soleSolidOf(stack[a]) - soleSolidOf(stack[b]) || boxes[a].area - boxes[b].area);
     if (!order.length) order = stack.map((_, i) => i).sort((a, b) => boxes[a].area - boxes[b].area);
   } else {
@@ -143,7 +151,8 @@ export function proposeAbsorbMerge(
   if (!neighbors.length) return null;
 
   neighbors.sort((a, b) => {
-    const pa = stack[a], pb = stack[b];
+    const pa = stack[a],
+      pb = stack[b];
     const sameA = pa.m === victim.m ? 1 : 0;
     const sameB = pb.m === victim.m ? 1 : 0;
     if (sameA !== sameB) return sameB - sameA;
@@ -155,7 +164,7 @@ export function proposeAbsorbMerge(
   const growFactors = [1.08, 1.2, 1.38, 1.65];
   const mode = Math.floor(cursor / 4) % 3;
   const factor = growFactors[cursor % growFactors.length];
-  const shiftFrac = (cursor % 2) ? 0.25 : 0.5;
+  const shiftFrac = cursor % 2 ? 0.25 : 0.5;
 
   // 2-neighbor dual-grow: expand both closest neighbors slightly while removing victimIdx.
   if (cursor % 3 === 2 && neighbors.length >= 2) {
@@ -193,14 +202,7 @@ export function proposeAbsorbMerge(
     const dx = (vBox.cx - hBox.cx) * shiftFrac;
     const dy = (vBox.cy - hBox.cy) * shiftFrac;
     const spriteCenter = { x: host.m.originX + host.m.width / 2, y: host.m.originY + host.m.height / 2 };
-    const nextHost = place(
-      host.m,
-      { x: hBox.cx + dx, y: hBox.cy + dy },
-      nsx,
-      nsy,
-      (host.deg * Math.PI) / 180,
-      spriteCenter
-    );
+    const nextHost = place(host.m, { x: hBox.cx + dx, y: hBox.cy + dy }, nsx, nsy, (host.deg * Math.PI) / 180, spriteCenter);
     if (!contained(nextHost, shape)) continue;
     const out = stack.slice();
     out[hostIdx] = nextHost;
@@ -210,4 +212,3 @@ export function proposeAbsorbMerge(
 
   return null;
 }
-

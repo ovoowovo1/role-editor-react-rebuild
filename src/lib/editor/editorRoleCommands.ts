@@ -3,17 +3,14 @@ import { getPartFrame } from '../runtime/twlibPartRuntime';
 import { normalizeDegrees } from '../math';
 import { copyDecoration } from './editorImportMerge';
 import { insertDecorations, type InsertDraftSettings } from './editorInsertSettings';
-import {
-  captureDecorationTransforms,
-  roundPosition,
-} from './editorTransformUtils';
+import { captureDecorationTransforms, roundPosition } from './editorTransformUtils';
 import { cloneRole, syncGroups, touch } from './editorRoleUtils';
 import { cloneGroup } from './groupTree';
 import { validSelectionIds } from './editorTransformUtils';
 import type { DecorationTransformTarget } from './editorHistoryTypes';
 
 export function selectionIdsForCommand(...candidates: string[][]): string[] {
-  const selected = candidates.find((ids) => ids.length > 0) ?? [];
+  const selected = candidates.find(ids => ids.length > 0) ?? [];
   return [...selected];
 }
 
@@ -31,11 +28,7 @@ export interface BeginTransientSessionResult {
   roleBefore: RoleDocument | null;
 }
 
-export function beginTransientSession(
-  role: RoleDocument,
-  stableSelectedIds: string[],
-  fallbackSelectedIds: string[]
-): BeginTransientSessionResult {
+export function beginTransientSession(role: RoleDocument, stableSelectedIds: string[], fallbackSelectedIds: string[]): BeginTransientSessionResult {
   const selectionIds = commandSelectionIdsForRole(role, stableSelectedIds, fallbackSelectedIds);
   const transformBefore = captureDecorationTransforms(role, selectionIds);
   if (transformBefore.length) {
@@ -47,11 +40,11 @@ export function beginTransientSession(
 }
 
 export function clipboardDecorationsFromSelection(selectedDecorations: DecorationLayer[]): DecorationLayer[] {
-  return selectedDecorations.map((item) => ({ ...item }));
+  return selectedDecorations.map(item => ({ ...item }));
 }
 
 export function copyDecorationsForPaste(localClipboard: DecorationLayer[]): DecorationLayer[] {
-  return localClipboard.map((item) => copyDecoration(item));
+  return localClipboard.map(item => copyDecoration(item));
 }
 
 export interface LocalClipboardPasteResult {
@@ -68,15 +61,12 @@ export function pasteLocalClipboardIntoRole(
   const copied = copyDecorationsForPaste(localClipboard);
   return {
     role: insertDecorations(current, copied, settings),
-    pastedIds: copied.map((item) => item.id)
+    pastedIds: copied.map(item => item.id)
   };
 }
 
-export function mirroredCopiedDecorations(
-  selectedDecorations: DecorationLayer[],
-  axis: 'horizontal' | 'vertical'
-): DecorationLayer[] {
-  return selectedDecorations.map((item) =>
+export function mirroredCopiedDecorations(selectedDecorations: DecorationLayer[], axis: 'horizontal' | 'vertical'): DecorationLayer[] {
+  return selectedDecorations.map(item =>
     copyDecoration(
       item,
       axis === 'horizontal'
@@ -87,23 +77,17 @@ export function mirroredCopiedDecorations(
 }
 
 function centerMirrorPivot(selectedDecorations: readonly DecorationLayer[]): { x: number; y: number } {
-  const sum = selectedDecorations.reduce(
-    (acc, item) => ({ x: acc.x + item.x, y: acc.y + item.y }),
-    { x: 0, y: 0 }
-  );
+  const sum = selectedDecorations.reduce((acc, item) => ({ x: acc.x + item.x, y: acc.y + item.y }), { x: 0, y: 0 });
   return {
     x: sum.x / selectedDecorations.length,
     y: sum.y / selectedDecorations.length
   };
 }
 
-export function centeredMirroredCopiedDecorations(
-  selectedDecorations: DecorationLayer[],
-  axis: 'horizontal' | 'vertical'
-): DecorationLayer[] {
+export function centeredMirroredCopiedDecorations(selectedDecorations: DecorationLayer[], axis: 'horizontal' | 'vertical'): DecorationLayer[] {
   if (!selectedDecorations.length) return [];
   const pivot = centerMirrorPivot(selectedDecorations);
-  return selectedDecorations.map((item) =>
+  return selectedDecorations.map(item =>
     copyDecoration(
       item,
       axis === 'horizontal'
@@ -123,11 +107,7 @@ export function centeredMirroredCopiedDecorations(
   );
 }
 
-export function roleWithChosenBodyPart(
-  current: RoleDocument,
-  tab: BodyPartTab,
-  option: PartOption
-): RoleDocument {
+export function roleWithChosenBodyPart(current: RoleDocument, tab: BodyPartTab, option: PartOption): RoleDocument {
   return {
     ...current,
     parts: {
@@ -145,28 +125,30 @@ export function roleWithChosenBodyPart(
   };
 }
 
-
 export type BaseRoleAppearanceUpdate =
-  | { type: 'camp'; camp: string }
-  | { type: 'gender'; gender: GenderCode }
-  | { type: 'part'; tab: BodyPartTab; option: PartOption };
+  { type: 'camp'; camp: string } | { type: 'gender'; gender: GenderCode } | { type: 'part'; tab: BodyPartTab; option: PartOption };
 
 function hasStrictlyUnequalDecorationFields(decorations: readonly DecorationLayer[]): boolean {
   // Legacy comparisons use !== on every tracked field. Sharing the array
   // would skip that comparison for a malformed NaN, which is unequal to itself.
-  return decorations.some((deco) =>
-    Number.isNaN(deco.id) || Number.isNaN(deco.code) || Number.isNaN(deco.assetId) ||
-    Number.isNaN(deco.name) || Number.isNaN(deco.x) || Number.isNaN(deco.y) ||
-    Number.isNaN(deco.scaleX) || Number.isNaN(deco.scaleY) || Number.isNaN(deco.rotation) ||
-    Number.isNaN(deco.visible) || Number.isNaN(deco.opacity)
+  return decorations.some(
+    deco =>
+      Number.isNaN(deco.id) ||
+      Number.isNaN(deco.code) ||
+      Number.isNaN(deco.assetId) ||
+      Number.isNaN(deco.name) ||
+      Number.isNaN(deco.x) ||
+      Number.isNaN(deco.y) ||
+      Number.isNaN(deco.scaleX) ||
+      Number.isNaN(deco.scaleY) ||
+      Number.isNaN(deco.rotation) ||
+      Number.isNaN(deco.visible) ||
+      Number.isNaN(deco.opacity)
   );
 }
 
 /** Only these immutable commands can bypass the generic decoration clone. */
-export function applyBaseRoleAppearanceUpdate(
-  current: RoleDocument,
-  update: BaseRoleAppearanceUpdate
-): RoleDocument {
+export function applyBaseRoleAppearanceUpdate(current: RoleDocument, update: BaseRoleAppearanceUpdate): RoleDocument {
   const draft = hasStrictlyUnequalDecorationFields(current.decorations)
     ? cloneRole(current)
     : {
@@ -178,8 +160,11 @@ export function applyBaseRoleAppearanceUpdate(
         partScales: { ...current.partScales },
         headLayer: { ...current.headLayer }
       };
-  const nextRole = update.type === 'camp' ? { ...draft, camp: update.camp }
-    : update.type === 'gender' ? { ...draft, gender: update.gender }
-    : roleWithChosenBodyPart(draft, update.tab, update.option);
+  const nextRole =
+    update.type === 'camp'
+      ? { ...draft, camp: update.camp }
+      : update.type === 'gender'
+        ? { ...draft, gender: update.gender }
+        : roleWithChosenBodyPart(draft, update.tab, update.option);
   return syncGroups(touch(nextRole));
 }

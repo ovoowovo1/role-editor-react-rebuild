@@ -11,12 +11,7 @@ interface BlackAreaFillSettingsFormProps {
   settings: BlackAreaFillSettingsState;
 }
 
-export function BlackAreaFillSettingsForm({
-  idPrefix,
-  whiteCamp,
-  running,
-  settings
-}: BlackAreaFillSettingsFormProps) {
+export function BlackAreaFillSettingsForm({ idPrefix, whiteCamp, running, settings }: BlackAreaFillSettingsFormProps) {
   const {
     blackThreshold,
     setBlackThreshold,
@@ -73,9 +68,7 @@ export function BlackAreaFillSettingsForm({
 
       <div className="pin-outline-slider">
         <div className="pin-outline-row">
-          <label htmlFor={`${idPrefix}-threshold`}>
-            {t(whiteCamp ? 'extra.whiteFill.blackThreshold' : 'extra.blackAreaFill.blackThreshold')}
-          </label>
+          <label htmlFor={`${idPrefix}-threshold`}>{t(whiteCamp ? 'extra.whiteFill.blackThreshold' : 'extra.blackAreaFill.blackThreshold')}</label>
           <strong className="black-fill-threshold-value">
             {blackThreshold}
             <span
@@ -93,7 +86,7 @@ export function BlackAreaFillSettingsForm({
           step={1}
           disabled={running}
           value={blackThreshold}
-          onChange={(e) => setBlackThreshold(clamp(Number(e.target.value), 4, 64))}
+          onChange={e => setBlackThreshold(clamp(Number(e.target.value), 4, 64))}
         />
       </div>
 
@@ -111,7 +104,7 @@ export function BlackAreaFillSettingsForm({
           step={1}
           disabled={running}
           value={targetCoveragePercent}
-          onChange={(e) => setTargetCoveragePercent(clamp(Number(e.target.value), 90, 100))}
+          onChange={e => setTargetCoveragePercent(clamp(Number(e.target.value), 90, 100))}
         />
       </div>
 
@@ -129,7 +122,7 @@ export function BlackAreaFillSettingsForm({
           step={0.001}
           disabled={running}
           value={minDecoScale}
-          onChange={(e) => setMinDecoScale(clamp(Number(e.target.value), 0.001, 0.2))}
+          onChange={e => setMinDecoScale(clamp(Number(e.target.value), 0.001, 0.2))}
         />
         <p className="pin-outline-hint">{t('extra.blackAreaFill.minDecoScaleHint')}</p>
       </div>
@@ -148,7 +141,7 @@ export function BlackAreaFillSettingsForm({
           step={0.01}
           disabled={running}
           value={maxLeakPercent}
-          onChange={(e) => setMaxLeakPercent(clamp(Number(e.target.value), 0, 1))}
+          onChange={e => setMaxLeakPercent(clamp(Number(e.target.value), 0, 1))}
         />
         <p className="pin-outline-hint">{t('extra.blackAreaFill.maxLeakPercentHint')}</p>
       </div>
@@ -167,7 +160,7 @@ export function BlackAreaFillSettingsForm({
               step={1}
               disabled={running}
               value={stallCompactMinutes}
-              onChange={(e) => setStallCompactMinutes(clamp(Math.floor(Number(e.target.value) || 0), 0, 60))}
+              onChange={e => setStallCompactMinutes(clamp(Math.floor(Number(e.target.value) || 0), 0, 60))}
             />
           </div>
           <p className="pin-outline-hint">{t('extra.blackAreaFill.stallCompactMinutesHint')}</p>
@@ -185,7 +178,7 @@ export function BlackAreaFillSettingsForm({
           max={0.5}
           step={0.01}
           value={compactMaxDropPercent}
-          onChange={(e) => {
+          onChange={e => {
             const raw = Number(e.target.value);
             handleCompactMaxDropPercentChange(Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0);
           }}
@@ -208,7 +201,7 @@ export function BlackAreaFillSettingsForm({
               value={whiteUnlimited ? '' : whiteLimit}
               placeholder={whiteUnlimited ? '∞' : '500'}
               aria-invalid={!validWhiteCap}
-              onChange={(event) => setWhiteLimit(event.target.value)}
+              onChange={event => setWhiteLimit(event.target.value)}
             />
           </div>
           <label className="black-fill-checkbox">
@@ -217,18 +210,13 @@ export function BlackAreaFillSettingsForm({
               data-testid="white-fill-unlimited-budget"
               checked={whiteUnlimited}
               disabled={running}
-              onChange={(event) => setWhiteUnlimited(event.target.checked)}
+              onChange={event => setWhiteUnlimited(event.target.checked)}
             />
             <span>{t('extra.blackAreaFill.unlimited')}</span>
           </label>
           {whiteCamp === 'third' && (
             <label className="black-fill-checkbox">
-              <input
-                type="checkbox"
-                checked={concentrateCyan}
-                disabled={running}
-                onChange={(event) => setConcentrateCyan(event.target.checked)}
-              />
+              <input type="checkbox" checked={concentrateCyan} disabled={running} onChange={event => setConcentrateCyan(event.target.checked)} />
               <span>{t('extra.whiteFill.concentrateCyan')}</span>
             </label>
           )}
@@ -248,7 +236,7 @@ export function BlackAreaFillSettingsForm({
               disabled={running}
               value={unlimitedBudget ? '' : preferredLayerCount}
               placeholder={unlimitedBudget ? '∞' : undefined}
-              onChange={(event) => {
+              onChange={event => {
                 const val = event.target.value;
                 if (val === '') {
                   setUnlimitedBudget(true);
@@ -267,16 +255,12 @@ export function BlackAreaFillSettingsForm({
               data-testid="black-fill-unlimited-budget"
               checked={unlimitedBudget}
               disabled={running}
-              onChange={(event) => setUnlimitedBudget(event.target.checked)}
+              onChange={event => setUnlimitedBudget(event.target.checked)}
             />
             <span>{t('extra.blackAreaFill.unlimited')}</span>
           </label>
           <p className="pin-outline-hint">
-            {unlimitedBudget
-              ? t('extra.blackAreaFill.unlimitedHint')
-              : strictLimit
-                ? t('extra.blackAreaFill.limitHint')
-                : t('extra.blackAreaFill.budgetHint')}
+            {unlimitedBudget ? t('extra.blackAreaFill.unlimitedHint') : strictLimit ? t('extra.blackAreaFill.limitHint') : t('extra.blackAreaFill.budgetHint')}
           </p>
         </div>
       )}
@@ -291,7 +275,7 @@ export function BlackAreaFillSettingsForm({
                 data-testid="black-fill-strict-limit"
                 checked={strictLimit}
                 disabled={running}
-                onChange={(event) => setStrictLimit(event.target.checked)}
+                onChange={event => setStrictLimit(event.target.checked)}
               />
               <span>{t('extra.blackAreaFill.strictLimit')}</span>
             </label>
@@ -299,18 +283,66 @@ export function BlackAreaFillSettingsForm({
 
           {!whiteCamp ? (
             <div className="black-fill-advanced-group">
-              <AdvancedNumberField id={`${idPrefix}-gap-rounds`} field="gapPatchRounds" running={running}
-                min={1} max={30} step={1} value={gapPatchRounds} onChange={setGapPatchRounds} />
-              <AdvancedNumberField id={`${idPrefix}-gap-samples`} field="gapPatchSamples" running={running}
-                min={1} max={600} step={10} value={gapPatchSamples} onChange={setGapPatchSamples} />
-              <AdvancedNumberField id={`${idPrefix}-gap-materials`} field="gapPatchMaterials" running={running}
-                min={1} max={30} step={1} value={gapPatchMaterials} onChange={setGapPatchMaterials} />
-              <AdvancedNumberField id={`${idPrefix}-beam-width`} field="beamWidth" running={running}
-                min={1} max={8} step={1} value={beamWidth} onChange={setBeamWidth} />
-              <AdvancedNumberField id={`${idPrefix}-beam-candidates`} field="beamCandidates" running={running}
-                min={1} max={8} step={1} value={beamCandidates} onChange={setBeamCandidates} />
-              <AdvancedNumberField id={`${idPrefix}-refine-res`} field="refineResolution" running={running}
-                min={120} max={300} step={10} value={refineResolution} onChange={setRefineResolution} />
+              <AdvancedNumberField
+                id={`${idPrefix}-gap-rounds`}
+                field="gapPatchRounds"
+                running={running}
+                min={1}
+                max={30}
+                step={1}
+                value={gapPatchRounds}
+                onChange={setGapPatchRounds}
+              />
+              <AdvancedNumberField
+                id={`${idPrefix}-gap-samples`}
+                field="gapPatchSamples"
+                running={running}
+                min={1}
+                max={600}
+                step={10}
+                value={gapPatchSamples}
+                onChange={setGapPatchSamples}
+              />
+              <AdvancedNumberField
+                id={`${idPrefix}-gap-materials`}
+                field="gapPatchMaterials"
+                running={running}
+                min={1}
+                max={30}
+                step={1}
+                value={gapPatchMaterials}
+                onChange={setGapPatchMaterials}
+              />
+              <AdvancedNumberField
+                id={`${idPrefix}-beam-width`}
+                field="beamWidth"
+                running={running}
+                min={1}
+                max={8}
+                step={1}
+                value={beamWidth}
+                onChange={setBeamWidth}
+              />
+              <AdvancedNumberField
+                id={`${idPrefix}-beam-candidates`}
+                field="beamCandidates"
+                running={running}
+                min={1}
+                max={8}
+                step={1}
+                value={beamCandidates}
+                onChange={setBeamCandidates}
+              />
+              <AdvancedNumberField
+                id={`${idPrefix}-refine-res`}
+                field="refineResolution"
+                running={running}
+                min={120}
+                max={300}
+                step={10}
+                value={refineResolution}
+                onChange={setRefineResolution}
+              />
             </div>
           ) : null}
 
@@ -326,29 +358,19 @@ export function BlackAreaFillSettingsForm({
               step={32}
               disabled={running}
               value={minLayerGainCells}
-              onChange={(e) => setMinLayerGainCells(clamp(Math.floor(Number(e.target.value) || 0), 0, 4096))}
+              onChange={e => setMinLayerGainCells(clamp(Math.floor(Number(e.target.value) || 0), 0, 4096))}
             />
           </div>
           <p className="pin-outline-hint">{t('extra.blackAreaFill.minLayerGainHint')}</p>
 
           <label className="black-fill-checkbox">
-            <input
-              type="checkbox"
-              data-testid="black-fill-sync-stage"
-              checked={syncStagePreview}
-              onChange={(e) => setSyncStagePreview(e.target.checked)}
-            />
+            <input type="checkbox" data-testid="black-fill-sync-stage" checked={syncStagePreview} onChange={e => setSyncStagePreview(e.target.checked)} />
             <span>{t('extra.blackAreaFill.syncStagePreview')}</span>
           </label>
 
           <label className="extra-group-name" htmlFor={`${idPrefix}-group-name`}>
             <span>{t('extra.groupName')}</span>
-            <input
-              id={`${idPrefix}-group-name`}
-              disabled={running}
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-            />
+            <input id={`${idPrefix}-group-name`} disabled={running} value={groupName} onChange={e => setGroupName(e.target.value)} />
           </label>
         </div>
       </details>
@@ -356,7 +378,16 @@ export function BlackAreaFillSettingsForm({
   );
 }
 
-function AdvancedNumberField({ id, field, running, min, max, step, value, onChange }: {
+function AdvancedNumberField({
+  id,
+  field,
+  running,
+  min,
+  max,
+  step,
+  value,
+  onChange
+}: {
   id: string;
   field: 'gapPatchRounds' | 'gapPatchSamples' | 'gapPatchMaterials' | 'beamWidth' | 'beamCandidates' | 'refineResolution';
   running: boolean;
@@ -379,7 +410,7 @@ function AdvancedNumberField({ id, field, running, min, max, step, value, onChan
           step={step}
           disabled={running}
           value={value}
-          onChange={(event) => {
+          onChange={event => {
             const next = event.target.valueAsNumber;
             onChange(Number.isFinite(next) ? Math.max(min, Math.floor(next)) : min);
           }}

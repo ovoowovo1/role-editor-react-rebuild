@@ -61,12 +61,10 @@ export function snapshotKeyFromIds(ids: string[]): string {
 }
 
 /** Creates a snapshot capturing the centroid and per-deco initial transforms. */
-export function snapshotGroupSelection(
-  orderedSelection: DecorationLayer[]
-): DecoGroupSnapshot | null {
+export function snapshotGroupSelection(orderedSelection: DecorationLayer[]): DecoGroupSnapshot | null {
   if (orderedSelection.length < 2) return null;
 
-  const ids = orderedSelection.map((item) => item.id);
+  const ids = orderedSelection.map(item => item.id);
   const centroidX = orderedSelection.reduce((sum, item) => sum + item.x, 0) / orderedSelection.length;
   const centroidY = orderedSelection.reduce((sum, item) => sum + item.y, 0) / orderedSelection.length;
 
@@ -108,11 +106,7 @@ const RAD_TO_DEG = 180 / Math.PI;
  * child's new x/y/scale/rotation (rotation in degrees, signed scaleY for
  * flip preservation).
  */
-export function applyGroupParentToItem(
-  parent: DecoGroupParentTransform,
-  snapshot: DecoGroupSnapshot,
-  itemId: string
-): DecoGroupDerivedTransform | null {
+export function applyGroupParentToItem(parent: DecoGroupParentTransform, snapshot: DecoGroupSnapshot, itemId: string): DecoGroupDerivedTransform | null {
   const initial = snapshot.items[itemId];
   if (!initial) return null;
 
@@ -161,10 +155,7 @@ export function applyGroupParentToItem(
 }
 
 /** Computes the "current" first deco position given the parent transform. */
-export function deriveFirstItemPosition(
-  parent: DecoGroupParentTransform,
-  snapshot: DecoGroupSnapshot
-): { x: number; y: number } | null {
+export function deriveFirstItemPosition(parent: DecoGroupParentTransform, snapshot: DecoGroupSnapshot): { x: number; y: number } | null {
   const derived = applyGroupParentToItem(parent, snapshot, snapshot.firstId);
   if (!derived) return null;
   return { x: derived.x, y: derived.y };

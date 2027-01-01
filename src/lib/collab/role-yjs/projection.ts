@@ -5,25 +5,8 @@ import { HEAD_LAYER_ID } from '../../../constants/layers';
 import type { DecorationLayer, RoleDocument } from '../../../types/role';
 import { rememberDecorationTransforms } from '../../editor/decorationEdits';
 import { hasCompactPlacementMode, hasPlacementMode, hasPlacementSlot, isPlacementSlot } from '../rolePlacementSlots';
-import {
-  TRANSFORM_KEYS,
-  UNKNOWN_UPDATED_AT,
-  asBoolean,
-  asString,
-  getRoleYRoots,
-  getSnapshotSource,
-  rawGroupsExcludeLayers,
-  rememberSource
-} from './roots';
-import {
-  layerOrderKey,
-  createDecorationReader,
-  type readDecoration,
-  readOrderedLayers,
-  readMetadata,
-  projectRoleDocument,
-  readUpdatedAt
-} from './read';
+import { TRANSFORM_KEYS, UNKNOWN_UPDATED_AT, asBoolean, asString, getRoleYRoots, getSnapshotSource, rawGroupsExcludeLayers, rememberSource } from './roots';
+import { layerOrderKey, createDecorationReader, type readDecoration, readOrderedLayers, readMetadata, projectRoleDocument, readUpdatedAt } from './read';
 
 function applyIncrementalLayerMutations(
   current: RoleDocument,
@@ -44,7 +27,7 @@ function applyIncrementalLayerMutations(
   let nextDecos = current.decorations;
   let minShiftIdx = nextDecos.length;
 
-  if (deleted.size || added.some((id) => nextOrder.includes(id))) {
+  if (deleted.size || added.some(id => nextOrder.includes(id))) {
     const removed = new Set([...deleted, ...added]);
     const filteredOrder: string[] = [];
     for (let i = 0; i < nextOrder.length; i += 1) {
@@ -116,15 +99,17 @@ function canKeepGroupsForDeletion(
 }
 
 function canKeepGroupsForChangedEntries(
-  transaction: Y.Transaction, changedEntries: ReadonlySet<string | null>,
-  source: ReadonlyMap<string, Y.Map<unknown>> | undefined, meta: Y.Map<unknown>,
-  decorations: Y.Map<Y.Map<unknown>>, groups: Y.Map<Y.Map<unknown>>
+  transaction: Y.Transaction,
+  changedEntries: ReadonlySet<string | null>,
+  source: ReadonlyMap<string, Y.Map<unknown>> | undefined,
+  meta: Y.Map<unknown>,
+  decorations: Y.Map<Y.Map<unknown>>,
+  groups: Y.Map<Y.Map<unknown>>
 ): boolean {
   if (!source) return false;
   if (changedEntries.size === 1) {
     const id = changedEntries.values().next().value;
-    return typeof id === 'string' && id !== HEAD_LAYER_ID && source.has(id) &&
-      canKeepGroupsForDeletion(transaction, id, meta, decorations, groups);
+    return typeof id === 'string' && id !== HEAD_LAYER_ID && source.has(id) && canKeepGroupsForDeletion(transaction, id, meta, decorations, groups);
   }
   const ids: string[] = [];
   for (const id of changedEntries) {
@@ -195,20 +180,32 @@ export function createRoleProjection(doc: Y.Doc) {
     const compactMode = placementMode && hasCompactPlacementMode(doc);
     const currentSourceLayers = current ? getSnapshotSource(doc, current)?.layers : undefined;
     const changedEntries = current ? (transaction.changed as Map<object, Set<string | null>>).get(decorations) : undefined;
-    const compactEntriesSafe = !placementMode || (
-      compactMode &&
-      (!overlayTime || overlayTime <= asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)) &&
-      (!changedEntries || changedEntriesHaveNoPlacementSlots(changedEntries, decorations, currentSourceLayers))
-    );
+    const compactEntriesSafe =
+      !placementMode ||
+      (compactMode &&
+        (!overlayTime || overlayTime <= asString(meta.get('updatedAt'), UNKNOWN_UPDATED_AT)) &&
+        (!changedEntries || changedEntriesHaveNoPlacementSlots(changedEntries, decorations, currentSourceLayers)));
     const sparse = current && !hasGroups && compactEntriesSafe;
-    const boundedDeletion = current && changedEntries && (!sparse || changedEntries.size > 16) &&
-      changedEntries.size > 0 && changedEntries.size <= (sparse ? 256 : 1024) &&
-      !layerOrderDirty && !pendingStructIds.size && !pending.size &&
-      !pendingGroupFields.size && !metadataDirty && !nameDirty && !placementMode &&
+    const boundedDeletion =
+      current &&
+      changedEntries &&
+      (!sparse || changedEntries.size > 16) &&
+      changedEntries.size > 0 &&
+      changedEntries.size <= (sparse ? 256 : 1024) &&
+      !layerOrderDirty &&
+      !pendingStructIds.size &&
+      !pending.size &&
+      !pendingGroupFields.size &&
+      !metadataDirty &&
+      !nameDirty &&
+      !placementMode &&
       canKeepGroupsForChangedEntries(transaction, changedEntries, currentSourceLayers, meta, decorations, groups);
     const newEntries = new Set<object>();
-    if (changedEntries && (boundedDeletion || (sparse && pendingStructIds.size + changedEntries.size <= 16)) &&
-        [...changedEntries].every(key => typeof key === 'string' && key !== HEAD_LAYER_ID)) {
+    if (
+      changedEntries &&
+      (boundedDeletion || (sparse && pendingStructIds.size + changedEntries.size <= 16)) &&
+      [...changedEntries].every(key => typeof key === 'string' && key !== HEAD_LAYER_ID)
+    ) {
       layersSourceDirty = true;
       for (const id of changedEntries as Set<string>) {
         pendingStructIds.add(id);
@@ -244,18 +241,24 @@ export function createRoleProjection(doc: Y.Doc) {
       // A pure layer-order key cannot change standard-room group membership.
       // If another structural change follows, the existing invalidation path
       // still discards this pending move before a full projection.
-      if (current && (!placementMode || compactMode) && !layerOrderDirty && orderChanged && keys.size === 1 && index !== undefined &&
-          pendingStructIds.size === 0 && !headChanged) {
+      if (
+        current &&
+        (!placementMode || compactMode) &&
+        !layerOrderDirty &&
+        orderChanged &&
+        keys.size === 1 &&
+        index !== undefined &&
+        pendingStructIds.size === 0 &&
+        !headChanged
+      ) {
         pendingStructIds.add(current.decorations[index].id);
         continue;
       }
-      if (Object.is(type, decorations) || (Object.is(type, meta) && keys.has('headLayer')) ||
-          (orderChanged && (index !== undefined || headChanged))) {
+      if (Object.is(type, decorations) || (Object.is(type, meta) && keys.has('headLayer')) || (orderChanged && (index !== undefined || headChanged))) {
         layerOrderDirty = true;
         pendingStructIds.clear();
       }
-      if (index !== undefined && (!orderChanged || keys.size > 1) &&
-          !(placementChanged && compactMode && [...keys].every(isPlacementSlot))) pending.add(index);
+      if (index !== undefined && (!orderChanged || keys.size > 1) && !(placementChanged && compactMode && [...keys].every(isPlacementSlot))) pending.add(index);
       if (!current) continue;
       if (Object.is(type, meta) && !keys.has('headLayer')) {
         for (const key of keys) {
@@ -308,11 +311,7 @@ export function createRoleProjection(doc: Y.Doc) {
     });
   }
 
-  function cachedLayerReader(
-    sourceItems: readonly DecorationLayer[],
-    readLayer: typeof readDecoration,
-    checkPending: boolean
-  ): typeof readDecoration {
+  function cachedLayerReader(sourceItems: readonly DecorationLayer[], readLayer: typeof readDecoration, checkPending: boolean): typeof readDecoration {
     return (id, entry) => {
       const i = positions.get(entry);
       if (i !== undefined && (!checkPending || !pending.has(i)) && sourceItems[i]?.id === id) {
@@ -343,17 +342,24 @@ export function createRoleProjection(doc: Y.Doc) {
       nameDirty = metadataDirty = false;
       const roots = getRoleYRoots(doc);
       const retained = roots.decorations === decorations ? previous : undefined;
-      const reuseOrder = retained !== undefined && roots.meta === meta && !layerOrderDirty &&
-        (!hasPlacementMode(doc) || hasCompactPlacementMode(doc));
+      const reuseOrder = retained !== undefined && roots.meta === meta && !layerOrderDirty && (!hasPlacementMode(doc) || hasCompactPlacementMode(doc));
       ({ meta, decorations, groups } = roots);
-      const retainedLayers = reuseOrder && retained ? {
-        layers: { decorations: readPendingLayers(retained.decorations, readLayer), layerOrder: retained.layerOrder },
-        sources: getSnapshotSource(doc, retained)?.layers
-      } : undefined;
+      const retainedLayers =
+        reuseOrder && retained
+          ? {
+              layers: {
+                decorations: readPendingLayers(retained.decorations, readLayer),
+                layerOrder: retained.layerOrder
+              },
+              sources: getSnapshotSource(doc, retained)?.layers
+            }
+          : undefined;
       current = projectRoleDocument(
         doc,
         retained ? cachedLayerReader(retained.decorations, readLayer, true) : readLayer,
-        timestamp => { overlayTime = timestamp; },
+        timestamp => {
+          overlayTime = timestamp;
+        },
         retainedLayers
       );
       previous = undefined;
@@ -417,7 +423,13 @@ export function createRoleProjection(doc: Y.Doc) {
 
     const projectedGroups = applyPendingGroupFields(current.groups);
     pendingGroupFields.clear();
-    current = { ...current, decorations: items, layerOrder, groups: projectedGroups, updatedAt: readUpdatedAt(meta, overlayTime) };
+    current = {
+      ...current,
+      decorations: items,
+      layerOrder,
+      groups: projectedGroups,
+      updatedAt: readUpdatedAt(meta, overlayTime)
+    };
     return rememberSource(doc, meta, current, source, true);
   }
 

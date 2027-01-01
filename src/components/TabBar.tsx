@@ -31,14 +31,8 @@ export const TabBar = memo(function TabBar({ value, onChange }: TabBarProps) {
   };
 
   return (
-    <nav
-      ref={tabListRef}
-      className="top-bar"
-      aria-label={t('tabs.rolePart')}
-      role="tablist"
-      onKeyDown={handleKeyDown}
-    >
-      {TOP_BAR_MODES.map((mode) => (
+    <nav ref={tabListRef} className="top-bar" aria-label={t('tabs.rolePart')} role="tablist" onKeyDown={handleKeyDown}>
+      {TOP_BAR_MODES.map(mode => (
         <button
           key={mode}
           className={`top-bar-button ${value === mode ? 'selected' : ''}`}

@@ -25,10 +25,7 @@ import {
   writeRoleFixture
 } from './editorSmoke.helpers';
 
-test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline edits, and auto-reconnect merge', async ({
-  page,
-  context
-}) => {
+test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline edits, and auto-reconnect merge', async ({ page, context }) => {
   let expectedOutageError: string | undefined;
   const fromTestOutage = (text: string) => text === expectedOutageError;
   const monitorA = watchPageErrors(page, fromTestOutage);
@@ -71,11 +68,11 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
   // Both peers edit offline independently
   await page.locator('.choice-block').nth(2).click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(4);
-  const offlineAddedByA = (await visibleLayerIds(page)).find((id) => !initialOrder.includes(id))!;
+  const offlineAddedByA = (await visibleLayerIds(page)).find(id => !initialOrder.includes(id))!;
 
   await pageB.locator('.choice-block').nth(3).click();
   await expect.poll(() => visibleLayerIds(pageB)).toHaveLength(4);
-  const offlineAddedByB = (await visibleLayerIds(pageB)).find((id) => !initialOrder.includes(id))!;
+  const offlineAddedByB = (await visibleLayerIds(pageB)).find(id => !initialOrder.includes(id))!;
 
   // Restore server -> both auto-reconnect and merge both offline edits deterministically!
   await restoreRoomOnline(shareUrl);
@@ -91,17 +88,13 @@ test('1. real WebSocket room: PBKDF2 password gate, sync, network outage offline
   expect(mergedA).toContain(offlineAddedByA);
   expect(mergedA).toContain(offlineAddedByB);
 
-  const isExpectedWsOutage = (msg: string) =>
-    msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter((msg) => !isExpectedWsOutage(msg))).toEqual([]);
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
   // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter((msg) => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
 });
 
-test('2. HEAD & layer drag reorder sync, concurrent field-level merge, and delete-while-selected safety', async ({
-  page,
-  context
-}, testInfo) => {
+test('2. HEAD & layer drag reorder sync, concurrent field-level merge, and delete-while-selected safety', async ({ page, context }, testInfo) => {
   const monitorA = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'collab-reorder-source', makeEditorSmokeRole(3));
   await importRoleFile(page, fixture, 3);
@@ -114,12 +107,7 @@ test('2. HEAD & layer drag reorder sync, concurrent field-level merge, and delet
   await expect.poll(() => visibleLayerIds(pageB)).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
 
   // Page A drags HEAD above e2e-deco-2 -> Page B immediately gets identical layerOrder
-  await pointerDrag(
-    page,
-    page.getByTestId('layer-drag-head'),
-    page.getByTestId('layer-row-e2e-deco-2'),
-    0.15
-  );
+  await pointerDrag(page, page.getByTestId('layer-drag-head'), page.getByTestId('layer-row-e2e-deco-2'), 0.15);
   await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2', 'e2e-deco-3']);
   await expect.poll(() => visibleLayerIds(pageB)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2', 'e2e-deco-3']);
 
@@ -150,11 +138,10 @@ test('2. HEAD & layer drag reorder sync, concurrent field-level merge, and delet
   await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2']);
   await expect.poll(() => visibleLayerIds(pageB)).toEqual(['e2e-deco-1', 'head', 'e2e-deco-2']);
 
-  const isExpectedWsOutage = (msg: string) =>
-    msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter((msg) => !isExpectedWsOutage(msg))).toEqual([]);
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
   // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter((msg) => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
 });
 
 test('compact-placement-v1 rooms retain password gating and require support before sync', async ({ page, context }, info) => {
@@ -203,18 +190,22 @@ test('offline imports select a single complete role through undo, redo and a fre
   const { b, url } = await pair(page, info);
   const peers = [page, b];
   const ids = ['left-import', 'right-import'];
-  const files = await Promise.all(ids.map(id => {
-    const role = makeEditorSmokeRole(1);
-    role.decorations[0].id = id;
-    role.layerOrder = buildLayerOrder(role.decorations);
-    return writeRoleFixture(info, id, role);
-  }));
+  const files = await Promise.all(
+    ids.map(id => {
+      const role = makeEditorSmokeRole(1);
+      role.decorations[0].id = id;
+      role.layerOrder = buildLayerOrder(role.decorations);
+      return writeRoleFixture(info, id, role);
+    })
+  );
   await takeRoomOffline(url);
-  await Promise.all(peers.map(async (peer, index) => {
-    await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
-    await peer.getByTestId('import-file-input').setInputFiles(files[index]);
-    await expect.poll(() => visibleLayerIds(peer)).toEqual([ids[index], 'head']);
-  }));
+  await Promise.all(
+    peers.map(async (peer, index) => {
+      await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/reconnecting/);
+      await peer.getByTestId('import-file-input').setInputFiles(files[index]);
+      await expect.poll(() => visibleLayerIds(peer)).toEqual([ids[index], 'head']);
+    })
+  );
   await restoreRoomOnline(url);
   for (const peer of peers) {
     await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
@@ -251,8 +242,14 @@ test('a full offline import survives reload before reauth and reaches a fresh pe
   imported.decorations[0].id = 'recovered-a';
   imported.decorations[1].id = 'recovered-b';
   imported.layerOrder = buildLayerOrder(imported.decorations);
-  imported.groups = [{ id: 'offline-import-group', name: 'Recovered group', visible: true,
-    members: imported.decorations.map(layer => ({ type: 'layer', id: layer.id })) }];
+  imported.groups = [
+    {
+      id: 'offline-import-group',
+      name: 'Recovered group',
+      visible: true,
+      members: imported.decorations.map(layer => ({ type: 'layer', id: layer.id }))
+    }
+  ];
   const file = await writeRoleFixture(info, 'offline-import-before-reload', imported);
   const recovered = ['recovered-a', 'recovered-b', 'head'];
   const expectImported = async (p: Page) => {
@@ -265,16 +262,14 @@ test('a full offline import survives reload before reauth and reaches a fresh pe
   // Keep the IndexedDB write pending so this reload must use the same-tab checkpoint.
   await page.evaluate(() => {
     const open = indexedDB.open.bind(indexedDB);
-    indexedDB.open = (name, version) => name === 'tw-role-editor-collab-v1'
-      ? {} as IDBOpenDBRequest : open(name, version);
+    indexedDB.open = (name, version) => (name === 'tw-role-editor-collab-v1' ? ({} as IDBOpenDBRequest) : open(name, version));
   });
   await page.getByTestId('import-file-input').setInputFiles(file);
   await expectImported(page);
   await expect.poll(() => visibleLayerIds(b)).toEqual(previous);
 
   await page.reload();
-  await expect.poll(() => page.evaluate(() =>
-    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(true);
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(true);
   // A WebSocket room must reauthenticate before displaying its cached role.
   await expect(page.getByTestId('group-row-offline-import-group')).toHaveCount(0);
   await restoreRoomOnline(url);
@@ -291,14 +286,10 @@ test('a full offline import survives reload before reauth and reaches a fresh pe
   } finally {
     await fresh.close();
   }
-  await expect.poll(() => page.evaluate(() =>
-    Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('tw-collab-pending:')))).toBe(false);
 });
 
-test('4. camp, gender, body parts, and in-room role file import sync atomically across peers', async ({
-  page,
-  context
-}, testInfo) => {
+test('4. camp, gender, body parts, and in-room role file import sync atomically across peers', async ({ page, context }, testInfo) => {
   const monitorA = watchPageErrors(page);
   await page.goto('/');
   const shareUrl = await createWsRoom(page, { nickname: 'Alice' });
@@ -341,20 +332,16 @@ test('4. camp, gender, body parts, and in-room role file import sync atomically 
   await expect(campB).toHaveValue('third');
   await expect(genderB).toHaveValue('male');
 
-  const isExpectedWsOutage = (msg: string) =>
-    msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter((msg) => !isExpectedWsOutage(msg))).toEqual([]);
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
   // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter((msg) => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
 });
 
-test('9. offline same-field LWW conflict and concurrent offline drag reorder converge deterministically', async ({
-  page,
-  context
-}, testInfo) => {
+test('9. offline same-field LWW conflict and concurrent offline drag reorder converge deterministically', async ({ page, context }, testInfo) => {
   let outage = false;
-  const expectedOutage = (text: string) => outage && text ===
-    `WebSocket connection to '${roomWs}' failed: Error during WebSocket handshake: Unexpected response code: 503`;
+  const expectedOutage = (text: string) =>
+    outage && text === `WebSocket connection to '${roomWs}' failed: Error during WebSocket handshake: Unexpected response code: 503`;
   const monitorA = watchPageErrors(page, expectedOutage);
   const fixture = await writeRoleFixture(testInfo, 'collab-conflict-source', makeEditorSmokeRole(4));
   await importRoleFile(page, fixture, 4);
@@ -366,13 +353,7 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   const monitorB = watchPageErrors(pageB, expectedOutage);
   await pageB.goto(shareUrl);
   await expect(pageB.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-  await expect.poll(() => visibleLayerIds(pageB)).toEqual([
-    'e2e-deco-1',
-    'e2e-deco-2',
-    'e2e-deco-3',
-    'e2e-deco-4',
-    'head'
-  ]);
+  await expect.poll(() => visibleLayerIds(pageB)).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'e2e-deco-4', 'head']);
 
   // Drop network so both peers diverge offline
   outage = true;
@@ -388,18 +369,8 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   for (let i = 0; i < 3; i += 1) await pageB.keyboard.press('ArrowLeft');
 
   // Concurrent offline drag reorder on both peers
-  await pointerDrag(
-    page,
-    page.getByTestId('layer-drag-e2e-deco-4'),
-    page.getByTestId('layer-row-e2e-deco-1'),
-    0.15
-  );
-  await pointerDrag(
-    pageB,
-    pageB.getByTestId('layer-drag-head'),
-    pageB.getByTestId('layer-row-e2e-deco-2'),
-    0.15
-  );
+  await pointerDrag(page, page.getByTestId('layer-drag-e2e-deco-4'), page.getByTestId('layer-row-e2e-deco-1'), 0.15);
+  await pointerDrag(pageB, pageB.getByTestId('layer-drag-head'), pageB.getByTestId('layer-row-e2e-deco-2'), 0.15);
 
   // A rejected handshake issued during the outage can log after reopening the server.
   // End the expected-error window once both peers have a successful connection.
@@ -409,11 +380,14 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   outage = false;
 
   await expect
-    .poll(async () => {
-      const a = await visibleLayerIds(page);
-      const b = await visibleLayerIds(pageB);
-      return a.length === 5 && JSON.stringify(a) === JSON.stringify(b);
-    }, { timeout: 10_000 })
+    .poll(
+      async () => {
+        const a = await visibleLayerIds(page);
+        const b = await visibleLayerIds(pageB);
+        return a.length === 5 && JSON.stringify(a) === JSON.stringify(b);
+      },
+      { timeout: 10_000 }
+    )
     .toBe(true);
 
   const convergedOrder = await visibleLayerIds(page);
@@ -430,10 +404,7 @@ test('9. offline same-field LWW conflict and concurrent offline drag reorder con
   expectNoPageErrors(monitorB);
 });
 
-test('10. invalid room ID, non-existent room, password room reload, and revoked auth token recovery', async ({
-  page,
-  context
-}) => {
+test('10. invalid room ID, non-existent room, password room reload, and revoked auth token recovery', async ({ page, context }) => {
   const monitorA = watchPageErrors(page);
 
   // 1. Invalid room ID -> immediate error state (not infinite reconnecting), clean leave
@@ -505,14 +476,11 @@ test('10. invalid room ID, non-existent room, password room reload, and revoked 
   await expect.poll(() => visibleLayerIds(pageB)).toHaveLength(4);
 
   // Page A intentionally requested /info with invalid room ID (?room=bad -> HTTP 400).
-  expect(monitorA.errors.filter((msg) => !msg.includes('400'))).toEqual([]);
+  expect(monitorA.errors.filter(msg => !msg.includes('400'))).toEqual([]);
   expectNoPageErrors(monitorB);
 });
 
-test('11. 4-peer simultaneous collaboration, multi-peer selection badges, per-user undo & clean disconnect', async ({
-  page,
-  context
-}) => {
+test('11. 4-peer simultaneous collaboration, multi-peer selection badges, per-user undo & clean disconnect', async ({ page, context }) => {
   const monitorA = watchPageErrors(page);
   await page.goto('/');
   const shareUrl = await createWsRoom(page, { nickname: 'Alice' });
@@ -559,7 +527,7 @@ test('11. 4-peer simultaneous collaboration, multi-peer selection badges, per-us
   expect(await visibleLayerIds(pageD)).toEqual(converged9);
 
   // Multi-peer selection badge: Bob and Carol both select the top deco -> Alice sees peer badge on that row
-  const topDecoId = converged9.find((id) => id !== 'head')!;
+  const topDecoId = converged9.find(id => id !== 'head')!;
   // Dave may own the top layer after concurrent inserts; pin his selection elsewhere.
   const otherId = converged9.find(id => id !== 'head' && id !== topDecoId)!;
   await pageD.getByTestId(`layer-row-${otherId}`).locator('.layer-badge').click();
@@ -663,9 +631,11 @@ test('25. legacy capability fallback and no live frames before password verifica
   const url = await createWsRoom(page, { password: 'secret' });
   const guest = await context.newPage();
   const frames: number[] = [];
-  guest.on('websocket', ws => ws.on('framereceived', ({payload}) => {
-    if (Buffer.isBuffer(payload)) frames.push(payload[0]);
-  }));
+  guest.on('websocket', ws =>
+    ws.on('framereceived', ({ payload }) => {
+      if (Buffer.isBuffer(payload)) frames.push(payload[0]);
+    })
+  );
   await guest.goto(url);
   await expect(guest.getByTestId('collab-password-form')).toBeVisible();
   await preview(page, 27);
@@ -684,13 +654,15 @@ for (const scenario of ['open socket', 'room info', 'protected room info'] as co
     let requests = 0;
     let sockets = 0;
     if (scenario === 'open socket') {
-      await guest.routeWebSocket(isCollabSocketUrl, (socket) => {
+      await guest.routeWebSocket(isCollabSocketUrl, socket => {
         if (++sockets > 1) socket.connectToServer();
       });
     } else {
       await guest.route(
-        (url) => /^\/api\/collab\/rooms\/[^/]+\/info$/.test(url.pathname),
-        () => { requests++; }
+        url => /^\/api\/collab\/rooms\/[^/]+\/info$/.test(url.pathname),
+        () => {
+          requests++;
+        }
       );
     }
     try {
@@ -725,10 +697,11 @@ for (const action of ['import', 'merge'] as const) {
     await page.evaluate(() => {
       const original = File.prototype.arrayBuffer;
       File.prototype.arrayBuffer = async function () {
-        if (this.name.includes('slow-file')) await new Promise<void>(resolve => {
-          File.prototype.arrayBuffer = original;
-          Object.assign(window, { releaseFileRead: resolve });
-        });
+        if (this.name.includes('slow-file'))
+          await new Promise<void>(resolve => {
+            File.prototype.arrayBuffer = original;
+            Object.assign(window, { releaseFileRead: resolve });
+          });
         return original.call(this);
       };
     });

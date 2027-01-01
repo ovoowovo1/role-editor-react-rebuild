@@ -51,15 +51,7 @@ export const TopMenu = memo(function TopMenu({
   collabSlot
 }: TopMenuProps) {
   useLocale();
-  const {
-    openMenu,
-    setOpenMenu,
-    menubarRef,
-    triggerRefs,
-    dropdownRef,
-    handleMenubarBlur,
-    handleTriggerKeyDown
-  } = useMenubarController<MenuId>(MENU_ORDER);
+  const { openMenu, setOpenMenu, menubarRef, triggerRefs, dropdownRef, handleMenubarBlur, handleTriggerKeyDown } = useMenubarController<MenuId>(MENU_ORDER);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -75,12 +67,12 @@ export const TopMenu = memo(function TopMenu({
   };
 
   const toggleMenu = (menu: Exclude<OpenMenuId, null>) => {
-    setOpenMenu((current) => (current === menu ? null : menu));
+    setOpenMenu(current => (current === menu ? null : menu));
   };
 
   const hoverMenu = (menu: Exclude<OpenMenuId, null>, pointerType: string) => {
     if (pointerType && pointerType !== 'mouse') return;
-    setOpenMenu((current) => (current ? menu : current));
+    setOpenMenu(current => (current ? menu : current));
   };
 
   return (
@@ -92,7 +84,7 @@ export const TopMenu = memo(function TopMenu({
         accept={ROLE_FILE_ACCEPT}
         data-testid="import-file-input"
         style={{ display: 'none' }}
-        onChange={(event) => handleFileChange(event, onImport)}
+        onChange={event => handleFileChange(event, onImport)}
       />
       <input
         ref={mergeInputRef}
@@ -100,14 +92,16 @@ export const TopMenu = memo(function TopMenu({
         accept={ROLE_FILE_ACCEPT}
         data-testid="merge-file-input"
         style={{ display: 'none' }}
-        onChange={(event) => handleFileChange(event, onMerge)}
+        onChange={event => handleFileChange(event, onMerge)}
       />
 
       <div className="vscode-menu-tools">
         <div ref={menubarRef} className="vscode-menubar" role="menubar" aria-label={t('menu.fileActions')} onBlur={handleMenubarBlur}>
           <div className="vscode-menu">
             <button
-              ref={(el) => { triggerRefs.current.file = el; }}
+              ref={el => {
+                triggerRefs.current.file = el;
+              }}
               type="button"
               className={`vscode-menu-trigger ${openMenu === 'file' ? 'open' : ''}`}
               role="menuitem"
@@ -115,13 +109,13 @@ export const TopMenu = memo(function TopMenu({
               aria-expanded={openMenu === 'file'}
               data-testid="menu-file"
               onClick={() => toggleMenu('file')}
-              onKeyDown={(event) => handleTriggerKeyDown('file', event)}
-              onPointerEnter={(event) => hoverMenu('file', event.pointerType)}
+              onKeyDown={event => handleTriggerKeyDown('file', event)}
+              onPointerEnter={event => hoverMenu('file', event.pointerType)}
             >
               {t('menu.file')}
             </button>
             {openMenu === 'file' ? (
-              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')} onMouseDown={(event) => event.preventDefault()}>
+              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.file')} onMouseDown={event => event.preventDefault()}>
                 <button
                   type="button"
                   className="vscode-menu-item"
@@ -150,22 +144,10 @@ export const TopMenu = memo(function TopMenu({
                 >
                   <span>{t('menu.downloadTwrole')}</span>
                 </button>
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  data-testid="export-json-button"
-                  onClick={() => runAndClose(onExportJson)}
-                >
+                <button type="button" className="vscode-menu-item" role="menuitem" data-testid="export-json-button" onClick={() => runAndClose(onExportJson)}>
                   <span>{t('menu.exportJsonFile')}</span>
                 </button>
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  data-testid="export-png-button"
-                  onClick={() => runAndClose(onOpenExportPng)}
-                >
+                <button type="button" className="vscode-menu-item" role="menuitem" data-testid="export-png-button" onClick={() => runAndClose(onOpenExportPng)}>
                   <span>{t('menu.exportPng')}</span>
                 </button>
               </div>
@@ -174,7 +156,9 @@ export const TopMenu = memo(function TopMenu({
 
           <div className="vscode-menu">
             <button
-              ref={(el) => { triggerRefs.current.edit = el; }}
+              ref={el => {
+                triggerRefs.current.edit = el;
+              }}
               type="button"
               className={`vscode-menu-trigger ${openMenu === 'edit' ? 'open' : ''}`}
               role="menuitem"
@@ -182,30 +166,18 @@ export const TopMenu = memo(function TopMenu({
               aria-expanded={openMenu === 'edit'}
               data-testid="menu-edit"
               onClick={() => toggleMenu('edit')}
-              onKeyDown={(event) => handleTriggerKeyDown('edit', event)}
-              onPointerEnter={(event) => hoverMenu('edit', event.pointerType)}
+              onKeyDown={event => handleTriggerKeyDown('edit', event)}
+              onPointerEnter={event => hoverMenu('edit', event.pointerType)}
             >
               {t('menu.edit')}
             </button>
             {openMenu === 'edit' ? (
-              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')} onMouseDown={(event) => event.preventDefault()}>
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  disabled={!canUndo}
-                  onClick={() => runAndClose(onUndo)}
-                >
+              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.edit')} onMouseDown={event => event.preventDefault()}>
+                <button type="button" className="vscode-menu-item" role="menuitem" disabled={!canUndo} onClick={() => runAndClose(onUndo)}>
                   <span>{t('menu.undoShort')}</span>
                   <kbd>Ctrl+Z</kbd>
                 </button>
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  disabled={!canRedo}
-                  onClick={() => runAndClose(onRedo)}
-                >
+                <button type="button" className="vscode-menu-item" role="menuitem" disabled={!canRedo} onClick={() => runAndClose(onRedo)}>
                   <span>{t('menu.redoShort')}</span>
                   <kbd>Ctrl+Y</kbd>
                 </button>
@@ -225,7 +197,9 @@ export const TopMenu = memo(function TopMenu({
 
           <div className="vscode-menu">
             <button
-              ref={(el) => { triggerRefs.current.help = el; }}
+              ref={el => {
+                triggerRefs.current.help = el;
+              }}
               type="button"
               className={`vscode-menu-trigger ${openMenu === 'help' ? 'open' : ''}`}
               role="menuitem"
@@ -233,28 +207,18 @@ export const TopMenu = memo(function TopMenu({
               aria-expanded={openMenu === 'help'}
               data-testid="menu-help"
               onClick={() => toggleMenu('help')}
-              onKeyDown={(event) => handleTriggerKeyDown('help', event)}
-              onPointerEnter={(event) => hoverMenu('help', event.pointerType)}
+              onKeyDown={event => handleTriggerKeyDown('help', event)}
+              onPointerEnter={event => hoverMenu('help', event.pointerType)}
             >
               {t('menu.help')}
             </button>
             {openMenu === 'help' ? (
-              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')} onMouseDown={(event) => event.preventDefault()}>
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  onClick={() => runAndClose(onOpenShortcuts)}
-                >
+              <div ref={dropdownRef} className="vscode-menu-dropdown" role="menu" aria-label={t('menu.help')} onMouseDown={event => event.preventDefault()}>
+                <button type="button" className="vscode-menu-item" role="menuitem" onClick={() => runAndClose(onOpenShortcuts)}>
                   <span>{t('menu.shortcutsTitle')}</span>
                 </button>
                 <div className="vscode-menu-separator" role="separator" />
-                <button
-                  type="button"
-                  className="vscode-menu-item"
-                  role="menuitem"
-                  onClick={() => runAndClose(onToggleLocale)}
-                >
+                <button type="button" className="vscode-menu-item" role="menuitem" onClick={() => runAndClose(onToggleLocale)}>
                   <span>{t('menu.switchLanguage')}</span>
                 </button>
               </div>
@@ -281,8 +245,8 @@ export const TopMenu = memo(function TopMenu({
         <div className="menu-selects">
           <label className="select-label">
             {t('menu.camp')}
-            <select value={camp} onChange={(event) => onCampChange(event.target.value)}>
-              {camps.map((item) => (
+            <select value={camp} onChange={event => onCampChange(event.target.value)}>
+              {camps.map(item => (
                 <option key={item.code} value={item.code}>
                   {t(`camp.${item.code}`)}
                 </option>
@@ -292,8 +256,8 @@ export const TopMenu = memo(function TopMenu({
 
           <label className="select-label">
             {t('menu.gender')}
-            <select value={gender} onChange={(event) => onGenderChange(event.target.value as GenderCode)}>
-              {genders.map((item) => (
+            <select value={gender} onChange={event => onGenderChange(event.target.value as GenderCode)}>
+              {genders.map(item => (
                 <option key={item.code} value={item.code}>
                   {t(item.code === 'male' ? 'gender.male' : 'gender.female')}
                 </option>

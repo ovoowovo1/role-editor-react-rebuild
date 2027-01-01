@@ -50,8 +50,9 @@ it('releases tile IDs if allocating parameters fails', () => {
 
 it.each([2, 3, 4, 5, 6, 7])('cleans up a partial engine on allocation %i', failAt => {
   const { wasm, live, destroy } = fakeEngine(failAt);
-  expect(() => new WasmCollageEngine(wasm, [], new Uint8ClampedArray(4), new Uint8Array(1),
-    new Uint8Array(1), 1, 1, 1, {} as AutoCreateTwroleSettings)).toThrow('allocation failed');
+  expect(
+    () => new WasmCollageEngine(wasm, [], new Uint8ClampedArray(4), new Uint8Array(1), new Uint8Array(1), 1, 1, 1, {} as AutoCreateTwroleSettings)
+  ).toThrow('allocation failed');
   expect(live.size).toBe(0);
   expect(destroy).toHaveBeenCalledTimes(failAt > 4 ? 1 : 0);
 });
@@ -69,9 +70,19 @@ it('zeroes omitted source statistics even when the allocator returns dirty memor
     return 1;
   };
   wasm.engine_set_rng = vi.fn();
-  expect(restoreWasmEngineState(wasm, 42, [{ code: 'known' }, { code: 'missing' }], {
-    version: 1, color_stats: {},
-    source_stats: { known: { trials: 3, accepted: 1, gain_sum: 0.5, ema_gain: 0.25 } }
-  }, [], { accepted: 0, rejected: 0, pruned: 0, replaced: 0, rngState: 1, rngSpareNormal: null })).toBe(true);
+  expect(
+    restoreWasmEngineState(
+      wasm,
+      42,
+      [{ code: 'known' }, { code: 'missing' }],
+      {
+        version: 1,
+        color_stats: {},
+        source_stats: { known: { trials: 3, accepted: 1, gain_sum: 0.5, ema_gain: 0.25 } }
+      },
+      [],
+      { accepted: 0, rejected: 0, pruned: 0, replaced: 0, rngState: 1, rngSpareNormal: null }
+    )
+  ).toBe(true);
   expect(live.size).toBe(0);
 });

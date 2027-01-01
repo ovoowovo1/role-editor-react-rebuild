@@ -10,13 +10,12 @@ function isWeaponData(raw: string): boolean {
   const url = new URL(raw);
   // Vite dev's ?url&no-inline module returns only a URL string. Count only
   // requests for the JSON bytes (plain source in dev, hashed asset in builds).
-  return /\/gafWeaponRuntimeManifest(?:-[\w-]+)?\.json$/.test(url.pathname) &&
-    !url.searchParams.has('url') && !url.searchParams.has('import');
+  return /\/gafWeaponRuntimeManifest(?:-[\w-]+)?\.json$/.test(url.pathname) && !url.searchParams.has('url') && !url.searchParams.has('import');
 }
 
 function trackWeaponRequests(page: Page) {
   const counts = { atlas: 0, data: 0 };
-  page.on('request', (request) => {
+  page.on('request', request => {
     if (isWeaponAtlas(request.url())) counts.atlas++;
     if (isWeaponData(request.url())) counts.data++;
   });
@@ -24,10 +23,7 @@ function trackWeaponRequests(page: Page) {
 }
 
 function waitForWeaponResponses(page: Page) {
-  return Promise.all([
-    page.waitForResponse((response) => isWeaponAtlas(response.url())),
-    page.waitForResponse((response) => isWeaponData(response.url()))
-  ]);
+  return Promise.all([page.waitForResponse(response => isWeaponAtlas(response.url())), page.waitForResponse(response => isWeaponData(response.url()))]);
 }
 
 test('editor defers weapon PNG and runtime data until an animation needs them', async ({ page }) => {
@@ -51,7 +47,7 @@ test('editor defers weapon PNG and runtime data until an animation needs them', 
 
   const responses = waitForWeaponResponses(page);
   await page.getByRole('option', { name: /^IDLE_BOW_TYPE\s/ }).click();
-  expect((await responses).map((response) => response.ok())).toEqual([true, true]);
+  expect((await responses).map(response => response.ok())).toEqual([true, true]);
   await open.click();
   await expect(page.getByRole('option', { name: /^IDLE_BOW_TYPE\s/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('option', { name: /^IDLE_KONGFU_TYPE/ }).click();
@@ -69,12 +65,16 @@ test('batch renderer boot and actor renders do not fetch optional weapon data', 
   expect(weapon).toEqual({ atlas: 0, data: 0 });
 
   const role = makeEditorSmokeRole(1);
-  const render = (label: string) => page.evaluate(async ({ payload, label }) => {
-    const renderer = window.__TWROLE_RENDER_TO_DATA_URL__;
-    if (!renderer?.ready) throw new Error('Batch renderer is not ready.');
-    const result = await renderer.render(payload, { imageSize: 128, bodyAnimationLabel: label });
-    return result.dataUrl.slice(0, 22);
-  }, { payload: role, label });
+  const render = (label: string) =>
+    page.evaluate(
+      async ({ payload, label }) => {
+        const renderer = window.__TWROLE_RENDER_TO_DATA_URL__;
+        if (!renderer?.ready) throw new Error('Batch renderer is not ready.');
+        const result = await renderer.render(payload, { imageSize: 128, bodyAnimationLabel: label });
+        return result.dataUrl.slice(0, 22);
+      },
+      { payload: role, label }
+    );
 
   expect(await render('IDLE_KONGFU_TYPE')).toBe('data:image/png;base64,');
   expect(await render('IDLE_HANDGUN_TYPE')).toBe('data:image/png;base64,');
@@ -82,7 +82,7 @@ test('batch renderer boot and actor renders do not fetch optional weapon data', 
 
   const responses = waitForWeaponResponses(page);
   expect(await render('IDLE_BOW_TYPE')).toBe('data:image/png;base64,');
-  expect((await responses).map((response) => response.ok())).toEqual([true, true]);
+  expect((await responses).map(response => response.ok())).toEqual([true, true]);
   expect(await render('IDLE_BOW_TYPE')).toBe('data:image/png;base64,');
   expect(weapon).toEqual({ atlas: 1, data: 1 });
   expectNoPageErrors(monitor);

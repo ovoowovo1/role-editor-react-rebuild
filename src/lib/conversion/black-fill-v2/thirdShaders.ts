@@ -27,7 +27,9 @@ fn tap(uv:vec2f)->vec2f {
 }
 `;
 
-const tiled = common + /* wgsl */ `
+const tiled =
+  common +
+  /* wgsl */ `
 // One 64-word visibility bitset per tile, up to 2048 layers.
 @compute @workgroup_size(64)
 fn tile(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane:u32){
@@ -44,7 +46,9 @@ fn tile(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) lane
   bins[group.x*64+lane]=bits;
 }
 `;
-export const gradients = tiled + /* wgsl */ `
+export const gradients =
+  tiled +
+  /* wgsl */ `
 fn loss(t:f32,c:f32,fill:bool)->f32{
   let e=max(0.,c-.019*select(1.,1.-t,params.penalty>=1000.));
   return select(0.,log(1.+40.*max(0.,t-.017))*.025,fill)+params.penalty*e*e;
@@ -137,8 +141,6 @@ fn render(@builtin(global_invocation_id) id:vec3u){
 }
 `;
 
-
-
 const counts = /* wgsl */ `
 fn tally(base:u32,z:u32,a:f32,r:f32){
   let diff=255.-r;
@@ -155,7 +157,10 @@ fn tally(base:u32,z:u32,a:f32,r:f32){
 
 // Each initial candidate is a short fan of strokes. Screen the entire
 // fan against the current composite and return three counters per fan.
-export const seedShader = common + counts + /* wgsl */ `
+export const seedShader =
+  common +
+  counts +
+  /* wgsl */ `
 @compute @workgroup_size(64)
 fn seedBlock(@builtin(global_invocation_id) id:vec3u){
   let idx=id.x;
@@ -185,10 +190,12 @@ fn seedBlock(@builtin(global_invocation_id) id:vec3u){
 }
 `;
 
-
 // During a wave, the tile bitsets occupy the front of bins. A persistent
 // per-pixel array follows them: low byte = opacity, bit 8 = tinted seed.
-export const waveShader = tiled + counts + /* wgsl */ `
+export const waveShader =
+  tiled +
+  counts +
+  /* wgsl */ `
 fn imageOffset()->u32{
   return ((u32(params.width)+95)/96)*((u32(params.height)+95)/96)*64;
 }

@@ -17,7 +17,13 @@ describe('GAF frame instance reading', () => {
     const color = [1, 1, 0.2, 1, 3, 4, 5];
     const timeline: GafPackedTimeline = {
       ...metadata,
-      packedFrames: { '1': [['9', 2, 0.75, 0], ['6', 1, 1, 0, 'mask', color]], '2': [['6', 5, 1, 0, 'mask']] }
+      packedFrames: {
+        '1': [
+          ['9', 2, 0.75, 0],
+          ['6', 1, 1, 0, 'mask', color]
+        ],
+        '2': [['6', 5, 1, 0, 'mask']]
+      }
     };
     const manifest: GafRuntimeManifest = {
       elements: {},
@@ -51,7 +57,9 @@ describe('GAF frame instance reading', () => {
       packedFrames: { '1': [['1', 0, 1, 1]], '2': [['2', 1, 0.9, 1]] }
     };
     const manifest: GafRuntimeManifest = {
-      elements: {}, timelinesById: { '71': timeline }, timelinesByLinkage: { preview: '71' },
+      elements: {},
+      timelinesById: { '71': timeline },
+      timelinesByLinkage: { preview: '71' },
       matrixPoolFloat32LE: raw.toString('base64')
     };
     const atobSpy = vi.spyOn(globalThis, 'atob');

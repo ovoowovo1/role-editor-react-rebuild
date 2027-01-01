@@ -29,7 +29,7 @@ function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
           reject(new Error(message?.type === 'parse-role-error' ? message.error : 'Worker parse failed.'));
         }
       };
-      worker.onerror = (event) => {
+      worker.onerror = event => {
         cleanup();
         reject(new Error(event.message || 'Role import worker crashed.'));
       };

@@ -22,11 +22,7 @@ import {
 describe('layerViewState', () => {
   it('solos single and stacked layers without mutating the source role', () => {
     const role = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { visible: true }),
-        makeDecorationLayer('b', { visible: false }),
-        makeDecorationLayer('c', { visible: true })
-      ]
+      decorations: [makeDecorationLayer('a', { visible: true }), makeDecorationLayer('b', { visible: false }), makeDecorationLayer('c', { visible: true })]
     });
     let state = createEmptyLayerViewState();
     state = toggleSoloLayer(state, 'a');
@@ -37,7 +33,7 @@ describe('layerViewState', () => {
     expect(resolved.soloCount).toBe(2);
 
     const stageRole = applySoloVisibilityToRole(role, resolved);
-    expect(stageRole.decorations.map((d) => [d.id, d.visible])).toEqual([
+    expect(stageRole.decorations.map(d => [d.id, d.visible])).toEqual([
       ['a', true],
       ['b', true], // directly soloed hidden layer becomes visible
       ['c', false]
@@ -45,7 +41,7 @@ describe('layerViewState', () => {
     expect(stageRole.headLayer.visible).toBe(false);
 
     // Original role document is untouched
-    expect(role.decorations.map((d) => [d.id, d.visible])).toEqual([
+    expect(role.decorations.map(d => [d.id, d.visible])).toEqual([
       ['a', true],
       ['b', false],
       ['c', true]
@@ -89,7 +85,7 @@ describe('layerViewState', () => {
     expect(resolved.effectiveSoloLayerIds.has(HEAD_LAYER_ID)).toBe(true);
 
     const stageRole = applySoloVisibilityToRole(role, resolved);
-    expect(stageRole.decorations.map((d) => [d.id, d.visible])).toEqual([
+    expect(stageRole.decorations.map(d => [d.id, d.visible])).toEqual([
       ['a', true],
       ['b', false], // hidden child inside visible soloed group stays hidden
       ['c', true],
@@ -100,10 +96,7 @@ describe('layerViewState', () => {
 
   it('forces visibility when soloing a hidden group', () => {
     const role = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { visible: false }),
-        makeDecorationLayer('b', { visible: true })
-      ],
+      decorations: [makeDecorationLayer('a', { visible: false }), makeDecorationLayer('b', { visible: true })],
       groups: [
         makeDecorationGroup('g-hidden', {
           name: 'Hidden Group',
@@ -116,7 +109,7 @@ describe('layerViewState', () => {
     const state = toggleSoloGroup(createEmptyLayerViewState(), 'g-hidden');
     const resolved = resolveLayerViewState(role, state);
     const stageRole = applySoloVisibilityToRole(role, resolved);
-    expect(stageRole.decorations.map((d) => [d.id, d.visible])).toEqual([
+    expect(stageRole.decorations.map(d => [d.id, d.visible])).toEqual([
       ['a', true],
       ['b', false]
     ]);
@@ -135,11 +128,7 @@ describe('layerViewState', () => {
 
   it('resolves inherited locks from nested locked groups and reference images', () => {
     const role = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a'),
-        makeDecorationLayer('b'),
-        makeDecorationLayer('c')
-      ],
+      decorations: [makeDecorationLayer('a'), makeDecorationLayer('b'), makeDecorationLayer('c')],
       groups: [
         makeDecorationGroup('g-parent', {
           name: 'Parent',
@@ -190,19 +179,15 @@ describe('layerViewState', () => {
 
   it('records incremental transform provenance when applying solo visibility', () => {
     const role = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { visible: true }),
-        makeDecorationLayer('b', { visible: true }),
-        makeDecorationLayer('c', { visible: true })
-      ]
+      decorations: [makeDecorationLayer('a', { visible: true }), makeDecorationLayer('b', { visible: true }), makeDecorationLayer('c', { visible: true })]
     });
     const resolved = resolveLayerViewState(role, toggleSoloLayer(createEmptyLayerViewState(), 'b'));
     const stageRole = applySoloVisibilityToRole(role, resolved);
     expect(decorationTransformsBetween(role.decorations, stageRole.decorations)).toEqual([0, 2]);
 
-    const moved = editDecorations(role, ['b'], (deco) => ({ ...deco, x: deco.x + 15 }));
+    const moved = editDecorations(role, ['b'], deco => ({ ...deco, x: deco.x + 15 }));
     const stageMoved = applySoloVisibilityToRole(moved, resolved);
-    expect(stageMoved.decorations.map((d) => ({ id: d.id, x: d.x, visible: d.visible }))).toEqual([
+    expect(stageMoved.decorations.map(d => ({ id: d.id, x: d.x, visible: d.visible }))).toEqual([
       { id: 'a', x: 0, visible: false },
       { id: 'b', x: 15, visible: true },
       { id: 'c', x: 0, visible: false }

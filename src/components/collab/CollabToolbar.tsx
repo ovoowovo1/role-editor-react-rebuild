@@ -44,10 +44,7 @@ export const CollabToolbar = memo(function CollabToolbar({
     if (!editingProfile) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (
-        target &&
-        (popoverRef.current?.contains(target) || avatarButtonRef.current?.contains(target))
-      ) {
+      if (target && (popoverRef.current?.contains(target) || avatarButtonRef.current?.contains(target))) {
         return;
       }
       setEditingProfile(false);
@@ -72,12 +69,7 @@ export const CollabToolbar = memo(function CollabToolbar({
   if (state.status === 'disconnected' && !state.roomId) {
     return (
       <div className="collab-toolbar">
-        <button
-          type="button"
-          className="primary-button subtle collab-trigger"
-          data-testid="collab-open-button"
-          onClick={onOpenDialog}
-        >
+        <button type="button" className="primary-button subtle collab-trigger" data-testid="collab-open-button" onClick={onOpenDialog}>
           {t('collab.openRoom')}
         </button>
       </div>
@@ -95,14 +87,10 @@ export const CollabToolbar = memo(function CollabToolbar({
             ? t('collab.error')
             : t('collab.connecting');
 
-  const remoteCursorCount = remotePeers.filter((peer) => peer.cursor !== null).length;
+  const remoteCursorCount = remotePeers.filter(peer => peer.cursor !== null).length;
 
   return (
-    <div
-      className="collab-toolbar collab-active"
-      data-testid="collab-toolbar"
-      data-remote-cursor-count={String(remoteCursorCount)}
-    >
+    <div className="collab-toolbar collab-active" data-testid="collab-toolbar" data-remote-cursor-count={String(remoteCursorCount)}>
       <button
         type="button"
         className={`collab-status-chip collab-status-${state.status}`}
@@ -126,13 +114,13 @@ export const CollabToolbar = memo(function CollabToolbar({
           data-testid="collab-self-avatar"
           onClick={() => {
             setDraftName(state.profile.name);
-            setEditingProfile((prev) => !prev);
+            setEditingProfile(prev => !prev);
           }}
         >
           {peerInitials(state.profile.name)}
         </button>
 
-        {remotePeers.slice(0, 5).map((peer) => (
+        {remotePeers.slice(0, 5).map(peer => (
           <span
             key={peer.clientId}
             className="collab-peer-avatar"
@@ -143,9 +131,7 @@ export const CollabToolbar = memo(function CollabToolbar({
             {peerInitials(peer.name)}
           </span>
         ))}
-        {remotePeers.length > 5 ? (
-          <span className="collab-peer-more">+{remotePeers.length - 5}</span>
-        ) : null}
+        {remotePeers.length > 5 ? <span className="collab-peer-more">+{remotePeers.length - 5}</span> : null}
       </div>
 
       {editingProfile ? (
@@ -156,8 +142,8 @@ export const CollabToolbar = memo(function CollabToolbar({
             maxLength={24}
             placeholder={t('collab.nicknamePlaceholder')}
             data-testid="collab-nickname-input"
-            onChange={(event) => setDraftName(event.target.value)}
-            onKeyDown={(event) => {
+            onChange={event => setDraftName(event.target.value)}
+            onKeyDown={event => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'Escape') {
                 event.preventDefault();
@@ -174,7 +160,7 @@ export const CollabToolbar = memo(function CollabToolbar({
             }}
           />
           <div className="collab-color-swatches">
-            {COLLAB_PEER_COLORS.map((color) => (
+            {COLLAB_PEER_COLORS.map(color => (
               <button
                 key={color}
                 type="button"
@@ -199,15 +185,18 @@ export const CollabToolbar = memo(function CollabToolbar({
         </div>
       ) : null}
 
-      <button type="button" className="primary-button subtle" data-testid="collab-recovery"
-        disabled={state.status !== 'connected'} onClick={onRecovery} title={t('collab.recovery')}
-        aria-label={t('collab.recovery')}>↺</button>
       <button
         type="button"
         className="primary-button subtle"
-        data-testid="collab-copy-link"
-        onClick={onCopyLink}
+        data-testid="collab-recovery"
+        disabled={state.status !== 'connected'}
+        onClick={onRecovery}
+        title={t('collab.recovery')}
+        aria-label={t('collab.recovery')}
       >
+        ↺
+      </button>
+      <button type="button" className="primary-button subtle" data-testid="collab-copy-link" onClick={onCopyLink}>
         {t('collab.copyLink')}
       </button>
       <button

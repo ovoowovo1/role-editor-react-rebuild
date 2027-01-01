@@ -8,7 +8,8 @@ test('batch PNGs honor each dimension independently and inherit missing dimensio
   const sizes = await page.evaluate(async payload => {
     const api = window.__TWROLE_RENDER_TO_DATA_URL__!;
     const result = await api.renderRoleBatch({
-      width: 128, height: 96,
+      width: 128,
+      height: 96,
       items: [
         { id: 'width', payload, width: 144 },
         { id: 'height', payload, height: 160 },
@@ -24,5 +25,10 @@ test('batch PNGs honor each dimension independently and inherit missing dimensio
       return [item.id, view.getUint32(16), view.getUint32(20)];
     });
   }, makeEditorSmokeRole(2));
-  expect(sizes).toEqual([['width', 144, 96], ['height', 128, 160], ['both', 180, 120], ['default', 128, 96]]);
+  expect(sizes).toEqual([
+    ['width', 144, 96],
+    ['height', 128, 160],
+    ['both', 180, 120],
+    ['default', 128, 96]
+  ]);
 });

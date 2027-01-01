@@ -7,7 +7,9 @@ function stubRead(failure: 'abort' | 'transaction') {
   const close = vi.fn();
   const request: { onsuccess?: () => void; result?: unknown } = {};
   const tx: { onabort?: () => void; objectStore: () => never } = {
-    objectStore: () => { throw new Error('force transaction abort'); }
+    objectStore: () => {
+      throw new Error('force transaction abort');
+    }
   };
   Object.assign(tx, { abort: () => queueMicrotask(() => tx.onabort?.()) });
   request.result = {
@@ -17,10 +19,12 @@ function stubRead(failure: 'abort' | 'transaction') {
       return tx;
     }
   };
-  vi.stubGlobal('indexedDB', { open() {
-    queueMicrotask(() => request.onsuccess?.());
-    return request;
-  } });
+  vi.stubGlobal('indexedDB', {
+    open() {
+      queueMicrotask(() => request.onsuccess?.());
+      return request;
+    }
+  });
   return close;
 }
 

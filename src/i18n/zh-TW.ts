@@ -280,7 +280,8 @@ export const zhTW: Record<string, string> = {
   'extra.pinOutline.deletePin': '刪點',
   'extra.pinOutline.clearPins': '清空',
   'extra.pinOutline.helpSummary': '操作提示',
-  'extra.pinOutline.hint': '「新增＋拖曳」點空白放點並按住微調；「僅調整」只拖曳既有圖釘與曲線控制點不誤新增；點邊線選邊、Shift+點邊線插點、右鍵或 Delete 刪點，並支援 Ctrl+Z / Ctrl+Y。',
+  'extra.pinOutline.hint':
+    '「新增＋拖曳」點空白放點並按住微調；「僅調整」只拖曳既有圖釘與曲線控制點不誤新增；點邊線選邊、Shift+點邊線插點、右鍵或 Delete 刪點，並支援 Ctrl+Z / Ctrl+Y。',
   'extra.pinOutline.materialTitle': '描邊素材',
   'extra.pinOutline.materialLockedHint': '依陣營鎖定',
   'extra.pinOutline.materialCivilHint': '擇一',

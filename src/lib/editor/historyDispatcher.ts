@@ -2,11 +2,7 @@ import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { RoleCollabBridge } from '../../types/collab';
 import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
-import type {
-  GlobalHistoryEntry,
-  GlobalHistoryLeafEntry,
-  RoleHistoryEntry
-} from './editorHistoryTypes';
+import type { GlobalHistoryEntry, GlobalHistoryLeafEntry, RoleHistoryEntry } from './editorHistoryTypes';
 import { validSelectionIds } from './editorTransformUtils';
 import type { GlobalHistoryResolveResult } from './globalHistoryCore';
 import type { LayerViewState } from './layerViewState';
@@ -36,10 +32,7 @@ export interface HistoryDispatchHandlers {
   };
 }
 
-type LeafResolveResult =
-  | { status: 'applied'; inverse: GlobalHistoryLeafEntry }
-  | { status: 'skip' }
-  | { status: 'abort' };
+type LeafResolveResult = { status: 'applied'; inverse: GlobalHistoryLeafEntry } | { status: 'skip' } | { status: 'abort' };
 
 function swapCrdtSelection(entry: Extract<GlobalHistoryLeafEntry, { domain: 'role-crdt' }>): GlobalHistoryLeafEntry {
   if (entry.selectionIds === undefined && entry.inverseSelectionIds === undefined) {
@@ -53,18 +46,11 @@ function swapCrdtSelection(entry: Extract<GlobalHistoryLeafEntry, { domain: 'rol
   };
 }
 
-function resolveLeaf(
-  entry: GlobalHistoryLeafEntry,
-  direction: 'undo' | 'redo',
-  handlers: HistoryDispatchHandlers
-): LeafResolveResult {
+function resolveLeaf(entry: GlobalHistoryLeafEntry, direction: 'undo' | 'redo', handlers: HistoryDispatchHandlers): LeafResolveResult {
   if (entry.domain === 'role-crdt') {
     const crdt = handlers.roleCrdt;
     if (!crdt) return { status: 'abort' };
-    const status =
-      direction === 'undo'
-        ? (crdt.bridge?.undo(entry.txId) ?? 'empty')
-        : (crdt.bridge?.redo(entry.txId) ?? 'empty');
+    const status = direction === 'undo' ? (crdt.bridge?.undo(entry.txId) ?? 'empty') : (crdt.bridge?.redo(entry.txId) ?? 'empty');
     if (status !== 'applied') return { status: 'skip' };
     if (entry.selectionIds !== undefined) {
       const latestRole = crdt.bridge?.committedRole?.() ?? crdt.getCurrentRole();
@@ -75,19 +61,13 @@ function resolveLeaf(
 
   if (entry.domain === 'role') {
     if (!handlers.role) return { status: 'abort' };
-    const nextEntry =
-      direction === 'undo'
-        ? handlers.role.applyUndo(entry.entry)
-        : handlers.role.applyRedo(entry.entry);
+    const nextEntry = direction === 'undo' ? handlers.role.applyUndo(entry.entry) : handlers.role.applyRedo(entry.entry);
     return { status: 'applied', inverse: { domain: 'role', entry: nextEntry } };
   }
 
   if (entry.domain === 'reference-image') {
     if (!handlers.referenceImage) return { status: 'abort' };
-    handlers.referenceImage.applySnapshot(
-      direction === 'undo' ? entry.before : entry.after,
-      entry.preserveLayerOrder
-    );
+    handlers.referenceImage.applySnapshot(direction === 'undo' ? entry.before : entry.after, entry.preserveLayerOrder);
     return { status: 'applied', inverse: entry };
   }
 
@@ -108,10 +88,7 @@ function resolveLeaf(
   return { status: 'applied', inverse: entry };
 }
 
-function hasHandlerForLeaf(
-  entry: GlobalHistoryLeafEntry,
-  handlers: HistoryDispatchHandlers
-): boolean {
+function hasHandlerForLeaf(entry: GlobalHistoryLeafEntry, handlers: HistoryDispatchHandlers): boolean {
   switch (entry.domain) {
     case 'role-crdt':
       return Boolean(handlers.roleCrdt);
@@ -128,16 +105,12 @@ function hasHandlerForLeaf(
   }
 }
 
-function dispatchDirection(
-  entry: GlobalHistoryEntry,
-  direction: 'undo' | 'redo',
-  handlers: HistoryDispatchHandlers
-): GlobalHistoryResolveResult {
+function dispatchDirection(entry: GlobalHistoryEntry, direction: 'undo' | 'redo', handlers: HistoryDispatchHandlers): GlobalHistoryResolveResult {
   if (entry.domain !== 'composite') {
     return resolveLeaf(entry, direction, handlers);
   }
 
-  if (entry.entries.some((leaf) => !hasHandlerForLeaf(leaf, handlers))) {
+  if (entry.entries.some(leaf => !hasHandlerForLeaf(leaf, handlers))) {
     return { status: 'abort' };
   }
 
@@ -159,23 +132,14 @@ function dispatchDirection(
   if (!inverseEntries.length) return { status: 'skip' };
   return {
     status: 'applied',
-    inverse:
-      inverseEntries.length === 1
-        ? inverseEntries[0]
-        : { domain: 'composite', entries: inverseEntries }
+    inverse: inverseEntries.length === 1 ? inverseEntries[0] : { domain: 'composite', entries: inverseEntries }
   };
 }
 
-export function dispatchGlobalHistoryUndo(
-  entry: GlobalHistoryEntry,
-  handlers: HistoryDispatchHandlers
-): GlobalHistoryResolveResult {
+export function dispatchGlobalHistoryUndo(entry: GlobalHistoryEntry, handlers: HistoryDispatchHandlers): GlobalHistoryResolveResult {
   return dispatchDirection(entry, 'undo', handlers);
 }
 
-export function dispatchGlobalHistoryRedo(
-  entry: GlobalHistoryEntry,
-  handlers: HistoryDispatchHandlers
-): GlobalHistoryResolveResult {
+export function dispatchGlobalHistoryRedo(entry: GlobalHistoryEntry, handlers: HistoryDispatchHandlers): GlobalHistoryResolveResult {
   return dispatchDirection(entry, 'redo', handlers);
 }

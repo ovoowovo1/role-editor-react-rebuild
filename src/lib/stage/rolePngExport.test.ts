@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildPngExportFilename,
-  computePngOutputDimensions,
-  computeShowcaseLayout,
-  computeTrimmedBounds
-} from './pngExportMath';
+import { buildPngExportFilename, computePngOutputDimensions, computeShowcaseLayout, computeTrimmedBounds } from './pngExportMath';
 
 describe('rolePngExport helpers', () => {
   it('computes 1x / 2x / 4x single PNG output dimensions', () => {

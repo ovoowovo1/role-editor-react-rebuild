@@ -41,7 +41,14 @@
     "db:migrate:color-blocks": "node scripts/migrateColorBlockPresets.mjs",
     "db:push": "drizzle-kit push",
     "db:seed:color-blocks": "node scripts/seedColorBlockPresets.mjs",
-    "bench:editor-history": "tsx scripts/benchEditorHistory.ts"
+    "bench:editor-history": "tsx scripts/benchEditorHistory.ts",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint . --max-diagnostics=none",
+    "lint:fix": "biome lint --write .",
+    "lint:fix:unsafe": "biome lint --write --unsafe .",
+    "biome:check": "biome check .",
+    "biome:fix": "biome check --write ."
   },
   "dependencies": {
     "@pixi/filter-glow": "^5.2.1",
@@ -60,6 +67,7 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@cloudflare/workers-types": "^5.20260710.1",
     "@playwright/test": "^1.60.0",
     "@types/express": "^5.0.6",

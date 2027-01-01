@@ -7,10 +7,7 @@ import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutatio
 import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
-import {
-  type BaseRoleAppearanceUpdate,
-  selectionIdsForCommand
-} from '../lib/editor/editorRoleCommands';
+import { type BaseRoleAppearanceUpdate, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import { useRoleDragCommands } from './useRoleDragCommands';
 import { useRoleTransformCommands } from './useRoleTransformCommands';
@@ -27,12 +24,7 @@ interface UseRoleDecorationCommandsOptions {
   commitRole(nextRole: RoleDocument, afterSelectionIds?: string[]): void;
   commitSelectedDeletion(ids: string[]): void;
   commitDirectTranslate(ids: readonly string[], dx: number, dy: number, selectionIds: string[]): void;
-  commitDirectDecorationPatch(
-    id: string,
-    patch: Partial<DecorationLayer>,
-    selectedIds: string[],
-    commit: boolean
-  ): void;
+  commitDirectDecorationPatch(id: string, patch: Partial<DecorationLayer>, selectedIds: string[], commit: boolean): void;
   commitDirectVisibility(ids: readonly string[], visible: boolean): void;
   commitDirectToggleVisibility(id: string): void;
   applySilentTransformUpdate(updater: (current: RoleDocument) => RoleDocument): void;
@@ -128,7 +120,10 @@ export function useRoleDecorationCommands({
       const current = roleRef.current;
       const nextRole = roleWithDeletedDecoration(current, id);
       if (nextRole === current) return;
-      commitRole(syncGroups(touch(nextRole)), selectedIdsRef.current.filter((item) => item !== id));
+      commitRole(
+        syncGroups(touch(nextRole)),
+        selectedIdsRef.current.filter(item => item !== id)
+      );
     },
     [commitRole, lockedLayerIdsRef, roleRef, selectedIdsRef]
   );
@@ -136,7 +131,7 @@ export function useRoleDecorationCommands({
   const deleteSelected = useCallback(() => {
     const locked = lockedLayerIdsRef?.current;
     const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-    const unlockedIds = locked?.size ? ids.filter((id) => !locked.has(id)) : ids;
+    const unlockedIds = locked?.size ? ids.filter(id => !locked.has(id)) : ids;
     if (!unlockedIds.length) return;
     commitSelectedDeletion(unlockedIds);
   }, [commitSelectedDeletion, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
@@ -152,15 +147,6 @@ export function useRoleDecorationCommands({
       deleteDecoration,
       deleteSelected
     }),
-    [
-      choosePart,
-      deleteDecoration,
-      deleteSelected,
-      dragCommands,
-      setSelectedVisible,
-      toggleDecorationVisibility,
-      transformCommands,
-      updatePartById
-    ]
+    [choosePart, deleteDecoration, deleteSelected, dragCommands, setSelectedVisible, toggleDecorationVisibility, transformCommands, updatePartById]
   );
 }

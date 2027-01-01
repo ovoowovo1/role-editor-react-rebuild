@@ -1,10 +1,7 @@
 import { useCallback, type MutableRefObject } from 'react';
 import type { RoleDocument, TransformValues } from '../types/role';
 import { normalizeDegrees } from '../lib/math';
-import type {
-  DecoGroupParentTransform,
-  DecoGroupSnapshot
-} from '../lib/editor/decoGroupTransform';
+import type { DecoGroupParentTransform, DecoGroupSnapshot } from '../lib/editor/decoGroupTransform';
 import { getFirstSelected } from '../lib/editor/editorRoleUtils';
 import {
   applyGroupTransformToSelectedRole,
@@ -35,9 +32,10 @@ export function useEditorGroupTransformAdjustCommands({
   const rotateSelectedBy = useCallback(
     (degrees: number, commit = true) => {
       const snapshot = ensureGroupSnapshot();
-      const current = snapshot && selectedDecorationIds.length > 1
-        ? groupTransformRef.current.rotationDeg
-        : getFirstSelected(roleRef.current, selectedDecorationIds)?.rotation ?? 0;
+      const current =
+        snapshot && selectedDecorationIds.length > 1
+          ? groupTransformRef.current.rotationDeg
+          : (getFirstSelected(roleRef.current, selectedDecorationIds)?.rotation ?? 0);
       updateSelectedTransform({ rotate: normalizeDegrees(current + degrees) }, commit);
     },
     [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, updateSelectedTransform]
@@ -84,18 +82,13 @@ export function useEditorGroupTransformAdjustCommands({
       const snapshot = ensureGroupSnapshot();
       if (snapshot && selectedDecorationIds.length > 1) {
         const first = getFirstSelected(roleRef.current, selectedDecorationIds);
-        const currentGroupTransform = first
-          ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first)
-          : groupTransformRef.current;
+        const currentGroupTransform = first ? syncGroupTransformToActualFirstPosition(groupTransformRef.current, snapshot, first) : groupTransformRef.current;
         const nextParent = nextGroupTransformForFlip(currentGroupTransform, axis);
-        updateRole(
-          (current) => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, nextParent),
-          commit
-        );
+        updateRole(current => applyGroupTransformToSelectedRole(current, selectedDecorationIds, snapshot, nextParent), commit);
         setCurrentGroupTransform(nextParent);
         return;
       }
-      updateRole((current) => flipSelectedRole(current, selectedDecorationIds, axis), commit);
+      updateRole(current => flipSelectedRole(current, selectedDecorationIds, axis), commit);
     },
     [ensureGroupSnapshot, groupTransformRef, roleRef, selectedDecorationIds, setCurrentGroupTransform, updateRole]
   );

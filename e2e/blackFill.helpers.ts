@@ -1,9 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function openBlackFillPanel(
-  page: Page,
-  options: { camp?: string; addInitialDeco?: boolean } = {}
-): Promise<{ cx: number; cy: number }> {
+export async function openBlackFillPanel(page: Page, options: { camp?: string; addInitialDeco?: boolean } = {}): Promise<{ cx: number; cy: number }> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   if (options.camp) {
     await page.getByLabel('陣營').selectOption(options.camp, { timeout: 15_000 });
@@ -27,11 +24,7 @@ export async function stageCenter(page: Page): Promise<{ cx: number; cy: number 
   return { cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
 }
 
-export async function pinOffsets(
-  page: Page,
-  center: { cx: number; cy: number },
-  offsets: ReadonlyArray<readonly [number, number]>
-): Promise<void> {
+export async function pinOffsets(page: Page, center: { cx: number; cy: number }, offsets: ReadonlyArray<readonly [number, number]>): Promise<void> {
   for (const [dx, dy] of offsets) {
     await page.mouse.click(center.cx + dx, center.cy + dy);
   }
@@ -46,7 +39,12 @@ export async function pinRectZone(
   expectCount = true
 ): Promise<void> {
   if (zone === 'dump') await page.getByTestId('black-fill-zone-dump').click();
-  await pinOffsets(page, center, [[-dx, -dy], [dx, -dy], [dx, dy], [-dx, dy]]);
+  await pinOffsets(page, center, [
+    [-dx, -dy],
+    [dx, -dy],
+    [dx, dy],
+    [-dx, dy]
+  ]);
   if (expectCount) {
     await expect(page.getByTestId(`black-fill-zone-${zone}`)).toContainText('(4)');
   }

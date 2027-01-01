@@ -2,15 +2,16 @@ import { useCommittedRef } from './useCommittedRef';
 import { useStableArray } from './useStableArray';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import {
-  toggleLayerSelection
-} from '../lib/editor/headLayerMutations';
+import { toggleLayerSelection } from '../lib/editor/headLayerMutations';
 import { selectedLayerIdsForGroup } from '../lib/editor/editorSelectionCommands';
 import { layerIdsForRole } from '../lib/editor/layerOrdering';
 import { selectionIdsToRestoreForRole } from '../lib/editor/editorRoleCommands';
 import {
-  decorationSelectionIndex, orderedIndexedDecorations,
-  stableIndexedSelectionIds, validIndexedLayerIds, type DecorationSelectionIndex
+  decorationSelectionIndex,
+  orderedIndexedDecorations,
+  stableIndexedSelectionIds,
+  validIndexedLayerIds,
+  type DecorationSelectionIndex
 } from '../lib/editor/editorSelectionIndex';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
 import type { RoleDocument } from '../types/role';
@@ -55,21 +56,15 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
   const selectedLayerIdsRef = useCommittedRef(selectedLayerIds);
   const selectedIdsRef = useRef<string[]>([]);
   const previousIndex = useRef<DecorationSelectionIndex>();
-  const index = useMemo(
-    () => decorationSelectionIndex(role.decorations, previousIndex.current),
-    [role.decorations]
-  );
+  const index = useMemo(() => decorationSelectionIndex(role.decorations, previousIndex.current), [role.decorations]);
   useLayoutEffect(() => {
     previousIndex.current = index;
   }, [index]);
 
-  const selectedDecorationIds = useStableArray(useMemo(
-    () => selectedLayerIds.filter(id => index.positions.has(id)),
-    [index, selectedLayerIds]
-  ));
+  const selectedDecorationIds = useStableArray(useMemo(() => selectedLayerIds.filter(id => index.positions.has(id)), [index, selectedLayerIds]));
 
   useEffect(() => {
-    setSelectedLayerIds((ids) => {
+    setSelectedLayerIds(ids => {
       const nextIds = validIndexedLayerIds(index, ids);
       return nextIds.length === ids.length ? ids : nextIds;
     });
@@ -83,29 +78,27 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
     }
   }, [activeRoleTxRef, selectedLayerIds]);
 
-  const stableSelectedIds = useStableArray(useMemo(() => {
-    const activeTx = activeRoleTxRef.current;
-    return stableIndexedSelectionIds(
-      index,
-      selectedLayerIds,
-      Boolean(activeTx),
-      activeTx?.selectionBefore ?? EMPTY_SELECTION,
-      selectedIdsRef.current
-    );
-  }, [activeRoleTxRef, index, selectedLayerIds]));
+  const stableSelectedIds = useStableArray(
+    useMemo(() => {
+      const activeTx = activeRoleTxRef.current;
+      return stableIndexedSelectionIds(index, selectedLayerIds, Boolean(activeTx), activeTx?.selectionBefore ?? EMPTY_SELECTION, selectedIdsRef.current);
+    }, [activeRoleTxRef, index, selectedLayerIds])
+  );
   const stableSelectedIdsRef = useCommittedRef(stableSelectedIds);
 
-  const stableSelectedDecorations = useStableArray(useMemo(
-    () => orderedIndexedDecorations(role.decorations, index, stableSelectedIds),
-    [role.decorations, index, stableSelectedIds]
-  ));
+  const stableSelectedDecorations = useStableArray(
+    useMemo(() => orderedIndexedDecorations(role.decorations, index, stableSelectedIds), [role.decorations, index, stableSelectedIds])
+  );
 
-  const baseSelectedDecorations = useStableArray(useMemo(
-    () => (sameStringIds(stableSelectedIds, selectedDecorationIds)
-      ? stableSelectedDecorations
-      : orderedIndexedDecorations(role.decorations, index, selectedDecorationIds)),
-    [role.decorations, index, selectedDecorationIds, stableSelectedDecorations, stableSelectedIds]
-  ));
+  const baseSelectedDecorations = useStableArray(
+    useMemo(
+      () =>
+        sameStringIds(stableSelectedIds, selectedDecorationIds)
+          ? stableSelectedDecorations
+          : orderedIndexedDecorations(role.decorations, index, selectedDecorationIds),
+      [role.decorations, index, selectedDecorationIds, stableSelectedDecorations, stableSelectedIds]
+    )
+  );
 
   const restoreTimerRef = useRef<number | null>(null);
   const cancelPendingRestore = useCallback(() => {
@@ -156,17 +149,20 @@ export function useRoleSelection({ role, roleRef, activeRoleTxRef, lockedLayerId
     setSelectedLayerIds([]);
   }, [cancelPendingRestore]);
 
-  const selectMultipleDecorations = useCallback((ids: string[]) => {
-    cancelPendingRestore();
-    selectedLayerIdsRef.current = ids;
-    selectedIdsRef.current = ids;
-    setSelectedLayerIds(ids);
-  }, [cancelPendingRestore]);
+  const selectMultipleDecorations = useCallback(
+    (ids: string[]) => {
+      cancelPendingRestore();
+      selectedLayerIdsRef.current = ids;
+      selectedIdsRef.current = ids;
+      setSelectedLayerIds(ids);
+    },
+    [cancelPendingRestore]
+  );
 
   const selectAllDecorations = useCallback(() => {
     const locked = lockedLayerIdsRef?.current;
     const ids = layerIdsForRole(roleRef.current);
-    selectMultipleDecorations(locked?.size ? ids.filter((id) => !locked.has(id)) : ids);
+    selectMultipleDecorations(locked?.size ? ids.filter(id => !locked.has(id)) : ids);
   }, [lockedLayerIdsRef, roleRef, selectMultipleDecorations]);
 
   const selectGroup = useCallback(

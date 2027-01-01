@@ -1,8 +1,4 @@
-import {
-  memo,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent
-} from 'react';
+import { memo, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { t, useLocale } from '../../i18n';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { optionById } from '../../mock/options';
@@ -11,13 +7,7 @@ import type { PartOption } from '../../types/role';
 import { AssetPreview } from '../AssetPreview';
 import { LayerViewActionButtons } from './LayerActionButtons';
 import type { LayerHeadRowModel, LayerItemRowModel } from './layerListModels';
-import {
-  LayerDragHandle,
-  LayerPeerBadges,
-  resolveLockTitle,
-  type RowDragKeyDown,
-  type RowDragPointerDown
-} from './LayerRowShared';
+import { LayerDragHandle, LayerPeerBadges, resolveLockTitle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
 
 interface LayerSelectableRowLayoutProps {
   extraClassName?: string;
@@ -228,7 +218,7 @@ export const LayerItemRow = memo(function LayerItemRow({
       remotePeers={remotePeers}
       onDragPointerDown={onDragPointerDown}
       onDragKeyDown={onDragKeyDown}
-      onSelect={(additive) => onSelect(deco.id, additive)}
+      onSelect={additive => onSelect(deco.id, additive)}
       onToggleVisibility={() => onToggleVisibility(deco.id)}
       onToggleSolo={onToggleSolo ? () => onToggleSolo(deco.id) : undefined}
       onToggleLock={onToggleLock ? () => onToggleLock(deco.id) : undefined}
@@ -307,7 +297,7 @@ export const HeadRow = memo(function HeadRow({
       remotePeers={remotePeers}
       onDragPointerDown={onDragPointerDown}
       onDragKeyDown={onDragKeyDown}
-      onSelect={(additive) => onSelect(HEAD_LAYER_ID, additive)}
+      onSelect={additive => onSelect(HEAD_LAYER_ID, additive)}
       onToggleVisibility={() => onToggleVisibility(HEAD_LAYER_ID)}
       onToggleSolo={onToggleSolo ? () => onToggleSolo(HEAD_LAYER_ID) : undefined}
       onToggleLock={onToggleLock ? () => onToggleLock(HEAD_LAYER_ID) : undefined}

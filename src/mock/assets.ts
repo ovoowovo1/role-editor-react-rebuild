@@ -1,11 +1,7 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function shapeSvg(kind: string, primary: string, secondary: string, label: string, index: number): string {

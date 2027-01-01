@@ -1,11 +1,5 @@
 import { composite, footprint } from './compositor';
-import {
-  BLACK_CHROMA_LIMIT,
-  isColorLeak,
-  isSolidBlack,
-  isWhiteLeakPixel,
-  isWhiteSolidPixel
-} from './pixelClassification';
+import { BLACK_CHROMA_LIMIT, isColorLeak, isSolidBlack, isWhiteLeakPixel, isWhiteSolidPixel } from './pixelClassification';
 import type { GridTileBlock } from './precisionGridTiles';
 import { isExposed, visibleFlags } from './qualityValidator';
 import type { Grid, Pose } from './types';
@@ -41,12 +35,7 @@ export interface TileEvalContext {
  * pixel classification is determined only by the zone. Avoid registering
  * and compositing a full empty tile in WASM (or allocating RGBA in JS).
  */
-export function transparentTile(
-  g: Grid,
-  white: boolean,
-  cells: Uint8Array,
-  stack: Pose[]
-): PrecisionTileResult {
+export function transparentTile(g: Grid, white: boolean, cells: Uint8Array, stack: Pose[]): PrecisionTileResult {
   let exposed = 0;
   for (let i = 0; i < cells.length; i++) {
     const zone = g.zone[i];
@@ -88,19 +77,7 @@ export function evaluatePrecisionTile(
       return { ...(before as PrecisionTileResult), stack: evalLocal };
     }
     const proof = cacheTrial ? new Uint8Array(g.zone.length) : undefined;
-    const res = wasm.evalPrecisionTile(
-      evalLocal,
-      g,
-      bg,
-      ctx.white,
-      ctx.threshold,
-      ctx.cyan,
-      ctx.strictPixelLock,
-      before?.cells,
-      cells,
-      oldProof,
-      proof
-    );
+    const res = wasm.evalPrecisionTile(evalLocal, g, bg, ctx.white, ctx.threshold, ctx.cyan, ctx.strictPixelLock, before?.cells, cells, oldProof, proof);
     if (res.status === 1) return 'outside';
     if (res.status === 2) return 'color';
     if (res.status === 3) return 'noGain';
@@ -115,7 +92,7 @@ export function evaluatePrecisionTile(
       stack: evalLocal,
       cells,
       solidProof: proof,
-      fullyProven: proof?.every((v) => v !== 0),
+      fullyProven: proof?.every(v => v !== 0),
       covered: res.covered,
       leaks: res.leaks,
       exposed: res.exposed,
@@ -154,12 +131,8 @@ export function evaluatePrecisionTile(
     const green = pixels[k + 1];
     const b = pixels[k + 2];
     if (cyan && (Math.min(green, b) - r) * a > cyan * 255) return 'color';
-    const solid = white
-      ? isWhiteSolidPixel(r, green, b, a, threshold)
-      : isSolidBlack(r, green, b, a, threshold);
-    const leak = white
-      ? isWhiteLeakPixel(r, green, b, a, threshold)
-      : isColorLeak(r, green, b, a, threshold);
+    const solid = white ? isWhiteSolidPixel(r, green, b, a, threshold) : isSolidBlack(r, green, b, a, threshold);
+    const leak = white ? isWhiteLeakPixel(r, green, b, a, threshold) : isColorLeak(r, green, b, a, threshold);
 
     if (g.zone[i] === 3) {
       const fgFlags = white ? 0 : visibleFlags(r, green, b, a, threshold, undefined, 0);
@@ -250,16 +223,12 @@ export function rankRedundancyTs(
         const lo = Math.min(r, gr, b);
         const hi = Math.max(r, gr, b);
         const chroma = hi - lo;
-        const isSolid = white
-          ? a >= 245 && 255 - lo <= threshold && chroma <= whiteChroma
-          : a >= 245 && hi <= threshold && chroma <= BLACK_CHROMA_LIMIT;
+        const isSolid = white ? a >= 245 && 255 - lo <= threshold && chroma <= whiteChroma : a >= 245 && hi <= threshold && chroma <= BLACK_CHROMA_LIMIT;
         if (isSolid) {
           const c = ++solidCount[i];
           if (c === 1) soleSolidOwner[i] = gi;
         } else {
-          const isOff = white
-            ? 255 - lo > threshold || chroma > whiteChroma
-            : hi > threshold || chroma > BLACK_CHROMA_LIMIT;
+          const isOff = white ? 255 - lo > threshold || chroma > whiteChroma : hi > threshold || chroma > BLACK_CHROMA_LIMIT;
           if (isOff) {
             highestColor[i] = li;
             anyColor = true;
@@ -286,9 +255,7 @@ export function rankRedundancyTs(
           const lo = Math.min(r, gr, b);
           const hi = Math.max(r, gr, b);
           const chroma = hi - lo;
-          const isOff = white
-            ? 255 - lo > threshold || chroma > whiteChroma
-            : hi > threshold || chroma > BLACK_CHROMA_LIMIT;
+          const isOff = white ? 255 - lo > threshold || chroma > whiteChroma : hi > threshold || chroma > BLACK_CHROMA_LIMIT;
           if (anyMultiSemi && solidCount[i] === 0 && semiCount[i] > 1 && !isOff) {
             const rem = semiRemain[i];
             if (rem <= solidRemainLimit + 1e-4) {
@@ -306,12 +273,7 @@ export function rankRedundancyTs(
     for (let i = 0; i < n; i++) {
       if (g.zone[i] !== 1) continue;
       if (solidCount[i] === 1 && soleSolidOwner[i] >= 0) soleSolid[soleSolidOwner[i]]++;
-      else if (
-        solidCount[i] === 0 &&
-        semiCount[i] === 1 &&
-        semiRemain[i] <= solidRemainLimit + 1e-4 &&
-        soleSemiOwner[i] >= 0
-      ) {
+      else if (solidCount[i] === 0 && semiCount[i] === 1 && semiRemain[i] <= solidRemainLimit + 1e-4 && soleSemiOwner[i] >= 0) {
         soleSolid[soleSemiOwner[i]]++;
       }
       if (solidAboveColor && soleMaskOwner && highestColor[i] >= 0 && solidAboveColor[i] === 1 && soleMaskOwner[i] >= 0) {

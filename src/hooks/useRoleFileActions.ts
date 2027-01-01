@@ -21,11 +21,7 @@ interface UseRoleFileActionsOptions {
   facingQuarterTurns?: number;
   bodyAnimationLabel?: string;
   captureFileScope(): () => boolean;
-  importRole(
-    role: RoleDocument,
-    collapsedGroupIds?: readonly string[],
-    layerViewState?: SerializedLayerViewState
-  ): void;
+  importRole(role: RoleDocument, collapsedGroupIds?: readonly string[], layerViewState?: SerializedLayerViewState): void;
   mergeImportedRole(role: RoleDocument, collapsedGroupIds?: readonly string[]): void;
   setStatus(status: string): void;
 }
@@ -48,7 +44,12 @@ export function useRoleFileActions({
   useLayoutEffect(() => {
     commands.current = { importRole, mergeImportedRole };
   }, [importRole, mergeImportedRole]);
-  useLayoutEffect(() => () => { queueRef.current = null; }, []);
+  useLayoutEffect(
+    () => () => {
+      queueRef.current = null;
+    },
+    []
+  );
 
   const readRoleFile = useCallback(
     (file: File, merge: boolean) => {
@@ -63,29 +64,33 @@ export function useRoleFileActions({
         if (queueRef.current === queue) setStatus(t('status.fileScopeChanged', { name: file.name }));
         return true;
       };
-      return queue.enqueue(merge, async () => {
-        setStatus(t(merge ? 'status.merging' : 'status.importing', { name: file.name }));
-        try {
-          const { parseRoleFileWithWorkerFallback } = await import('../lib/serialization/roleImportClient');
-          if (cancelled()) return false;
-          const result = await parseRoleFileWithWorkerFallback(file);
-          if (cancelled()) return false;
-          if (merge) {
-            commands.current.mergeImportedRole(result.role, result.collapsedGroupIds);
-          } else {
-            commands.current.importRole(result.role, result.collapsedGroupIds, result.layerViewState);
+      return queue.enqueue(
+        merge,
+        async () => {
+          setStatus(t(merge ? 'status.merging' : 'status.importing', { name: file.name }));
+          try {
+            const { parseRoleFileWithWorkerFallback } = await import('../lib/serialization/roleImportClient');
+            if (cancelled()) return false;
+            const result = await parseRoleFileWithWorkerFallback(file);
+            if (cancelled()) return false;
+            if (merge) {
+              commands.current.mergeImportedRole(result.role, result.collapsedGroupIds);
+            } else {
+              commands.current.importRole(result.role, result.collapsedGroupIds, result.layerViewState);
+            }
+            const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
+            const warnings = result.warnings.join(' ');
+            setStatus(warnings ? (merge ? `${success}. ${warnings}` : warnings) : success);
+            return true;
+          } catch (error) {
+            if (cancelled()) return false;
+            const message = error instanceof Error ? error.message : String(error);
+            setStatus(t(merge ? 'status.mergeFailed' : 'status.importFailed', { message }));
+            return false;
           }
-          const success = t(merge ? 'status.merged' : 'status.imported', { name: file.name });
-          const warnings = result.warnings.join(' ');
-          setStatus(warnings ? (merge ? `${success}. ${warnings}` : warnings) : success);
-          return true;
-        } catch (error) {
-          if (cancelled()) return false;
-          const message = error instanceof Error ? error.message : String(error);
-          setStatus(t(merge ? 'status.mergeFailed' : 'status.importFailed', { message }));
-          return false;
-        }
-      }, () => setStatus(t('status.mergeSkipped', { name: file.name })));
+        },
+        () => setStatus(t('status.mergeSkipped', { name: file.name }))
+      );
     },
     [captureFileScope, setStatus]
   );

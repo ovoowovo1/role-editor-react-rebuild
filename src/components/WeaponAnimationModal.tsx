@@ -1,9 +1,6 @@
 import { useMemo } from 'react';
 import { t } from '../i18n';
-import {
-  DEFAULT_ACTOR_BODY_ANIMATION_LABEL,
-  getActorBodyAnimationOptions
-} from '../lib/runtime/actorBodyAnimation';
+import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL, getActorBodyAnimationOptions } from '../lib/runtime/actorBodyAnimation';
 import { Modal } from './ui/Modal';
 
 interface WeaponAnimationModalProps {
@@ -36,18 +33,14 @@ export function WeaponAnimationModal({ open, value, onChange, onClose }: WeaponA
       className="weapon-modal"
       contentClassName="weapon-modal-content"
       titleId="weapon-modal-title"
-      headerActions={(
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={() => selectValue(DEFAULT_ACTOR_BODY_ANIMATION_LABEL)}
-        >
+      headerActions={
+        <button type="button" className="button button--secondary" onClick={() => selectValue(DEFAULT_ACTOR_BODY_ANIMATION_LABEL)}>
           {t('weapon.default')}
         </button>
-      )}
+      }
     >
       <div className="weapon-animation-list" role="listbox" aria-label={t('weapon.sequences')}>
-        {options.map((option) => {
+        {options.map(option => {
           const selected = option.label === value;
           return (
             <button

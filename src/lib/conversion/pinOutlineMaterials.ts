@@ -153,10 +153,10 @@ export function resolvePinOutlineMaterial(
   const isCivil = !isPlayerCamp(normalized);
 
   const spec = isCivil
-    ? PIN_OUTLINE_CURATED_LIST.find((item) => item.code === civilSelectedCode) ?? PIN_OUTLINE_CAMP_MATERIALS.skydow
+    ? (PIN_OUTLINE_CURATED_LIST.find(item => item.code === civilSelectedCode) ?? PIN_OUTLINE_CAMP_MATERIALS.skydow)
     : PIN_OUTLINE_CAMP_MATERIALS[normalized];
 
-  const option = decoOptions.find((item) => item.code === spec.code);
+  const option = decoOptions.find(item => item.code === spec.code);
   if (!option) return null;
 
   return { spec, option, isCivil };

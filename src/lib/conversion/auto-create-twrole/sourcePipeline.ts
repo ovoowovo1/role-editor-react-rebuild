@@ -1,21 +1,8 @@
 import type { PartOption } from '../../../types/role';
 import { dualHashBytes, dualHashString, type AutoCreateTwroleSettings } from './contracts';
 import type { AutoCreateImage, SourceTile, TargetImageData, Vec3 } from './internalTypes';
-import {
-  clamp255,
-  createCanvas,
-  get2d,
-  imagePixelHeight,
-  imagePixelWidth,
-  loadImage,
-  loadImageFromFile,
-  nextFrame,
-  throwIfAborted
-} from './platform';
-import {
-  gafFrameOneDisplayListSignature,
-  rasterizeDecorationFrameOne
-} from './gafSourceRaster';
+import { clamp255, createCanvas, get2d, imagePixelHeight, imagePixelWidth, loadImage, loadImageFromFile, nextFrame, throwIfAborted } from './platform';
+import { gafFrameOneDisplayListSignature, rasterizeDecorationFrameOne } from './gafSourceRaster';
 import { erodeContainmentMask } from './containment';
 
 export const AUTO_CREATE_EMPTY_TARGET_ERROR_NAME = 'AutoCreateEmptyTargetError';
@@ -49,12 +36,7 @@ export function premultiply(data: Uint8ClampedArray): Float32Array {
   return out;
 }
 
-export function premultToStraightImageData(
-  premult: Float32Array,
-  width: number,
-  height: number,
-  output?: Uint8ClampedArray
-): ImageData {
+export function premultToStraightImageData(premult: Float32Array, width: number, height: number, output?: Uint8ClampedArray): ImageData {
   const out = output && output.length === premult.length ? output : new Uint8ClampedArray(premult.length);
   for (let index = 0; index < premult.length; index += 4) {
     const a = premult[index + 3];
@@ -135,21 +117,23 @@ export async function loadTargetImage(file: File, settings: AutoCreateTwroleSett
 }
 
 export function sourceSignatureForTiles(sources: readonly SourceTile[]): string {
-  const payload = `${AUTO_CREATE_SOURCE_POLICY_VERSION}|${sources.map((source) => [
-    source.assetId,
-    source.code,
-    `${source.origW}x${source.origH}`,
-    `${source.localCenterX.toFixed(6)},${source.localCenterY.toFixed(6)}`,
-    source.alphaSum.toFixed(6),
-    gafFrameOneDisplayListSignature(source.option)
-  ].join(':')).join('|')}`;
+  const payload = `${AUTO_CREATE_SOURCE_POLICY_VERSION}|${sources
+    .map(source =>
+      [
+        source.assetId,
+        source.code,
+        `${source.origW}x${source.origH}`,
+        `${source.localCenterX.toFixed(6)},${source.localCenterY.toFixed(6)}`,
+        source.alphaSum.toFixed(6),
+        gafFrameOneDisplayListSignature(source.option)
+      ].join(':')
+    )
+    .join('|')}`;
   // Keep checkpoints compact while hashing every display-list field above.
   return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:${payload.length}:${dualHashString(payload)}`;
 }
 
-export function targetSignatureForImage(
-  target: Pick<TargetImageData, 'width' | 'height' | 'straight'>
-): string {
+export function targetSignatureForImage(target: Pick<TargetImageData, 'width' | 'height' | 'straight'>): string {
   return `${AUTO_CREATE_SOURCE_POLICY_VERSION}:target:${target.width}x${target.height}:${dualHashBytes(target.straight)}`;
 }
 
@@ -174,10 +158,7 @@ export function visualSizeForOption(option: PartOption, image: AutoCreateImage):
   };
 }
 
-export function localCenterOffsetForOption(
-  option: PartOption,
-  size: SourceVisualSize
-): { x: number; y: number } {
+export function localCenterOffsetForOption(option: PartOption, size: SourceVisualSize): { x: number; y: number } {
   const atlas = option.atlas;
   if (!atlas) {
     // Non-GAF fallback sprites are drawn by the editor with anchor 0.5, so their
@@ -196,18 +177,12 @@ export function localCenterOffsetForOption(
   };
 }
 
-export async function optionToSourceTile(
-  option: PartOption,
-  idx: number,
-  settings: AutoCreateTwroleSettings
-): Promise<SourceTile | null> {
+export async function optionToSourceTile(option: PartOption, idx: number, settings: AutoCreateTwroleSettings): Promise<SourceTile | null> {
   const atlas = option.atlas;
   const image = await loadImage(atlas?.texture ?? option.icon);
   const exactGaf = rasterizeDecorationFrameOne(option, image);
   const size = exactGaf ? null : visualSizeForOption(option, image);
-  const localCenter = exactGaf
-    ? { x: exactGaf.localCenterX, y: exactGaf.localCenterY }
-    : localCenterOffsetForOption(option, size!);
+  const localCenter = exactGaf ? { x: exactGaf.localCenterX, y: exactGaf.localCenterY } : localCenterOffsetForOption(option, size!);
   const renderW = exactGaf?.width ?? size!.frameWidth;
   const renderH = exactGaf?.height ?? size!.frameHeight;
   const origW = exactGaf?.width ?? size!.width;
@@ -276,11 +251,7 @@ export async function optionToSourceTile(
     varB += db * db * weight;
   }
 
-  const stdRgb: Vec3 = [
-    Math.sqrt(Math.max(0, varR / weightSum)),
-    Math.sqrt(Math.max(0, varG / weightSum)),
-    Math.sqrt(Math.max(0, varB / weightSum))
-  ];
+  const stdRgb: Vec3 = [Math.sqrt(Math.max(0, varR / weightSum)), Math.sqrt(Math.max(0, varG / weightSum)), Math.sqrt(Math.max(0, varB / weightSum))];
 
   return {
     idx,

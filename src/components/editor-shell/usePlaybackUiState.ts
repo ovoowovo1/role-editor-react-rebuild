@@ -30,43 +30,46 @@ export function usePlaybackUiState() {
     }
   }, [playbackToolVisible]);
 
-  const rotateFacing = useCallback(() => setFacingQuarterTurns((turns) => (turns + 1) % 4), []);
-  const togglePlaybackToolVisible = useCallback(() => setPlaybackToolVisible((visible) => !visible), []);
-  const toggleHeadGlowAlwaysOn = useCallback(() => setHeadGlowAlwaysOn((visible) => !visible), []);
-  const toggleStageDecoClickSelect = useCallback(() => setStageDecoClickSelect((enabled) => !enabled), []);
+  const rotateFacing = useCallback(() => setFacingQuarterTurns(turns => (turns + 1) % 4), []);
+  const togglePlaybackToolVisible = useCallback(() => setPlaybackToolVisible(visible => !visible), []);
+  const toggleHeadGlowAlwaysOn = useCallback(() => setHeadGlowAlwaysOn(visible => !visible), []);
+  const toggleStageDecoClickSelect = useCallback(() => setStageDecoClickSelect(enabled => !enabled), []);
   const restartBodyAnimation = useCallback(() => {
-    setBodyAnimationRestartKey((key) => key + 1);
+    setBodyAnimationRestartKey(key => key + 1);
     setBodyAnimationPlaying(false);
   }, []);
 
-  return useMemo(() => ({
-    bodyAnimationLabel,
-    setBodyAnimationLabel,
-    bodyAnimationPlaying,
-    setBodyAnimationPlaying,
-    bodyAnimationRestartKey,
-    setBodyAnimationRestartKey,
-    playbackToolVisible,
-    togglePlaybackToolVisible,
-    facingQuarterTurns,
-    rotateFacing,
-    headGlowAlwaysOn,
-    toggleHeadGlowAlwaysOn,
-    stageDecoClickSelect,
-    toggleStageDecoClickSelect,
-    restartBodyAnimation
-  }), [
-    bodyAnimationLabel,
-    bodyAnimationPlaying,
-    bodyAnimationRestartKey,
-    facingQuarterTurns,
-    headGlowAlwaysOn,
-    playbackToolVisible,
-    restartBodyAnimation,
-    rotateFacing,
-    stageDecoClickSelect,
-    toggleHeadGlowAlwaysOn,
-    togglePlaybackToolVisible,
-    toggleStageDecoClickSelect
-  ]);
+  return useMemo(
+    () => ({
+      bodyAnimationLabel,
+      setBodyAnimationLabel,
+      bodyAnimationPlaying,
+      setBodyAnimationPlaying,
+      bodyAnimationRestartKey,
+      setBodyAnimationRestartKey,
+      playbackToolVisible,
+      togglePlaybackToolVisible,
+      facingQuarterTurns,
+      rotateFacing,
+      headGlowAlwaysOn,
+      toggleHeadGlowAlwaysOn,
+      stageDecoClickSelect,
+      toggleStageDecoClickSelect,
+      restartBodyAnimation
+    }),
+    [
+      bodyAnimationLabel,
+      bodyAnimationPlaying,
+      bodyAnimationRestartKey,
+      facingQuarterTurns,
+      headGlowAlwaysOn,
+      playbackToolVisible,
+      restartBodyAnimation,
+      rotateFacing,
+      stageDecoClickSelect,
+      toggleHeadGlowAlwaysOn,
+      togglePlaybackToolVisible,
+      toggleStageDecoClickSelect
+    ]
+  );
 }

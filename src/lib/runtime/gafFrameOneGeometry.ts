@@ -16,27 +16,26 @@ const generatedDecorationGeometry = new Map<string, readonly GafFrameOneGeometry
  * mutable manifests and scale overrides still resolve from their current data.
  * This cache never owns a Pixi sprite, texture, mutable Matrix or failure state.
  */
-export function resolveGafFrameOneGeometry(
-  manifest: GafRuntimeManifest,
-  timelineId: string,
-  timelineScale: number
-): readonly GafFrameOneGeometry[] {
+export function resolveGafFrameOneGeometry(manifest: GafRuntimeManifest, timelineId: string, timelineScale: number): readonly GafFrameOneGeometry[] {
   if (manifest !== decorationRuntimeManifest || timelineScale !== (manifest.timelineScale ?? 1)) {
     return resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale });
   }
 
   const cached = generatedDecorationGeometry.get(timelineId);
   if (cached !== undefined) return cached;
-  if (!Object.prototype.hasOwnProperty.call(manifest.timelinesById, timelineId)) {
+  if (!Object.hasOwn(manifest.timelinesById, timelineId)) {
     return resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale });
   }
 
-  const geometry = Object.freeze(resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale })
-    .map(({ elementId, alpha, matrix }) => Object.freeze({
-      elementId,
-      alpha,
-      matrix: Object.freeze(matrix)
-    })));
+  const geometry = Object.freeze(
+    resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale }).map(({ elementId, alpha, matrix }) =>
+      Object.freeze({
+        elementId,
+        alpha,
+        matrix: Object.freeze(matrix)
+      })
+    )
+  );
   generatedDecorationGeometry.set(timelineId, geometry);
   return geometry;
 }

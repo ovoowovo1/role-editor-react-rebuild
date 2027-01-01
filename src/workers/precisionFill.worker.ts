@@ -11,19 +11,19 @@ import { analyzeShape } from '../lib/conversion/black-fill-v2/shapeAnalysis';
 import { materials, describe as describeMaterial } from '../lib/conversion/black-fill-v2/materialGeometry';
 import { restoreSeedStack } from '../lib/conversion/black-fill-v2/solver';
 import { ensureBlackFillWasm } from '../lib/conversion/black-fill-v2/wasmKernel';
-import { resolveMaxOutsideCyan, shouldUseTightThirdSeed, isNearCentralWhitePocket, isTightAngularThirdPocket } from '../lib/conversion/black-fill-v2/whiteFillGeometry';
+import {
+  resolveMaxOutsideCyan,
+  shouldUseTightThirdSeed,
+  isNearCentralWhitePocket,
+  isTightAngularThirdPocket
+} from '../lib/conversion/black-fill-v2/whiteFillGeometry';
 import { PrecisionControlState } from '../lib/conversion/black-fill-v2/precisionControl';
 import { createBlackCompactRebuildState, runBlackCompactRebuildStep, stripBlackFreeRiders } from '../lib/conversion/black-fill-v2/blackPrecisionLoop';
 import { WhitePrecisionGpuController } from '../lib/conversion/black-fill-v2/whitePrecisionLoop';
 import { createLocalTrialScheduler } from '../lib/conversion/black-fill-v2/precisionTrialScheduler';
 import type { DecorationLayer } from '../types/role';
 import type { FillRequest, Material, Pose, PrecisionStats } from '../lib/conversion/black-fill-v2/types';
-import {
-  PRECISION_WORKER_CONFIG,
-  type PrecisionControlMode,
-  type PrecisionInput,
-  type PrecisionOutput
-} from './precisionWorkerProtocol';
+import { PRECISION_WORKER_CONFIG, type PrecisionControlMode, type PrecisionInput, type PrecisionOutput } from './precisionWorkerProtocol';
 
 export type { PrecisionControlMode, PrecisionInput, PrecisionOutput };
 
@@ -37,7 +37,7 @@ const control = new PrecisionControlState((output, transfer) => scope.postMessag
 scope.onmessage = ({ data }) => {
   if ('request' in data) {
     control.reset(data.initialMode);
-    void run(data.request, data.resumeDecorations).catch((e) => control.reportError(e));
+    void run(data.request, data.resumeDecorations).catch(e => control.reportError(e));
   } else {
     control.handleControlMessage(data);
   }
@@ -57,25 +57,19 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   } = request.options;
   const isWhite = !!request.whiteCamp;
   const royalWhite = request.whiteCamp === 'royal';
-  const materialCode = royalWhite
-    ? PRECISION_WORKER_CONFIG.royalMaterialCode
-    : PRECISION_WORKER_CONFIG.thirdMaterialCode;
+  const materialCode = royalWhite ? PRECISION_WORKER_CONFIG.royalMaterialCode : PRECISION_WORKER_CONFIG.thirdMaterialCode;
   const tightThirdSeed =
-    request.whiteCamp === 'third' &&
-    maxLayerCount >= 160 &&
-    shouldUseTightThirdSeed(shape, blackThreshold, request.options.concentrateCyan !== false);
+    request.whiteCamp === 'third' && maxLayerCount >= 160 && shouldUseTightThirdSeed(shape, blackThreshold, request.options.concentrateCyan !== false);
   const tightCentralGrowth = tightThirdSeed && maxLayerCount >= 320 && isNearCentralWhitePocket(shape);
-  const angularHighGrowth = request.whiteCamp === 'third' && maxLayerCount >= 900 &&
-    isTightAngularThirdPocket(shape, blackThreshold, request.options.concentrateCyan !== false);
-  const thirdWaveLimit = angularHighGrowth
-    ? Math.min(maxLayerCount, PRECISION_WORKER_CONFIG.thirdWaveCap)
-    : maxLayerCount;
+  const angularHighGrowth =
+    request.whiteCamp === 'third' && maxLayerCount >= 900 && isTightAngularThirdPocket(shape, blackThreshold, request.options.concentrateCyan !== false);
+  const thirdWaveLimit = angularHighGrowth ? Math.min(maxLayerCount, PRECISION_WORKER_CONFIG.thirdWaveCap) : maxLayerCount;
 
   await ensureBlackFillWasm(angularHighGrowth);
   const effectiveMinScale = resolveEffectiveMinScale(request.options.minDecoScale, shape.extent);
   const pool: Material[] = [];
   if (request.whiteCamp) {
-    const part = request.parts.find((p) => p.code === materialCode);
+    const part = request.parts.find(p => p.code === materialCode);
     const m = part && describeMaterial(part, request, 0);
     if (m) pool.push(m);
     if (!m) throw Error('Missing white fill material: ' + request.whiteCamp);
@@ -110,10 +104,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   if (!isWhite && width * height >= PRECISION_WORKER_CONFIG.largeBlackRasterCells) {
     control.enableMessageChannelYield();
   }
-  const cyanLimit = resolveMaxOutsideCyan(
-    blackThreshold,
-    request.whiteCamp === 'third' && request.options.concentrateCyan !== false
-  );
+  const cyanLimit = resolveMaxOutsideCyan(blackThreshold, request.whiteCamp === 'third' && request.options.concentrateCyan !== false);
   const fanCyanLimit = cyanLimit ? Math.max(9, Math.min(cyanLimit, Math.round(cyanLimit * 0.55))) : 24;
 
   let cells: Uint8Array = new Uint8Array(0);
@@ -142,7 +133,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
   const compactor = createCompactor(
     shape,
     effectiveMinScale,
-    (checked) => (isWhite ? rankForCoverage(checked) : verifier.rankRedundancy(checked)),
+    checked => (isWhite ? rankForCoverage(checked) : verifier.rankRedundancy(checked)),
     { pool, white: isWhite, threshold: blackThreshold },
     () => {
       const floor = getCompactFloor();
@@ -157,7 +148,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
 
   let gaps: ReturnType<typeof gapMap>[] = [];
   const gapLookups = (snapshot: Uint8Array) =>
-    ([4, 2] as const).map((stride) => {
+    ([4, 2] as const).map(stride => {
       let lookup: ReturnType<typeof gapMap> | undefined;
       return (seed: number) => {
         lookup ??= gapMap(verifier.grid, snapshot, stride);
@@ -256,14 +247,14 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
 
     async function restoreResumeSeed(): Promise<Pose[] | undefined> {
       if (!resumeDecorations?.length) return undefined;
-      if (isWhite && resumeDecorations.some((d) => d.code !== materialCode)) {
+      if (isWhite && resumeDecorations.some(d => d.code !== materialCode)) {
         throw Error('Expected ' + materialCode);
       }
       const restored = restoreSeedStack(resumeDecorations, pool, request);
       if (isWhite && restored.length > maxLayerCount) {
         control.userMode = 'coverage';
         stats.mode = control.userMode;
-        if (restored.every((p) => p.sx >= effectiveMinScale && p.sy >= effectiveMinScale && contained(p, shape))) {
+        if (restored.every(p => p.sx >= effectiveMinScale && p.sy >= effectiveMinScale && contained(p, shape))) {
           const capped = restored.slice(-PRECISION_WORKER_CONFIG.shaderPoseCapacity);
           if (whiteGpu.search) await whiteGpu.publishWhite(capped.slice(-maxLayerCount));
           return capped;
@@ -346,20 +337,8 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       weakWhiteTrial: boolean;
       compactFloor: { cells: number | undefined; ratio: number | undefined };
     }): Promise<{ checked: Checked | 'limit' | 'outside' | 'color' | 'noGain' | 'empty'; budgetTrim: boolean }> {
-      const {
-        stack,
-        incoming,
-        compact,
-        trimThird,
-        coveragePrune,
-        strictCoverageTrial,
-        whiteRunTrial,
-        whiteGrowthTrial,
-        weakWhiteTrial,
-        compactFloor
-      } = params;
-      const protectTightWhite =
-        !compact && tightCentralGrowth && best && best.result.coveredRatio >= 0.23 && best.result.leakRatio <= maxLeakRatio;
+      const { stack, incoming, compact, trimThird, coveragePrune, strictCoverageTrial, whiteRunTrial, whiteGrowthTrial, weakWhiteTrial, compactFloor } = params;
+      const protectTightWhite = !compact && tightCentralGrowth && best && best.result.coveredRatio >= 0.23 && best.result.leakRatio <= maxLeakRatio;
       const strictWhiteArtifacts = maxLayerCount >= 900 && !!protectTightWhite;
       const budgetTrim = !!(
         trimThird &&
@@ -401,10 +380,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
 
       if (
         !budgetTrim &&
-        (coveragePrune ||
-          strictCoverageTrial ||
-          protectTightWhite ||
-          (!compact && best && scheduler.highFullBlackBudget(best))) &&
+        (coveragePrune || strictCoverageTrial || protectTightWhite || (!compact && best && scheduler.highFullBlackBudget(best))) &&
         best &&
         typeof checked !== 'string' &&
         (!noExtraArtifacts(best.result, checked.result) ||
@@ -431,8 +407,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
     if (whiteGpu.search && !best) whiteGpu.phase('preparing');
 
     const allowFan = request.whiteCamp === 'third' && !!pool.length;
-    const fanGrid =
-      allowFan && width * height > PRECISION_WORKER_CONFIG.largeFanGridCells ? precisionGrid(shape, 4) : verifier.grid;
+    const fanGrid = allowFan && width * height > PRECISION_WORKER_CONFIG.largeFanGridCells ? precisionGrid(shape, 4) : verifier.grid;
     let previousIncomingImproved = false;
     let activeCoverageMs = 0;
     let fanRound = 0;
@@ -464,37 +439,18 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       if (compact) control.userMode = 'compact';
       stats.mode = compact ? 'compact' : 'coverage';
 
-      const preferIncoming = shouldPreferCoarseSeed(
-        isWhite,
-        previousIncomingImproved,
-        best?.result.coveredRatio,
-        control.pending?.coveredRatio
-      );
-      const rawIncoming =
-        compact || trimThird || (best && stats.branch === 'verify' && !preferIncoming) ? undefined : control.pending;
+      const preferIncoming = shouldPreferCoarseSeed(isWhite, previousIncomingImproved, best?.result.coveredRatio, control.pending?.coveredRatio);
+      const rawIncoming = compact || trimThird || (best && stats.branch === 'verify' && !preferIncoming) ? undefined : control.pending;
       previousIncomingImproved = false;
       if (rawIncoming || compact) control.pending = undefined;
-      const incoming =
-        !isWhite && best && rawIncoming && rawIncoming.coveredRatio <= best.result.coveredRatio
-          ? undefined
-          : rawIncoming;
-      const sparseProfile =
-        allowFan && !incoming && !compact && stats.attempts > 0
-          ? sparseWhiteFanProfile(maxLayerCount, sparseFanRound)
-          : undefined;
-      const useSparseFan =
-        !!sparseProfile &&
-        (sparseFanRound === 0 || stats.seed - Math.max(scheduler.getLastCoverageSeed(), lastSparseFanSeed) >= 12);
+      const incoming = !isWhite && best && rawIncoming && rawIncoming.coveredRatio <= best.result.coveredRatio ? undefined : rawIncoming;
+      const sparseProfile = allowFan && !incoming && !compact && stats.attempts > 0 ? sparseWhiteFanProfile(maxLayerCount, sparseFanRound) : undefined;
+      const useSparseFan = !!sparseProfile && (sparseFanRound === 0 || stats.seed - Math.max(scheduler.getLastCoverageSeed(), lastSparseFanSeed) >= 12);
       const useFan =
-        allowFan &&
-        !incoming &&
-        !compact &&
-        !trimThird &&
-        stats.attempts > 0 &&
-        (useSparseFan || fanRound === 0 || (best && stats.seed % 384 === 383));
+        allowFan && !incoming && !compact && !trimThird && stats.attempts > 0 && (useSparseFan || fanRound === 0 || (best && stats.seed % 384 === 383));
 
       if (!best && !incoming && !useFan) {
-        await new Promise((resolve) => setTimeout(resolve, PRECISION_WORKER_CONFIG.idleWaitMs));
+        await new Promise(resolve => setTimeout(resolve, PRECISION_WORKER_CONFIG.idleWaitMs));
         lastYield = performance.now();
         lastTickAt = lastYield;
         continue;
@@ -542,24 +498,12 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
       let weakWhiteTrial = false;
 
       if (incoming) {
-        stack =
-          isWhite && incoming.decorations.some((d) => d.code !== materialCode)
-            ? []
-            : restoreSeedStack(incoming.decorations, pool, request);
+        stack = isWhite && incoming.decorations.some(d => d.code !== materialCode) ? [] : restoreSeedStack(incoming.decorations, pool, request);
         if (angularHighGrowth && best && best.stack.length >= 550) {
           for (let i = stack.length - 1, j = best.stack.length - 1; i >= 0 && j >= 0; i--, j--) {
             const p = stack[i];
             const q = best.stack[j];
-            if (
-              p.m !== q.m ||
-              p.x !== q.x ||
-              p.y !== q.y ||
-              p.sx !== q.sx ||
-              p.sy !== q.sy ||
-              p.deg !== q.deg ||
-              p.cos !== q.cos ||
-              p.sin !== q.sin
-            ) {
+            if (p.m !== q.m || p.x !== q.x || p.y !== q.y || p.sx !== q.sx || p.sy !== q.sy || p.deg !== q.deg || p.cos !== q.cos || p.sin !== q.sin) {
               break;
             }
             stack[i] = q;
@@ -623,26 +567,11 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         budgetTrim ||
         (isWhite && !compact
           ? improvesWhite(checked.result, best?.result, maxLeakRatio)
-          : improves(
-              checked.result,
-              best?.result,
-              targetCoverage,
-              compact,
-              maxLeakRatio,
-              minLayerGainCells,
-              compactFloor.ratio
-            ))
+          : improves(checked.result, best?.result, targetCoverage, compact, maxLeakRatio, minLayerGainCells, compactFloor.ratio))
       ) {
         let accepted = checked;
         if (!compact && !isWhite && best) {
-          accepted = await stripBlackFreeRiders(
-            accepted,
-            best,
-            verifier,
-            targetCoverage,
-            maxLeakRatio,
-            minLayerGainCells
-          );
+          accepted = await stripBlackFreeRiders(accepted, best, verifier, targetCoverage, maxLeakRatio, minLayerGainCells);
         }
         const prevRatio = best?.result.coveredRatio ?? -1;
         if (compact && best) accepted.result.originalLayerCount = best.result.originalLayerCount;

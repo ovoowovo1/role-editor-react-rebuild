@@ -6,11 +6,7 @@ import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
 import type { EditorApi } from './types';
 import { layerIndex } from '../../lib/editor/decorationEdits';
-import {
-  dispatchGlobalHistoryRedo,
-  dispatchGlobalHistoryUndo,
-  type HistoryDispatchHandlers
-} from '../../lib/editor/historyDispatcher';
+import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo, type HistoryDispatchHandlers } from '../../lib/editor/historyDispatcher';
 import type { RoleCollabBridge } from '../../types/collab';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { PinOutlineDraft } from '../../types/pinOutline';
@@ -70,66 +66,84 @@ export function useEditorSessionController({
     reference.selectImage(null);
   }, [editor.clearSelection, reference.selectImage]);
 
-  const selectRole = useCallback((id: string, additive: boolean) => {
-    reference.selectImage(null);
-    editor.selectDecoration(id, additive);
-  }, [editor.selectDecoration, reference.selectImage]);
+  const selectRole = useCallback(
+    (id: string, additive: boolean) => {
+      reference.selectImage(null);
+      editor.selectDecoration(id, additive);
+    },
+    [editor.selectDecoration, reference.selectImage]
+  );
 
-  const selectManyRole = useCallback((ids: string[]) => {
-    reference.selectImage(null);
-    editor.selectMultipleDecorations(ids);
-  }, [editor.selectMultipleDecorations, reference.selectImage]);
+  const selectManyRole = useCallback(
+    (ids: string[]) => {
+      reference.selectImage(null);
+      editor.selectMultipleDecorations(ids);
+    },
+    [editor.selectMultipleDecorations, reference.selectImage]
+  );
 
-  const selectGroup = useCallback((id: string, additive: boolean) => {
-    reference.selectImage(null);
-    editor.selectGroup(id, additive);
-  }, [editor.selectGroup, reference.selectImage]);
+  const selectGroup = useCallback(
+    (id: string, additive: boolean) => {
+      reference.selectImage(null);
+      editor.selectGroup(id, additive);
+    },
+    [editor.selectGroup, reference.selectImage]
+  );
 
-  const selectReferenceImage = useCallback((id: string) => {
-    editor.clearSelection();
-    reference.selectImage(id);
-  }, [editor.clearSelection, reference.selectImage]);
+  const selectReferenceImage = useCallback(
+    (id: string) => {
+      editor.clearSelection();
+      reference.selectImage(id);
+    },
+    [editor.clearSelection, reference.selectImage]
+  );
 
-  const commitReferenceImageDrag = useCallback((id: string, dx: number, dy: number) => {
-    if (lockedReferenceImageIds?.has(id)) return;
-    const image = reference.images.find((entry) => entry.id === id);
-    if (!image) return;
-    reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
-  }, [lockedReferenceImageIds, reference.images, reference.updateImage]);
+  const commitReferenceImageDrag = useCallback(
+    (id: string, dx: number, dy: number) => {
+      if (lockedReferenceImageIds?.has(id)) return;
+      const image = reference.images.find(entry => entry.id === id);
+      if (!image) return;
+      reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
+    },
+    [lockedReferenceImageIds, reference.images, reference.updateImage]
+  );
 
   const latestRoleRef = useCommittedRef(editor.role);
 
-  const buildHandlers = useCallback((): HistoryDispatchHandlers => ({
-    role: {
-      applyUndo: editor.applyUndoEntry,
-      applyRedo: editor.applyRedoEntry
-    },
-    roleCrdt: {
-      bridge: collabBridge,
-      getCurrentRole: () => editor.roleRef?.current ?? latestRoleRef.current,
-      restoreSelection: (ids) => editor.restoreHistorySelection?.(ids)
-    },
-    referenceImage: {
-      applySnapshot: reference.applySnapshot
-    },
-    pinOutline: {
-      applyDraft: shell.applyPinOutlineDraft
-    },
-    blackAreaFill: {
-      applyDraft: shell.applyBlackAreaFillDraft
-    },
-    layerView: onApplyLayerViewState ? { applyState: onApplyLayerViewState } : undefined
-  }), [
-    collabBridge,
-    editor.applyRedoEntry,
-    editor.applyUndoEntry,
-    editor.restoreHistorySelection,
-    editor.roleRef,
-    onApplyLayerViewState,
-    reference.applySnapshot,
-    shell.applyBlackAreaFillDraft,
-    shell.applyPinOutlineDraft
-  ]);
+  const buildHandlers = useCallback(
+    (): HistoryDispatchHandlers => ({
+      role: {
+        applyUndo: editor.applyUndoEntry,
+        applyRedo: editor.applyRedoEntry
+      },
+      roleCrdt: {
+        bridge: collabBridge,
+        getCurrentRole: () => editor.roleRef?.current ?? latestRoleRef.current,
+        restoreSelection: ids => editor.restoreHistorySelection?.(ids)
+      },
+      referenceImage: {
+        applySnapshot: reference.applySnapshot
+      },
+      pinOutline: {
+        applyDraft: shell.applyPinOutlineDraft
+      },
+      blackAreaFill: {
+        applyDraft: shell.applyBlackAreaFillDraft
+      },
+      layerView: onApplyLayerViewState ? { applyState: onApplyLayerViewState } : undefined
+    }),
+    [
+      collabBridge,
+      editor.applyRedoEntry,
+      editor.applyUndoEntry,
+      editor.restoreHistorySelection,
+      editor.roleRef,
+      onApplyLayerViewState,
+      reference.applySnapshot,
+      shell.applyBlackAreaFillDraft,
+      shell.applyPinOutlineDraft
+    ]
+  );
 
   const runHistoryStep = useCallback(
     (direction: 'undo' | 'redo') => {
@@ -138,11 +152,9 @@ export function useEditorSessionController({
       const handlers = buildHandlers();
       const execute = direction === 'undo' ? history.undo : history.redo;
       const dispatch = direction === 'undo' ? dispatchGlobalHistoryUndo : dispatchGlobalHistoryRedo;
-      execute((entry) => {
+      execute(entry => {
         const roleEntry = hasRoleHistoryDomain(entry);
-        const beforeDecoIndex = roleEntry && editor.roleRef
-          ? layerIndex(editor.roleRef.current.decorations)
-          : null;
+        const beforeDecoIndex = roleEntry && editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
         const inverse = dispatch(entry, handlers);
         if (roleEntry) {
           const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
@@ -172,17 +184,20 @@ export function useEditorSessionController({
     [editor.importRole, onRestoreLayerView, reference.clear]
   );
 
-  const addReferenceImage = useCallback(async (file: File) => {
-    try {
-      clearSelection();
-      const imageId = await reference.addImageFile(file);
-      if (imageId) setStatus(t('status.referenceImageAdded', { name: file.name }));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatus(message);
-      throw error instanceof Error ? error : new Error(message);
-    }
-  }, [clearSelection, reference.addImageFile, setStatus]);
+  const addReferenceImage = useCallback(
+    async (file: File) => {
+      try {
+        clearSelection();
+        const imageId = await reference.addImageFile(file);
+        if (imageId) setStatus(t('status.referenceImageAdded', { name: file.name }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setStatus(message);
+        throw error instanceof Error ? error : new Error(message);
+      }
+    },
+    [clearSelection, reference.addImageFile, setStatus]
+  );
 
   return {
     reference,

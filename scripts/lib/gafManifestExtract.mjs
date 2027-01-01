@@ -25,7 +25,7 @@ function pickTextureFrame(insts, timeline, elements) {
 
 export function extractDecorationSlice(parsed) {
   const elements = parsed.defaultElements;
-  const timelines = parsed.timelines.filter((t) => t.linkage && !isActorLinkage(t.linkage));
+  const timelines = parsed.timelines.filter(t => t.linkage && !isActorLinkage(t.linkage));
 
   /** @type {string[]} */
   const decorationGafSymbols = [];
@@ -100,17 +100,13 @@ function serializeTimelineForRuntime(tl) {
     const raw = tl.frames.get(f);
     const source = Array.isArray(raw) ? raw : [];
 
-    framesObj[String(f)] = source.map((inst) => ({
+    framesObj[String(f)] = source.map(inst => ({
       objectId: inst.objectId,
       zIndex: inst.zIndex,
-      alpha:
-        typeof inst.alpha === 'number' && Number.isFinite(inst.alpha) ? clampDisplayAlpha(inst.alpha) : 1,
+      alpha: typeof inst.alpha === 'number' && Number.isFinite(inst.alpha) ? clampDisplayAlpha(inst.alpha) : 1,
       maskId: inst.maskId ?? null,
       colorTransform: Array.isArray(inst.colorTransform) ? inst.colorTransform : null,
-      matrix:
-        inst.matrix && typeof inst.matrix === 'object'
-          ? inst.matrix
-          : { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 }
+      matrix: inst.matrix && typeof inst.matrix === 'object' ? inst.matrix : { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 }
     }));
   }
 
@@ -138,7 +134,7 @@ export function extractGafRuntime(parsed, options = {}) {
     elementsObj[String(id)] = serializeElementForRuntime(el);
   }
 
-  const timelines = parsed.timelines.map((tl) => serializeTimelineForRuntime(tl));
+  const timelines = parsed.timelines.map(tl => serializeTimelineForRuntime(tl));
   const timelinesById = {};
   const timelinesByLinkage = {};
 
@@ -179,9 +175,7 @@ export function extractActorRuntime(parsed, actorAtlasFrameData) {
     }
     const sliceLen = actorAtlasFrameData?.[link]?.length;
     if (sliceLen != null && sliceLen > 0 && tl.framesCount !== sliceLen) {
-      console.warn(
-        `[generate:gaf] Actor runtime "${link}" framesCount=${tl.framesCount} != actorAtlasFrame slice length ${sliceLen}`
-      );
+      console.warn(`[generate:gaf] Actor runtime "${link}" framesCount=${tl.framesCount} != actorAtlasFrame slice length ${sliceLen}`);
     }
   }
 
@@ -191,7 +185,7 @@ export function extractActorRuntime(parsed, actorAtlasFrameData) {
 export function extractActorSlice(parsed) {
   const elements = parsed.defaultElements;
   /** Thumbnail / choice-grid only: pick one texture drawable per actor frame */
-  const timelines = parsed.timelines.filter((t) => t.linkage && isActorLinkage(t.linkage));
+  const timelines = parsed.timelines.filter(t => t.linkage && isActorLinkage(t.linkage));
 
   /** @type {Record<string, AtlasFrame[]>} */
   const actorAtlasFrameData = {};
@@ -253,9 +247,7 @@ export function validateAtlasAgainstPng(label, framesFlat, dims) {
     const maxX = fr.x + fr.width;
     const maxY = fr.y + fr.height;
     if (fr.x < 0 || fr.y < 0 || maxX > dims.width + 1 || maxY > dims.height + 1) {
-      console.warn(
-        `[generate:gaf] Atlas rect outside PNG bounds (${label}): ${JSON.stringify(fr)} vs PNG ${dims.width}x${dims.height}`
-      );
+      console.warn(`[generate:gaf] Atlas rect outside PNG bounds (${label}): ${JSON.stringify(fr)} vs PNG ${dims.width}x${dims.height}`);
     }
   }
 }

@@ -13,7 +13,7 @@ function tryParseJson(text: string): unknown | null {
 function tryDecodeBase64(text: string): Uint8Array | null {
   try {
     const binary = atob(text);
-    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return Uint8Array.from(binary, char => char.charCodeAt(0));
   } catch {
     return null;
   }

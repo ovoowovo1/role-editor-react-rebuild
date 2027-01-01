@@ -106,17 +106,11 @@ export function toggleLockGroup(state: LayerViewState, groupId: string): LayerVi
 
 export function toggleLockReferenceImage(state: LayerViewState, imageId: string): LayerViewState {
   const lockedReferenceImageIds = toggleSetMember(state.lockedReferenceImageIds, imageId);
-  return lockedReferenceImageIds === state.lockedReferenceImageIds
-    ? state
-    : { ...state, lockedReferenceImageIds };
+  return lockedReferenceImageIds === state.lockedReferenceImageIds ? state : { ...state, lockedReferenceImageIds };
 }
 
 export function unlockAllLayers(state: LayerViewState): LayerViewState {
-  if (
-    state.lockedLayerIds.size === 0 &&
-    state.lockedGroupIds.size === 0 &&
-    state.lockedReferenceImageIds.size === 0
-  ) {
+  if (state.lockedLayerIds.size === 0 && state.lockedGroupIds.size === 0 && state.lockedReferenceImageIds.size === 0) {
     return state;
   }
   return {
@@ -127,11 +121,7 @@ export function unlockAllLayers(state: LayerViewState): LayerViewState {
   };
 }
 
-function collectDescendantGroupIds(
-  groupTree: GroupTreeIndex,
-  rootGroupId: string,
-  target: Set<string>
-): void {
+function collectDescendantGroupIds(groupTree: GroupTreeIndex, rootGroupId: string, target: Set<string>): void {
   const stack: string[] = [rootGroupId];
   const seen = new Set<string>([rootGroupId]);
   while (stack.length) {
@@ -389,15 +379,12 @@ export function resolveLayerViewState(
 
   let activeLockedReferenceImageIds: ReadonlySet<string> = EMPTY_STRING_SET;
   if (state.lockedReferenceImageIds.size > 0 && referenceImages?.length) {
-    const validImageIds = new Set(referenceImages.map((image) => image.id));
+    const validImageIds = new Set(referenceImages.map(image => image.id));
     activeLockedReferenceImageIds = pruneToSet(state.lockedReferenceImageIds, validImageIds);
   }
 
   const soloCount = activeSoloLayerIds.size + activeSoloGroupIds.size;
-  const lockedCount =
-    locks.activeLockedLayerIds.size +
-    locks.activeLockedGroupIds.size +
-    activeLockedReferenceImageIds.size;
+  const lockedCount = locks.activeLockedLayerIds.size + locks.activeLockedGroupIds.size + activeLockedReferenceImageIds.size;
 
   return {
     ...locks,
@@ -428,9 +415,7 @@ function maskedDecorationForSolo(
   effectiveSoloLayerIds: ReadonlySet<string>,
   forcedVisibleSoloLayerIds: ReadonlySet<string>
 ): DecorationLayer {
-  const nextVisible = effectiveSoloLayerIds.has(deco.id)
-    ? (forcedVisibleSoloLayerIds.has(deco.id) ? true : deco.visible)
-    : false;
+  const nextVisible = effectiveSoloLayerIds.has(deco.id) ? (forcedVisibleSoloLayerIds.has(deco.id) ? true : deco.visible) : false;
   return nextVisible === deco.visible ? deco : { ...deco, visible: nextVisible };
 }
 
@@ -451,10 +436,7 @@ export function applySoloVisibilityToRole(
       resolvedFromCache = true;
     } else if (cached.base.length === role.decorations.length) {
       const sparseChanges = decorationTransformsBetween(cached.base, role.decorations);
-      if (
-        sparseChanges &&
-        sparseChanges.every((i) => i >= 0 && i < role.decorations.length && cached.base[i]?.id === role.decorations[i]?.id)
-      ) {
+      if (sparseChanges && sparseChanges.every(i => i >= 0 && i < role.decorations.length && cached.base[i]?.id === role.decorations[i]?.id)) {
         const updates = new Map<number, DecorationLayer>();
         const actualChanged: number[] = [];
         let changedMaskDelta = false;
@@ -512,9 +494,7 @@ export function applySoloVisibilityToRole(
   }
 
   const headVisible = role.headLayer.visible !== false;
-  const nextHeadVisible = effectiveSoloLayerIds.has(HEAD_LAYER_ID)
-    ? (forcedVisibleSoloLayerIds.has(HEAD_LAYER_ID) ? true : headVisible)
-    : false;
+  const nextHeadVisible = effectiveSoloLayerIds.has(HEAD_LAYER_ID) ? (forcedVisibleSoloLayerIds.has(HEAD_LAYER_ID) ? true : headVisible) : false;
   const headChanged = nextHeadVisible !== headVisible;
 
   if (!nextDecorations && !headChanged) return role;

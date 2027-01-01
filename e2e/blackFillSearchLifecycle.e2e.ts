@@ -23,26 +23,51 @@ test('fill exits after all search lanes are unavailable and can be retried', asy
       }
       postMessage(message: { request?: { parts: Array<{ code: string; label: string }> } }) {
         if (this.run === 1 && !this.isVerifier) {
-          const data = this.lane === 0
-            ? { type: 'done', result: null }
-            : { type: 'error', message: 'Search worker could not start (test)' };
+          const data = this.lane === 0 ? { type: 'done', result: null } : { type: 'error', message: 'Search worker could not start (test)' };
           this.timeout = setTimeout(() => this.onmessage?.({ data }), this.lane === 0 ? 1 : 30);
         } else if (this.run === 2 && this.isVerifier) {
           const part = message.request?.parts[0];
           if (!part) return;
-          this.timeout = setTimeout(() => this.onmessage?.({ data: {
-            stats: { seed: 1, branch: 'verify', attempts: 1, mode: 'coverage', paused: false },
-            best: {
-              decorations: [{ id: 'verified-retry', assetId: part.code, name: part.label,
-                code: part.code, x: 0, y: 0, scaleX: 0.2, scaleY: 0.2, rotation: 0, visible: true, opacity: 1 }],
-              verification: { scale: 8, covered: 91, total: 100 },
-              originalLayerCount: 1, coveredRatio: 0.91, leakRatio: 0, leakSamples: 0,
-              backgroundLoss: 0, exposedSamples: 0, spillSamples: 0, largestLeakArea: 0
-            }
-          } }), 20);
+          this.timeout = setTimeout(
+            () =>
+              this.onmessage?.({
+                data: {
+                  stats: { seed: 1, branch: 'verify', attempts: 1, mode: 'coverage', paused: false },
+                  best: {
+                    decorations: [
+                      {
+                        id: 'verified-retry',
+                        assetId: part.code,
+                        name: part.label,
+                        code: part.code,
+                        x: 0,
+                        y: 0,
+                        scaleX: 0.2,
+                        scaleY: 0.2,
+                        rotation: 0,
+                        visible: true,
+                        opacity: 1
+                      }
+                    ],
+                    verification: { scale: 8, covered: 91, total: 100 },
+                    originalLayerCount: 1,
+                    coveredRatio: 0.91,
+                    leakRatio: 0,
+                    leakSamples: 0,
+                    backgroundLoss: 0,
+                    exposedSamples: 0,
+                    spillSamples: 0,
+                    largestLeakArea: 0
+                  }
+                }
+              }),
+            20
+          );
         }
       }
-      terminate() { clearTimeout(this.timeout); }
+      terminate() {
+        clearTimeout(this.timeout);
+      }
     }
     window.Worker = new Proxy(NativeWorker, {
       construct(target, args) {

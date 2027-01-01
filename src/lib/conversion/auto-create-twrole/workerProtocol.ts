@@ -1,9 +1,4 @@
-import type {
-  AutoCreateTwroleCheckpoint,
-  AutoCreateTwroleProgress,
-  AutoCreateTwroleResult,
-  RunAutoCreateTwroleOptions
-} from './contracts';
+import type { AutoCreateTwroleCheckpoint, AutoCreateTwroleProgress, AutoCreateTwroleResult, RunAutoCreateTwroleOptions } from './contracts';
 import type { AutoCreateTwroleDiagnostics } from './diagnostics';
 
 export type WorkerStartMessage = {
@@ -33,5 +28,11 @@ export type WorkerResponseMessage =
   | { type: 'progress'; id: string; progress: AutoCreateTwroleProgress; diagnostics?: AutoCreateTwroleDiagnostics }
   | { type: 'checkpoint'; id: string; checkpoint: AutoCreateTwroleCheckpoint }
   | { type: 'done'; id: string; result: AutoCreateTwroleResult; diagnostics?: AutoCreateTwroleDiagnostics }
-  | { type: 'stopped'; id: string; result: AutoCreateTwroleResult; checkpoint: AutoCreateTwroleCheckpoint; diagnostics?: AutoCreateTwroleDiagnostics }
+  | {
+      type: 'stopped';
+      id: string;
+      result: AutoCreateTwroleResult;
+      checkpoint: AutoCreateTwroleCheckpoint;
+      diagnostics?: AutoCreateTwroleDiagnostics;
+    }
   | { type: 'error'; id: string; error: WorkerSerializedError; diagnostics?: AutoCreateTwroleDiagnostics };

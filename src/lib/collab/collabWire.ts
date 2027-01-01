@@ -1,6 +1,4 @@
-import {
-  collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol
-} from './placementRoomProtocol';
+import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol } from './placementRoomProtocol';
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
@@ -33,7 +31,7 @@ export interface CreateRemoteRoomResult {
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 export async function createCollabRoomOnServer(
@@ -53,10 +51,7 @@ export async function createCollabRoomOnServer(
     // Do not advertise a room that cannot load its initial document.
     if (!(await saveCollabRoomState(roomId, initialState))) throw new Error('Cannot save local room data');
     try {
-      localStorage.setItem(
-        `${LOCAL_ROOM_META_PREFIX}${roomId}`,
-        JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash })
-      );
+      localStorage.setItem(`${LOCAL_ROOM_META_PREFIX}${roomId}`, JSON.stringify({ hasPassword: Boolean(passwordHash), passwordHash }));
     } catch {
       await deleteCollabRoomState(roomId);
       throw new Error('Cannot store local room access settings');
@@ -79,8 +74,7 @@ export async function createCollabRoomOnServer(
     throw new Error(body?.error || `Failed to create room (${response.status})`);
   }
   const data = (await response.json()) as CreateRemoteRoomResult;
-  if (typeof data.roomId !== 'string' || !isPlacementRoomId(data.roomId) ||
-    data.placementProtocol !== COMPACT_PLACEMENT_PROTOCOL) {
+  if (typeof data.roomId !== 'string' || !isPlacementRoomId(data.roomId) || data.placementProtocol !== COMPACT_PLACEMENT_PROTOCOL) {
     throw new Error(PLACEMENT_UPGRADE_MESSAGE);
   }
   await saveCollabRoomState(data.roomId, initialState);
@@ -122,10 +116,7 @@ export async function authenticateRemoteRoom(roomId: string, password: string): 
 }
 
 export type RemoteRoomInfoResult =
-  | { status: 'ok'; hasPassword: boolean }
-  | { status: 'invalid'; message: string }
-  | { status: 'not-found'; message: string }
-  | { status: 'unreachable' };
+  { status: 'ok'; hasPassword: boolean } | { status: 'invalid'; message: string } | { status: 'not-found'; message: string } | { status: 'unreachable' };
 
 const ROOM_INFO_TIMEOUT_MS = 5_000;
 

@@ -33,14 +33,17 @@ function removeGroup(layer: ReturnType<typeof createPeerGlowLayer>, key: string,
   layer.groups.delete(key);
 }
 
-const glowInputs = new WeakMap<StageSceneState, {
-  decorations: NonNullable<StageSceneState['displaySync']>['decorations'];
-  selected: readonly string[];
-  peers: readonly RemotePeerPresence[];
-}>();
+const glowInputs = new WeakMap<
+  StageSceneState,
+  {
+    decorations: NonNullable<StageSceneState['displaySync']>['decorations'];
+    selected: readonly string[];
+    peers: readonly RemotePeerPresence[];
+  }
+>();
 
 function sameIds(left: readonly string[], right: readonly string[]) {
-  return left === right || left.length === right.length && left.every((id, i) => id === right[i]);
+  return left === right || (left.length === right.length && left.every((id, i) => id === right[i]));
 }
 
 function sameGlowSelection(left: RemotePeerPresence, right: RemotePeerPresence) {
@@ -64,11 +67,7 @@ export function clearPeerGlows(scene: StageSceneState) {
   for (const [key, group] of layer.groups) removeGroup(layer, key, group);
 }
 
-export function syncPeerGlows(
-  scene: StageSceneState,
-  peers: readonly RemotePeerPresence[],
-  selected: readonly string[]
-): void {
+export function syncPeerGlows(scene: StageSceneState, peers: readonly RemotePeerPresence[], selected: readonly string[]): void {
   const layer = scene.peerGlowLayer;
   if (!layer) return;
   if (!peers.length) {
@@ -78,19 +77,26 @@ export function syncPeerGlows(
   const decorations = scene.displaySync?.decorations;
   const previous = glowInputs.get(scene);
   if (decorations) glowInputs.set(scene, { decorations, selected, peers });
-  if (previous && decorations && sameIds(previous.selected, selected) &&
-      previous.peers.length === peers.length && previous.peers.every((peer, i) => sameGlowSelection(peer, peers[i]))) {
+  if (
+    previous &&
+    decorations &&
+    sameIds(previous.selected, selected) &&
+    previous.peers.length === peers.length &&
+    previous.peers.every((peer, i) => sameGlowSelection(peer, peers[i]))
+  ) {
     if (previous.decorations === decorations) return;
     const changes = decorationTransformsBetween(previous.decorations, decorations);
     // Point-edit history also tracks visibility, opacity and asset edits.
     // These may add/remove a glow or replace its silhouette, not simply
     // transform an existing visual. Fall back to the normal reconciliation.
-    if (changes && changes.every(index => {
-      const before = previous.decorations[index];
-      const after = decorations[index];
-      return isGlowVisible(before) === isGlowVisible(after) &&
-        before.assetId === after.assetId && before.code === after.code;
-    })) {
+    if (
+      changes &&
+      changes.every(index => {
+        const before = previous.decorations[index];
+        const after = decorations[index];
+        return isGlowVisible(before) === isGlowVisible(after) && before.assetId === after.assetId && before.code === after.code;
+      })
+    ) {
       for (const index of changes) {
         const deco = decorations[index];
         const dimensions = scene.remoteTransformPositions?.get(deco.id);

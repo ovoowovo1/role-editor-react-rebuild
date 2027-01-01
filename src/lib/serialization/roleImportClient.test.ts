@@ -21,17 +21,22 @@ describe('worker-first file import loading', () => {
     const file = { arrayBuffer } as unknown as File;
     const terminate = vi.fn();
     let sent: ArrayBuffer | undefined;
-    vi.stubGlobal('Worker', class {
-      onmessage: ((event: { data: unknown }) => void) | null = null;
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage: ((event: { data: unknown }) => void) | null = null;
 
-      postMessage(message: { bytes: ArrayBuffer }, transfer: ArrayBuffer[]) {
-        [sent] = transfer;
-        expect(message.bytes).toBe(sent);
-        structuredClone(message, { transfer });
-        queueMicrotask(() => this.onmessage?.({ data: { type: 'parse-role-ok', result } }));
+        postMessage(message: { bytes: ArrayBuffer }, transfer: ArrayBuffer[]) {
+          [sent] = transfer;
+          expect(message.bytes).toBe(sent);
+          structuredClone(message, { transfer });
+          queueMicrotask(() => this.onmessage?.({ data: { type: 'parse-role-ok', result } }));
+        }
+        terminate() {
+          terminate();
+        }
       }
-      terminate() { terminate(); }
-    });
+    );
 
     await expect(parseRoleFileWithWorkerFallback(file)).resolves.toBe(result);
     expect(mock.parserModuleInitialized).not.toHaveBeenCalled();
@@ -41,9 +46,14 @@ describe('worker-first file import loading', () => {
     expect(sent?.byteLength).toBe(0);
     expect(fileBuffer.byteLength).toBe(10);
 
-    vi.stubGlobal('Worker', class {
-      constructor() { throw new Error('Worker unavailable'); }
-    });
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('Worker unavailable');
+        }
+      }
+    );
     const fallback = { role: { name: 'fallback result' }, warnings: [] };
     mock.parseRoleBytes.mockReturnValue(fallback);
     await expect(parseRoleFileWithWorkerFallback(file)).resolves.toBe(fallback);

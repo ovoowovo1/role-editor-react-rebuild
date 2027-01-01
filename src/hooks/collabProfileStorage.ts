@@ -1,16 +1,7 @@
 import type { CollabPeerProfile, CollabTransportMode } from '../types/collab';
 
 const PROFILE_STORAGE_KEY = 'tw-role-collab-profile-v1';
-export const COLLAB_PEER_COLORS = [
-  '#f43f5e',
-  '#f97316',
-  '#eab308',
-  '#22c55e',
-  '#06b6d4',
-  '#3b82f6',
-  '#a855f7',
-  '#ec4899'
-] as const;
+export const COLLAB_PEER_COLORS = ['#f43f5e', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899'] as const;
 
 export function randomProfile(): CollabPeerProfile {
   const num = Math.floor(1000 + Math.random() * 9000);

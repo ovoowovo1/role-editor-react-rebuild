@@ -17,11 +17,7 @@ function clampByte(value: number): number {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
-export function makeRgbaPixels(
-  width: number,
-  height: number,
-  pixel: RgbaTuple | PixelFactory
-): Uint8ClampedArray {
+export function makeRgbaPixels(width: number, height: number, pixel: RgbaTuple | PixelFactory): Uint8ClampedArray {
   const safeWidth = Math.max(0, Math.trunc(width));
   const safeHeight = Math.max(0, Math.trunc(height));
   const data = new Uint8ClampedArray(safeWidth * safeHeight * 4);
@@ -67,12 +63,7 @@ export function makeAlphaMask(straight: Uint8ClampedArray, alphaThreshold = 10):
   return mask;
 }
 
-export function makeSyntheticRgbaFixture(
-  width: number,
-  height: number,
-  pixel: RgbaTuple | PixelFactory,
-  alphaThreshold = 10
-): SyntheticRgbaFixture {
+export function makeSyntheticRgbaFixture(width: number, height: number, pixel: RgbaTuple | PixelFactory, alphaThreshold = 10): SyntheticRgbaFixture {
   const safeWidth = Math.max(0, Math.trunc(width));
   const safeHeight = Math.max(0, Math.trunc(height));
   const straight = makeRgbaPixels(safeWidth, safeHeight, pixel);
@@ -96,7 +87,7 @@ export function normalizeAutoCreateResult(result: AutoCreateTwroleResult) {
     ...stableResult,
     decorations: decorations.map(({ id: _id, ...decoration }) => ({ ...decoration })),
     exportJson: {
-      deco: result.exportJson.deco.map((entry) => ({ ...entry }))
+      deco: result.exportJson.deco.map(entry => ({ ...entry }))
     },
     warnings: [...result.warnings]
   };

@@ -162,15 +162,9 @@ export function useEditorCommands({
     addCollapsedGroupIds
   });
 
-  const changeCamp = useCallback(
-    (camp: string) => updateBaseRoleAppearance({ type: 'camp', camp }),
-    [updateBaseRoleAppearance]
-  );
+  const changeCamp = useCallback((camp: string) => updateBaseRoleAppearance({ type: 'camp', camp }), [updateBaseRoleAppearance]);
 
-  const changeGender = useCallback(
-    (gender: GenderCode) => updateBaseRoleAppearance({ type: 'gender', gender }),
-    [updateBaseRoleAppearance]
-  );
+  const changeGender = useCallback((gender: GenderCode) => updateBaseRoleAppearance({ type: 'gender', gender }), [updateBaseRoleAppearance]);
 
   const newDesign = useCallback(() => {
     importRole(createDefaultRole(camps[0].code, 'male'));

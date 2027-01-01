@@ -3,21 +3,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
-import {
-  importRoleFile,
-  makeEditorSmokeRole,
-  pointerDrag,
-  writeRoleFixture
-} from './editorSmoke.helpers';
+import { importRoleFile, makeEditorSmokeRole, pointerDrag, writeRoleFixture } from './editorSmoke.helpers';
 
 export { pointerDrag };
 
 export const COLLAB_TEST_SERVER_URL = `http://127.0.0.1:${process.env.COLLAB_TEST_PORT ?? 8787}`;
 
-export const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=',
-  'base64'
-);
+export const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZckcAAAAASUVORK5CYII=', 'base64');
 
 export type Probe = Window & {
   scene?: import('../src/components/character-stage/types').StageSceneState;
@@ -81,10 +73,7 @@ export async function restoreRoomOnline(roomIdOrUrl: string): Promise<void> {
   await setRoomAcceptingWs(roomIdOrUrl, true);
 }
 
-export async function createWsRoom(
-  page: Page,
-  options: { nickname?: string; password?: string; local?: boolean; largeRoom?: boolean } = {}
-): Promise<string> {
+export async function createWsRoom(page: Page, options: { nickname?: string; password?: string; local?: boolean; largeRoom?: boolean } = {}): Promise<string> {
   await expect(page.getByTestId('collab-open-button')).toBeVisible();
   await page.getByTestId('collab-open-button').click();
   await expect(page.locator('dialog.collab-dialog:modal')).toBeVisible({ timeout: 20_000 });
@@ -180,11 +169,12 @@ export async function observeStage(p: Page, legacy = false): Promise<void> {
         w.scene = scene;
         w.sceneBuilds = ((w.sceneBuilds as number) || 0) + 1;
         w.sceneHeadScale = buildRole?.partScales?.head;
-        w.readDecoPositions = () => [1, 2].map((i) => {
-          const s = scene as { decoDisplays: Map<string, { container: { x: number; y: number } }> };
-          const c = s.decoDisplays.get('e2e-deco-' + i)?.container;
-          return c && [c.x, c.y];
-        });
+        w.readDecoPositions = () =>
+          [1, 2].map(i => {
+            const s = scene as { decoDisplays: Map<string, { container: { x: number; y: number } }> };
+            const c = s.decoDisplays.get('e2e-deco-' + i)?.container;
+            return c && [c.x, c.y];
+          });
       },
       onStageRender() {
         w.stageCalls = ((w.stageCalls as number) || 0) + 1;
@@ -211,29 +201,34 @@ export async function observeStage(p: Page, legacy = false): Promise<void> {
   }, legacy);
 }
 
-export const xAt = (p: Page, id = 'e2e-deco-1') => p.evaluate(id => {
-  const scene = (window as Probe).scene;
-  const display = scene?.decoDisplays.get(id)?.container;
-  // Read actual stage coordinates even while a contiguous run shares a parent.
-  return display && scene.disguiseRoot.toLocal({ x: 0, y: 0 }, display).x;
-}, id);
+export const xAt = (p: Page, id = 'e2e-deco-1') =>
+  p.evaluate(id => {
+    const scene = (window as Probe).scene;
+    const display = scene?.decoDisplays.get(id)?.container;
+    // Read actual stage coordinates even while a contiguous run shares a parent.
+    return display && scene.disguiseRoot.toLocal({ x: 0, y: 0 }, display).x;
+  }, id);
 
-export const preview = (p: Page, dx: number | null) => p.evaluate(dx => {
-  (window as Probe).engine?.setLocalDragPreview(dx === null ? null :
-    { dragId: 'probe', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 1 });
-}, dx);
+export const preview = (p: Page, dx: number | null) =>
+  p.evaluate(dx => {
+    (window as Probe).engine?.setLocalDragPreview(dx === null ? null : { dragId: 'probe', items: [{ id: 'e2e-deco-1', x: 0, y: 0 }], dx, dy: 1 });
+  }, dx);
 
 export const decorationTransforms = (p: Page, ids = ['e2e-deco-1'], committed = false) =>
-  p.evaluate(({ ids, committed }) => {
-    const scene = (window as Probe).scene;
-    return ids.map(id => {
-      const deco = scene?.decorationsById.get(id);
-      if (committed) return deco && [deco.x, deco.y, deco.rotation, deco.scaleX, deco.scaleY];
-      const display = scene?.decoDisplays.get(id)?.container;
-      return display ? [display.x, display.y, display.rotation * 180 / Math.PI, display.scale.x, display.scale.y]
-        .map(value => Math.round(value * 1e8) / 1e8) : null;
-    });
-  }, { ids, committed });
+  p.evaluate(
+    ({ ids, committed }) => {
+      const scene = (window as Probe).scene;
+      return ids.map(id => {
+        const deco = scene?.decorationsById.get(id);
+        if (committed) return deco && [deco.x, deco.y, deco.rotation, deco.scaleX, deco.scaleY];
+        const display = scene?.decoDisplays.get(id)?.container;
+        return display
+          ? [display.x, display.y, (display.rotation * 180) / Math.PI, display.scale.x, display.scale.y].map(value => Math.round(value * 1e8) / 1e8)
+          : null;
+      });
+    },
+    { ids, committed }
+  );
 
 export async function pair(p: Page, info: TestInfo, large = false, legacy = false) {
   await observeStage(p);
@@ -241,8 +236,7 @@ export async function pair(p: Page, info: TestInfo, large = false, legacy = fals
   await importRoleFile(p, await writeRoleFixture(info, 'presence', role));
   await expect(p.getByTestId('layer-row-' + role.decorations[0].id)).toBeVisible();
   const url = await createWsRoom(p);
-  await expect.poll(() => p.evaluate(() => (window as Probe).engine?.committedRole().decorations.length))
-    .toBe(role.decorations.length);
+  await expect.poll(() => p.evaluate(() => (window as Probe).engine?.committedRole().decorations.length)).toBe(role.decorations.length);
   const b = await p.context().newPage();
   await observeStage(b, legacy);
   await b.goto(url);
@@ -251,7 +245,10 @@ export async function pair(p: Page, info: TestInfo, large = false, legacy = fals
   await expect(b.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
   await expect.poll(() => xAt(b, id), { timeout: 15_000 }).toBe(role.decorations[0].x);
   await expect.poll(() => p.evaluate(() => (window as Probe).engine?.awareness.getStates().size)).toBe(2);
-  await p.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await p
+    .getByTestId('layer-row-' + id)
+    .locator('.layer-badge')
+    .click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
   return { b, url };
 }

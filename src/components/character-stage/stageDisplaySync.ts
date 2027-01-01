@@ -19,7 +19,7 @@ import {
   syncDecorationDisplayRecords,
   syncReferenceImages,
   syncDisguiseChildOrder,
-  syncSelectionControllerForIds,
+  syncSelectionControllerForIds
 } from './sceneSync';
 import { hideHoverHighlight } from './selectionControllerSync';
 import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplicationLifecycle';
@@ -128,11 +128,7 @@ export function useStageDisplaySync({
     setDecorationInteractionEnabled(scene, !toolActive && !dragRef.current, lockedReferenceImageIds);
     const canvas = appRef.current?.view as HTMLCanvasElement | undefined;
     if (canvas) {
-      canvas.style.cursor = brushFillActive || pinOutlineMode === 'add'
-        ? 'crosshair'
-        : pinOutlineMode === 'edit'
-          ? 'default'
-          : '';
+      canvas.style.cursor = brushFillActive || pinOutlineMode === 'add' ? 'crosshair' : pinOutlineMode === 'edit' ? 'default' : '';
     }
   }, [appRef, brushFillActive, pinOutlineMode, dragRef, lockedReferenceImageIds, sceneRef, sceneVersion]);
 
@@ -157,12 +153,7 @@ export function useStageDisplaySync({
     if (headFrameChanged) {
       invalidateHeadShapesCache(scene.headLayerClip);
       scene.decorationHitIndex = null;
-      syncSelectionControllerForIds(
-        scene,
-        selectedIdsRef.current,
-        Boolean(dragRef.current),
-        headGlowAlwaysOnRef.current
-      );
+      syncSelectionControllerForIds(scene, selectedIdsRef.current, Boolean(dragRef.current), headGlowAlwaysOnRef.current);
     }
     requestStageRender(appRef.current);
   }, [actorPartsKey, appRef, dragRef, headGlowAlwaysOnRef, onRequestSceneRebuild, roleRef, sceneRef, sceneVersion, selectedIdsRef]);
@@ -199,7 +190,7 @@ export function useStageDisplaySync({
       }
       queuedScene = null;
     };
-    motion.draw = (dragging) => {
+    motion.draw = dragging => {
       const scene = sceneRef.current;
       peersRef.current = motion.current;
       if (!scene) return;
@@ -223,45 +214,26 @@ export function useStageDisplaySync({
       const activeDrag = dragRef.current;
       const currentRole = roleRef.current;
       applyHeadLayerDisplayTransform(currentScene.headLayerClip, currentRole);
-      syncDecorationDisplayRecords(
-        currentScene,
-        currentRole,
-        activeDecorationDragIds(activeDrag)
-      );
+      syncDecorationDisplayRecords(currentScene, currentRole, activeDecorationDragIds(activeDrag));
       syncReferenceImages(currentScene, referenceImages, referenceImageOptions, lockedReferenceImageIds);
 
       // Selection/order effects may have run before a deferred display update.
       // Repair them from current refs without turning ordinary selection changes
       // back into a full decoration scan.
       if (repairDependentPaths) {
-        syncSelectionControllerForIds(
-          currentScene,
-          selectedIdsRef.current,
-          Boolean(activeDrag),
-          headGlowAlwaysOnRef.current
-        );
-        syncDisguiseChildOrder(
-          currentScene,
-          currentRole,
-          layerOrderRef.current
-        );
+        syncSelectionControllerForIds(currentScene, selectedIdsRef.current, Boolean(activeDrag), headGlowAlwaysOnRef.current);
+        syncDisguiseChildOrder(currentScene, currentRole, layerOrderRef.current);
       }
       syncRemoteDrags(currentScene, currentRole, peersRef.current, activeDrag, false, motion?.localTransformIds);
       if (repairDependentPaths) syncPeerGlows(currentScene, peersRef.current, selectedIdsRef.current);
       const watchUrls = [
-        ...(currentRole.decorations.length > 0 && !currentScene.failedTextures.has(gafSources.decorationsTexture)
-          ? [gafSources.decorationsTexture]
-          : []),
-        ...referenceImages.map((img) => img.src)
+        ...(currentRole.decorations.length > 0 && !currentScene.failedTextures.has(gafSources.decorationsTexture) ? [gafSources.decorationsTexture] : []),
+        ...referenceImages.map(img => img.src)
       ];
-      cleanupTextureListeners = ensureRenderWhenTexturesLoad(
-        appRef.current,
-        watchUrls,
-        () => {
-          releaseDragBatch(currentScene);
-          currentScene.decorationHitIndex = null;
-        }
-      );
+      cleanupTextureListeners = ensureRenderWhenTexturesLoad(appRef.current, watchUrls, () => {
+        releaseDragBatch(currentScene);
+        currentScene.decorationHitIndex = null;
+      });
       requestStageRender(appRef.current);
     };
 
@@ -311,12 +283,7 @@ export function useStageDisplaySync({
     if (scene.hoverHighlightDecoId && selectedIds.includes(scene.hoverHighlightDecoId)) {
       hideHoverHighlight(scene);
     }
-    syncSelectionControllerForIds(
-      scene,
-      selectedIds,
-      Boolean(dragRef.current),
-      headGlowAlwaysOn
-    );
+    syncSelectionControllerForIds(scene, selectedIds, Boolean(dragRef.current), headGlowAlwaysOn);
     requestStageRender(appRef.current);
   }, [appRef, dragRef, headGlowAlwaysOn, role, sceneRef, sceneVersion, selectedIds]);
 

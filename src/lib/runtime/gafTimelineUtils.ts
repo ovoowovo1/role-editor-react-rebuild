@@ -1,10 +1,4 @@
-import type {
-  GafElementSerialized,
-  GafFrameInstanceSerialized,
-  GafMatrixSerialized,
-  GafRuntimeManifest,
-  GafTimeline
-} from '../../types/gafRuntime';
+import type { GafElementSerialized, GafFrameInstanceSerialized, GafMatrixSerialized, GafRuntimeManifest, GafTimeline } from '../../types/gafRuntime';
 
 export function finiteOr(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
@@ -19,7 +13,7 @@ export function resolveGafTimelineId(manifest: GafRuntimeManifest, linkageOrId: 
 
 export function resolveGafTimeline(manifest: GafRuntimeManifest, linkageOrId: string): GafTimeline | null {
   const id = resolveGafTimelineId(manifest, linkageOrId);
-  return id ? manifest.timelinesById[id] ?? null : null;
+  return id ? (manifest.timelinesById[id] ?? null) : null;
 }
 
 export function elementPivotMatrix(element: GafElementSerialized): GafMatrixSerialized {
@@ -38,14 +32,9 @@ export function elementPivotMatrix(element: GafElementSerialized): GafMatrixSeri
 // The generated manifest and its decoded frames are immutable for their
 // lifetime. Cache ordering by frame identity, not by a clip or frame number,
 // so multiple instances (and animation loops) share it without mixing manifests.
-const sortedTimelineFrames = new WeakMap<
-  readonly GafFrameInstanceSerialized[],
-  readonly GafFrameInstanceSerialized[]
->();
+const sortedTimelineFrames = new WeakMap<readonly GafFrameInstanceSerialized[], readonly GafFrameInstanceSerialized[]>();
 
-export function timelineRenderOrder(
-  frame: readonly GafFrameInstanceSerialized[]
-): readonly GafFrameInstanceSerialized[] {
+export function timelineRenderOrder(frame: readonly GafFrameInstanceSerialized[]): readonly GafFrameInstanceSerialized[] {
   if (frame.length < 2) return frame;
   const cached = sortedTimelineFrames.get(frame);
   if (cached) return cached;

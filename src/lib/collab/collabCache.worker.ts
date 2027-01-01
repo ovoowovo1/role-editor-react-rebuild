@@ -10,17 +10,20 @@ self.onmessage = async (event: MessageEvent<CacheWorkerJob>) => {
       self.postMessage(ok);
       return;
     }
-    const result = job.kind === 'merge' ? mergeUpdates(job.updates) : (() => {
-      // A no-history copy applies the same edits and collects deleted content,
-      // leaving the interactive document and its Undo/Redo retention untouched.
-      const copy = new Doc();
-      try {
-        applyUpdate(copy, job.snapshot);
-        return encodeStateAsUpdate(copy, job.vector);
-      } finally {
-        copy.destroy();
-      }
-    })();
+    const result =
+      job.kind === 'merge'
+        ? mergeUpdates(job.updates)
+        : (() => {
+            // A no-history copy applies the same edits and collects deleted content,
+            // leaving the interactive document and its Undo/Redo retention untouched.
+            const copy = new Doc();
+            try {
+              applyUpdate(copy, job.snapshot);
+              return encodeStateAsUpdate(copy, job.vector);
+            } finally {
+              copy.destroy();
+            }
+          })();
     self.postMessage(result, { transfer: [result.buffer] });
   } catch {
     self.postMessage(false);

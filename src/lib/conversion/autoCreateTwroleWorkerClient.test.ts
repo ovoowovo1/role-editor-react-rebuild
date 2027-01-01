@@ -99,11 +99,12 @@ describe('autoCreateTwrole worker client', () => {
     vi.stubGlobal('createImageBitmap', vi.fn());
     const controller = new AbortController();
     const run = runAutoCreateTwroleInWorker({
-      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 }, signal: controller.signal
+      targetFile: {} as File,
+      decoOptions: [],
+      settings: { tiles: 10 },
+      signal: controller.signal
     });
-    const failure = expect(run).rejects.toThrow(
-      mode === 'start' ? /clone failed/ : mode === 'decode' ? /decode/ : /aborted/
-    );
+    const failure = expect(run).rejects.toThrow(mode === 'start' ? /clone failed/ : mode === 'decode' ? /decode/ : /aborted/);
     controller.abort();
     if (mode === 'abort') expect(terminate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10_000);
@@ -118,7 +119,10 @@ describe('autoCreateTwrole worker client', () => {
     vi.stubGlobal('OffscreenCanvas', class {});
     vi.stubGlobal('createImageBitmap', vi.fn());
     const run = runAutoCreateTwroleInWorker({
-      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 }, signal: AbortSignal.abort()
+      targetFile: {} as File,
+      decoOptions: [],
+      settings: { tiles: 10 },
+      signal: AbortSignal.abort()
     });
     await expect(run).rejects.toMatchObject({ name: 'AbortError' });
     expect(worker).not.toHaveBeenCalled();
@@ -131,19 +135,30 @@ describe('autoCreateTwrole worker client', () => {
       terminate = terminate;
       onmessage?: (event: MessageEvent) => void;
       postMessage({ id }: { id: string }) {
-        queueMicrotask(() => this.onmessage?.(new MessageEvent('message', {
-          data: { id, type, progress: { stage: 'final' }, checkpoint: {} }
-        })));
+        queueMicrotask(() =>
+          this.onmessage?.(
+            new MessageEvent('message', {
+              data: { id, type, progress: { stage: 'final' }, checkpoint: {} }
+            })
+          )
+        );
       }
     }
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('OffscreenCanvas', class {});
     vi.stubGlobal('createImageBitmap', vi.fn());
-    const fail = () => { throw new Error('callback failed'); };
-    await expect(runAutoCreateTwroleInWorker({
-      targetFile: {} as File, decoOptions: [], settings: { tiles: 10 },
-      onProgress: fail, onCheckpoint: fail
-    })).rejects.toThrow('callback failed');
+    const fail = () => {
+      throw new Error('callback failed');
+    };
+    await expect(
+      runAutoCreateTwroleInWorker({
+        targetFile: {} as File,
+        decoOptions: [],
+        settings: { tiles: 10 },
+        onProgress: fail,
+        onCheckpoint: fail
+      })
+    ).rejects.toThrow('callback failed');
     expect(terminate).toHaveBeenCalledOnce();
   });
 

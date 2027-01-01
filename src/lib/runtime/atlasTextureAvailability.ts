@@ -19,7 +19,7 @@ export function probeAtlasTextureUrl(url: string): Promise<boolean> {
   const existing = probeCache.get(url);
   if (existing) return existing;
 
-  const promise = new Promise<boolean>((resolve) => {
+  const promise = new Promise<boolean>(resolve => {
     const img = new Image();
     img.onload = () => {
       probeStatusCache.set(url, true);
@@ -36,11 +36,9 @@ export function probeAtlasTextureUrl(url: string): Promise<boolean> {
   return promise;
 }
 
-export async function partitionAtlasTextureUrls(
-  urls: string[]
-): Promise<{ ok: Set<string>; failed: Set<string> }> {
+export async function partitionAtlasTextureUrls(urls: string[]): Promise<{ ok: Set<string>; failed: Set<string> }> {
   const unique = [...new Set(urls.filter(Boolean))];
-  const results = await Promise.all(unique.map((u) => probeAtlasTextureUrl(u)));
+  const results = await Promise.all(unique.map(u => probeAtlasTextureUrl(u)));
   const ok = new Set<string>();
   const failed = new Set<string>();
   unique.forEach((u, i) => (results[i] ? ok.add(u) : failed.add(u)));

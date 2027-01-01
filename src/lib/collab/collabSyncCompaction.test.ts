@@ -7,12 +7,14 @@ import { replaceYDocFromRole, yDocToRoleDocument } from './roleYjsSchema';
 
 const role = makeRoleDocument({
   decorations: [makeDecorationLayer('layer')],
-  groups: [makeDecorationGroup('parent', {members: [{type: 'group', id: 'child'}]}),
-    makeDecorationGroup('child', {members: [{type: 'layer', id: 'layer'}]})]
+  groups: [
+    makeDecorationGroup('parent', { members: [{ type: 'group', id: 'child' }] }),
+    makeDecorationGroup('child', { members: [{ type: 'layer', id: 'layer' }] })
+  ]
 });
 
 describe('reconnect compaction eligibility', () => {
-  test.each([true, false])('matches the cleaned payload for one live import (peer already seeded: %s)', (seeded) => {
+  test.each([true, false])('matches the cleaned payload for one live import (peer already seeded: %s)', seeded => {
     const doc = new Y.Doc();
     const clean = new Y.Doc();
     try {
@@ -20,7 +22,7 @@ describe('reconnect compaction eligibility', () => {
       const scope = Y.encodeStateVector(seeded ? doc : clean);
       const undo = createRoleUndoManager(doc);
       undo.beginTaggedTransaction('import');
-      replaceYDocFromRole(doc, {...role, name: 'first'});
+      replaceYDocFromRole(doc, { ...role, name: 'first' });
       undo.stopCapturing();
       undo.endTaggedTransaction();
       expect(mayShrinkSyncUpdate(doc, scope)).toBe(false);
@@ -30,7 +32,10 @@ describe('reconnect compaction eligibility', () => {
       expect(yDocToRoleDocument(doc).name).toBe(role.name);
       expect(undo.redoByTxId('import')).toBe('applied');
       expect(yDocToRoleDocument(doc).name).toBe('first');
-    } finally { doc.destroy(); clean.destroy(); }
+    } finally {
+      doc.destroy();
+      clean.destroy();
+    }
   });
 
   test('skips an already collected reconnect tail without changing its bytes', () => {
@@ -47,7 +52,11 @@ describe('reconnect compaction eligibility', () => {
         expect(Y.encodeStateAsUpdate(clean, scope)).toEqual(Y.encodeStateAsUpdate(doc, scope));
       }
       expect(yDocToRoleDocument(clean)).toEqual(yDocToRoleDocument(doc));
-    } finally { doc.destroy(); clean.destroy(); empty.destroy(); }
+    } finally {
+      doc.destroy();
+      clean.destroy();
+      empty.destroy();
+    }
   });
 
   test('does not skip compaction when an offline import supersedes an earlier one', () => {
@@ -57,11 +66,14 @@ describe('reconnect compaction eligibility', () => {
       replaceYDocFromRole(doc, role);
       const scope = Y.encodeStateVector(doc);
       createRoleUndoManager(doc);
-      for (const name of ['first', 'second', 'third']) replaceYDocFromRole(doc, {...role, name});
+      for (const name of ['first', 'second', 'third']) replaceYDocFromRole(doc, { ...role, name });
       expect(mayShrinkSyncUpdate(doc, scope)).toBe(true);
       Y.applyUpdate(clean, Y.encodeStateAsUpdate(doc));
       expect(Y.encodeStateAsUpdate(clean, scope).length).toBeLessThan(Y.encodeStateAsUpdate(doc, scope).length);
-    } finally { doc.destroy(); clean.destroy(); }
+    } finally {
+      doc.destroy();
+      clean.destroy();
+    }
   });
 
   test('keeps the conservative path for other live sequence items and pending clock ranges', () => {
@@ -76,6 +88,9 @@ describe('reconnect compaction eligibility', () => {
       Y.applyUpdate(tailOnly, Y.encodeStateAsUpdate(doc, first));
       expect(tailOnly.store.pendingStructs).not.toBeNull();
       expect(mayShrinkSyncUpdate(tailOnly, empty)).toBe(true);
-    } finally { doc.destroy(); tailOnly.destroy(); }
+    } finally {
+      doc.destroy();
+      tailOnly.destroy();
+    }
   });
 });

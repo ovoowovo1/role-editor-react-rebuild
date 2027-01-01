@@ -35,55 +35,56 @@ test('batch ablations match separate renders without leaking state between modes
     }
   ];
   const dimensions = { width: 128, height: 96 };
-  const actual = await page.evaluate(async ({ requests, dimensions }) => {
-    const renderer = window.__TWROLE_RENDER_TO_DATA_URL__;
-    if (!renderer?.ready) throw new Error('Batch renderer is not ready.');
+  const actual = await page.evaluate(
+    async ({ requests, dimensions }) => {
+      const renderer = window.__TWROLE_RENDER_TO_DATA_URL__;
+      if (!renderer?.ready) throw new Error('Batch renderer is not ready.');
 
-    const debugByMode: Record<string, FullRoleRenderDebugOptions> = {
-      full: {},
-      without_head: { hideParts: ['head'], hideHeadLayer: true },
-      without_decorations: { hideDecorations: true },
-      only_decorations: { onlyDecorations: true }
-    };
-    async function pixels(source: string): Promise<Uint8ClampedArray> {
-      const image = new Image();
-      image.src = source.startsWith('data:') ? source : `data:image/png;base64,${source}`;
-      await image.decode();
-      if (image.naturalWidth !== dimensions.width || image.naturalHeight !== dimensions.height) {
-        throw new Error(`Unexpected output size: ${image.naturalWidth}×${image.naturalHeight}`);
+      const debugByMode: Record<string, FullRoleRenderDebugOptions> = {
+        full: {},
+        without_head: { hideParts: ['head'], hideHeadLayer: true },
+        without_decorations: { hideDecorations: true },
+        only_decorations: { onlyDecorations: true }
+      };
+      async function pixels(source: string): Promise<Uint8ClampedArray> {
+        const image = new Image();
+        image.src = source.startsWith('data:') ? source : `data:image/png;base64,${source}`;
+        await image.decode();
+        if (image.naturalWidth !== dimensions.width || image.naturalHeight !== dimensions.height) {
+          throw new Error(`Unexpected output size: ${image.naturalWidth}×${image.naturalHeight}`);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = dimensions.width;
+        canvas.height = dimensions.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Could not read rendered PNG pixels.');
+        ctx.drawImage(image, 0, 0);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       }
-      const canvas = document.createElement('canvas');
-      canvas.width = dimensions.width;
-      canvas.height = dimensions.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Could not read rendered PNG pixels.');
-      ctx.drawImage(image, 0, 0);
-      return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    }
-    const differentChannels = (left: Uint8ClampedArray, right: Uint8ClampedArray) =>
-      left.reduce((sum, value, index) => sum + Number(value !== right[index]), 0);
+      const differentChannels = (left: Uint8ClampedArray, right: Uint8ClampedArray) =>
+        left.reduce((sum, value, index) => sum + Number(value !== right[index]), 0);
 
-    const compared = [];
-    const onlyDecorations: Uint8ClampedArray[] = [];
-    for (const { payload, background, modes } of requests) {
-      const options = { ...dimensions, background };
-      const ablations = await renderer.renderAblation({ ...options, payload, modes: [...modes] });
-      const results = [];
-      for (const mode of modes) {
-        const oneOff = await renderer.render(payload, { ...options, debug: debugByMode[mode] });
-        const fromBatch = await pixels(ablations.renders[mode]);
-        const fromOneOff = await pixels(oneOff.dataUrl);
-        if (mode === 'only_decorations') onlyDecorations.push(fromBatch);
-        const zeroAlpha = fromBatch.reduce((count, value, index) =>
-          count + Number(index % 4 === 3 && value === 0), 0);
-        const nonOpaque = fromBatch.reduce((count, value, index) =>
-          count + Number(index % 4 === 3 && value !== 255), 0);
-        results.push({ mode, mismatchedChannels: differentChannels(fromBatch, fromOneOff), zeroAlpha, nonOpaque });
+      const compared = [];
+      const onlyDecorations: Uint8ClampedArray[] = [];
+      for (const { payload, background, modes } of requests) {
+        const options = { ...dimensions, background };
+        const ablations = await renderer.renderAblation({ ...options, payload, modes: [...modes] });
+        const results = [];
+        for (const mode of modes) {
+          const oneOff = await renderer.render(payload, { ...options, debug: debugByMode[mode] });
+          const fromBatch = await pixels(ablations.renders[mode]);
+          const fromOneOff = await pixels(oneOff.dataUrl);
+          if (mode === 'only_decorations') onlyDecorations.push(fromBatch);
+          const zeroAlpha = fromBatch.reduce((count, value, index) => count + Number(index % 4 === 3 && value === 0), 0);
+          const nonOpaque = fromBatch.reduce((count, value, index) => count + Number(index % 4 === 3 && value !== 255), 0);
+          results.push({ mode, mismatchedChannels: differentChannels(fromBatch, fromOneOff), zeroAlpha, nonOpaque });
+        }
+        compared.push({ modes: Object.keys(ablations.renders), results });
       }
-      compared.push({ modes: Object.keys(ablations.renders), results });
-    }
-    return { compared, changedRoleChannels: differentChannels(onlyDecorations[0], onlyDecorations[2]) };
-  }, { requests, dimensions });
+      return { compared, changedRoleChannels: differentChannels(onlyDecorations[0], onlyDecorations[2]) };
+    },
+    { requests, dimensions }
+  );
 
   for (const [index, { modes, background }] of requests.entries()) {
     expect(actual.compared[index].modes).toEqual([...modes]);

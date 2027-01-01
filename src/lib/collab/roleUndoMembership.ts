@@ -1,5 +1,19 @@
 import * as Y from 'yjs';
-import { GROUP_LINEAGE, DEFERRED_UNGROUP, deferredVisibilityKey, recordDeferredVisibility, UNGROUP_INTENTS, stampDeferredGroupMembers, type UngroupIntent, groupGeneration, liveUngroupIntents, hasRootExit, isRootExitField, createHistoricalReplayFloorLookup, recordHistoricalReplay } from './ungroupIntent';
+import {
+  GROUP_LINEAGE,
+  DEFERRED_UNGROUP,
+  deferredVisibilityKey,
+  recordDeferredVisibility,
+  UNGROUP_INTENTS,
+  stampDeferredGroupMembers,
+  type UngroupIntent,
+  groupGeneration,
+  liveUngroupIntents,
+  hasRootExit,
+  isRootExitField,
+  createHistoricalReplayFloorLookup,
+  recordHistoricalReplay
+} from './ungroupIntent';
 import { getRoleYRoots, yDocToRoleDocument } from './roleYjsSchema';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { hasPlacementMode, isPlacementSlot, parsePlacement, placements, type Placement } from './rolePlacementSlots';
@@ -46,7 +60,11 @@ export function omitClocksFromDeleteSet(set: DeleteSet, omitted: ReadonlyMap<num
   for (const [client, ranges] of set.clients) {
     const rawClocks = omitted.get(client);
     if (!rawClocks?.length) {
-      if (ranges.length) result.clients.set(client, ranges.map(({ clock, len }) => ({ clock, len })));
+      if (ranges.length)
+        result.clients.set(
+          client,
+          ranges.map(({ clock, len }) => ({ clock, len }))
+        );
       continue;
     }
     const clocks = [...rawClocks].sort((a, b) => a - b);
@@ -79,9 +97,10 @@ export type DissolvedSources = ReadonlyMap<string, string>;
 export function removedGroupRoots(doc: Y.Doc, item: HistoryItem): Map<string, Y.Item> {
   const { groups } = getRoleYRoots(doc);
   const roots = new Map<string, Y.Item>();
-  if (!groups.keys().next().done || doc.share.has(UNGROUP_INTENTS)) visitItems(doc, item.deletions, entry => {
-    if (entry.parent === groups && entry.deleted && entry.parentSub) roots.set(entry.parentSub, entry);
-  });
+  if (!groups.keys().next().done || doc.share.has(UNGROUP_INTENTS))
+    visitItems(doc, item.deletions, entry => {
+      if (entry.parent === groups && entry.deleted && entry.parentSub) roots.set(entry.parentSub, entry);
+    });
   return roots;
 }
 
@@ -93,11 +112,11 @@ export function captureDissolvedSources(doc: Y.Doc, item: HistoryItem, roots: Re
     const key = memberKeyInGroups(entry, groups);
     if (!key?.startsWith('l:')) return;
     const group = yTypeItem(entry.parent as Y.Map<unknown>)?.parent;
-    const source = group instanceof Y.Map ? yTypeItem(group) ?? undefined : undefined;
+    const source = group instanceof Y.Map ? (yTypeItem(group) ?? undefined) : undefined;
     if (source?.parentSub && (!source.deleted || roots.get(source.parentSub) === source)) sources.set(key, groupGeneration(source));
   });
   if (!sources.size) return;
-  const result = new Map<string,string>();
+  const result = new Map<string, string>();
   visitItems(doc, item.insertions, entry => {
     const key = memberKeyInGroups(entry, groups);
     const gen = key && sources.get(key);
@@ -111,7 +130,7 @@ export function remotelyDissolvedGroups(doc: Y.Doc, item: HistoryItem, roots: Re
   const local = new Set<string>();
   const remote = new Set<string>();
   const intents = [...liveUngroupIntents(doc)];
-  for (const {generation, marker} of intents) {
+  for (const { generation, marker } of intents) {
     (Y.isDeleted(item.insertions, marker) ? local : remote).add(generation);
   }
   const blocked = new Set<Y.Item>();
@@ -125,7 +144,13 @@ export function remotelyDissolvedGroups(doc: Y.Doc, item: HistoryItem, roots: Re
   return { blocked: blocked.size ? blocked : undefined, latent, explicit: local, intents };
 }
 
-export function stampRestoredGroups(doc: Y.Doc, roots: ReadonlyMap<string,Y.Item>, matching: ReadonlySet<string>, deferred?: ReadonlySet<string>, intents: readonly UngroupIntent[] = []) {
+export function stampRestoredGroups(
+  doc: Y.Doc,
+  roots: ReadonlyMap<string, Y.Item>,
+  matching: ReadonlySet<string>,
+  deferred?: ReadonlySet<string>,
+  intents: readonly UngroupIntent[] = []
+) {
   const { groups } = getRoleYRoots(doc);
   doc.transact(() => {
     for (const entry of roots.values()) {
@@ -138,7 +163,11 @@ export function stampRestoredGroups(doc: Y.Doc, roots: ReadonlyMap<string,Y.Item
       if (!map.has(GROUP_LINEAGE)) map.set(GROUP_LINEAGE, generation);
       if (deferred?.has(generation)) {
         map.set(DEFERRED_UNGROUP, true);
-        stampDeferredGroupMembers(map, groups.values(), intents.filter(intent => intent.generation === generation));
+        stampDeferredGroupMembers(
+          map,
+          groups.values(),
+          intents.filter(intent => intent.generation === generation)
+        );
       }
     }
   }, null);
@@ -155,8 +184,7 @@ export function recordDeferredVisibilityAfterUndo(doc: Y.Doc, inverse: HistoryIt
   if (!targets.length) return;
   const entries: Array<{ entity: Y.Map<unknown>; generation: string; restored: Y.Item }> = [];
   visitItems(doc, inverse.insertions, restored => {
-    if (restored.parentSub !== 'visible' || !(restored.parent instanceof Y.Map) || restored.deleted ||
-        restored.content.getContent()[0] !== false) return;
+    if (restored.parentSub !== 'visible' || !(restored.parent instanceof Y.Map) || restored.deleted || restored.content.getContent()[0] !== false) return;
     const entity = restored.parent;
     const id = yTypeItem(entity)?.parentSub;
     if (!id || decorations.get(id) !== entity || restored !== yMapItem(entity, 'visible')) return;
@@ -169,16 +197,18 @@ export function recordDeferredVisibilityAfterUndo(doc: Y.Doc, inverse: HistoryIt
       }
     }
   });
-  if (entries.length) doc.transact(() => {
-    for (const { entity, generation, restored } of entries) recordDeferredVisibility(entity, generation, restored);
-  }, null);
+  if (entries.length)
+    doc.transact(() => {
+      for (const { entity, generation, restored } of entries) recordDeferredVisibility(entity, generation, restored);
+    }, null);
 }
 
 export function canReplayDeferredVisibility(group: Y.Map<unknown>, entity: Y.Map<unknown> | undefined): boolean {
   const current = entity ? yMapItem(entity, 'visible') : undefined;
   const generation = group.get(GROUP_LINEAGE);
-  return !!current && !current.deleted && typeof generation === 'string' &&
-    entity?.get(deferredVisibilityKey(generation, current.id.client)) === current.id.clock;
+  return (
+    !!current && !current.deleted && typeof generation === 'string' && entity?.get(deferredVisibilityKey(generation, current.id.client)) === current.id.clock
+  );
 }
 
 export type ShadowedMemberships = ReadonlyMap<Y.Item, ReadonlySet<Y.Item>>;
@@ -205,7 +235,7 @@ export function captureShadowedMemberships(doc: Y.Doc, item: HistoryItem, blocke
     const key = memberKeyInGroups(entry, groups);
     if (!key?.startsWith('l:')) return;
     const group = yTypeItem(entry.parent as Y.Map<unknown>)?.parent;
-    const source = group instanceof Y.Map ? yTypeItem(group) ?? undefined : undefined;
+    const source = group instanceof Y.Map ? (yTypeItem(group) ?? undefined) : undefined;
     if (source?.deleted && (blocked?.has(source) || !Y.isDeleted(item.deletions, source.id))) orphaned.add(key);
   });
   if (!orphaned.size) return;
@@ -272,12 +302,7 @@ export interface FilterMembershipRestoresOptions {
   explicit?: ReadonlySet<string>;
 }
 
-function collectRestoringEntries(
-  doc: Y.Doc,
-  item: HistoryItem,
-  groups: ReturnType<typeof getRoleYRoots>['groups'],
-  versioned: boolean
-) {
+function collectRestoringEntries(doc: Y.Doc, item: HistoryItem, groups: ReturnType<typeof getRoleYRoots>['groups'], versioned: boolean) {
   const restoring = new Map<Y.Item, string>();
   const replayedUngroups = new Set<string>();
   const ungroupRoot = doc.share.get(UNGROUP_INTENTS);
@@ -323,7 +348,7 @@ function collectInsertedAndProtectedEdges(
     const live = latestItem(doc, entry);
     if (key) {
       const group = yTypeItem(entry.parent as Y.Map<unknown>)?.parent;
-      const source = group instanceof Y.Map ? yTypeItem(group) ?? undefined : undefined;
+      const source = group instanceof Y.Map ? (yTypeItem(group) ?? undefined) : undefined;
       const generation = sources?.get(key);
       if (!source?.deleted || !live?.deleted || !generation || groupGeneration(source) !== generation || !generations.has(generation)) {
         inserted.add(key);
@@ -367,8 +392,7 @@ function isWinningClaimReinstated(
 ): boolean {
   const { groups, decorations, meta } = roots;
   const id = key.slice(2);
-  const entity = key.startsWith('g:') ? groups.get(id)
-    : id === HEAD_LAYER_ID ? meta.get('headLayer') : decorations.get(id);
+  const entity = key.startsWith('g:') ? groups.get(id) : id === HEAD_LAYER_ID ? meta.get('headLayer') : decorations.get(id);
   if (!(entity instanceof Y.Map) || !(entry.parent instanceof Y.Map)) return false;
   const group = yTypeItem(entry.parent)?.parent;
   const parent = group instanceof Y.Map ? yTypeItem(group)?.parentSub : undefined;
@@ -403,8 +427,11 @@ function hasPromotedEdgeRootExit(
     if (!(members instanceof Y.Map)) continue;
     for (let edge = yMapItem(members, key); edge; edge = edge.left ?? undefined) {
       if (edge.parentSub !== key) break;
-      if (edge.deleted && sameGeneration.some(intent => intent.marker.client === edge.id.client &&
-        edge.id.clock >= intent.start && edge.id.clock < intent.marker.clock) && hasRootExit(entity, edge)) {
+      if (
+        edge.deleted &&
+        sameGeneration.some(intent => intent.marker.client === edge.id.client && edge.id.clock >= intent.start && edge.id.clock < intent.marker.clock) &&
+        hasRootExit(entity, edge)
+      ) {
         return true;
       }
     }
@@ -414,11 +441,7 @@ function hasPromotedEdgeRootExit(
 
 // A reparent removes and adds keys in separate maps. Yjs Undo can restore
 // the removal even if the insertion was superseded in another parent's map.
-export function filterSupersededMembershipRestores(
-  doc: Y.Doc,
-  item: HistoryItem,
-  options: FilterMembershipRestoresOptions = {}
-): DeleteSet {
+export function filterSupersededMembershipRestores(doc: Y.Doc, item: HistoryItem, options: FilterMembershipRestoresOptions = {}): DeleteSet {
   const { shadowed, blocked, sources, latent, explicit } = options;
   const roots = getRoleYRoots(doc);
   const { groups, decorations } = roots;
@@ -455,7 +478,14 @@ export function filterSupersededMembershipRestores(
   };
 
   const { inserted, removingSlots, protectedEdges } = collectInsertedAndProtectedEdges(
-    doc, item, groups, keys, versioned, sources, generations, replayedUngroups
+    doc,
+    item,
+    groups,
+    keys,
+    versioned,
+    sources,
+    generations,
+    replayedUngroups
   );
 
   for (const [entry, key] of restoring) {
@@ -479,18 +509,20 @@ export function filterSupersededMembershipRestores(
     const restoringLatent = original !== undefined && latent?.has(original);
     if (groupCount && original && explicit?.has(original) && key.startsWith('l:')) {
       const entity = decorations.get(key.slice(2));
-      if (
-        entity instanceof Y.Map &&
-        hasPromotedEdgeRootExit(groups, memberGroup, entity, key, groupCount, matchingIntents(original))
-      ) {
+      if (entity instanceof Y.Map && hasPromotedEdgeRootExit(groups, memberGroup, entity, key, groupCount, matchingIntents(original))) {
         omit(entry);
         continue;
       }
     }
     const generation = sources?.get(key) ?? (restoringLatent ? original : undefined);
-    const hasNewOwner = currentEdges?.some(edge => priorEdges ? !priorEdges.has(edge) : !generation ||
-      !matchingIntents(generation).some(intent => intent.marker.client === edge.id.client &&
-        edge.id.clock >= intent.start && edge.id.clock < intent.marker.clock));
+    const hasNewOwner = currentEdges?.some(edge =>
+      priorEdges
+        ? !priorEdges.has(edge)
+        : !generation ||
+          !matchingIntents(generation).some(
+            intent => intent.marker.client === edge.id.client && edge.id.clock >= intent.start && edge.id.clock < intent.marker.clock
+          )
+    );
     if (
       (!lostFallback && !hasNewOwner && (restoringLatent || !inserted.has(key))) ||
       isWinningClaimReinstated(roots, reinstatedClaims, removingSlots, entry, key)

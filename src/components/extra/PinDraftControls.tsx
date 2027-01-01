@@ -1,24 +1,15 @@
 import { useId, useMemo } from 'react';
 import { t } from '../../i18n';
-import type {
-  PinEdgeConfig,
-  PinEdgeMode,
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode
-} from '../../types/pinOutline';
+import type { PinEdgeConfig, PinEdgeMode, PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { RoleDocument } from '../../types/role';
-import {
-  DEFAULT_PIN_FORMULA,
-  PIN_OUTLINE_FORMULA_PRESETS
-} from '../../lib/conversion/pinOutlineFormula';
+import { DEFAULT_PIN_FORMULA, PIN_OUTLINE_FORMULA_PRESETS } from '../../lib/conversion/pinOutlineFormula';
 import { defaultCurveControlPoint, getEdgeConfig } from '../../lib/conversion/pinOutlineGeometry';
 import { round } from '../../lib/math';
 
 export const PIN_INTERACTION_MODES: readonly PinOutlineInteractionMode[] = ['add', 'edit', 'off'];
 
 export function canReplaceExistingGroup(lastGroupId: string | null, role: RoleDocument): boolean {
-  return Boolean(lastGroupId && (role.groups ?? []).some((group) => group.id === lastGroupId));
+  return Boolean(lastGroupId && (role.groups ?? []).some(group => group.id === lastGroupId));
 }
 
 export function usePinEdgeSelection(
@@ -26,16 +17,12 @@ export function usePinEdgeSelection(
   onDraftChange: (nextDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions) => void,
   options?: { defaultFormula?: string }
 ) {
-  const edgeCount = draft.pins.length >= 3
-    ? draft.pins.length
-    : draft.pins.length === 2
-      ? 1
-      : 0;
+  const edgeCount = draft.pins.length >= 3 ? draft.pins.length : draft.pins.length === 2 ? 1 : 0;
 
   const activeEdgeIndex = useMemo(() => {
     if (edgeCount === 0) return -1;
     if (draft.selectedEdgePinId) {
-      const idx = draft.pins.findIndex((pin) => pin.id === draft.selectedEdgePinId);
+      const idx = draft.pins.findIndex(pin => pin.id === draft.selectedEdgePinId);
       if (idx >= 0 && idx < edgeCount) return idx;
     }
     return 0;
@@ -63,10 +50,7 @@ export function usePinEdgeSelection(
   const updateActiveEdge = (patch: Partial<PinEdgeConfig>) => {
     if (!activeEdgeStartPin || !activeEdgeEndPin || !activeEdgeConfig) return;
     const nextConfig: PinEdgeConfig = { ...activeEdgeConfig, ...patch };
-    if (
-      nextConfig.mode === 'curve' &&
-      (!Number.isFinite(nextConfig.controlX) || !Number.isFinite(nextConfig.controlY))
-    ) {
+    if (nextConfig.mode === 'curve' && (!Number.isFinite(nextConfig.controlX) || !Number.isFinite(nextConfig.controlY))) {
       const mid = defaultCurveControlPoint(activeEdgeStartPin, activeEdgeEndPin);
       nextConfig.controlX = round(mid.x, 2);
       nextConfig.controlY = round(mid.y, 2);
@@ -113,16 +97,10 @@ interface PinStageModeButtonsProps {
   onModeChange(mode: PinOutlineInteractionMode): void;
 }
 
-export function PinStageModeButtons({
-  mode,
-  testIdPrefix,
-  disabled = false,
-  includeAriaPressed = false,
-  onModeChange
-}: PinStageModeButtonsProps) {
+export function PinStageModeButtons({ mode, testIdPrefix, disabled = false, includeAriaPressed = false, onModeChange }: PinStageModeButtonsProps) {
   return (
     <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.stageModeLabel')}>
-      {PIN_INTERACTION_MODES.map((item) => (
+      {PIN_INTERACTION_MODES.map(item => (
         <button
           key={item}
           type="button"
@@ -147,16 +125,10 @@ interface PinEdgeModeButtonsProps {
   onSelectMode(mode: PinEdgeMode): void;
 }
 
-export function PinEdgeModeButtons({
-  edgeModes,
-  activeMode,
-  disabled = false,
-  includeAriaPressed = false,
-  onSelectMode
-}: PinEdgeModeButtonsProps) {
+export function PinEdgeModeButtons({ edgeModes, activeMode, disabled = false, includeAriaPressed = false, onSelectMode }: PinEdgeModeButtonsProps) {
   return (
     <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.edgeModeLabel')}>
-      {edgeModes.map((edgeMode) => (
+      {edgeModes.map(edgeMode => (
         <button
           key={edgeMode}
           type="button"
@@ -182,24 +154,10 @@ export interface PinEdgeEditorSectionProps {
   onDraftChange(nextDraft: PinOutlineDraft, options?: PinOutlineDraftChangeOptions): void;
 }
 
-export function PinEdgeEditorSection({
-  draft,
-  edgeErrors,
-  edgeSelectTestId,
-  disabled = false,
-  onDraftChange
-}: PinEdgeEditorSectionProps) {
+export function PinEdgeEditorSection({ draft, edgeErrors, edgeSelectTestId, disabled = false, onDraftChange }: PinEdgeEditorSectionProps) {
   const idPrefix = useId();
-  const {
-    edgeCount,
-    activeEdgeIndex,
-    activeEdgeStartPin,
-    activeEdgeEndPin,
-    activeEdgeConfig,
-    selectEdgeByIndex,
-    updateActiveEdge,
-    resetActiveCurveControl
-  } = usePinEdgeSelection(draft, onDraftChange, { defaultFormula: DEFAULT_PIN_FORMULA });
+  const { edgeCount, activeEdgeIndex, activeEdgeStartPin, activeEdgeEndPin, activeEdgeConfig, selectEdgeByIndex, updateActiveEdge, resetActiveCurveControl } =
+    usePinEdgeSelection(draft, onDraftChange, { defaultFormula: DEFAULT_PIN_FORMULA });
 
   if (edgeCount === 0 || !activeEdgeStartPin || !activeEdgeEndPin || !activeEdgeConfig) {
     return null;
@@ -223,7 +181,7 @@ export function PinEdgeEditorSection({
           data-testid={edgeSelectTestId}
           disabled={disabled}
           value={activeEdgeIndex}
-          onChange={(event) => selectEdgeByIndex(Number(event.target.value))}
+          onChange={event => selectEdgeByIndex(Number(event.target.value))}
         >
           {Array.from({ length: edgeCount }, (_, idx) => {
             const startPin = draft.pins[idx];
@@ -247,7 +205,7 @@ export function PinEdgeEditorSection({
         activeMode={activeEdgeConfig.mode}
         disabled={disabled}
         includeAriaPressed
-        onSelectMode={(edgeMode) => updateActiveEdge({ mode: edgeMode })}
+        onSelectMode={edgeMode => updateActiveEdge({ mode: edgeMode })}
       />
 
       {activeEdgeConfig.mode === 'curve' ? (
@@ -260,12 +218,10 @@ export function PinEdgeEditorSection({
                 step={0.5}
                 disabled={disabled}
                 value={round(
-                  Number.isFinite(activeEdgeConfig.controlX)
-                    ? (activeEdgeConfig.controlX as number)
-                    : (activeEdgeStartPin.x + activeEdgeEndPin.x) / 2,
+                  Number.isFinite(activeEdgeConfig.controlX) ? (activeEdgeConfig.controlX as number) : (activeEdgeStartPin.x + activeEdgeEndPin.x) / 2,
                   2
                 )}
-                onChange={(event) => {
+                onChange={event => {
                   const val = Number(event.target.value);
                   if (Number.isFinite(val)) updateActiveEdge({ controlX: val });
                 }}
@@ -278,24 +234,17 @@ export function PinEdgeEditorSection({
                 step={0.5}
                 disabled={disabled}
                 value={round(
-                  Number.isFinite(activeEdgeConfig.controlY)
-                    ? (activeEdgeConfig.controlY as number)
-                    : (activeEdgeStartPin.y + activeEdgeEndPin.y) / 2,
+                  Number.isFinite(activeEdgeConfig.controlY) ? (activeEdgeConfig.controlY as number) : (activeEdgeStartPin.y + activeEdgeEndPin.y) / 2,
                   2
                 )}
-                onChange={(event) => {
+                onChange={event => {
                   const val = Number(event.target.value);
                   if (Number.isFinite(val)) updateActiveEdge({ controlY: val });
                 }}
               />
             </label>
           </div>
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={disabled}
-            onClick={resetActiveCurveControl}
-          >
+          <button type="button" className="primary-button subtle" disabled={disabled} onClick={resetActiveCurveControl}>
             {t('extra.pinOutline.resetControl')}
           </button>
         </div>
@@ -316,11 +265,11 @@ export function PinEdgeEditorSection({
               aria-describedby={activeEdgeError ? `${formulaHintId} ${formulaErrorId}` : formulaHintId}
               value={activeEdgeConfig.formula ?? DEFAULT_PIN_FORMULA}
               placeholder={DEFAULT_PIN_FORMULA}
-              onChange={(event) => updateActiveEdge({ mode: 'formula', formula: event.target.value })}
+              onChange={event => updateActiveEdge({ mode: 'formula', formula: event.target.value })}
             />
           </div>
           <div className="pin-outline-preset-chips">
-            {PIN_OUTLINE_FORMULA_PRESETS.map((preset) => (
+            {PIN_OUTLINE_FORMULA_PRESETS.map(preset => (
               <button
                 key={preset.id}
                 type="button"
@@ -332,9 +281,13 @@ export function PinEdgeEditorSection({
               </button>
             ))}
           </div>
-          <p id={formulaHintId} className="pin-outline-hint">{t('extra.pinOutline.formulaHint')}</p>
+          <p id={formulaHintId} className="pin-outline-hint">
+            {t('extra.pinOutline.formulaHint')}
+          </p>
           {activeEdgeError ? (
-            <div id={formulaErrorId} className="extra-message error" role="alert">{activeEdgeError}</div>
+            <div id={formulaErrorId} className="extra-message error" role="alert">
+              {activeEdgeError}
+            </div>
           ) : null}
         </div>
       ) : null}

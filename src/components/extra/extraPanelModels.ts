@@ -1,8 +1,5 @@
 import type { BrushFillConversionResult, BrushFillSource } from '../../lib/conversion/brushFillToDeco';
-import {
-  DEFAULT_EXTRA_GROUP_NAME,
-  DEFAULT_IMAGE_QUALITY
-} from '../../constants/conversion';
+import { DEFAULT_EXTRA_GROUP_NAME, DEFAULT_IMAGE_QUALITY } from '../../constants/conversion';
 import {
   IMAGE_TO_DECO_PRESETS,
   type ColorMatchAlgorithm,
@@ -23,15 +20,7 @@ export interface ExtraStatItem {
 export type ExtraPanelTranslate = (key: string, params?: TranslationParams) => string;
 
 export const qualityModes: ImageToDecoQuality[] = ['performance', 'balanced', 'detail', 'custom'];
-export const colorAlgorithms: ColorMatchAlgorithm[] = [
-  'cielab',
-  'weighted-rgb',
-  'rgb',
-  'luminance',
-  'hsv',
-  'hsl',
-  'brightness-color'
-];
+export const colorAlgorithms: ColorMatchAlgorithm[] = ['cielab', 'weighted-rgb', 'rgb', 'luminance', 'hsv', 'hsl', 'brightness-color'];
 
 export const DEFAULT_IMAGE_OPTIONS = IMAGE_TO_DECO_PRESETS.balanced;
 export { DEFAULT_EXTRA_GROUP_NAME, DEFAULT_IMAGE_QUALITY };
@@ -60,10 +49,7 @@ export function formatNumber(value: number): string {
   return usIntegerFormat.format(Math.round(value));
 }
 
-export function imageResultStats(
-  result: ImageToDecoConversionResult | null,
-  translate: ExtraPanelTranslate
-): ExtraStatItem[] | null {
+export function imageResultStats(result: ImageToDecoConversionResult | null, translate: ExtraPanelTranslate): ExtraStatItem[] | null {
   if (!result) return null;
   return [
     { label: translate('extra.stat.layers'), value: formatNumber(result.generatedPixels) },
@@ -73,11 +59,7 @@ export function imageResultStats(
   ];
 }
 
-export function brushResultStats(
-  result: BrushFillConversionResult | null,
-  pointCount: number,
-  translate: ExtraPanelTranslate
-): ExtraStatItem[] | null {
+export function brushResultStats(result: BrushFillConversionResult | null, pointCount: number, translate: ExtraPanelTranslate): ExtraStatItem[] | null {
   if (!result) return null;
   return [
     { label: translate('extra.stat.layers'), value: formatNumber(result.generatedPixels) },

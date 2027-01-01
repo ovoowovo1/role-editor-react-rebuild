@@ -7,14 +7,7 @@ import { decodePngFile } from '../../src/test/blackFillAudit.ts';
 import { analyzeShape, makeGrid } from '../../src/lib/conversion/black-fill-v2/shapeAnalysis.ts';
 import { backdrop, backdropPixels } from '../../src/lib/conversion/black-fill-v2/backdrop.ts';
 import { materials, describe, rimSpecialistMaterials } from '../../src/lib/conversion/black-fill-v2/materialGeometry.ts';
-import {
-  validator,
-  measure,
-  visibleFlags,
-  isExposed,
-  MAX_LEAK,
-  MAX_PATCH
-} from '../../src/lib/conversion/black-fill-v2/qualityValidator.ts';
+import { validator, measure, visibleFlags, isExposed, MAX_LEAK, MAX_PATCH } from '../../src/lib/conversion/black-fill-v2/qualityValidator.ts';
 import { contained, composite, layer as poseToLayer } from '../../src/lib/conversion/black-fill-v2/compositor.ts';
 import { detectLines } from '../../src/lib/conversion/black-fill-v2/lineRepair.ts';
 import { compactLayout } from '../../src/lib/conversion/black-fill-v2/losslessOptimizer.ts';
@@ -24,9 +17,9 @@ import { ORIGINAL_DECO_MIN_SCALE, ORIGINAL_DECO_MAX_SCALE } from '../../src/cons
 
 const atlas = decodePngFile('public/assets/gaf/decorations.png');
 const parts = filterPartOptionsByCamp('deco', 'skydow');
-const partsByCode = new Map(parts.map((p) => [p.code, p]));
-const partsById = new Map(parts.map((p) => [p.id, p]));
-const baseContrastPart = parts.find((p) => p.code === 'skydow_deco_302');
+const partsByCode = new Map(parts.map(p => [p.code, p]));
+const partsById = new Map(parts.map(p => [p.id, p]));
+const baseContrastPart = parts.find(p => p.code === 'skydow_deco_302');
 const noopTick = () => undefined;
 
 const caseCache = new Map();
@@ -86,7 +79,22 @@ async function getCaseCtx(caseId, blackThreshold = 32) {
     if (m) matByCode.set(part.code, m);
   }
   const validate = await validator(shape, request, noopTick);
-  const ctx = { caseId, blackThreshold, draft, underlay, options, request, shape, fine, bg, contrast, pool, rimPool, matByCode, validate };
+  const ctx = {
+    caseId,
+    blackThreshold,
+    draft,
+    underlay,
+    options,
+    request,
+    shape,
+    fine,
+    bg,
+    contrast,
+    pool,
+    rimPool,
+    matByCode,
+    validate
+  };
   caseCache.set(key, ctx);
   return ctx;
 }
@@ -242,14 +250,17 @@ function evaluateOne(ctx, rawDecos, snap = false, previewFloor = null) {
       failureReason = 'preview_regression';
     }
   }
-  const roundedOut = stack.slice().reverse().map((p) => ({
-    code: p.m.part.code,
-    x: p.x,
-    y: p.y,
-    scaleX: p.sx,
-    scaleY: p.sy,
-    rotation: p.deg
-  }));
+  const roundedOut = stack
+    .slice()
+    .reverse()
+    .map(p => ({
+      code: p.m.part.code,
+      x: p.x,
+      y: p.y,
+      scaleX: p.sx,
+      scaleY: p.sy,
+      rotation: p.deg
+    }));
   return {
     legal: failureReason === null,
     failureReason,
@@ -276,7 +287,7 @@ async function handleCommand(msg) {
     const cacheDir = 'reports/v7/cache';
     fs.mkdirSync(cacheDir, { recursive: true });
     const outPath = `${cacheDir}/${msg.caseId}-t${threshold}.json`;
-    const matList = Array.from(ctx.matByCode.values()).map((m) => ({
+    const matList = Array.from(ctx.matByCode.values()).map(m => ({
       code: m.part.code,
       assetId: m.part.id,
       width: m.width,
@@ -294,8 +305,8 @@ async function handleCommand(msg) {
       rimLength: m.rimLength,
       quality: m.quality,
       ratio: m.ratio,
-      inPrimaryPool: ctx.pool.some((p) => p.part.code === m.part.code),
-      inRimPool: ctx.rimPool.some((p) => p.part.code === m.part.code),
+      inPrimaryPool: ctx.pool.some(p => p.part.code === m.part.code),
+      inRimPool: ctx.rimPool.some(p => p.part.code === m.part.code),
       rgbaB64: Buffer.from(m.rgba.buffer, m.rgba.byteOffset, m.rgba.byteLength).toString('base64')
     }));
     const payload = {
@@ -318,12 +329,8 @@ async function handleCommand(msg) {
         total: ctx.fine.total,
         zoneB64: Buffer.from(ctx.fine.zone.buffer, ctx.fine.zone.byteOffset, ctx.fine.zone.byteLength).toString('base64')
       },
-      backdropRgbaB64: ctx.bg
-        ? Buffer.from(ctx.bg.buffer, ctx.bg.byteOffset, ctx.bg.byteLength).toString('base64')
-        : null,
-      contrastB64: ctx.contrast
-        ? Buffer.from(ctx.contrast.buffer, ctx.contrast.byteOffset, ctx.contrast.byteLength).toString('base64')
-        : null,
+      backdropRgbaB64: ctx.bg ? Buffer.from(ctx.bg.buffer, ctx.bg.byteOffset, ctx.bg.byteLength).toString('base64') : null,
+      contrastB64: ctx.contrast ? Buffer.from(ctx.contrast.buffer, ctx.contrast.byteOffset, ctx.contrast.byteLength).toString('base64') : null,
       materials: matList
     };
     fs.writeFileSync(outPath, JSON.stringify(payload));
@@ -339,7 +346,7 @@ async function handleCommand(msg) {
 
   if (cmd === 'validate_batch') {
     const ctx = await getCaseCtx(msg.caseId, msg.blackThreshold ?? 32);
-    const results = msg.candidates.map((cand) => evaluateOne(ctx, cand, Boolean(msg.snap), msg.previewFloor ?? null));
+    const results = msg.candidates.map(cand => evaluateOne(ctx, cand, Boolean(msg.snap), msg.previewFloor ?? null));
     return { results };
   }
 
@@ -347,11 +354,17 @@ async function handleCommand(msg) {
     const ctx = await getCaseCtx(msg.caseId, msg.blackThreshold ?? 32);
     const evalRes = evaluateOne(ctx, msg.decorations, true, null);
     if (!evalRes.legal) return { ok: false, eval: evalRes };
-    const stack = evalRes.roundedDecorations.slice().reverse().map((d) => decoToPose(d, ctx));
+    const stack = evalRes.roundedDecorations
+      .slice()
+      .reverse()
+      .map(d => decoToPose(d, ctx));
     const verified = await ctx.validate(stack);
     if (!verified) return { ok: false, eval: evalRes };
     const reduced = await compactLayout({ stack, verified }, ctx.shape, ctx.pool, ctx.blackThreshold, noopTick, ctx.validate, () => {});
-    const decos = reduced.stack.slice().reverse().map((p, idx) => poseToLayer(p, idx));
+    const decos = reduced.stack
+      .slice()
+      .reverse()
+      .map((p, idx) => poseToLayer(p, idx));
     const finalEval = evaluateOne(ctx, decos, false, null);
     return { ok: true, eval: finalEval, decorations: decos };
   }
@@ -366,7 +379,7 @@ async function handleCommand(msg) {
     let at10m = null;
     const searchResult = await solveBlackFill(ctx.request, {
       stop: () => performance.now() - start >= searchMs,
-      onProgress: (p) => {
+      onProgress: p => {
         const ms = performance.now() - start;
         if (p.best) {
           best = p.best;
@@ -401,17 +414,17 @@ async function handleCommand(msg) {
 
 export { getCaseCtx, evaluateOne, decoToPose, roundDeco, parts };
 if (process.env.V55_DIAGNOSTIC !== '1') {
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on('line', async (line) => {
-  if (!line.trim()) return;
-  let id = null;
-  try {
-    const msg = JSON.parse(line);
-    id = msg.id ?? null;
-    const data = await handleCommand(msg);
-    process.stdout.write(JSON.stringify({ id, ok: true, data }) + '\n');
-  } catch (err) {
-    process.stdout.write(JSON.stringify({ id, ok: false, error: String(err?.stack ?? err) }) + '\n');
-  }
-});
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on('line', async line => {
+    if (!line.trim()) return;
+    let id = null;
+    try {
+      const msg = JSON.parse(line);
+      id = msg.id ?? null;
+      const data = await handleCommand(msg);
+      process.stdout.write(JSON.stringify({ id, ok: true, data }) + '\n');
+    } catch (err) {
+      process.stdout.write(JSON.stringify({ id, ok: false, error: String(err?.stack ?? err) }) + '\n');
+    }
+  });
 }

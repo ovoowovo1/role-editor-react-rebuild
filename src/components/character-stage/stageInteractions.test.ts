@@ -47,14 +47,20 @@ interface RafHarness {
 function installRafHarness(): RafHarness {
   let nextId = 1;
   const callbacks = new Map<number, FrameRequestCallback>();
-  vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
-    const id = nextId++;
-    callbacks.set(id, callback);
-    return id;
-  }));
-  vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => {
-    callbacks.delete(id);
-  }));
+  vi.stubGlobal(
+    'requestAnimationFrame',
+    vi.fn((callback: FrameRequestCallback) => {
+      const id = nextId++;
+      callbacks.set(id, callback);
+      return id;
+    })
+  );
+  vi.stubGlobal(
+    'cancelAnimationFrame',
+    vi.fn((id: number) => {
+      callbacks.delete(id);
+    })
+  );
 
   return {
     runNext() {
@@ -69,13 +75,7 @@ function installRafHarness(): RafHarness {
   };
 }
 
-function pointerEvent(
-  x: number,
-  y: number,
-  target: object,
-  currentTarget: object,
-  pointerId?: number
-): FederatedPointerEvent {
+function pointerEvent(x: number, y: number, target: object, currentTarget: object, pointerId?: number): FederatedPointerEvent {
   return {
     global: { x, y },
     target,
@@ -328,13 +328,7 @@ describe('stage pointer interactions', () => {
     const stage = {};
     handlers.handlePointerDown(pointerEvent(50, 60, stage, stage));
 
-    expect(beginDecorationDrag).toHaveBeenCalledWith(
-      'deco-a',
-      { x: 50, y: 60 },
-      disguiseRoot,
-      refs,
-      ['deco-a']
-    );
+    expect(beginDecorationDrag).toHaveBeenCalledWith('deco-a', { x: 50, y: 60 }, disguiseRoot, refs, ['deco-a']);
     expect(onSelectDecoration).not.toHaveBeenCalled();
     raf.runNext();
     expect(onSelectDecoration).toHaveBeenCalledWith('deco-a', false);
@@ -383,13 +377,7 @@ describe('stage pointer interactions', () => {
     handlers.handlePointerDown(shiftDown);
 
     expect(refs.selectedIdsRef.current).toEqual(['deco-a', 'deco-b']);
-    expect(beginDecorationDrag).toHaveBeenCalledWith(
-      'deco-b',
-      { x: 100, y: 100 },
-      disguiseRoot,
-      refs,
-      ['deco-a', 'deco-b']
-    );
+    expect(beginDecorationDrag).toHaveBeenCalledWith('deco-b', { x: 100, y: 100 }, disguiseRoot, refs, ['deco-a', 'deco-b']);
     raf.runNext();
     expect(onSelectDecoration).toHaveBeenCalledWith('deco-b', true);
   });
@@ -438,7 +426,10 @@ describe('stage pointer interactions', () => {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
-      decorationsById: new Map([['deco-a', decoA], ['deco-b', decoB]]),
+      decorationsById: new Map([
+        ['deco-a', decoA],
+        ['deco-b', decoB]
+      ]),
       decorationHitIndex: buildDecorationHitIndex([decoB, decoA], decoDisplays),
       headLayerClip: Object.assign(new Container(), { visible: false }),
       headLayerSelectionOverlay: Object.assign(new Container(), { visible: false }),
@@ -471,12 +462,30 @@ describe('stage pointer interactions', () => {
     const containerB = new Container();
     containerB.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const decoA = {
-      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
-      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-a',
+      code: 'c1',
+      assetId: 'a1',
+      name: 'A',
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoB = {
-      id: 'deco-b', code: 'c2', assetId: 'a2', name: 'B',
-      x: 15, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-b',
+      code: 'c2',
+      assetId: 'a2',
+      name: 'B',
+      x: 15,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoDisplays = new Map([
       ['deco-a', { container: containerA, displayKey: 'k1', transformKey: 't1' }],
@@ -487,7 +496,10 @@ describe('stage pointer interactions', () => {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
-      decorationsById: new Map([['deco-a', decoA], ['deco-b', decoB]]),
+      decorationsById: new Map([
+        ['deco-a', decoA],
+        ['deco-b', decoB]
+      ]),
       decorationHitIndex: buildDecorationHitIndex([decoB, decoA], decoDisplays)
     } as StageSceneState;
 
@@ -513,8 +525,17 @@ describe('stage pointer interactions', () => {
     const decoContainer = new Container();
     decoContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const deco = {
-      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
-      x: 30, y: 30, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-a',
+      code: 'c1',
+      assetId: 'a1',
+      name: 'A',
+      x: 30,
+      y: 30,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoDisplays = new Map([['deco-a', { container: decoContainer, displayKey: 'k1', transformKey: 't1' }]]);
     refs.roleRef.current = makeRoleDocument({ decorations: [deco] });
@@ -557,12 +578,30 @@ describe('stage pointer interactions', () => {
     const containerOther = new Container();
     containerOther.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const decoSelected = {
-      id: 'deco-selected', code: 'c1', assetId: 'a1', name: 'Sel',
-      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-selected',
+      code: 'c1',
+      assetId: 'a1',
+      name: 'Sel',
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoOther = {
-      id: 'deco-other', code: 'c2', assetId: 'a2', name: 'Other',
-      x: 50, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-other',
+      code: 'c2',
+      assetId: 'a2',
+      name: 'Other',
+      x: 50,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoDisplays = new Map([
       ['deco-selected', { container: containerSelected, displayKey: 'k1', transformKey: 't1' }],
@@ -575,7 +614,10 @@ describe('stage pointer interactions', () => {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
-      decorationsById: new Map([['deco-selected', decoSelected], ['deco-other', decoOther]]),
+      decorationsById: new Map([
+        ['deco-selected', decoSelected],
+        ['deco-other', decoOther]
+      ]),
       decorationHitIndex: buildDecorationHitIndex([decoOther, decoSelected], decoDisplays),
       hoverHighlightOverlay: hoverOverlay,
       hoverHighlightDecoId: null,
@@ -632,12 +674,30 @@ describe('stage pointer interactions', () => {
     const containerBottom = new Container();
     containerBottom.getLocalBounds = () => new Rectangle(-30, -30, 60, 60);
     const decoTop = {
-      id: 'deco-top', code: 'c1', assetId: 'a1', name: 'Top',
-      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-top',
+      code: 'c1',
+      assetId: 'a1',
+      name: 'Top',
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoBottom = {
-      id: 'deco-bottom', code: 'c2', assetId: 'a2', name: 'Bottom',
-      x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-bottom',
+      code: 'c2',
+      assetId: 'a2',
+      name: 'Bottom',
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoDisplays = new Map([
       ['deco-top', { container: containerTop, displayKey: 'k1', transformKey: 't1' }],
@@ -650,7 +710,10 @@ describe('stage pointer interactions', () => {
       disguiseRoot,
       decorationInteractionEnabled: true,
       decoDisplays,
-      decorationsById: new Map([['deco-top', decoTop], ['deco-bottom', decoBottom]]),
+      decorationsById: new Map([
+        ['deco-top', decoTop],
+        ['deco-bottom', decoBottom]
+      ]),
       decorationHitIndex: buildDecorationHitIndex([decoTop, decoBottom], decoDisplays, ['deco-bottom', 'deco-top']),
       hoverHighlightOverlay: hoverOverlay,
       hoverHighlightDecoId: null,
@@ -690,8 +753,17 @@ describe('stage pointer interactions', () => {
     const hitContainer = new Container();
     hitContainer.getLocalBounds = () => new Rectangle(-10, -10, 20, 20);
     const deco = {
-      id: 'deco-a', code: 'c1', assetId: 'a1', name: 'A',
-      x: 50, y: 50, scaleX: 1, scaleY: 1, rotation: 0, visible: true, opacity: 1
+      id: 'deco-a',
+      code: 'c1',
+      assetId: 'a1',
+      name: 'A',
+      x: 50,
+      y: 50,
+      scaleX: 1,
+      scaleY: 1,
+      rotation: 0,
+      visible: true,
+      opacity: 1
     };
     const decoDisplays = new Map([['deco-a', { container: hitContainer, displayKey: 'k', transformKey: 't' }]]);
     refs.roleRef.current = makeRoleDocument({ decorations: [deco] });

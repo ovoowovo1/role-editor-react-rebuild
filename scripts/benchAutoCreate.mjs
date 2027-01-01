@@ -50,7 +50,7 @@ function positiveInteger(raw, fallback, label, { allowZero = false } = {}) {
 
 function integerList(raw, fallback) {
   if (!raw) return fallback;
-  const values = raw.split(',').map((item) => positiveInteger(item.trim(), 0, 'size'));
+  const values = raw.split(',').map(item => positiveInteger(item.trim(), 0, 'size'));
   if (!values.length) throw new Error('At least one benchmark size is required.');
   return [...new Set(values)];
 }
@@ -126,44 +126,18 @@ async function writeOptionalReport(report, outputDirectory) {
 async function main() {
   const { values, switches } = parseArguments(process.argv.slice(2));
   const quick = switches.has('quick') || envFlag('AUTO_CREATE_BENCH_QUICK');
-  const sizes = integerList(
-    values.get('sizes') ?? process.env.AUTO_CREATE_BENCH_SIZES,
-    quick ? [128] : DEFAULT_SIZES
-  );
-  const warmupRuns = positiveInteger(
-    values.get('warmup') ?? process.env.AUTO_CREATE_BENCH_WARMUP,
-    1,
-    'warmup',
-    { allowZero: true }
-  );
-  const measuredRuns = positiveInteger(
-    values.get('runs') ?? process.env.AUTO_CREATE_BENCH_RUNS,
-    quick ? 1 : 5,
-    'runs'
-  );
-  const tiles = positiveInteger(
-    values.get('tiles') ?? process.env.AUTO_CREATE_BENCH_TILES,
-    quick ? 8 : 4000,
-    'tiles'
-  );
+  const sizes = integerList(values.get('sizes') ?? process.env.AUTO_CREATE_BENCH_SIZES, quick ? [128] : DEFAULT_SIZES);
+  const warmupRuns = positiveInteger(values.get('warmup') ?? process.env.AUTO_CREATE_BENCH_WARMUP, 1, 'warmup', {
+    allowZero: true
+  });
+  const measuredRuns = positiveInteger(values.get('runs') ?? process.env.AUTO_CREATE_BENCH_RUNS, quick ? 1 : 5, 'runs');
+  const tiles = positiveInteger(values.get('tiles') ?? process.env.AUTO_CREATE_BENCH_TILES, quick ? 8 : 4000, 'tiles');
   const seed = positiveInteger(values.get('seed') ?? process.env.AUTO_CREATE_BENCH_SEED, DEFAULT_SEED, 'seed');
-  const targetSeed = positiveInteger(
-    values.get('target-seed') ?? process.env.AUTO_CREATE_BENCH_TARGET_SEED,
-    DEFAULT_TARGET_SEED,
-    'target-seed'
-  );
-  const exportEvery = positiveInteger(
-    values.get('export-every') ?? process.env.AUTO_CREATE_BENCH_EXPORT_EVERY,
-    0,
-    'export-every',
-    { allowZero: true }
-  );
-  const variantCacheItems = positiveInteger(
-    values.get('variant-cache-items') ?? process.env.AUTO_CREATE_BENCH_VARIANT_CACHE_ITEMS,
-    0,
-    'variant-cache-items',
-    { allowZero: true }
-  );
+  const targetSeed = positiveInteger(values.get('target-seed') ?? process.env.AUTO_CREATE_BENCH_TARGET_SEED, DEFAULT_TARGET_SEED, 'target-seed');
+  const exportEvery = positiveInteger(values.get('export-every') ?? process.env.AUTO_CREATE_BENCH_EXPORT_EVERY, 0, 'export-every', { allowZero: true });
+  const variantCacheItems = positiveInteger(values.get('variant-cache-items') ?? process.env.AUTO_CREATE_BENCH_VARIANT_CACHE_ITEMS, 0, 'variant-cache-items', {
+    allowZero: true
+  });
   const camp = values.get('camp') ?? process.env.AUTO_CREATE_BENCH_CAMP ?? 'skydow';
   const outputDirectory = values.get('output') ?? process.env.AUTO_CREATE_BENCH_OUTPUT ?? null;
   const headed = switches.has('headed') || envFlag('AUTO_CREATE_BENCH_HEADED');
@@ -190,7 +164,7 @@ async function main() {
     page.on('worker', () => {
       workerEvents += 1;
     });
-    page.on('pageerror', (error) => {
+    page.on('pageerror', error => {
       process.stderr.write(`[browser error] ${error.stack ?? error.message}\n`);
     });
     await page.goto(getServerUrl(vite), { waitUntil: 'domcontentloaded' });
@@ -213,14 +187,11 @@ async function main() {
         const phaseRun = phase === 'warmup' ? run : run - warmupRuns;
         process.stderr.write(`[auto-create benchmark] ${size}x${size} ${phase} ${phaseRun}/${phase === 'warmup' ? warmupRuns : measuredRuns}\n`);
         const workersBefore = workerEvents;
-        const sample = await page.evaluate(
-          async (config) => {
-            const api = window.__AUTO_CREATE_BENCHMARK__;
-            if (!api) throw new Error('The AutoCreate benchmark API is unavailable.');
-            return api.run(config);
-          },
-          caseConfig
-        );
+        const sample = await page.evaluate(async config => {
+          const api = window.__AUTO_CREATE_BENCHMARK__;
+          if (!api) throw new Error('The AutoCreate benchmark API is unavailable.');
+          return api.run(config);
+        }, caseConfig);
         await page.waitForTimeout(0);
         const measuredSample = {
           ...sample,
@@ -242,12 +213,30 @@ async function main() {
         warmups,
         samples,
         summary: {
-          durationMs: summarize(samples.map((sample) => sample.durationMs), 3),
-          previewRenderMs: summarize(samples.map((sample) => sample.previewRenderMs), 3),
-          uiReadyDurationMs: summarize(samples.map((sample) => sample.uiReadyDurationMs), 3),
-          previewRenderCount: summarize(samples.map((sample) => sample.previewRenderCount), 0),
-          mse: summarize(samples.map((sample) => sample.mse), 9),
-          count: summarize(samples.map((sample) => sample.count), 0)
+          durationMs: summarize(
+            samples.map(sample => sample.durationMs),
+            3
+          ),
+          previewRenderMs: summarize(
+            samples.map(sample => sample.previewRenderMs),
+            3
+          ),
+          uiReadyDurationMs: summarize(
+            samples.map(sample => sample.uiReadyDurationMs),
+            3
+          ),
+          previewRenderCount: summarize(
+            samples.map(sample => sample.previewRenderCount),
+            0
+          ),
+          mse: summarize(
+            samples.map(sample => sample.mse),
+            9
+          ),
+          count: summarize(
+            samples.map(sample => sample.count),
+            0
+          )
         }
       });
     }
@@ -293,7 +282,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+main().catch(error => {
+  process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
   process.exitCode = 1;
 });

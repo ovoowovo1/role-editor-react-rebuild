@@ -42,14 +42,17 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
   const stateRef = useRef<LayerViewState>(state);
   const suppressNextAutoSoloRef = useRef(false);
 
-  const commitTransition = useCallback((updater: (current: LayerViewState) => LayerViewState) => {
-    const before = stateRef.current;
-    const after = updater(before);
-    if (after === before) return;
-    stateRef.current = after;
-    setState(after);
-    history?.push({ domain: 'layer-view', before, after });
-  }, [history]);
+  const commitTransition = useCallback(
+    (updater: (current: LayerViewState) => LayerViewState) => {
+      const before = stateRef.current;
+      const after = updater(before);
+      if (after === before) return;
+      stateRef.current = after;
+      setState(after);
+      history?.push({ domain: 'layer-view', before, after });
+    },
+    [history]
+  );
 
   const setStateSilent = useCallback((updater: (current: LayerViewState) => LayerViewState) => {
     const before = stateRef.current;
@@ -59,37 +62,55 @@ export function useLayerViewStateStore(history?: GlobalHistoryController): Layer
     setState(after);
   }, []);
 
-  const toggleSoloLayer = useCallback((id: string) => {
-    commitTransition((current) => toggleSoloLayerState(current, id));
-  }, [commitTransition]);
+  const toggleSoloLayer = useCallback(
+    (id: string) => {
+      commitTransition(current => toggleSoloLayerState(current, id));
+    },
+    [commitTransition]
+  );
 
-  const toggleSoloGroup = useCallback((groupId: string) => {
-    commitTransition((current) => toggleSoloGroupState(current, groupId));
-  }, [commitTransition]);
+  const toggleSoloGroup = useCallback(
+    (groupId: string) => {
+      commitTransition(current => toggleSoloGroupState(current, groupId));
+    },
+    [commitTransition]
+  );
 
-  const addSoloLayers = useCallback((ids: readonly string[]) => {
-    if (!ids.length) return;
-    setStateSilent((current) => addSoloLayersToState(current, ids));
-  }, [setStateSilent]);
+  const addSoloLayers = useCallback(
+    (ids: readonly string[]) => {
+      if (!ids.length) return;
+      setStateSilent(current => addSoloLayersToState(current, ids));
+    },
+    [setStateSilent]
+  );
 
   const clearAllSolo = useCallback(() => {
-    commitTransition((current) => clearAllSoloState(current));
+    commitTransition(current => clearAllSoloState(current));
   }, [commitTransition]);
 
-  const toggleLockLayer = useCallback((id: string) => {
-    commitTransition((current) => toggleLockLayerState(current, id));
-  }, [commitTransition]);
+  const toggleLockLayer = useCallback(
+    (id: string) => {
+      commitTransition(current => toggleLockLayerState(current, id));
+    },
+    [commitTransition]
+  );
 
-  const toggleLockGroup = useCallback((groupId: string) => {
-    commitTransition((current) => toggleLockGroupState(current, groupId));
-  }, [commitTransition]);
+  const toggleLockGroup = useCallback(
+    (groupId: string) => {
+      commitTransition(current => toggleLockGroupState(current, groupId));
+    },
+    [commitTransition]
+  );
 
-  const toggleLockReferenceImage = useCallback((imageId: string) => {
-    commitTransition((current) => toggleLockReferenceImageState(current, imageId));
-  }, [commitTransition]);
+  const toggleLockReferenceImage = useCallback(
+    (imageId: string) => {
+      commitTransition(current => toggleLockReferenceImageState(current, imageId));
+    },
+    [commitTransition]
+  );
 
   const unlockAllLayers = useCallback(() => {
-    commitTransition((current) => unlockAllLayersState(current));
+    commitTransition(current => unlockAllLayersState(current));
   }, [commitTransition]);
 
   const resetViewState = useCallback(() => {
@@ -209,12 +230,7 @@ export function useResolvedLayerViewState(
     if (store.consumeResetFlag()) return;
     if (!wasSoloActive || !resolved.isSoloActive || prevIndex === decoIndex) return;
 
-    const addedIds = findAutoSoloAddedLayerIds(
-      prevIndex,
-      decoIndex,
-      wasSoloActive,
-      resolved
-    );
+    const addedIds = findAutoSoloAddedLayerIds(prevIndex, decoIndex, wasSoloActive, resolved);
     if (addedIds.length > 0) {
       store.addSoloLayers(addedIds);
     }

@@ -1,14 +1,6 @@
 import { t } from '../../i18n';
-import {
-  withDumpDrafts,
-  type BlackAreaFillDraft,
-  type BlackAreaFillZone
-} from '../../types/blackAreaFill';
-import type {
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode
-} from '../../types/pinOutline';
+import { withDumpDrafts, type BlackAreaFillDraft, type BlackAreaFillZone } from '../../types/blackAreaFill';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { MultiDumpContainmentResult } from '../../lib/conversion/blackAreaFillGeometry';
 import { PinStageModeButtons } from './PinDraftControls';
 
@@ -97,7 +89,7 @@ export function BlackAreaFillZoneEditor({
       <div className="extra-section extra-section-first pin-outline-compact-block">
         {(camp === 'third' || camp === 'royal') && (
           <div className="extra-segmented">
-            {[false, true].map((value) => (
+            {[false, true].map(value => (
               <button
                 key={String(value)}
                 type="button"
@@ -141,13 +133,7 @@ export function BlackAreaFillZoneEditor({
         <div className="black-fill-dump-list" data-testid="black-fill-dump-list">
           <div className="pin-outline-row">
             <strong>{t(whiteCamp ? 'extra.whiteFill.dumpListTitle' : 'extra.blackAreaFill.dumpListTitle')}</strong>
-            <button
-              type="button"
-              className="primary-button subtle"
-              data-testid="black-fill-dump-add"
-              disabled={running}
-              onClick={handleAddDump}
-            >
+            <button type="button" className="primary-button subtle" data-testid="black-fill-dump-add" disabled={running} onClick={handleAddDump}>
               {t(whiteCamp ? 'extra.whiteFill.addDump' : 'extra.blackAreaFill.addDump')}
             </button>
           </div>
@@ -156,11 +142,8 @@ export function BlackAreaFillZoneEditor({
               const isSelected = activeZone === 'dump' && idx === activeDumpIndex;
               const res = containment.dumpResults[idx];
               const hasErr = Boolean(
-                item.pins.length > 0 && (
-                  !res?.dumpClosed ||
-                  (res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0) ||
-                  Object.keys(res.dumpEdgeErrors).length > 0
-                )
+                item.pins.length > 0 &&
+                  (!res?.dumpClosed || res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0 || Object.keys(res.dumpEdgeErrors).length > 0)
               );
               return (
                 <div key={idx} className="pin-outline-row black-fill-dump-row" role="listitem">
@@ -219,34 +202,18 @@ export function BlackAreaFillZoneEditor({
           <strong>{t('extra.pinOutline.pinsTitle')}</strong>
           <span className="pin-outline-badge">{t('extra.pinOutline.pinCount', { count: activeDraft.pins.length })}</span>
         </div>
-        <PinStageModeButtons
-          mode={mode}
-          testIdPrefix="black-fill-mode"
-          disabled={running}
-          includeAriaPressed
-          onModeChange={onModeChange}
-        />
+        <PinStageModeButtons mode={mode} testIdPrefix="black-fill-mode" disabled={running} includeAriaPressed onModeChange={onModeChange} />
         <div className="black-fill-mini-actions">
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={running || activeDraft.pins.length === 0}
-            onClick={onDeleteSelectedPin}
-          >
+          <button type="button" className="primary-button subtle" disabled={running || activeDraft.pins.length === 0} onClick={onDeleteSelectedPin}>
             {t('extra.pinOutline.deletePin')}
           </button>
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={running || activeDraft.pins.length === 0}
-            onClick={() => onClearZone(activeZone)}
-          >
+          <button type="button" className="primary-button subtle" disabled={running || activeDraft.pins.length === 0} onClick={() => onClearZone(activeZone)}>
             {t('extra.blackAreaFill.clearZone')}
           </button>
           <button
             type="button"
             className="primary-button subtle"
-            disabled={running || (draft.target.pins.length === 0 && dumpDrafts.every((d) => d.pins.length === 0))}
+            disabled={running || (draft.target.pins.length === 0 && dumpDrafts.every(d => d.pins.length === 0))}
             onClick={onClearAll}
           >
             {t('extra.blackAreaFill.clearAll')}

@@ -6,11 +6,7 @@ import { createRoleTransactionDraft } from './roleTransactionDraft';
 describe('RoleTransactionDraft', () => {
   it('preserves structural sharing for untouched layers and matches post-hoc diff semantics', () => {
     const base = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { x: 1, y: 2 }),
-        makeDecorationLayer('b', { x: 10, y: 20 }),
-        makeDecorationLayer('c', { x: 30, y: 40 })
-      ]
+      decorations: [makeDecorationLayer('a', { x: 1, y: 2 }), makeDecorationLayer('b', { x: 10, y: 20 }), makeDecorationLayer('c', { x: 30, y: 40 })]
     });
     const pool = createHistoryIdPool();
     const draft = createRoleTransactionDraft(base, pool);
@@ -32,9 +28,7 @@ describe('RoleTransactionDraft', () => {
     expect(redone.decorations[1]).toMatchObject({ x: 15, y: 17 });
 
     const diffPatch = createRoleHistoryPatch(base, committed!.after, createHistoryIdPool())!;
-    expect(applyRoleHistoryPatch(committed!.after, diffPatch, 'before').decorations[1]).toEqual(
-      undone.decorations[1]
-    );
+    expect(applyRoleHistoryPatch(committed!.after, diffPatch, 'before').decorations[1]).toEqual(undone.decorations[1]);
   });
 
   it('coalesces multiple steps and returns null when net change cancels out to base', () => {
@@ -50,10 +44,7 @@ describe('RoleTransactionDraft', () => {
 
   it('produces direct compact visibility and group metadata patches without scanning all layers', () => {
     const base = makeRoleDocument({
-      decorations: [
-        makeDecorationLayer('a', { visible: true }),
-        makeDecorationLayer('b', { visible: true })
-      ],
+      decorations: [makeDecorationLayer('a', { visible: true }), makeDecorationLayer('b', { visible: true })],
       groups: [
         makeDecorationGroup('g1', {
           name: 'Original',

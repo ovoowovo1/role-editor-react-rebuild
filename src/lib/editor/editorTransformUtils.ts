@@ -4,10 +4,7 @@ import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } 
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { normalizeLayerOrder } from './layerOrdering';
 import { createGroupTreeIndex, membersForGroup, type GroupTreeIndex } from './groupTree';
-import type {
-  DecorationTransformTarget,
-  RoleHistoryEntry
-} from './editorHistoryTypes';
+import type { DecorationTransformTarget, RoleHistoryEntry } from './editorHistoryTypes';
 
 export type { DecorationTransformTarget, RoleHistoryEntry, LocalHistoryEntry } from './editorHistoryTypes';
 export { HISTORY_LIMIT } from './editorHistoryTypes';
@@ -44,7 +41,7 @@ export function cloneHistoryEntry(entry: RoleHistoryEntry): RoleHistoryEntry {
 }
 
 export function applyTranslateDelta(role: RoleDocument, ids: string[], dx: number, dy: number): RoleDocument {
-  const movingIds = new Set(ids.filter((id) => id !== HEAD_LAYER_ID));
+  const movingIds = new Set(ids.filter(id => id !== HEAD_LAYER_ID));
   if (!movingIds.size || (Math.abs(dx) <= Number.EPSILON && Math.abs(dy) <= Number.EPSILON)) return role;
 
   return editDecorations(role, movingIds, item => ({
@@ -55,7 +52,7 @@ export function applyTranslateDelta(role: RoleDocument, ids: string[], dx: numbe
 }
 
 export function captureDecorationTransforms(role: RoleDocument, selectionIds: string[]): DecorationTransformTarget[] {
-  const selected = new Set(selectionIds.filter((id) => id && id !== HEAD_LAYER_ID));
+  const selected = new Set(selectionIds.filter(id => id && id !== HEAD_LAYER_ID));
   if (!selected.size) return [];
 
   const index = layerIndex(role.decorations);
@@ -80,17 +77,11 @@ export function captureDecorationTransforms(role: RoleDocument, selectionIds: st
 
 export function applyDecorationTransformTarget(role: RoleDocument, target: DecorationTransformTarget[]): RoleDocument {
   if (!target.length) return role;
-  const targetById = new Map(target.map((item) => [item.id, item]));
+  const targetById = new Map(target.map(item => [item.id, item]));
   return editDecorations(role, targetById.keys(), item => {
     const next = targetById.get(item.id);
     if (!next) return item;
-    if (
-      item.x === next.x &&
-      item.y === next.y &&
-      item.scaleX === next.scaleX &&
-      item.scaleY === next.scaleY &&
-      item.rotation === next.rotation
-    ) {
+    if (item.x === next.x && item.y === next.y && item.scaleX === next.scaleX && item.scaleY === next.scaleY && item.rotation === next.rotation) {
       return item;
     }
     return { ...item, x: next.x, y: next.y, scaleX: next.scaleX, scaleY: next.scaleY, rotation: next.rotation };
@@ -99,7 +90,7 @@ export function applyDecorationTransformTarget(role: RoleDocument, target: Decor
 
 export function sameTransformTarget(a: DecorationTransformTarget[], b: DecorationTransformTarget[]): boolean {
   if (a.length !== b.length) return false;
-  const bById = new Map(b.map((item) => [item.id, item]));
+  const bById = new Map(b.map(item => [item.id, item]));
   for (const item of a) {
     const other = bById.get(item.id);
     if (!other) return false;
@@ -115,17 +106,15 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
   selected.delete(HEAD_LAYER_ID);
   if (!selected.size) return null;
 
-  const decorations = role.decorations.filter((deco) => !selected.has(deco.id));
+  const decorations = role.decorations.filter(deco => !selected.has(deco.id));
   if (decorations.length === role.decorations.length) return null;
-  const layerOrder = normalizeLayerOrder(role.layerOrder, role.decorations).filter(
-    (id) => id === HEAD_LAYER_ID || !selected.has(id)
-  );
+  const layerOrder = normalizeLayerOrder(role.layerOrder, role.decorations).filter(id => id === HEAD_LAYER_ID || !selected.has(id));
 
   const previousGroups = role.groups ?? [];
   // Retain the empty group list so the CRDT writer can use its existing simple delete path.
   const groups: DecorationGroup[] = previousGroups.length === 0 && Array.isArray(role.layerOrder) ? previousGroups : [];
   if (previousGroups.length) {
-    const validIds = new Set(decorations.map((deco) => deco.id));
+    const validIds = new Set(decorations.map(deco => deco.id));
     validIds.add(HEAD_LAYER_ID);
     let tree: GroupTreeIndex | undefined;
     for (const group of previousGroups) {
@@ -184,10 +173,10 @@ export function validSelectionIds(role: RoleDocument, ids: string[]): string[] {
       }
     }
     const seen = new Set<string>();
-    return ids.filter((id) => !missing.has(id) && !seen.has(id) && seen.add(id));
+    return ids.filter(id => !missing.has(id) && !seen.has(id) && seen.add(id));
   }
 
   const valid = new Set<string>([HEAD_LAYER_ID]);
   for (const decoration of role.decorations) valid.add(decoration.id);
-  return ids.filter((id) => valid.delete(id));
+  return ids.filter(id => valid.delete(id));
 }

@@ -34,20 +34,22 @@ describe('ExperienceMemory checkpoint state', () => {
     const restored = new ExperienceMemory('', sources, true);
     expect(restored.restoreSnapshotState(original.snapshotState())).toBe(true);
     expect(restored.snapshotState()).toBe(original.snapshotState());
-    expect(restored.sourceMultiplierForBin('one', '1,2,3')).toBe(
-      original.sourceMultiplierForBin('one', '1,2,3')
-    );
+    expect(restored.sourceMultiplierForBin('one', '1,2,3')).toBe(original.sourceMultiplierForBin('one', '1,2,3'));
   });
 
   it('rejects malformed or non-finite checkpoint data without mutation', () => {
     const memory = new ExperienceMemory('', [source('one')], true);
     const before = memory.snapshotState();
     expect(memory.restoreSnapshotState('{bad')).toBe(false);
-    expect(memory.restoreSnapshotState(JSON.stringify({
-      version: 1,
-      source_stats: { one: { trials: -1, accepted: 0, gain_sum: 0, ema_gain: 0 } },
-      color_stats: {}
-    }))).toBe(false);
+    expect(
+      memory.restoreSnapshotState(
+        JSON.stringify({
+          version: 1,
+          source_stats: { one: { trials: -1, accepted: 0, gain_sum: 0, ema_gain: 0 } },
+          color_stats: {}
+        })
+      )
+    ).toBe(false);
     expect(memory.snapshotState()).toBe(before);
   });
 });

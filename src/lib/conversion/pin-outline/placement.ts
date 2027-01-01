@@ -1,24 +1,9 @@
-import {
-  ORIGINAL_DECO_MAX_RATIO,
-  ORIGINAL_DECO_MAX_SCALE,
-  ORIGINAL_DECO_MIN_RATIO,
-  ORIGINAL_DECO_MIN_SCALE
-} from '../../../constants/editor';
+import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../../constants/editor';
 import { clamp, normalizeRotationDegrees, round } from '../../math';
-import {
-  isConvexHullStrictlyInsidePolygon,
-  transformLocalHull,
-  type EdgeBbox,
-  type Vec2
-} from '../pinOutlineGeometry';
+import { isConvexHullStrictlyInsidePolygon, transformLocalHull, type EdgeBbox, type Vec2 } from '../pinOutlineGeometry';
 import type { PinOutlineMaterialSpec } from '../pinOutlineMaterials';
 import { lerpPoint } from './simplify';
-import {
-  HEALTHY_SY_FLOOR_RATIO,
-  HULL_SAFETY_PAD,
-  MIN_ADAPTIVE_SCALE,
-  type PlacedSegmentDeco
-} from './types';
+import { HEALTHY_SY_FLOOR_RATIO, HULL_SAFETY_PAD, MIN_ADAPTIVE_SCALE, type PlacedSegmentDeco } from './types';
 
 export function tryPlaceFlatEdgeOnSegment(
   p0: Vec2,
@@ -48,20 +33,14 @@ export function tryPlaceFlatEdgeOnSegment(
     scaleX = sAlong;
     const minSy = Math.ceil(scaleX * ORIGINAL_DECO_MIN_RATIO * 10000) / 10000;
     const maxSy = Math.floor(scaleX * ORIGINAL_DECO_MAX_RATIO * 10000) / 10000;
-    scaleY = round(
-      clamp(sPerpRequested, Math.max(ORIGINAL_DECO_MIN_SCALE, minSy), Math.min(ORIGINAL_DECO_MAX_SCALE, maxSy)),
-      4
-    );
+    scaleY = round(clamp(sPerpRequested, Math.max(ORIGINAL_DECO_MIN_SCALE, minSy), Math.min(ORIGINAL_DECO_MAX_SCALE, maxSy)), 4);
     sPerp = scaleY;
   } else {
     scaleY = sAlong;
     // ratio = scaleY / scaleX in [MIN_RATIO, MAX_RATIO] => scaleX in [scaleY / MAX_RATIO, scaleY / MIN_RATIO]
     const minSx = Math.ceil((scaleY / ORIGINAL_DECO_MAX_RATIO) * 10000) / 10000;
     const maxSx = Math.floor((scaleY / ORIGINAL_DECO_MIN_RATIO) * 10000) / 10000;
-    scaleX = round(
-      clamp(sPerpRequested, Math.max(ORIGINAL_DECO_MIN_SCALE, minSx), Math.min(ORIGINAL_DECO_MAX_SCALE, maxSx)),
-      4
-    );
+    scaleX = round(clamp(sPerpRequested, Math.max(ORIGINAL_DECO_MIN_SCALE, minSx), Math.min(ORIGINAL_DECO_MAX_SCALE, maxSx)), 4);
     sPerp = scaleX;
   }
 
@@ -112,16 +91,7 @@ export function tryPlaceFlatEdgeOnSegment(
   const x = midX + inwardOffset * nx - (cosT * localRefX - sinT * localRefY);
   const y = midY + inwardOffset * ny - (sinT * localRefX + cosT * localRefY);
 
-  const worldHull = transformLocalHull(
-    material.localHull,
-    x,
-    y,
-    cosT,
-    sinT,
-    scaleX,
-    scaleY,
-    HULL_SAFETY_PAD
-  );
+  const worldHull = transformLocalHull(material.localHull, x, y, cosT, sinT, scaleX, scaleY, HULL_SAFETY_PAD);
   if (!isConvexHullStrictlyInsidePolygon(worldHull, polygon, edgeBboxes)) {
     return null;
   }
@@ -280,16 +250,7 @@ export function fitSegmentRecursive(
 
   // 2. Try 1 single layer with healthy thickness floor (>= 65% of target).
   const healthyFloor = Math.max(MIN_ADAPTIVE_SCALE, effectiveSPerp * HEALTHY_SY_FLOOR_RATIO);
-  const single = tryThinnedOnSegment(
-    a,
-    b,
-    effectiveSPerp,
-    healthyFloor,
-    inwardOffset,
-    material,
-    polygon,
-    edgeBboxes
-  );
+  const single = tryThinnedOnSegment(a, b, effectiveSPerp, healthyFloor, inwardOffset, material, polygon, edgeBboxes);
   if (single) {
     out.push(single);
     return;
@@ -413,16 +374,7 @@ export function fitSegmentRecursive(
   }
 
   // 4. Tight corner / narrow neck: allow adaptive thinning or overlapping midpoint split.
-  const thinSingle = tryThinnedOnSegment(
-    a,
-    b,
-    effectiveSPerp,
-    MIN_ADAPTIVE_SCALE,
-    inwardOffset,
-    material,
-    polygon,
-    edgeBboxes
-  );
+  const thinSingle = tryThinnedOnSegment(a, b, effectiveSPerp, MIN_ADAPTIVE_SCALE, inwardOffset, material, polygon, edgeBboxes);
   if (thinSingle && (depth >= 2 || segLen <= 3.5 || thinSingle.blackThickness >= effectiveSPerp * material.borderThickness * 0.4)) {
     out.push(thinSingle);
     return;

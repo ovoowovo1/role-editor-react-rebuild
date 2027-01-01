@@ -1,20 +1,8 @@
 import { Modal } from '../ui/Modal';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { t, useLocale } from '../../i18n';
-import type {
-  CollabPeerProfile,
-  CollabRoomState,
-  CollabTransportMode,
-  CreateRoomOptions,
-  JoinRoomOptions
-} from '../../types/collab';
-import {
-  CollabActiveRoomView,
-  CollabCreateRoomForm,
-  CollabJoinRoomForm,
-  CollabProfileFields,
-  CollabUnlockView
-} from './CollabRoomViews';
+import type { CollabPeerProfile, CollabRoomState, CollabTransportMode, CreateRoomOptions, JoinRoomOptions } from '../../types/collab';
+import { CollabActiveRoomView, CollabCreateRoomForm, CollabJoinRoomForm, CollabProfileFields, CollabUnlockView } from './CollabRoomViews';
 
 interface CollabRoomDialogProps {
   open: boolean;
@@ -156,7 +144,11 @@ export function CollabRoomDialog({
         onClose();
       }}
     >
-      {departureNotice && <p className="collab-hint" role="status" data-testid="collab-departure">{departureNotice}</p>}
+      {departureNotice && (
+        <p className="collab-hint" role="status" data-testid="collab-departure">
+          {departureNotice}
+        </p>
+      )}
       {isAuthRequired ? (
         <CollabUnlockView
           roomId={state.roomId ?? ''}
@@ -211,13 +203,7 @@ export function CollabRoomDialog({
             </button>
           </div>
 
-          <CollabProfileFields
-            nickname={nickname}
-            color={color}
-            initialInput={initialInput}
-            onNicknameChange={setNickname}
-            onColorChange={setColor}
-          />
+          <CollabProfileFields nickname={nickname} color={color} initialInput={initialInput} onNicknameChange={setNickname} onColorChange={setColor} />
 
           {tab === 'create' ? (
             <CollabCreateRoomForm

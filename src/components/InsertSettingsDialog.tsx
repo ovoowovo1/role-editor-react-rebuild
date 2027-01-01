@@ -26,11 +26,11 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
   const validIndex = draft.placement !== 'after_index' || isValidAfterIndex(draft.index);
 
   const updateDraft = (patch: Partial<InsertDraftSettings>) => {
-    setDraft((current) => ({ ...current, ...patch }));
+    setDraft(current => ({ ...current, ...patch }));
   };
 
   const updateScopes = (patch: Partial<InsertDraftSettings['scopes']>) => {
-    setDraft((current) => ({ ...current, scopes: { ...current.scopes, ...patch } }));
+    setDraft(current => ({ ...current, scopes: { ...current.scopes, ...patch } }));
   };
 
   const saveAndClose = () => {
@@ -39,11 +39,7 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
     onClose();
   };
 
-  const indexHint = draft.placement === 'after_index'
-    ? validIndex
-      ? t('insert.newItemsBelow')
-      : t('insert.enterInteger')
-    : t('insert.enableBelow');
+  const indexHint = draft.placement === 'after_index' ? (validIndex ? t('insert.newItemsBelow') : t('insert.enterInteger')) : t('insert.enableBelow');
 
   return (
     <Modal
@@ -55,7 +51,7 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
       titleId="insert-settings-title"
       initialFocusRef={firstInputRef}
       showCloseButton={false}
-      footer={(
+      footer={
         <>
           <button type="button" className="button button--secondary" onClick={onClose}>
             {t('insert.cancel')}
@@ -64,7 +60,7 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
             {t('insert.save')}
           </button>
         </>
-      )}
+      }
     >
       <div className="dialog-form">
         <fieldset className="dialog-fieldset">
@@ -80,12 +76,7 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
             <span>{t('insert.listTop')}</span>
           </label>
           <label className="dialog-choice">
-            <input
-              type="radio"
-              name="insert-placement"
-              checked={draft.placement === 'bottom'}
-              onChange={() => updateDraft({ placement: 'bottom' })}
-            />
+            <input type="radio" name="insert-placement" checked={draft.placement === 'bottom'} onChange={() => updateDraft({ placement: 'bottom' })} />
             <span>{t('insert.listBottom')}</span>
           </label>
           <label className="dialog-choice">
@@ -109,8 +100,8 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
               disabled={draft.placement !== 'after_index'}
               aria-invalid={!validIndex}
               aria-describedby="insert-index-hint"
-              onChange={(event) => updateDraft({ index: event.target.value })}
-              onKeyDown={(event) => {
+              onChange={event => updateDraft({ index: event.target.value })}
+              onKeyDown={event => {
                 event.stopPropagation();
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key === 'Enter') saveAndClose();
@@ -125,27 +116,15 @@ export function InsertSettingsDialog({ open, settings, onChange, onClose }: Inse
         <fieldset className="dialog-fieldset">
           <legend>{t('insert.affectSources')}</legend>
           <label className="dialog-choice">
-            <input
-              type="checkbox"
-              checked={draft.scopes.palette}
-              onChange={() => updateScopes({ palette: !draft.scopes.palette })}
-            />
+            <input type="checkbox" checked={draft.scopes.palette} onChange={() => updateScopes({ palette: !draft.scopes.palette })} />
             <span>{t('insert.scopePalette')}</span>
           </label>
           <label className="dialog-choice">
-            <input
-              type="checkbox"
-              checked={draft.scopes.copy}
-              onChange={() => updateScopes({ copy: !draft.scopes.copy })}
-            />
+            <input type="checkbox" checked={draft.scopes.copy} onChange={() => updateScopes({ copy: !draft.scopes.copy })} />
             <span>{t('insert.scopeCopy')}</span>
           </label>
           <label className="dialog-choice">
-            <input
-              type="checkbox"
-              checked={draft.scopes.mergeBatch}
-              onChange={() => updateScopes({ mergeBatch: !draft.scopes.mergeBatch })}
-            />
+            <input type="checkbox" checked={draft.scopes.mergeBatch} onChange={() => updateScopes({ mergeBatch: !draft.scopes.mergeBatch })} />
             <span>{t('insert.scopeMergeBatch')}</span>
           </label>
         </fieldset>

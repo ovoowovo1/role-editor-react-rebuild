@@ -11,14 +11,7 @@ import {
   type RendererInfo
 } from './protocol.js';
 
-export {
-  errorMessage,
-  MAX_RENDER_DIMENSION,
-  RENDERER_NAME,
-  RENDERER_VERSION,
-  type EvaluateMethod,
-  type RendererInfo
-};
+export { errorMessage, MAX_RENDER_DIMENSION, RENDERER_NAME, RENDERER_VERSION, type EvaluateMethod, type RendererInfo };
 
 export const DEFAULT_BODY_LIMIT = '25mb';
 export const MAX_BATCH_ITEMS = 500;
@@ -66,7 +59,10 @@ export function createTaskQueue(maxPending = DEFAULT_MAX_QUEUE_DEPTH): TaskQueue
       };
       const next = chain.then(run);
       // Keep only the completion signal, never the last batch of PNG payloads.
-      chain = next.then(() => undefined, () => undefined);
+      chain = next.then(
+        () => undefined,
+        () => undefined
+      );
       return next;
     }
   };
@@ -89,7 +85,7 @@ function numberOrDefault(value: unknown, fallback: number): number {
 
 export function validateRenderRoleRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
-  if (!Object.prototype.hasOwnProperty.call(request, 'payload')) throw new Error('payload is required.');
+  if (!Object.hasOwn(request, 'payload')) throw new Error('payload is required.');
   const width = numberOrDefault(request.width, 128);
   return {
     ...request,
@@ -135,7 +131,7 @@ export function validateScoreRequest(body: unknown): Record<string, unknown> {
   if (typeof request.targetPngBase64 !== 'string' || !request.targetPngBase64) {
     throw new Error('targetPngBase64 is required.');
   }
-  if (!Object.prototype.hasOwnProperty.call(request, 'candidate')) throw new Error('candidate is required.');
+  if (!Object.hasOwn(request, 'candidate')) throw new Error('candidate is required.');
   if (!Array.isArray(request.metrics)) throw new Error('metrics must be an array.');
   if (request.metrics.length > MAX_SCORE_METRICS) {
     throw new Error(`metrics cannot exceed ${MAX_SCORE_METRICS} items.`);
@@ -165,7 +161,7 @@ export function validateScoreRequest(body: unknown): Record<string, unknown> {
 
 export function validateAblationRequest(body: unknown): Record<string, unknown> {
   const request = requireObject(body, 'Request body');
-  if (!Object.prototype.hasOwnProperty.call(request, 'payload')) throw new Error('payload is required.');
+  if (!Object.hasOwn(request, 'payload')) throw new Error('payload is required.');
   if (!Array.isArray(request.modes)) throw new Error('modes must be an array.');
   if (request.modes.length > MAX_ABLATION_MODES) {
     throw new Error(`modes cannot exceed ${MAX_ABLATION_MODES} items.`);
@@ -210,11 +206,7 @@ function sendError(response: Response, status: number, error: unknown): void {
 
 const SKIPPED = Symbol('skipped');
 
-async function handleJson<T>(
-  response: Response,
-  queue: TaskQueue,
-  action: () => Promise<T>
-): Promise<void> {
+async function handleJson<T>(response: Response, queue: TaskQueue, action: () => Promise<T>): Promise<void> {
   try {
     const result = await queue.enqueue<T | typeof SKIPPED>({
       run: async (): Promise<T | typeof SKIPPED> => {
@@ -244,11 +236,7 @@ export function createRendererApp(options: CreateRendererAppOptions): express.Ex
   const app = express();
   app.use(express.json({ limit: bodyLimit }));
 
-  const registerPostRoute = (
-    routePath: string,
-    method: EvaluateMethod,
-    validate: (body: unknown) => Record<string, unknown>
-  ): void => {
+  const registerPostRoute = (routePath: string, method: EvaluateMethod, validate: (body: unknown) => Record<string, unknown>): void => {
     app.post(routePath, (request: Request, response: Response) => {
       let payload: Record<string, unknown>;
       try {
@@ -286,11 +274,12 @@ export function createRendererApp(options: CreateRendererAppOptions): express.Ex
 
   app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
     if (!error) return next();
-    const status = typeof (error as { status?: unknown }).status === 'number'
-      ? (error as { status: number }).status
-      : typeof (error as { statusCode?: unknown }).statusCode === 'number'
-        ? (error as { statusCode: number }).statusCode
-        : 400;
+    const status =
+      typeof (error as { status?: unknown }).status === 'number'
+        ? (error as { status: number }).status
+        : typeof (error as { statusCode?: unknown }).statusCode === 'number'
+          ? (error as { statusCode: number }).statusCode
+          : 400;
     sendError(response, status >= 400 && status < 600 ? status : 400, error);
   });
 

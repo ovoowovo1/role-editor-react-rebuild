@@ -1,10 +1,6 @@
 import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import { DEFAULT_POSITION_RANGE, MAX_POSITION_RANGE } from '../../constants/editor';
-import {
-  LIVE_MULTI_DRAG_ITEM_LIMIT,
-  SCROLL_SURFACE_PADDING,
-  STAGE_MAX_RESOLUTION
-} from '../../constants/stage';
+import { LIVE_MULTI_DRAG_ITEM_LIMIT, SCROLL_SURFACE_PADDING, STAGE_MAX_RESOLUTION } from '../../constants/stage';
 import type { BrushFillPoint } from '../conversion/brushFillToDeco';
 import { clamp, clampToDisc } from '../math';
 
@@ -82,21 +78,11 @@ export function stageRendererResolution(devicePixelRatio: number): number {
   return clamp(normalized, 1, STAGE_MAX_RESOLUTION);
 }
 
-export function dragAnchorPosition(
-  pointerX: number,
-  pointerY: number,
-  offsetX: number,
-  offsetY: number,
-  range: number
-): { x: number; y: number } {
+export function dragAnchorPosition(pointerX: number, pointerY: number, offsetX: number, offsetY: number, range: number): { x: number; y: number } {
   return clampToDisc(pointerX - offsetX, pointerY - offsetY, range);
 }
 
-export function stageSurfaceMetrics(
-  viewportWidth: number,
-  viewportHeight: number,
-  stageScale: number
-): StageSurfaceMetrics {
+export function stageSurfaceMetrics(viewportWidth: number, viewportHeight: number, stageScale: number): StageSurfaceMetrics {
   const width = Math.max(1, viewportWidth);
   const height = Math.max(1, viewportHeight);
   const zoom = Math.max(1, stageScale);
@@ -158,15 +144,7 @@ export function decorationDisplayKey(deco: DecorationLayer): string {
 }
 
 export function decorationTransformKey(deco: DecorationLayer): string {
-  return [
-    deco.x,
-    deco.y,
-    deco.rotation,
-    deco.scaleX,
-    deco.scaleY,
-    deco.opacity,
-    deco.visible !== false
-  ].join('\u0000');
+  return [deco.x, deco.y, deco.rotation, deco.scaleX, deco.scaleY, deco.opacity, deco.visible !== false].join('\u0000');
 }
 
 export function quarterTurnRotationRadians(facingQuarterTurns: number): number {
@@ -209,10 +187,7 @@ export function displayTransformPatchForDecoration(deco: DecorationLayer): Displ
   };
 }
 
-export function displayTransformPatchForHeadLayer(
-  headLayer: HeadLayerTransform,
-  emptyFrame: boolean
-): DisplayTransformPatch {
+export function displayTransformPatchForHeadLayer(headLayer: HeadLayerTransform, emptyFrame: boolean): DisplayTransformPatch {
   return {
     x: headLayer.x,
     y: headLayer.y,
@@ -224,10 +199,7 @@ export function displayTransformPatchForHeadLayer(
   };
 }
 
-export function interpolatedBrushPoints(
-  last: BrushFillPoint | undefined,
-  next: BrushFillPoint
-): BrushFillPoint[] {
+export function interpolatedBrushPoints(last: BrushFillPoint | undefined, next: BrushFillPoint): BrushFillPoint[] {
   if (!last) return [next];
 
   const dx = next.x - last.x;

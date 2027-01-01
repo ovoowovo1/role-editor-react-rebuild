@@ -23,13 +23,7 @@ import {
   type WhiteContour,
   type whiteSpec
 } from './whiteFillGeometry';
-import {
-  angleRing,
-  coarseWhiteScore,
-  shouldTryRoyalCentralSeed,
-  verifyWhite,
-  type WhiteVerification
-} from './whiteVerify';
+import { angleRing, coarseWhiteScore, shouldTryRoyalCentralSeed, verifyWhite, type WhiteVerification } from './whiteVerify';
 import type { SearchControl } from './solver';
 import type { Verified } from './qualityValidator';
 import type { ensureBlackFillWasm } from './wasmKernel';
@@ -96,13 +90,7 @@ export interface WhiteSolverContext {
   stopCascade(): boolean;
   verifyFineBool(stack: readonly Pose[]): boolean;
   verifyCoarseFast(stack: readonly Pose[]): PinwheelVerifyResult | null;
-  publishIfBetter(
-    stack: Pose[],
-    checked: WhiteVerification,
-    forceFewer: boolean,
-    passNum: number,
-    phase: 'verify' | 'patch' | 'compact'
-  ): boolean;
+  publishIfBetter(stack: Pose[], checked: WhiteVerification, forceFewer: boolean, passNum: number, phase: 'verify' | 'patch' | 'compact'): boolean;
   liveRoundReporter(passNum: number, phase: 'verify' | 'patch'): (stack: Pose[], ev: PinwheelVerifyResult) => void;
   seedScreen(leakCap: number, minScale?: number, screen?: Grid): (stack: readonly Pose[]) => boolean;
 }
@@ -112,17 +100,13 @@ export function refineWhiteSpiral(ctx: WhiteSolverContext, passNum: number): boo
   const deadline = performance.now() + (contour ? 850 : 450);
   for (let i = 0; i < (contour ? 480 : 240) && performance.now() < deadline && !ctx.aborted(); i++) {
     if (ctx.stopped()) return true;
-    const trial = contour && i % 2
-      ? slideWhiteEdge(ctx.poses, passShape, contour, ++ctx.slideIndex)
-      : spiralTrial(ctx.poses, passShape, ++ctx.spiralIndex);
+    const trial = contour && i % 2 ? slideWhiteEdge(ctx.poses, passShape, contour, ++ctx.slideIndex) : spiralTrial(ctx.poses, passShape, ++ctx.spiralIndex);
     if (!trial || !ctx.champion) continue;
     const prev = ctx.champion.result;
     const coarse = ctx.verifyCoarseFast(trial);
-    if (!coarse || coarse.coveredRatio + 0.006 < prev.coveredRatio ||
-        coarse.leakRatio > prev.leakRatio + 0.005) continue;
+    if (!coarse || coarse.coveredRatio + 0.006 < prev.coveredRatio || coarse.leakRatio > prev.leakRatio + 0.005) continue;
     const fine = verifyWhite(trial, grid, threshold, wasm, ctx.activeCyanMode);
-    if (!fine || fine.best.coveredRatio <= prev.coveredRatio ||
-        fine.best.leakRatio > Math.max(0.001, prev.leakRatio)) continue;
+    if (!fine || fine.best.coveredRatio <= prev.coveredRatio || fine.best.leakRatio > Math.max(0.001, prev.leakRatio)) continue;
     ctx.publishIfBetter(trial, fine, false, passNum, 'patch');
   }
 }
@@ -138,9 +122,12 @@ export function refineWhiteRuns(ctx: WhiteSolverContext, passNum: number): boole
     if (!trial) continue;
     ctx.layoutsTested++;
     const checked = verifyWhite(trial, grid, threshold, wasm, ctx.activeCyanMode);
-    if (checked && checked.best.coveredRatio > ctx.champion.result.coveredRatio &&
-        checked.best.leakSamples <= ctx.champion.result.leakSamples &&
-        checked.best.largestLeakArea <= ctx.champion.result.largestLeakArea) {
+    if (
+      checked &&
+      checked.best.coveredRatio > ctx.champion.result.coveredRatio &&
+      checked.best.leakSamples <= ctx.champion.result.leakSamples &&
+      checked.best.largestLeakArea <= ctx.champion.result.largestLeakArea
+    ) {
       ctx.publishIfBetter(trial, checked, false, passNum, 'patch');
     }
   }
@@ -166,18 +153,21 @@ export function refineWhiteRuns(ctx: WhiteSolverContext, passNum: number): boole
       const u = axis ? -p.sin : p.cos;
       const v = axis ? p.cos : p.sin;
       const delta = ((p.x - anchor.x) * u + (p.y - anchor.y) * v) * (scale - 1);
-      const q = place(p.m, { x: p.x + delta * u, y: p.y + delta * v },
-        axis ? p.sx : p.sx * scale, axis ? p.sy * scale : p.sy, p.deg * Math.PI / 180, { x: 0, y: 0 });
-      if (!contained(q, shape)) { valid = false; break; }
+      const q = place(p.m, { x: p.x + delta * u, y: p.y + delta * v }, axis ? p.sx : p.sx * scale, axis ? p.sy * scale : p.sy, (p.deg * Math.PI) / 180, {
+        x: 0,
+        y: 0
+      });
+      if (!contained(q, shape)) {
+        valid = false;
+        break;
+      }
       candidate[j] = q;
     }
     if (!valid || !ctx.champion) continue;
     const trial = ctx.verifyCoarseFast(candidate);
-    if (!trial || trial.coveredRatio < ctx.champion.result.coveredRatio - 0.008 ||
-        trial.leakRatio > ctx.champion.result.leakRatio + 0.005) continue;
+    if (!trial || trial.coveredRatio < ctx.champion.result.coveredRatio - 0.008 || trial.leakRatio > ctx.champion.result.leakRatio + 0.005) continue;
     const fine = verifyWhite(candidate, grid, threshold, wasm, ctx.activeCyanMode);
-    if (fine && fine.best.leakRatio <= ctx.champion.result.leakRatio &&
-        fine.best.coveredRatio >= ctx.champion.result.coveredRatio) {
+    if (fine && fine.best.leakRatio <= ctx.champion.result.leakRatio && fine.best.coveredRatio >= ctx.champion.result.coveredRatio) {
       ctx.publishIfBetter(candidate, fine, false, passNum, 'patch');
     }
   }
@@ -191,12 +181,7 @@ export function runWhiteCompactStep(ctx: WhiteSolverContext, passNum: number): b
   for (let t = 0; t < probes; t++) {
     if (control.signal?.aborted) return false;
     if (t > 0 && performance.now() >= compactDeadline) break;
-    const idx =
-      t === 0
-        ? ctx.poses.length - 1
-        : t === 1
-          ? 0
-          : Math.floor(((ctx.removalCursor++ * 0.6180339887) % 1) * ctx.poses.length);
+    const idx = t === 0 ? ctx.poses.length - 1 : t === 1 ? 0 : Math.floor(((ctx.removalCursor++ * 0.6180339887) % 1) * ctx.poses.length);
     const candidate = ctx.poses.filter((_, i) => i !== idx);
     const coarseCheck = ctx.verifyCoarseFast(candidate);
     if (!coarseCheck) continue;
@@ -223,7 +208,14 @@ export function searchWhiteOutsideIn(ctx: WhiteSolverContext, pass: number, quic
     outsideIn: true,
     angles: angleRing(angle, quick && !third ? 8 : 16),
     gap: spec.baseGap * (third ? [0.98, 1.05, 0.9, 1][seed % 4] : [1.32, 1.16, 1.24, 1][seed % 4]),
-    blockLims: quick && !third ? [24] : [[24, 42], [16, 32, 60], [36, 64]][seed % 3],
+    blockLims:
+      quick && !third
+        ? [24]
+        : [
+            [24, 42],
+            [16, 32, 60],
+            [36, 64]
+          ][seed % 3],
     maxRounds: quick ? 1 : fullCascadeRounds,
     leakWeight: third ? 0.55 : 0.9,
     lookaheadRounds: 0,
@@ -231,9 +223,13 @@ export function searchWhiteOutsideIn(ctx: WhiteSolverContext, pass: number, quic
     verifyFine: concentrateCyan ? ctx.verifyFineBool : undefined,
     threshold,
     concentrateCyan: ctx.activeCyanMode,
-    onEval: () => { ctx.layoutsTested++; },
-    onRound: stack => { if (!ctx.champion) inspect(stack); },
-    abortCheck: ctx.stopCascade,
+    onEval: () => {
+      ctx.layoutsTested++;
+    },
+    onRound: stack => {
+      if (!ctx.champion) inspect(stack);
+    },
+    abortCheck: ctx.stopCascade
   });
   if (run && !quick) inspect(run.stack);
 }
@@ -243,8 +239,16 @@ export function searchWhiteOutsideIn(ctx: WhiteSolverContext, pass: number, quic
 // seed on just one worker, then resume the existing budgeted search.
 export async function runTightThirdSeedStage(ctx: WhiteSolverContext): Promise<{ earlyResult: BlackFillV2Result | null } | undefined> {
   const { request, control, live, third, offset, shape, threshold, concentrateCyan, grid, material, spec, wasm, polyMean, unlimited } = ctx;
-  if (control.strategy || !live || !third || ctx.cap < 160 || offset !== 0 ||
-      !shouldUseTightThirdSeed(shape, threshold, concentrateCyan) || ctx.aborted() || ctx.stopped()) {
+  if (
+    control.strategy ||
+    !live ||
+    !third ||
+    ctx.cap < 160 ||
+    offset !== 0 ||
+    !shouldUseTightThirdSeed(shape, threshold, concentrateCyan) ||
+    ctx.aborted() ||
+    ctx.stopped()
+  ) {
     return undefined;
   }
   const leakCap = Math.max(0, request.options.maxLeakRatio ?? 0.0002);
@@ -276,26 +280,35 @@ export async function runTightThirdSeedStage(ctx: WhiteSolverContext): Promise<{
     abortCheck: ctx.stopCascade,
     onRound: (stack, ev) => {
       if (stack.length < 96) return;
-      const previewDue = !ctx.champion || (!extendSeed || (ctx.champion.result.decorations.length < 200 && stack.length >= 200));
+      const previewDue = !ctx.champion || !extendSeed || (ctx.champion.result.decorations.length < 200 && stack.length >= 200);
       if (!ctx.champion || (previewDue && ev.coveredRatio >= ctx.champion.result.coveredRatio + 0.02)) publishSeed(stack);
     },
-    onEval: () => { ctx.layoutsTested++; }
+    onEval: () => {
+      ctx.layoutsTested++;
+    }
   });
   if (seed) publishSeed(seed.stack);
   // Angular, small central pockets benefit from growing the established
   // launchpad before repeated precision checks. Leave compact disk-like
   // pockets on the original search path. The seed is already published.
-  if (seed && extendSeed && ctx.cap >= 500 && seed.stack.length >= 320 &&
-      hasNarrowWhitePocket(shape, 1.5) && !ctx.aborted() && !ctx.stopped()) {
+  if (seed && extendSeed && ctx.cap >= 500 && seed.stack.length >= 320 && hasNarrowWhitePocket(shape, 1.5) && !ctx.aborted() && !ctx.stopped()) {
     let anchor = seed;
     const high = ctx.cap >= 700;
     const constructionCap = unlimited ? Math.max(ctx.cap, high ? 1024 : 768) : ctx.cap;
     let misses = 0;
     for (let phase = 0; phase < (high ? 6 : 4) && constructionCap - anchor.stack.length >= 32 && !ctx.aborted() && !ctx.stopped(); phase++) {
-      const grown = await runThirdSeed(control.gpuSeed, anchor.stack, anchor.eval, shape, material, spec,
-        Math.min(constructionCap, anchor.stack.length + (phase === 1 ? 64 : 128)), ctx.verifyCoarseFast, {
-          angles: angleRing(phase % 2 * Math.PI / 16 + (misses ? Math.PI / 32 : 0), 16),
-          gap: misses ? 0.20 : 0.24,
+      const grown = await runThirdSeed(
+        control.gpuSeed,
+        anchor.stack,
+        anchor.eval,
+        shape,
+        material,
+        spec,
+        Math.min(constructionCap, anchor.stack.length + (phase === 1 ? 64 : 128)),
+        ctx.verifyCoarseFast,
+        {
+          angles: angleRing(((phase % 2) * Math.PI) / 16 + (misses ? Math.PI / 32 : 0), 16),
+          gap: misses ? 0.2 : 0.24,
           blockLims: [8, 16, 32, 48],
           maxRounds: 4,
           leakWeight: 10,
@@ -307,8 +320,11 @@ export async function runTightThirdSeedStage(ctx: WhiteSolverContext): Promise<{
           gpuFine,
           deadlineMs: control.gpuSeed ? undefined : performance.now() + 3500,
           abortCheck: ctx.stopCascade,
-          onEval: () => { ctx.layoutsTested++; }
-        });
+          onEval: () => {
+            ctx.layoutsTested++;
+          }
+        }
+      );
       if (!grown || grown.stack.length <= anchor.stack.length) {
         if (!high || ++misses >= 2) break;
         continue;
@@ -328,8 +344,16 @@ export async function runTightThirdSeedStage(ctx: WhiteSolverContext): Promise<{
 // compact-shaped pocket; preserve the other workers' independent search.
 export function runRoyalCentralSeedStage(ctx: WhiteSolverContext): void {
   const { control, live, third, offset, pockets, shape, centered, material, spec, threshold, grid, wasm } = ctx;
-  if (control.strategy || !live || third || offset !== 0 || pockets.length !== 1 ||
-      !shouldTryRoyalCentralSeed(shape, ctx.cap, centered) || ctx.aborted() || ctx.stopped()) {
+  if (
+    control.strategy ||
+    !live ||
+    third ||
+    offset !== 0 ||
+    pockets.length !== 1 ||
+    !shouldTryRoyalCentralSeed(shape, ctx.cap, centered) ||
+    ctx.aborted() ||
+    ctx.stopped()
+  ) {
     return;
   }
   const cleanCoarse = (stack: readonly Pose[]) => {
@@ -354,7 +378,9 @@ export function runRoyalCentralSeedStage(ctx: WhiteSolverContext): void {
       maxCandidateLeakRatio: 0,
       deadlineMs: performance.now() + 900,
       abortCheck: ctx.stopCascade,
-      onEval: () => { ctx.layoutsTested++; }
+      onEval: () => {
+        ctx.layoutsTested++;
+      }
     });
     if (!run || run.eval.coveredRatio < 0.03) continue;
     const checked = verifyWhite(run.stack, grid, threshold, wasm, ctx.activeCyanMode);
@@ -374,9 +400,7 @@ export function runWhitePatchPass(ctx: WhiteSolverContext, pass: number, seed: n
   const baseAng = angleBases[seed % angleBases.length];
   const gap = spec.baseGap * gapSchedules[seed % gapSchedules.length];
   const remB = ctx.cap - ctx.poses.length;
-  const patchLims = [Math.min(remB, 14), Math.min(remB, 26), Math.min(remB, 42)].filter(
-    (l, idx, arr) => l >= 1 && arr.indexOf(l) === idx,
-  );
+  const patchLims = [Math.min(remB, 14), Math.min(remB, 26), Math.min(remB, 42)].filter((l, idx, arr) => l >= 1 && arr.indexOf(l) === idx);
   const initEval = ctx.verifyCoarseFast(ctx.poses);
   const patched = runPinwheelCascade(ctx.poses, initEval, passShape, material, spec, ctx.cap, ctx.verifyCoarseFast, {
     angles: angleRing(baseAng, 16),
@@ -390,9 +414,11 @@ export function runWhitePatchPass(ctx: WhiteSolverContext, pass: number, seed: n
     targetGaps: true,
     threshold,
     concentrateCyan: ctx.activeCyanMode,
-    onEval: () => { ctx.layoutsTested += 1; },
+    onEval: () => {
+      ctx.layoutsTested += 1;
+    },
     onRound: ctx.liveRoundReporter(pass + 1, 'patch'),
-    abortCheck: ctx.stopCascade,
+    abortCheck: ctx.stopCascade
   });
   if (patched && patched.stack.length > ctx.poses.length) {
     const fineCheck = verifyWhite(patched.stack, grid, threshold, wasm, ctx.activeCyanMode);
@@ -475,8 +501,10 @@ function buildCoverageBases(
           targetGaps: true,
           threshold,
           concentrateCyan: ctx.activeCyanMode,
-          onEval: () => { ctx.layoutsTested += 1; },
-          abortCheck: ctx.stopCascade,
+          onEval: () => {
+            ctx.layoutsTested += 1;
+          },
+          abortCheck: ctx.stopCascade
         })
       : bestBase;
   const winner = cascaded ?? bestBase;
@@ -487,12 +515,7 @@ function buildCoverageBases(
   };
 }
 
-export function runWhiteConstructionPass(
-  ctx: WhiteSolverContext,
-  pass: number,
-  seed: number,
-  isFiniteRun: boolean
-): boolean {
+export function runWhiteConstructionPass(ctx: WhiteSolverContext, pass: number, seed: number, isFiniteRun: boolean): boolean {
   const {
     third,
     angleBases,
@@ -542,34 +565,35 @@ export function runWhiteConstructionPass(
     const budget = fitted ? Math.min(cap, pockets.length * 14) : cap;
     // Split workers between compact seeds and independent starts. With
     // one worker try independent starts first, then alternate on restarts.
-    const separate = fitted && live && cap >= 128 &&
-      (stride === 1 ? pass % 2 === 0 : (offset + pass) % 3 !== 0);
-    const branch = separate ? growPocketBranches(passShape, material, { ...spec, contour }, cap,
-      ctx.verifyCoarseFast, {
-        angles: angleRing(0, 16),
-        gap: Math.min(spec.baseGap, 0.38),
-        blockLims: [16, 32],
-        maxRounds: 2,
-        leakWeight: 1.6,
-        lookaheadRounds: 0,
-        threshold,
-        concentrateCyan: ctx.activeCyanMode,
-        verifyFine: ctx.verifyFineBool,
-        abortCheck: ctx.stopCascade,
-        deadlineMs: performance.now() + passCascadeMs,
-        onEval: () => { ctx.layoutsTested++; },
-      }) : null;
+    const separate = fitted && live && cap >= 128 && (stride === 1 ? pass % 2 === 0 : (offset + pass) % 3 !== 0);
+    const branch = separate
+      ? growPocketBranches(passShape, material, { ...spec, contour }, cap, ctx.verifyCoarseFast, {
+          angles: angleRing(0, 16),
+          gap: Math.min(spec.baseGap, 0.38),
+          blockLims: [16, 32],
+          maxRounds: 2,
+          leakWeight: 1.6,
+          lookaheadRounds: 0,
+          threshold,
+          concentrateCyan: ctx.activeCyanMode,
+          verifyFine: ctx.verifyFineBool,
+          abortCheck: ctx.stopCascade,
+          deadlineMs: performance.now() + passCascadeMs,
+          onEval: () => {
+            ctx.layoutsTested++;
+          }
+        })
+      : null;
     if (branch) {
       const checked = verifyWhite(branch.stack, grid, threshold, wasm, ctx.activeCyanMode);
       if (checked) ctx.publishIfBetter(branch.stack, checked, false, pass + 1, 'verify');
     }
     const trunk = branch ?? build(passShape, material, spec, budget, ctx.verifyCoarseFast, ctx.verifyFineBool, seed);
     if (trunk) {
-      const start = branch ? (1 + seed % 2) * Math.PI / 80 : Math.PI / 32 + baseAng;
+      const start = branch ? ((1 + (seed % 2)) * Math.PI) / 80 : Math.PI / 32 + baseAng;
       const fromTrunk =
         trunk.stack.length < cap - 2
-          ? runPinwheelCascade(trunk.stack, trunk.eval, passShape, material,
-              fitted ? { ...spec, contour } : spec, cap, ctx.verifyCoarseFast, {
+          ? runPinwheelCascade(trunk.stack, trunk.eval, passShape, material, fitted ? { ...spec, contour } : spec, cap, ctx.verifyCoarseFast, {
               angles: fitted ? angleRing(start, 32) : angleRing(baseAng, 16),
               gap: fitted ? Math.min(spec.baseGap, 0.32) : gap,
               blockLims: fitted ? [16, 32, 60] : lims,
@@ -581,9 +605,11 @@ export function runWhiteConstructionPass(
               targetGaps: false,
               threshold,
               concentrateCyan: ctx.activeCyanMode,
-              onEval: () => { ctx.layoutsTested += 1; },
+              onEval: () => {
+                ctx.layoutsTested += 1;
+              },
               onRound: ctx.liveRoundReporter(pass + 1, 'verify'),
-              abortCheck: ctx.stopCascade,
+              abortCheck: ctx.stopCascade
             })
           : null;
       const winner = fromTrunk ?? trunk;
@@ -597,7 +623,7 @@ export function runWhiteConstructionPass(
       candidates.push({
         stack: winner.stack,
         score: coarseWhiteScore(winner.eval, penalizeColor, third),
-        history: fromTrunk?.history,
+        history: fromTrunk?.history
       });
     }
   }
@@ -615,37 +641,45 @@ export function runWhiteConstructionPass(
   // 1b) Pure Pinwheel Safe-Sink Cascade starting strictly from the orange dump zone.
   const multiStart = pockets.length > 1 && pass === 0 && concentrateCyan && cap >= 60;
   const tryRim = contour && (multiStart || (seed % 3 !== 2 && cap >= 16 && !(axialStart && pass === 0)));
-  const runPurePinwheel = concentrateCyan
-    ? !runTrunkFirst || trunkCovered < 0.35
-    : !third || baseCovered < 0.65;
+  const runPurePinwheel = concentrateCyan ? !runTrunkFirst || trunkCovered < 0.35 : !third || baseCovered < 0.65;
   for (const fitRim of [true, false]) {
     if (!fitRim && earlyBranches && candidates.some(c => c.score > 0.65)) continue;
     if (fitRim ? !tryRim : !runPurePinwheel || (pockets.length === 1 && tryRim && candidates.length)) continue;
     if (ctx.aborted()) return false;
     const pocketRim = multiStart && fitRim;
     const pwDeadline = !concentrateCyan && third ? 2400 : passCascadeMs;
-    const runSpec = fitRim && contour ? {
-      ...spec,
-      contour,
-      effectiveLen: seed % 6 === 4 ? Math.max(1, contour.height - 2) : spec.effectiveLen,
-      taper: [0.014, 0.012, 0.016][Math.floor(seed / 3) % 3]
-    } : third && grouped ? { ...spec, taper: 0.016 } : spec;
-    const runGap = fitRim ? Math.min(spec.baseGap, [0.38, 0.36, 0.4, 0.42][Math.floor(seed / 6) % 4])
-      : !third && grouped ? Math.min(0.7, spec.baseGap * (seed % 2 ? 1.16 : 1.35)) : gap;
+    const runSpec =
+      fitRim && contour
+        ? {
+            ...spec,
+            contour,
+            effectiveLen: seed % 6 === 4 ? Math.max(1, contour.height - 2) : spec.effectiveLen,
+            taper: [0.014, 0.012, 0.016][Math.floor(seed / 3) % 3]
+          }
+        : third && grouped
+          ? { ...spec, taper: 0.016 }
+          : spec;
+    const runGap = fitRim
+      ? Math.min(spec.baseGap, [0.38, 0.36, 0.4, 0.42][Math.floor(seed / 6) % 4])
+      : !third && grouped
+        ? Math.min(0.7, spec.baseGap * (seed % 2 ? 1.16 : 1.35))
+        : gap;
     const startAngle = fitRim && (seed % 3 === 0 || seed % 6 === 4) ? 0 : baseAng;
-    const schedule = pocketRim ? {
-      angles: angleRing(Math.PI / 24, 16),
-      gap: Math.min(spec.baseGap, 0.32),
-      blockLims: [16, 32, 60],
-      leakWeight,
-      lookaheadRounds: 0,
-    } : {
-      angles: angleRing(startAngle, 16),
-      gap: cap <= 50 ? runGap * 0.85 : runGap,
-      blockLims: fitRim ? [16, 28, 44] : cap <= 50 ? [Math.min(cap, 18), Math.min(cap, 28)] : lims,
-      leakWeight: fitRim ? 1 : leakWeight,
-      lookaheadRounds: fitRim ? 1 : 2,
-    };
+    const schedule = pocketRim
+      ? {
+          angles: angleRing(Math.PI / 24, 16),
+          gap: Math.min(spec.baseGap, 0.32),
+          blockLims: [16, 32, 60],
+          leakWeight,
+          lookaheadRounds: 0
+        }
+      : {
+          angles: angleRing(startAngle, 16),
+          gap: cap <= 50 ? runGap * 0.85 : runGap,
+          blockLims: fitRim ? [16, 28, 44] : cap <= 50 ? [Math.min(cap, 18), Math.min(cap, 28)] : lims,
+          leakWeight: fitRim ? 1 : leakWeight,
+          lookaheadRounds: fitRim ? 1 : 2
+        };
     const cascadeSpec = pocketRim && contour ? { ...spec, contour } : runSpec;
     const pinwheel = runPinwheelCascade([], null, passShape, material, cascadeSpec, cap, ctx.verifyCoarseFast, {
       ...schedule,
@@ -656,15 +690,17 @@ export function runWhiteConstructionPass(
       targetGaps: false,
       threshold,
       concentrateCyan: ctx.activeCyanMode,
-      onEval: () => { ctx.layoutsTested += 1; },
+      onEval: () => {
+        ctx.layoutsTested += 1;
+      },
       onRound: ctx.liveRoundReporter(pass + 1, 'verify'),
-      abortCheck: ctx.stopCascade,
+      abortCheck: ctx.stopCascade
     });
     if (pinwheel) {
       candidates.push({
         stack: pinwheel.stack,
         score: coarseWhiteScore(pinwheel.eval, penalizeColor, third),
-        history: pinwheel.history,
+        history: pinwheel.history
       });
     }
   }
@@ -704,20 +740,23 @@ export function runWhiteBudgetRepairStage(ctx: WhiteSolverContext, pass: number,
   const done = () => ctx.stopCascade() || performance.now() >= deadline;
   for (let i = 0; i < 8 && !done() && ctx.champion; i++) {
     const before: Verified = ctx.champion;
-    repairWhiteBudget(ctx.poses, passShape, grid, before.mask, { ...spec, contour }, threshold,
-      ctx.cap, seed * 11 + i, done, (trial, kind) => {
-        if (!trial.length || trial.length > ctx.cap || done()) return false;
-        ctx.layoutsTested++;
-        const checked = verifyWhite(trial, grid, threshold, wasm, ctx.activeCyanMode);
-        if (!checked) return false;
-        const recycle = kind === 'recycle';
-        if (!recycle && (checked.best.coveredRatio <= before.result.coveredRatio ||
-            checked.best.leakSamples > before.result.leakSamples ||
-            checked.best.largestLeakArea > before.result.largestLeakArea)) return false;
-        const accepted = ctx.publishIfBetter(trial, checked, recycle, pass + 1, recycle ? 'compact' : 'patch');
-        if (accepted) control.onWhiteRepair?.(kind);
-        return accepted;
-      });
+    repairWhiteBudget(ctx.poses, passShape, grid, before.mask, { ...spec, contour }, threshold, ctx.cap, seed * 11 + i, done, (trial, kind) => {
+      if (!trial.length || trial.length > ctx.cap || done()) return false;
+      ctx.layoutsTested++;
+      const checked = verifyWhite(trial, grid, threshold, wasm, ctx.activeCyanMode);
+      if (!checked) return false;
+      const recycle = kind === 'recycle';
+      if (
+        !recycle &&
+        (checked.best.coveredRatio <= before.result.coveredRatio ||
+          checked.best.leakSamples > before.result.leakSamples ||
+          checked.best.largestLeakArea > before.result.largestLeakArea)
+      )
+        return false;
+      const accepted = ctx.publishIfBetter(trial, checked, recycle, pass + 1, recycle ? 'compact' : 'patch');
+      if (accepted) control.onWhiteRepair?.(kind);
+      return accepted;
+    });
     if (ctx.champion === before || ctx.champion.result.coveredRatio >= request.options.targetCoverage) break;
   }
 }
@@ -729,20 +768,35 @@ export function runMultiPocketExtensionStage(ctx: WhiteSolverContext, pass: numb
   const deadline = performance.now() + 6500;
   for (let round = 0; round < 3 && performance.now() < deadline && !ctx.stopCascade() && ctx.champion; round++) {
     const before: Verified = ctx.champion;
-    pocketExtensions(ctx.poses, shape, grid, before.mask, { ...spec, contour }, ctx.cap, threshold,
-      () => ctx.stopCascade() || performance.now() >= deadline, run => {
+    pocketExtensions(
+      ctx.poses,
+      shape,
+      grid,
+      before.mask,
+      { ...spec, contour },
+      ctx.cap,
+      threshold,
+      () => ctx.stopCascade() || performance.now() >= deadline,
+      run => {
         ctx.layoutsTested++;
         return ctx.verifyFineBool(run);
-      }, trial => {
+      },
+      trial => {
         ctx.layoutsTested++;
         const fine = verifyWhite(trial, grid, threshold, wasm, ctx.activeCyanMode);
-        if (!fine || fine.best.coveredRatio <= before.result.coveredRatio ||
-            fine.best.leakSamples > before.result.leakSamples ||
-            fine.best.largestLeakArea > before.result.largestLeakArea || fine.best.spillSamples) return false;
+        if (
+          !fine ||
+          fine.best.coveredRatio <= before.result.coveredRatio ||
+          fine.best.leakSamples > before.result.leakSamples ||
+          fine.best.largestLeakArea > before.result.largestLeakArea ||
+          fine.best.spillSamples
+        )
+          return false;
         if (!ctx.publishIfBetter(trial, fine, false, pass + 1, 'patch')) return false;
         control.onWhiteRepair?.('branch');
         return true;
-      });
+      }
+    );
     if (before === ctx.champion || ctx.champion.result.coveredRatio >= request.options.targetCoverage) break;
   }
 }

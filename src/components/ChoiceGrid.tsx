@@ -3,12 +3,7 @@ import type { PartOption, PartTab } from '../types/role';
 import { PART_TAB_I18N_KEYS } from '../constants/tabs';
 import { t, useLocale } from '../i18n';
 import { AssetPreview } from './AssetPreview';
-import {
-  CHOICE_ROW_HEIGHT,
-  initialChoiceGridViewport,
-  resizeChoiceGridViewport,
-  updateChoiceGridViewport
-} from './choiceGridViewport';
+import { CHOICE_ROW_HEIGHT, initialChoiceGridViewport, resizeChoiceGridViewport, updateChoiceGridViewport } from './choiceGridViewport';
 
 interface ChoiceGridProps {
   tab: PartTab;
@@ -34,7 +29,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
     if (!node) return;
     const update = () => {
       const { clientWidth, clientHeight, scrollTop } = node;
-      setViewport((previous) => resizeChoiceGridViewport(previous, clientWidth, clientHeight, scrollTop));
+      setViewport(previous => resizeChoiceGridViewport(previous, clientWidth, clientHeight, scrollTop));
     };
     update();
     const observer = new ResizeObserver(update);
@@ -46,7 +41,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
     const node = parentRef.current;
     if (!node) return;
     node.scrollTop = 0;
-    setViewport((previous) => resizeChoiceGridViewport(previous, node.clientWidth, node.clientHeight, 0));
+    setViewport(previous => resizeChoiceGridViewport(previous, node.clientWidth, node.clientHeight, 0));
   }, [tab]);
 
   const rowCount = Math.ceil(options.length / columns);
@@ -57,7 +52,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
     const maxScrollTop = Math.max(0, totalHeight - node.clientHeight);
     if (node.scrollTop > maxScrollTop) {
       node.scrollTop = maxScrollTop;
-      setViewport((previous) => updateChoiceGridViewport(previous, maxScrollTop, previous.columns, previous.viewportHeight));
+      setViewport(previous => updateChoiceGridViewport(previous, maxScrollTop, previous.columns, previous.viewportHeight));
     }
   }, [totalHeight]);
   const endIndex = Math.min(rowCount, lastRowExclusive);
@@ -71,7 +66,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
   );
 
   const visibleSummary = useMemo(() => {
-    const hasGaf = options.some((option) => option.source === 'gaf');
+    const hasGaf = options.some(option => option.source === 'gaf');
     return hasGaf ? t('choices.assetCountGaf', { count: options.length }) : t('choices.assetCountMock', { count: options.length });
   }, [locale, options]);
 
@@ -80,9 +75,9 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
       className="choice-list"
       aria-label={t('choices.choices', { tab: t(PART_TAB_I18N_KEYS[tab]) })}
       ref={parentRef}
-      onScroll={(event) => {
+      onScroll={event => {
         const { scrollTop } = event.currentTarget;
-        setViewport((previous) => updateChoiceGridViewport(previous, scrollTop, previous.columns, previous.viewportHeight));
+        setViewport(previous => updateChoiceGridViewport(previous, scrollTop, previous.columns, previous.viewportHeight));
       }}
     >
       <div className="choice-list-header">
@@ -90,16 +85,12 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
         <span>{visibleSummary}</span>
       </div>
       <div className="choice-virtual-space" style={{ height: totalHeight }}>
-        {rows.map((virtualRow) => {
+        {rows.map(virtualRow => {
           const start = virtualRow.index * columns;
           const rowItems = options.slice(start, start + columns);
           return (
-            <div
-              key={virtualRow.key}
-              className="choice-row"
-              style={{ transform: `translateY(${virtualRow.start}px)`, height: CHOICE_ROW_HEIGHT }}
-            >
-              {rowItems.map((option) => (
+            <div key={virtualRow.key} className="choice-row" style={{ transform: `translateY(${virtualRow.start}px)`, height: CHOICE_ROW_HEIGHT }}>
+              {rowItems.map(option => (
                 <button
                   type="button"
                   key={option.id}

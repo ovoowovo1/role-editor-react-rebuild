@@ -20,34 +20,47 @@ function fixture(nested: boolean, count: number, authorId = 101) {
   seed.clientID = 100;
   a.clientID = authorId;
   b.clientID = 102;
-  replaceYDocFromRole(seed, makeRoleDocument({
-    decorations: ['x', 'a', 'b', 'c', 'd', 'p', 'e1', 'e2'].map(id => makeDecorationLayer(id)),
-    groups: [
-      ...(nested ? [makeDecorationGroup('P', { members: [group('S'), group('D'), group('E'), layer('p')] })] : []),
-      makeDecorationGroup('S', { members: ['x', 'a', 'b'].slice(0, count).map(layer) }),
-      makeDecorationGroup('D', { members: ['c', 'd'].map(layer) }),
-      makeDecorationGroup('E', { members: ['e1', 'e2'].map(layer) })
-    ]
-  }));
+  replaceYDocFromRole(
+    seed,
+    makeRoleDocument({
+      decorations: ['x', 'a', 'b', 'c', 'd', 'p', 'e1', 'e2'].map(id => makeDecorationLayer(id)),
+      groups: [
+        ...(nested ? [makeDecorationGroup('P', { members: [group('S'), group('D'), group('E'), layer('p')] })] : []),
+        makeDecorationGroup('S', { members: ['x', 'a', 'b'].slice(0, count).map(layer) }),
+        makeDecorationGroup('D', { members: ['c', 'd'].map(layer) }),
+        makeDecorationGroup('E', { members: ['e1', 'e2'].map(layer) })
+      ]
+    })
+  );
   for (const peer of [a, b, relay]) sync(seed, peer);
   const history = createRoleUndoManager(a);
-  return { seed, a, b, relay, history, dispose() {
-    history.destroy();
-    for (const doc of [seed, a, b, relay]) doc.destroy();
-  } };
+  return {
+    seed,
+    a,
+    b,
+    relay,
+    history,
+    dispose() {
+      history.destroy();
+      for (const doc of [seed, a, b, relay]) doc.destroy();
+    }
+  };
 }
 
 function drag(doc: Y.Doc, id: string, destination: string | null, autoDissolve = false) {
   const before = roleOf(doc);
-  const groups = (before.groups ?? []).map(g => ({ ...g, members: [
-    ...g.members.filter(m => m.type !== 'layer' || m.id !== id),
-    ...(g.id === destination ? [layer(id)] : [])
-  ] }));
+  const groups = (before.groups ?? []).map(g => ({
+    ...g,
+    members: [...g.members.filter(m => m.type !== 'layer' || m.id !== id), ...(g.id === destination ? [layer(id)] : [])]
+  }));
   const after = { ...before, groups };
-  expect(applyRoleDiffToYDoc(doc, before, rememberDraggedLayer(
-    autoDissolve && groups.find(g => g.id === 'S')?.members.length === 1
-      ? roleWithUngrouped(after, 'S') : after, id
-  ))).toBe(true);
+  expect(
+    applyRoleDiffToYDoc(
+      doc,
+      before,
+      rememberDraggedLayer(autoDissolve && groups.find(g => g.id === 'S')?.members.length === 1 ? roleWithUngrouped(after, 'S') : after, id)
+    )
+  ).toBe(true);
 }
 
 function ungroup(doc: Y.Doc) {
@@ -55,13 +68,14 @@ function ungroup(doc: Y.Doc) {
   expect(applyRoleDiffToYDoc(doc, before, rememberExplicitUngroup(roleWithUngrouped(before, 'S'), 'S'))).toBe(true);
 }
 
-const cases = [2, 3].flatMap(count => [false, true].flatMap(nested =>
-  [false, true].flatMap(peerRoots => [false, true].flatMap(compacted =>
-    [false, true].map(reverse => ({ count, nested, peerRoots, compacted, reverse }))
-  ))
-));
+const cases = [2, 3].flatMap(count =>
+  [false, true].flatMap(nested =>
+    [false, true].flatMap(peerRoots => [false, true].flatMap(compacted => [false, true].map(reverse => ({ count, nested, peerRoots, compacted, reverse }))))
+  )
+);
 
-it.each(cases)('keeps only the valid historical transfer ($count, nested=$nested, root=$peerRoots, compacted=$compacted, reverse=$reverse)',
+it.each(cases)(
+  'keeps only the valid historical transfer ($count, nested=$nested, root=$peerRoots, compacted=$compacted, reverse=$reverse)',
   ({ count, nested, peerRoots, compacted, reverse }) => {
     const { seed, a, b, relay, history, dispose } = fixture(nested, count);
     try {
@@ -93,8 +107,12 @@ it.each(cases)('keeps only the valid historical transfer ($count, nested=$nested
         expect(owner(fresh)).toBe(fallback);
         expect(roleOf(fresh).groups?.some(g => g.id === 'S')).toBe(false);
         expect(roleOf(fresh).decorations.filter(d => d.id === 'x')).toHaveLength(1);
-      } finally { fresh.destroy(); }
-    } finally { dispose(); }
+      } finally {
+        fresh.destroy();
+      }
+    } finally {
+      dispose();
+    }
   }
 );
 
@@ -119,7 +137,9 @@ it.each([false, true])('does not mistake an old replay with a new clock for a fr
     expect(owner(a)).toBe('root');
     history.redo();
     expect(owner(a)).toBe('root');
-  } finally { dispose(); }
+  } finally {
+    dispose();
+  }
 });
 
 it('retains a peer root drop after replaying a batch historical transfer with many prior Ungroup intents', () => {
@@ -131,15 +151,18 @@ it('retains a peer root drop after replaying a batch historical transfer with ma
   a.clientID = 51;
   b.clientID = 52;
   const grouped = new Set(ids);
-  replaceYDocFromRole(seed, makeRoleDocument({
-    decorations: [...ids, 'a', 'b', 'c', 'd', 'p', 'e1', 'e2'].map(id => makeDecorationLayer(id)),
-    groups: [
-      makeDecorationGroup('P', { members: [group('S'), group('D'), group('E'), layer('p')] }),
-      makeDecorationGroup('S', { members: [...ids, 'a', 'b'].map(layer) }),
-      makeDecorationGroup('D', { members: ['c', 'd'].map(layer) }),
-      makeDecorationGroup('E', { members: ['e1', 'e2'].map(layer) })
-    ]
-  }));
+  replaceYDocFromRole(
+    seed,
+    makeRoleDocument({
+      decorations: [...ids, 'a', 'b', 'c', 'd', 'p', 'e1', 'e2'].map(id => makeDecorationLayer(id)),
+      groups: [
+        makeDecorationGroup('P', { members: [group('S'), group('D'), group('E'), layer('p')] }),
+        makeDecorationGroup('S', { members: [...ids, 'a', 'b'].map(layer) }),
+        makeDecorationGroup('D', { members: ['c', 'd'].map(layer) }),
+        makeDecorationGroup('E', { members: ['e1', 'e2'].map(layer) })
+      ]
+    })
+  );
   seed.transact(() => {
     for (let i = 0; i < 1000; i++) recordUngroupIntent(seed, 'prior-' + i, Y.getState(seed.store, seed.clientID));
   });
@@ -149,12 +172,13 @@ it('retains a peer root drop after replaying a batch historical transfer with ma
   const ownerOf = (doc: Y.Doc, id: string) => roleOf(doc).groups?.find(g => g.members.some(m => m.id === id))?.id ?? 'root';
   try {
     const before = roleOf(a);
-    const next = { ...before, groups: before.groups?.map(g => ({
-      ...g,
-      members: g.id === 'S'
-        ? g.members.filter(member => !grouped.has(member.id))
-        : g.id === 'D' ? [...g.members, ...ids.map(layer)] : g.members
-    })) };
+    const next = {
+      ...before,
+      groups: before.groups?.map(g => ({
+        ...g,
+        members: g.id === 'S' ? g.members.filter(member => !grouped.has(member.id)) : g.id === 'D' ? [...g.members, ...ids.map(layer)] : g.members
+      }))
+    };
     expect(applyRoleDiffToYDoc(a, before, next)).toBe(true);
     ungroup(b);
     sync(b, a);
@@ -197,26 +221,32 @@ it('retains exact shadowed parent edges when undoing a large move and preserves 
   seed.clientID = 80;
   a.clientID = 81;
   b.clientID = 82;
-  replaceYDocFromRole(seed, makeRoleDocument({
-    decorations: [...ids, 's1', 's2', 'd1', 'd2', 'p'].map(id => makeDecorationLayer(id)),
-    groups: [
-      makeDecorationGroup('P', { members: [group('S'), group('D'), layer('p')] }),
-      makeDecorationGroup('S', { members: [...ids, 's1', 's2'].map(layer) }),
-      makeDecorationGroup('D', { members: ['d1', 'd2'].map(layer) })
-    ]
-  }));
+  replaceYDocFromRole(
+    seed,
+    makeRoleDocument({
+      decorations: [...ids, 's1', 's2', 'd1', 'd2', 'p'].map(id => makeDecorationLayer(id)),
+      groups: [
+        makeDecorationGroup('P', { members: [group('S'), group('D'), layer('p')] }),
+        makeDecorationGroup('S', { members: [...ids, 's1', 's2'].map(layer) }),
+        makeDecorationGroup('D', { members: ['d1', 'd2'].map(layer) })
+      ]
+    })
+  );
   sync(seed, a);
   sync(seed, b);
   const history = createRoleUndoManager(a);
   const ownerOf = (doc: Y.Doc, id: string) => roleOf(doc).groups?.find(g => g.members.some(m => m.id === id))?.id ?? 'root';
   try {
     const before = roleOf(a);
-    expect(applyRoleDiffToYDoc(a, before, { ...before, groups: before.groups?.map(g => ({
-      ...g,
-      members: g.id === 'S'
-        ? g.members.filter(m => !moved.has(m.id))
-        : g.id === 'D' ? [...g.members, ...ids.map(layer)] : g.members
-    })) })).toBe(true);
+    expect(
+      applyRoleDiffToYDoc(a, before, {
+        ...before,
+        groups: before.groups?.map(g => ({
+          ...g,
+          members: g.id === 'S' ? g.members.filter(m => !moved.has(m.id)) : g.id === 'D' ? [...g.members, ...ids.map(layer)] : g.members
+        }))
+      })
+    ).toBe(true);
     ungroup(b);
     sync(b, a);
     sync(a, b);

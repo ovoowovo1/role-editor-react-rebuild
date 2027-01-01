@@ -8,9 +8,7 @@ import { ChoiceGrid } from '../ChoiceGrid';
 import { ColorBlockGrid } from '../ColorBlockGrid';
 import type { EditorApi, ShellState } from './types';
 
-const ExtraPanel = lazy(() =>
-  import('../extra/ExtraPanel').then(({ ExtraPanel }) => ({ default: ExtraPanel }))
-);
+const ExtraPanel = lazy(() => import('../extra/ExtraPanel').then(({ ExtraPanel }) => ({ default: ExtraPanel })));
 
 interface EditorSourcePanelProps {
   editor: EditorApi;
@@ -19,20 +17,19 @@ interface EditorSourcePanelProps {
   onAddReferenceImage(file: File): Promise<void>;
 }
 
-export const EditorToolsPanel = memo(function EditorToolsPanel({
-  editor,
-  shell,
-  setStatus,
-  onAddReferenceImage
-}: EditorSourcePanelProps) {
+export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell, setStatus, onAddReferenceImage }: EditorSourcePanelProps) {
   useLocale();
   if (shell.topBarMode === 'extra') {
     return (
-      <Suspense fallback={(
-        <section className="choice-list extra-panel" aria-label={t('extra.title')}>
-          <p className="extra-section" role="status">{t('extra.loading')}</p>
-        </section>
-      )}>
+      <Suspense
+        fallback={
+          <section className="choice-list extra-panel" aria-label={t('extra.title')}>
+            <p className="extra-section" role="status">
+              {t('extra.loading')}
+            </p>
+          </section>
+        }
+      >
         <ExtraPanel
           decoOptions={editor.visibleOptionsByTab.deco}
           role={editor.role}
@@ -75,21 +72,18 @@ export const EditorToolsPanel = memo(function EditorToolsPanel({
   }
 
   if (shell.topBarMode === 'colorBlock') {
-    return (
-      <EditorColorBlockPanel
-        camp={editor.role.camp}
-        roleRef={editor.roleRef}
-        onMerge={editor.mergeImportedRole}
-        setStatus={setStatus}
-      />
-    );
+    return <EditorColorBlockPanel camp={editor.role.camp} roleRef={editor.roleRef} onMerge={editor.mergeImportedRole} setStatus={setStatus} />;
   }
 
   return null;
 });
 
 export const EditorSourcePanel = memo(function EditorSourcePanel({
-  selectedTab, options, choosePart, selectedOptionId, setStatus
+  selectedTab,
+  options,
+  choosePart,
+  selectedOptionId,
+  setStatus
 }: Pick<EditorApi, 'selectedTab' | 'choosePart'> & {
   options: EditorApi['visibleOptionsByTab'][EditorApi['selectedTab']];
   selectedOptionId?: string;
@@ -107,14 +101,7 @@ export const EditorSourcePanel = memo(function EditorSourcePanel({
     },
     [choosePart, selectedTab, setStatus]
   );
-  return (
-    <ChoiceGrid
-      tab={selectedTab}
-      options={options}
-      selectedOptionId={selectedOptionId}
-      onPick={handlePickOption}
-    />
-  );
+  return <ChoiceGrid tab={selectedTab} options={options} selectedOptionId={selectedOptionId} onPick={handlePickOption} />;
 });
 
 const EditorColorBlockPanel = memo(function EditorColorBlockPanel({
@@ -136,12 +123,5 @@ const EditorColorBlockPanel = memo(function EditorColorBlockPanel({
     },
     [onMerge, roleRef, setStatus]
   );
-  return (
-    <ColorBlockGrid
-      presets={presets}
-      loading={loading}
-      error={error}
-      onPick={handlePick}
-    />
-  );
+  return <ColorBlockGrid presets={presets} loading={loading} error={error} onPick={handlePick} />;
 });

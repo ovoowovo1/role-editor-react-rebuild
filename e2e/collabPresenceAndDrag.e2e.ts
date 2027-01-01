@@ -1,14 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import {
-  createWsRoom,
-  decorationTransforms,
-  dropRoomSockets,
-  observeStage,
-  pair,
-  preview,
-  xAt,
-  type Probe
-} from './collab.helpers';
+import { createWsRoom, decorationTransforms, dropRoomSockets, observeStage, pair, preview, xAt, type Probe } from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,
@@ -119,17 +110,13 @@ test('13. canvas pointer drag (consecutive drags + undo) and transform number ed
   await page.mouse.move(cx + 45, cy - 35, { steps: 8 });
   await page.mouse.up();
 
-  await expect
-    .poll(async () => Number(await page.getByTestId('transform-pos-x-number').inputValue()))
-    .toBeGreaterThan(0);
+  await expect.poll(async () => Number(await page.getByTestId('transform-pos-x-number').inputValue())).toBeGreaterThan(0);
   const drag1A = await readDeco1Coords(page, 'collab-drag1-a');
   expect(drag1A.x).toBeGreaterThan(0);
   expect(drag1A.y).toBeLessThan(0);
 
   // Page B MUST match Drag #1 immediately (no 1-drag lag!)
-  await expect
-    .poll(async () => readDeco1Coords(pageB, 'collab-drag1-b'), { timeout: 10_000 })
-    .toEqual(drag1A);
+  await expect.poll(async () => readDeco1Coords(pageB, 'collab-drag1-b'), { timeout: 10_000 }).toEqual(drag1A);
 
   // Canvas Drag #2: move from Drag #1 release point toward bottom-right
   await page.mouse.move(cx + 45, cy - 35);
@@ -137,26 +124,18 @@ test('13. canvas pointer drag (consecutive drags + undo) and transform number ed
   await page.mouse.move(cx + 75, cy + 40, { steps: 8 });
   await page.mouse.up();
 
-  await expect
-    .poll(async () => Number(await page.getByTestId('transform-pos-y-number').inputValue()))
-    .toBeGreaterThan(0);
+  await expect.poll(async () => Number(await page.getByTestId('transform-pos-y-number').inputValue())).toBeGreaterThan(0);
   const drag2A = await readDeco1Coords(page, 'collab-drag2-a');
   expect(drag2A.x).toBeGreaterThan(drag1A.x);
   expect(drag2A.y).toBeGreaterThan(0);
 
   // Page B MUST match Drag #2 immediately (exact same coordinates, not stuck at Drag #1!)
-  await expect
-    .poll(async () => readDeco1Coords(pageB, 'collab-drag2-b'), { timeout: 10_000 })
-    .toEqual(drag2A);
+  await expect.poll(async () => readDeco1Coords(pageB, 'collab-drag2-b'), { timeout: 10_000 }).toEqual(drag2A);
 
   // Undo on Page A -> both Page A and Page B revert cleanly to exact Drag #1 coordinates
   await page.getByTestId('undo-button').click();
-  await expect
-    .poll(async () => readDeco1Coords(page, 'collab-drag-undo-a'), { timeout: 10_000 })
-    .toEqual(drag1A);
-  await expect
-    .poll(async () => readDeco1Coords(pageB, 'collab-drag-undo-b'), { timeout: 10_000 })
-    .toEqual(drag1A);
+  await expect.poll(async () => readDeco1Coords(page, 'collab-drag-undo-a'), { timeout: 10_000 }).toEqual(drag1A);
+  await expect.poll(async () => readDeco1Coords(pageB, 'collab-drag-undo-b'), { timeout: 10_000 }).toEqual(drag1A);
 
   // Transform number input edits -> commitTransient synchronously syncs exact coordinates to Page B
   const posXInput = page.getByTestId('transform-pos-x-number');
@@ -169,9 +148,7 @@ test('13. canvas pointer drag (consecutive drags + undo) and transform number ed
   await posYInput.fill('-14.25');
   await posYInput.press('Enter');
 
-  await expect
-    .poll(async () => readDeco1Coords(pageB, 'collab-slider-b'), { timeout: 10_000 })
-    .toEqual({ x: 22.5, y: -14.25 });
+  await expect.poll(async () => readDeco1Coords(pageB, 'collab-slider-b'), { timeout: 10_000 }).toEqual({ x: 22.5, y: -14.25 });
 
   // Keyboard slider edit: focusing the range starts a transient history session.
   const posXRange = page.getByTestId('transform-pos-x-range');
@@ -183,17 +160,13 @@ test('13. canvas pointer drag (consecutive drags + undo) and transform number ed
 
   const afterKeyboardEdit = await readDeco1Coords(page, 'collab-slider-keyboard-a');
   expect(afterKeyboardEdit.x).toBe(keyboardEditedX);
-  await expect
-    .poll(async () => readDeco1Coords(pageB, 'collab-slider-keyboard-b'), { timeout: 10_000 })
-    .toEqual(afterKeyboardEdit);
+  await expect.poll(async () => readDeco1Coords(pageB, 'collab-slider-keyboard-b'), { timeout: 10_000 }).toEqual(afterKeyboardEdit);
 
   expectNoPageErrors(monitorA);
   expectNoPageErrors(monitorB);
 });
 
-test('14. peers see live Pixi positions before release, including multi-drag and disconnect cleanup', async ({
-  page, context
-}, testInfo) => {
+test('14. peers see live Pixi positions before release, including multi-drag and disconnect cleanup', async ({ page, context }, testInfo) => {
   // Two cold pages and six file downloads share the test budget. Keep the
   // individual live-preview and synchronization deadlines unchanged.
   test.setTimeout(90_000);
@@ -209,19 +182,23 @@ test('14. peers see live Pixi positions before release, including multi-drag and
   await observeStage(peer);
   await peer.goto(url);
   await expect(peer.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-  const positions = () => peer.evaluate(() =>
-    (window as Window & { readDecoPositions?: () => number[][] }).readDecoPositions?.() ?? []);
-  const initial = [[0, 0], [-40, 0]];
+  const positions = () => peer.evaluate(() => (window as Window & { readDecoPositions?: () => number[][] }).readDecoPositions?.() ?? []);
+  const initial = [
+    [0, 0],
+    [-40, 0]
+  ];
   await expect.poll(positions).toEqual(initial);
   const exported = async (target: Page, label: string) => {
     const payload = await readLegacyPayload(await downloadJsonExport(target, testInfo, label + '.json'));
-    return payload.data.cr.deco.filter(d => d.c !== 'head').reverse().map(d => [d.x, d.y]);
+    return payload.data.cr.deco
+      .filter(d => d.c !== 'head')
+      .reverse()
+      .map(d => [d.x, d.y]);
   };
   const badge = (id: number) => page.getByTestId('layer-row-e2e-deco-' + id).locator('.layer-badge');
   await badge(1).click();
   const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
-  const move = (dx: number, dy: number) =>
-    page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 5 });
+  const move = (dx: number, dy: number) => page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 5 });
   await move(0, 0);
   await page.mouse.down();
   await move(32, -20);
@@ -262,9 +239,7 @@ test('14. peers see live Pixi positions before release, including multi-drag and
   for (const monitor of monitors) expectNoPageErrors(monitor);
 });
 
-test('15. colored teammate outlines follow the silhouette and keep a green local inner glow', async ({
-  page, context
-}, testInfo) => {
+test('15. colored teammate outlines follow the silhouette and keep a green local inner glow', async ({ page, context }, testInfo) => {
   const role = makeEditorSmokeRole(1);
   Object.assign(role.decorations[0], { rotation: 28, scaleX: -1.6, scaleY: 1.3 });
   role.headLayer!.visible = false;
@@ -298,7 +273,9 @@ test('15. colored teammate outlines follow the silhouette and keep a green local
       const { data } = ctx.getImageData(0, 0, c.width, c.height);
       const pixels = { red: 0, blue: 0, green: 0 };
       for (let i = 0; i < data.length; i += 4) {
-        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const r = data[i],
+          g = data[i + 1],
+          b = data[i + 2];
         if (r - g > 85 && r - b > 65) pixels.red++;
         if (b - r > 65 && b - g > 45) pixels.blue++;
         if (g - r > 45 && g - b > 45) pixels.green++;
@@ -313,15 +290,19 @@ test('15. colored teammate outlines follow the silhouette and keep a green local
   await chooseColor('#3b82f6');
   await expect.poll(async () => (await colors('blue')).blue).toBeGreaterThan(baseline.blue + 10);
   await badge(page).click();
-  await expect.poll(async () => {
-    const both = await colors('double');
-    return both.green > baseline.green + 10 && both.blue > baseline.blue + 10;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const both = await colors('double');
+      return both.green > baseline.green + 10 && both.blue > baseline.blue + 10;
+    })
+    .toBe(true);
   await peer.getByTestId('collab-leave-button').click();
-  await expect.poll(async () => {
-    const local = await colors('local');
-    return local.green > baseline.green + 10 && local.blue <= baseline.blue + 5;
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const local = await colors('local');
+      return local.green > baseline.green + 10 && local.blue <= baseline.blue + 5;
+    })
+    .toBe(true);
   for (const monitor of monitors) expectNoPageErrors(monitor);
 });
 
@@ -340,7 +321,7 @@ test('20. steady cursor motion does not rerender the layer list', async ({ page 
   expect(initial).toBeGreaterThan(0);
   const before = await calls();
   expect(before).toBeGreaterThan(0);
-  for (const x of [11,12,13]) {
+  for (const x of [11, 12, 13]) {
     await point(x);
     await expect.poll(received).toBe(x);
   }
@@ -356,12 +337,13 @@ test('21. overlapping glow reuses its filter and tracks the moving silhouette', 
   await b.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
   await preview(page, 12);
   await expect.poll(() => xAt(b)).toBe(12);
-  const check = () => b.evaluate(() => {
-    const w = window as Probe;
-    const group = w.scene?.peerGlowLayer?.groups.values().next().value;
-    w.saved ??= group?.filter;
-    return [group?.root.zIndex, group?.filter === w.saved, group?.visuals.get('e2e-deco-1')?.visual.x];
-  });
+  const check = () =>
+    b.evaluate(() => {
+      const w = window as Probe;
+      const group = w.scene?.peerGlowLayer?.groups.values().next().value;
+      w.saved ??= group?.filter;
+      return [group?.root.zIndex, group?.filter === w.saved, group?.visuals.get('e2e-deco-1')?.visual.x];
+    });
   await expect.poll(check).toEqual([-1, true, 12]);
   await preview(page, -10);
   await expect.poll(check).toEqual([-1, true, -10]);
@@ -371,9 +353,10 @@ test('21. overlapping glow reuses its filter and tracks the moving silhouette', 
 
 test('22. congested socket keeps the last move and delivers commit and end', async ({ page }, info) => {
   const { b } = await pair(page, info);
-  const queue = (bytes: number) => page.evaluate(bytes => {
-    Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { configurable: true, get: () => bytes });
-  }, bytes);
+  const queue = (bytes: number) =>
+    page.evaluate(bytes => {
+      Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { configurable: true, get: () => bytes });
+    }, bytes);
   const box = (await page.locator('.pixi-host canvas').first().boundingBox())!;
   const move = (dx: number) => page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2);
   await move(0);
@@ -415,19 +398,24 @@ test('23. late join gets a stationary drag and reconnect clears it', async ({ pa
 test('24. four peers honor latest motion and restore the remaining preview', async ({ page, context }, info) => {
   const { b, url } = await pair(page, info);
   const others = await Promise.all([context.newPage(), context.newPage()]);
-  await Promise.all(others.map(async p => { await observeStage(p); await p.goto(url); }));
+  await Promise.all(
+    others.map(async p => {
+      await observeStage(p);
+      await p.goto(url);
+    })
+  );
   const views = () => Promise.all(others.map(p => xAt(p)));
-  await expect.poll(views).toEqual([0,0]);
+  await expect.poll(views).toEqual([0, 0]);
   await preview(page, 11);
-  await expect.poll(views).toEqual([11,11]);
+  await expect.poll(views).toEqual([11, 11]);
   await preview(b, -7);
-  await expect.poll(views).toEqual([-7,-7]);
+  await expect.poll(views).toEqual([-7, -7]);
   await preview(page, 22);
-  await expect.poll(views).toEqual([22,22]);
+  await expect.poll(views).toEqual([22, 22]);
   await page.close();
-  await expect.poll(views).toEqual([-7,-7]);
+  await expect.poll(views).toEqual([-7, -7]);
   await preview(b, null);
-  await expect.poll(views).toEqual([0,0]);
+  await expect.poll(views).toEqual([0, 0]);
 });
 
 test('28. coalesces simultaneous canvas and inspector motion before a single Pixi render', async ({ page, context }, info) => {
@@ -451,12 +439,29 @@ test('28. coalesces simultaneous canvas and inspector motion before a single Pix
     const items = [{ id: 'e2e-deco-1', x: 0, y: 0 }];
     const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     const emit = (client: number, sequence: number, dx: number | null, start = false, inspector = false) => {
-      const dragPreview = dx === null ? null : inspector
-        ? { dragId: 'coalescing', transform: true as const, items: [{ ...items[0], x: dx, rotation: 0, scaleX: 1, scaleY: 1 }], dx: 0, dy: 0 }
-        : { dragId: 'coalescing', items, dx, dy: 0 };
-      engine['handleIncomingFrame'](encodeMotion(client, {
-        sequence, cursor: null, dragPreview
-      }, start));
+      const dragPreview =
+        dx === null
+          ? null
+          : inspector
+            ? {
+                dragId: 'coalescing',
+                transform: true as const,
+                items: [{ ...items[0], x: dx, rotation: 0, scaleX: 1, scaleY: 1 }],
+                dx: 0,
+                dy: 0
+              }
+            : { dragId: 'coalescing', items, dx, dy: 0 };
+      engine['handleIncomingFrame'](
+        encodeMotion(
+          client,
+          {
+            sequence,
+            cursor: null,
+            dragPreview
+          },
+          start
+        )
+      );
     };
     w.dragUpdates = 0;
     for (const id of ids) emit(id, 10_000, 1, true);
@@ -494,17 +499,21 @@ test('28. coalesces simultaneous canvas and inspector motion before a single Pix
 test('a peer-selected hidden decoration gains its outline when another editor shows it', async ({ page }, info) => {
   const { b } = await pair(page, info);
   const id = 'e2e-deco-1';
-  const glow = () => b.evaluate(id => {
-    const visual = (window as Probe).scene?.peerGlowLayer?.byId.get(id)?.[0];
-    return !!visual && visual.visible && visual.alpha > 0;
-  }, id);
+  const glow = () =>
+    b.evaluate(id => {
+      const visual = (window as Probe).scene?.peerGlowLayer?.byId.get(id)?.[0];
+      return !!visual && visual.visible && visual.alpha > 0;
+    }, id);
   await expect.poll(glow).toBe(true);
   await b.getByTestId('layer-visibility-' + id).click();
   await expect(page.getByTestId('layer-row-' + id)).toHaveClass(/muted/);
   await page.getByTestId('layer-row-head').locator('.layer-badge').click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toHaveCount(0);
   await expect.poll(glow).toBe(false);
-  await page.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await page
+    .getByTestId('layer-row-' + id)
+    .locator('.layer-badge')
+    .click();
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
   await expect.poll(glow).toBe(false);
   await b.getByTestId('layer-visibility-' + id).click();
@@ -658,161 +667,130 @@ test('one returning WebSocket editor immediately sees an unchanged stationary pe
 // Parsing a file is asynchronous. The selected file belongs to the session in
 // which it was chosen, not whichever room happens to be open when parsing ends.
 
-test("stationary absolute transform cursor updates do not steal a newer overlapping translation", async ({
-	page,
-	context,
-}, info) => {
-	await observeStage(page);
-	await importRoleFile(
-		page,
-		await writeRoleFixture(
-			info,
-			"stationary-absolute-overlap",
-			makeEditorSmokeRole(2),
-		),
-		2,
-	);
-	const url = await createWsRoom(page, { nickname: "Older transform" });
-	const mover = await context.newPage();
-	const observer = await context.newPage();
-	await observeStage(mover);
-	await observeStage(observer);
-	await mover.goto(url);
-	await observer.goto(url);
-	await expect
-		.poll(() =>
-			observer.evaluate(
-				() => (window as Probe).engine?.awareness.getStates().size,
-			),
-		)
-		.toBe(3);
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual([
-			[0, 0, 0, 1, 1],
-			[8, -6, 7, 1, 1],
-		]);
+test('stationary absolute transform cursor updates do not steal a newer overlapping translation', async ({ page, context }, info) => {
+  await observeStage(page);
+  await importRoleFile(page, await writeRoleFixture(info, 'stationary-absolute-overlap', makeEditorSmokeRole(2)), 2);
+  const url = await createWsRoom(page, { nickname: 'Older transform' });
+  const mover = await context.newPage();
+  const observer = await context.newPage();
+  await observeStage(mover);
+  await observeStage(observer);
+  await mover.goto(url);
+  await observer.goto(url);
+  await expect.poll(() => observer.evaluate(() => (window as Probe).engine?.awareness.getStates().size)).toBe(3);
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2']))
+    .toEqual([
+      [0, 0, 0, 1, 1],
+      [8, -6, 7, 1, 1]
+    ]);
 
-	const firstId = await page.evaluate(
-		() => (window as Probe).engine?.doc.clientID,
-	);
-	const setTransform = (rotation: number) =>
-		page.evaluate((rotation) => {
-			const engine = (window as Probe).engine;
-			if (!engine) throw new Error('Missing collaboration engine');
-			engine.setLocalTransformPreview({
-				dragId: "older-absolute",
-				dx: 0,
-				dy: 0,
-				transform: true,
-				items: engine
-					.committedRole()
-					.decorations.map((d) => ({
-						id: d.id,
-						x: d.x + 10,
-						y: d.y,
-						rotation,
-						scaleX: 2,
-						scaleY: 3,
-					})),
-			});
-		}, rotation);
-	await setTransform(30);
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual([
-			[10, 0, 30, 2, 3],
-			[18, -6, 30, 2, 3],
-		]);
-	await mover.evaluate(() => {
-		(window as Probe).engine?.setLocalDragPreview({
-			dragId: "newer-translate",
-			dx: 20,
-			dy: 0,
-			items: [{ id: "e2e-deco-1", x: 0, y: 0 }],
-		});
-	});
-	const newer = [
-		[20, 0, 0, 1, 1],
-		[18, -6, 30, 2, 3],
-	];
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual(newer);
+  const firstId = await page.evaluate(() => (window as Probe).engine?.doc.clientID);
+  const setTransform = (rotation: number) =>
+    page.evaluate(rotation => {
+      const engine = (window as Probe).engine;
+      if (!engine) throw new Error('Missing collaboration engine');
+      engine.setLocalTransformPreview({
+        dragId: 'older-absolute',
+        dx: 0,
+        dy: 0,
+        transform: true,
+        items: engine.committedRole().decorations.map(d => ({
+          id: d.id,
+          x: d.x + 10,
+          y: d.y,
+          rotation,
+          scaleX: 2,
+          scaleY: 3
+        }))
+      });
+    }, rotation);
+  await setTransform(30);
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2']))
+    .toEqual([
+      [10, 0, 30, 2, 3],
+      [18, -6, 30, 2, 3]
+    ]);
+  await mover.evaluate(() => {
+    (window as Probe).engine?.setLocalDragPreview({
+      dragId: 'newer-translate',
+      dx: 20,
+      dy: 0,
+      items: [{ id: 'e2e-deco-1', x: 0, y: 0 }]
+    });
+  });
+  const newer = [
+    [20, 0, 0, 1, 1],
+    [18, -6, 30, 2, 3]
+  ];
+  await expect.poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2'])).toEqual(newer);
 
-	// Real sender moves its cursor without changing the held transform. Its
-	// full transform snapshot is carried again in that live-motion packet.
-	await page.evaluate(() =>
-		(window as Probe).engine?.setLocalCursor({ x: 101, y: 202 }),
-	);
-	await expect
-		.poll(() =>
-			observer.evaluate(
-				(id) =>
-					(window as Probe).engine?.peers.find((p) => p.clientId === id)?.cursor,
-				firstId,
-			),
-		)
-		.toEqual({ x: 101, y: 202 });
-	await observer.evaluate(
-		() =>
-			new Promise<void>((resolve) =>
-				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-			),
-	);
-	expect(
-		await decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]),
-	).toEqual(newer);
+  // Real sender moves its cursor without changing the held transform. Its
+  // full transform snapshot is carried again in that live-motion packet.
+  await page.evaluate(() => (window as Probe).engine?.setLocalCursor({ x: 101, y: 202 }));
+  await expect.poll(() => observer.evaluate(id => (window as Probe).engine?.peers.find(p => p.clientId === id)?.cursor, firstId)).toEqual({ x: 101, y: 202 });
+  await observer.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2'])).toEqual(newer);
 
-	// An actual new transform must still take ownership.
-	await setTransform(45);
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual([
-			[10, 0, 45, 2, 3],
-			[18, -6, 45, 2, 3],
-		]);
-	await page.evaluate(() =>
-		(window as Probe).engine?.setLocalTransformPreview(null),
-	);
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual([
-			[20, 0, 0, 1, 1],
-			[8, -6, 7, 1, 1],
-		]);
-	await mover.evaluate(() =>
-		(window as Probe).engine?.setLocalDragPreview(null),
-	);
-	await expect
-		.poll(() => decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"]))
-		.toEqual([
-			[0, 0, 0, 1, 1],
-			[8, -6, 7, 1, 1],
-		]);
-	expect(
-		await decorationTransforms(observer, ["e2e-deco-1", "e2e-deco-2"], true),
-	).toEqual([
-		[0, 0, 0, 1, 1],
-		[8, -6, 7, 1, 1],
-	]);
-	await observer.close();
-	await mover.close();
+  // An actual new transform must still take ownership.
+  await setTransform(45);
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2']))
+    .toEqual([
+      [10, 0, 45, 2, 3],
+      [18, -6, 45, 2, 3]
+    ]);
+  await page.evaluate(() => (window as Probe).engine?.setLocalTransformPreview(null));
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2']))
+    .toEqual([
+      [20, 0, 0, 1, 1],
+      [8, -6, 7, 1, 1]
+    ]);
+  await mover.evaluate(() => (window as Probe).engine?.setLocalDragPreview(null));
+  await expect
+    .poll(() => decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2']))
+    .toEqual([
+      [0, 0, 0, 1, 1],
+      [8, -6, 7, 1, 1]
+    ]);
+  expect(await decorationTransforms(observer, ['e2e-deco-1', 'e2e-deco-2'], true)).toEqual([
+    [0, 0, 0, 1, 1],
+    [8, -6, 7, 1, 1]
+  ]);
+  await observer.close();
+  await mover.close();
 });
 
 for (const absolute of [false, true]) {
   test(`stationary remote ${absolute ? 'absolute' : 'relative'} preview returns after a no-op local canvas drag`, async ({ page }, info) => {
     const { b } = await pair(page, info);
     const id = 'e2e-deco-1';
-    await b.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+    await b
+      .getByTestId('layer-row-' + id)
+      .locator('.layer-badge')
+      .click();
     await b.getByTestId('toolbar-stage-select-toggle-button').click();
     await expect(b.getByTestId('toolbar-stage-select-toggle-button')).toHaveAttribute('aria-pressed', 'false');
-    const publish = (active: boolean) => absolute
-      ? page.evaluate(active => (window as Probe).engine?.setLocalTransformPreview(active ? {
-          dragId: 'held-absolute', transform: true, dx: 0, dy: 0,
-          items: [{ id: 'e2e-deco-1', x: 13, y: 0, rotation: 30, scaleX: 2, scaleY: 3 }]
-        } : null), active)
-      : preview(page, active ? 13 : null);
+    const publish = (active: boolean) =>
+      absolute
+        ? page.evaluate(
+            active =>
+              (window as Probe).engine?.setLocalTransformPreview(
+                active
+                  ? {
+                      dragId: 'held-absolute',
+                      transform: true,
+                      dx: 0,
+                      dy: 0,
+                      items: [{ id: 'e2e-deco-1', x: 13, y: 0, rotation: 30, scaleX: 2, scaleY: 3 }]
+                    }
+                  : null
+              ),
+            active
+          )
+        : preview(page, active ? 13 : null);
     const display = () => decorationTransforms(b, [id]);
     const held = absolute ? [[13, 0, 30, 2, 3]] : [[13, 1, 0, 1, 1]];
     await publish(true);
@@ -837,7 +815,10 @@ for (const absolute of [false, true]) {
 test('native canvas pointer cancellation releases local drag without committing over stationary peer', async ({ page }, info) => {
   const { b } = await pair(page, info);
   const id = 'e2e-deco-1';
-  await b.getByTestId('layer-row-' + id).locator('.layer-badge').click();
+  await b
+    .getByTestId('layer-row-' + id)
+    .locator('.layer-badge')
+    .click();
   await b.getByTestId('toolbar-stage-select-toggle-button').click();
   await expect(b.getByTestId('toolbar-stage-select-toggle-button')).toHaveAttribute('aria-pressed', 'false');
   await preview(page, 13);
@@ -853,10 +834,16 @@ test('native canvas pointer cancellation releases local drag without committing 
   await b.mouse.move(x + 25, y);
   await expect.poll(() => xAt(b, id)).toBeGreaterThan(5);
   const moving = await xAt(b, id);
-  const cancel = (pointerId: number) => canvas.dispatchEvent('pointercancel', {
-    pointerId, pointerType: 'mouse', isPrimary: pointerId === 1, clientX: x + 25, clientY: y,
-    bubbles: true, cancelable: false
-  });
+  const cancel = (pointerId: number) =>
+    canvas.dispatchEvent('pointercancel', {
+      pointerId,
+      pointerType: 'mouse',
+      isPrimary: pointerId === 1,
+      clientX: x + 25,
+      clientY: y,
+      bubbles: true,
+      cancelable: false
+    });
   // A different pointer cannot cancel this drag.
   await cancel(2);
   expect(await xAt(b, id)).toBe(moving);
@@ -888,37 +875,59 @@ test('native canvas pointer cancellation releases local drag without committing 
   await expect.poll(() => committed(b)).toBe(moved);
 });
 
-test('a second touch must not move the active decoration drag or its remote preview', async ({page},info)=>{
-  const {b}=await pair(page,info);
-  const id='e2e-deco-1';
-  await b.getByTestId('layer-row-'+id).locator('.layer-badge').click();
+test('a second touch must not move the active decoration drag or its remote preview', async ({ page }, info) => {
+  const { b } = await pair(page, info);
+  const id = 'e2e-deco-1';
+  await b
+    .getByTestId('layer-row-' + id)
+    .locator('.layer-badge')
+    .click();
   await b.getByTestId('toolbar-stage-select-toggle-button').click();
-  await preview(page,13);
-  await expect.poll(()=>xAt(b,id)).toBe(13);
-  const session=await b.context().newCDPSession(b);
-  await session.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
-  const box=await b.locator('.pixi-host canvas').first().boundingBox();
-  if(!box)throw Error('no canvas');
-  const x=box.x+box.width/2-20,y=box.y+box.height/2;
-  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
-  await expect.poll(()=>xAt(b,id)).toBe(0);
-  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+30,y,id:0}]});
-  await expect.poll(()=>xAt(b,id)).toBe(30);
-  await expect.poll(()=>xAt(page,id)).toBe(30);
-  await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+30,y,id:0},{x:x+80,y:y+35,id:1}]});
-  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+30,y,id:0},{x:x+115,y:y+40,id:1}]});
-  await b.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-  expect(await xAt(b,id)).toBe(30);
-  expect(await xAt(page,id)).toBe(30);
+  await preview(page, 13);
+  await expect.poll(() => xAt(b, id)).toBe(13);
+  const session = await b.context().newCDPSession(b);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  const box = await b.locator('.pixi-host canvas').first().boundingBox();
+  if (!box) throw Error('no canvas');
+  const x = box.x + box.width / 2 - 20,
+    y = box.y + box.height / 2;
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+  await expect.poll(() => xAt(b, id)).toBe(0);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 30, y, id: 0 }] });
+  await expect.poll(() => xAt(b, id)).toBe(30);
+  await expect.poll(() => xAt(page, id)).toBe(30);
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { x: x + 30, y, id: 0 },
+      { x: x + 80, y: y + 35, id: 1 }
+    ]
+  });
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [
+      { x: x + 30, y, id: 0 },
+      { x: x + 115, y: y + 40, id: 1 }
+    ]
+  });
+  await b.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect(await xAt(b, id)).toBe(30);
+  expect(await xAt(page, id)).toBe(30);
   // The initiating finger continues moving even while the second stays down.
-  await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+42,y,id:0},{x:x+115,y:y+40,id:1}]});
-  await expect.poll(()=>xAt(b,id)).toBe(42);
-  await expect.poll(()=>xAt(page,id)).toBe(42);
-  await session.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
-  await expect.poll(()=>xAt(b,id)).toBe(13);
-  await expect.poll(()=>page.evaluate(()=> (window as Probe).engine?.peers.some(p=>p.dragPreview))).toBe(false);
-  for (const p of [page,b]) expect(await p.evaluate(()=> (window as Probe).engine?.committedRole().decorations[0].x)).toBe(0);
-  await preview(page,null);
-  await expect.poll(()=>xAt(b,id)).toBe(0);
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [
+      { x: x + 42, y, id: 0 },
+      { x: x + 115, y: y + 40, id: 1 }
+    ]
+  });
+  await expect.poll(() => xAt(b, id)).toBe(42);
+  await expect.poll(() => xAt(page, id)).toBe(42);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await expect.poll(() => xAt(b, id)).toBe(13);
+  await expect.poll(() => page.evaluate(() => (window as Probe).engine?.peers.some(p => p.dragPreview))).toBe(false);
+  for (const p of [page, b]) expect(await p.evaluate(() => (window as Probe).engine?.committedRole().decorations[0].x)).toBe(0);
+  await preview(page, null);
+  await expect.poll(() => xAt(b, id)).toBe(0);
   await session.detach();
 });

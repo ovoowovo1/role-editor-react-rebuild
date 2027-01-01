@@ -1,10 +1,5 @@
 import type { ColorBlockPreset } from '../../mock/colorBlocks';
-import {
-  COLOR_BLOCK_ALL_CAMPS,
-  COLOR_BLOCK_API_BASE,
-  COLOR_BLOCK_SPECIFIC_CAMPS,
-  type ColorBlockPresetCacheKey
-} from '../../constants/colorBlocks';
+import { COLOR_BLOCK_ALL_CAMPS, COLOR_BLOCK_API_BASE, COLOR_BLOCK_SPECIFIC_CAMPS, type ColorBlockPresetCacheKey } from '../../constants/colorBlocks';
 
 const presetCache = new Map<ColorBlockPresetCacheKey, ColorBlockPreset[]>();
 const pendingPresetRequests = new Map<ColorBlockPresetCacheKey, Promise<ColorBlockPreset[]>>();
@@ -44,9 +39,7 @@ async function requestColorBlockPresets(cacheKey: ColorBlockPresetCacheKey): Pro
   const url = new URL(`${base}/color-block-presets`, getRequestOrigin());
   if (cacheKey !== 'all') url.searchParams.set('camp', cacheKey);
 
-  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-    ? AbortSignal.timeout(15_000)
-    : undefined;
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined;
 
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
@@ -84,7 +77,7 @@ export async function fetchColorBlockPresets(camp: string): Promise<ColorBlockPr
 
   const generation = cacheGeneration;
   const request = requestColorBlockPresets(cacheKey)
-    .then((presets) => {
+    .then(presets => {
       if (generation === cacheGeneration) {
         presetCache.set(cacheKey, presets);
       }

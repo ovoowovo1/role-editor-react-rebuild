@@ -1,21 +1,15 @@
 import * as Y from 'yjs';
 import {
-  COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE,
-  placementRoomId, supportsPlacementRoom
+  COMPACT_PLACEMENT_PROTOCOL,
+  isPlacementRoomId,
+  PLACEMENT_UPGRADE_MESSAGE,
+  placementRoomId,
+  supportsPlacementRoom
 } from '../../src/lib/collab/placementRoomProtocol';
-import {
-  base64ToBytes,
-  generateRoomId,
-  MAX_ROOM_PASSWORD_LENGTH
-} from '../../src/lib/collab/collabFrameProtocol';
+import { base64ToBytes, generateRoomId, MAX_ROOM_PASSWORD_LENGTH } from '../../src/lib/collab/collabFrameProtocol';
 import { listColorBlockPresets } from './colorBlockPresets';
 import { CollabRoomDurableObject } from './collabRoom';
-import {
-  getCorsHeaders,
-  jsonResponseWithCors,
-  readJsonObject,
-  type CorsHeaders
-} from './http';
+import { getCorsHeaders, jsonResponseWithCors, readJsonObject, type CorsHeaders } from './http';
 
 export { CollabRoomDurableObject };
 
@@ -40,12 +34,7 @@ function decodeInitialStateBase64(value: string): Uint8Array | null {
   }
 }
 
-async function handleCollabRoute(
-  request: Request,
-  env: Env,
-  url: URL,
-  corsHeaders: CorsHeaders
-): Promise<Response | null> {
+async function handleCollabRoute(request: Request, env: Env, url: URL, corsHeaders: CorsHeaders): Promise<Response | null> {
   const path = url.pathname;
   if (!path.startsWith('/api/collab/rooms')) return null;
 
@@ -62,11 +51,7 @@ async function handleCollabRoute(
     const body = parsed.value;
     const password = typeof body.password === 'string' ? body.password : undefined;
     if (password !== undefined && password.length > MAX_ROOM_PASSWORD_LENGTH) {
-      return jsonResponseWithCors(
-        corsHeaders,
-        { error: `Password cannot exceed ${MAX_ROOM_PASSWORD_LENGTH} characters` },
-        { status: 400 }
-      );
+      return jsonResponseWithCors(corsHeaders, { error: `Password cannot exceed ${MAX_ROOM_PASSWORD_LENGTH} characters` }, { status: 400 });
     }
     const initialStateBase64 = typeof body.initialStateBase64 === 'string' ? body.initialStateBase64 : undefined;
     const initialState = initialStateBase64 !== undefined ? decodeInitialStateBase64(initialStateBase64) : undefined;

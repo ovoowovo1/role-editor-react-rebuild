@@ -2,10 +2,7 @@
 import * as Y from 'yjs';
 import { makeRoleDocument, makeDecorationLayer } from '../src/test/roleFixtures.ts';
 import { applyTranslateDelta } from '../src/lib/editor/editorTransformUtils.ts';
-import {
-  applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots,
-  LOCAL_YJS_ORIGIN, replaceYDocFromRole
-} from '../src/lib/collab/roleYjsSchema.ts';
+import { applyRoleDiffToYDoc, createRoleProjection, getRoleYRoots, LOCAL_YJS_ORIGIN, replaceYDocFromRole } from '../src/lib/collab/roleYjsSchema.ts';
 
 function summary(samples) {
   samples.sort((a, b) => a - b);
@@ -15,9 +12,12 @@ function summary(samples) {
 
 function run(layers) {
   const doc = new Y.Doc();
-  replaceYDocFromRole(doc, makeRoleDocument({
-    decorations: Array.from({ length: layers }, (_, i) => makeDecorationLayer('d' + i))
-  }));
+  replaceYDocFromRole(
+    doc,
+    makeRoleDocument({
+      decorations: Array.from({ length: layers }, (_, i) => makeDecorationLayer('d' + i))
+    })
+  );
   const roots = getRoleYRoots(doc);
   const undo = new Y.UndoManager([roots.meta, roots.groups, roots.decorations], {
     trackedOrigins: new Set([LOCAL_YJS_ORIGIN])
@@ -67,8 +67,15 @@ function run(layers) {
   const final = snapshot();
   undo.clear();
   const cleared = snapshot();
-  console.log(JSON.stringify({ layers, initial, final, cleared,
-    timings: Object.fromEntries(Object.entries(times).map(([k, v]) => [k, summary(v)])) }));
+  console.log(
+    JSON.stringify({
+      layers,
+      initial,
+      final,
+      cleared,
+      timings: Object.fromEntries(Object.entries(times).map(([k, v]) => [k, summary(v)]))
+    })
+  );
   undo.destroy();
   doc.destroy();
 }

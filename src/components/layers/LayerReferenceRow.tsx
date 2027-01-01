@@ -2,11 +2,7 @@ import { memo } from 'react';
 import { t, useLocale } from '../../i18n';
 import { LayerViewActionButtons } from './LayerActionButtons';
 import type { LayerReferenceImageRowModel } from './layerListModels';
-import {
-  LayerDragHandle,
-  type RowDragKeyDown,
-  type RowDragPointerDown
-} from './LayerRowShared';
+import { LayerDragHandle, type RowDragKeyDown, type RowDragPointerDown } from './LayerRowShared';
 
 export const ReferenceImageRow = memo(function ReferenceImageRow({
   row,
@@ -52,8 +48,12 @@ export const ReferenceImageRow = memo(function ReferenceImageRow({
         onDragPointerDown={onDragPointerDown}
         onDragKeyDown={onDragKeyDown}
       />
-      <div className="layer-thumb"><img src={image.src} alt="" width={50} height={50} /></div>
-      <div className="layer-meta"><strong title={image.name}>{image.name}</strong></div>
+      <div className="layer-thumb">
+        <img src={image.src} alt="" width={50} height={50} />
+      </div>
+      <div className="layer-meta">
+        <strong title={image.name}>{image.name}</strong>
+      </div>
       <div className="layer-row-actions">
         <LayerViewActionButtons
           lockTestId={`reference-image-lock-${image.id}`}
@@ -72,8 +72,13 @@ export const ReferenceImageRow = memo(function ReferenceImageRow({
           disabled={isLocked}
           aria-label={isLocked ? lockTitle : t('layer.delete')}
           title={isLocked ? lockTitle : t('layer.delete')}
-          onClick={(event) => { event.stopPropagation(); onDelete(image.id); }}
-        >×</button>
+          onClick={event => {
+            event.stopPropagation();
+            onDelete(image.id);
+          }}
+        >
+          ×
+        </button>
       </div>
     </div>
   );

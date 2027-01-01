@@ -1,8 +1,4 @@
-import {
-  simplifyIndicesDouglasPeucker,
-  type SampledPinBoundary,
-  type Vec2
-} from '../pinOutlineGeometry';
+import { simplifyIndicesDouglasPeucker, type SampledPinBoundary, type Vec2 } from '../pinOutlineGeometry';
 import type { BoundarySegment } from './types';
 
 export { simplifyIndicesDouglasPeucker };
@@ -34,10 +30,7 @@ export function maxInwardExcursion(a: Vec2, b: Vec2, densePoints: readonly Vec2[
   return { maxIn, deepestIdx };
 }
 
-export function buildNormalizedSegments(
-  sampled: SampledPinBoundary,
-  simplifyTol: number
-): BoundarySegment[] {
+export function buildNormalizedSegments(sampled: SampledPinBoundary, simplifyTol: number): BoundarySegment[] {
   const rawSegments: BoundarySegment[] = [];
   for (const edge of sampled.edges) {
     if (edge.points.length < 2) continue;

@@ -36,12 +36,10 @@ export function findDraggedLayerRootExit(
   const entity = decoMap.get(draggedLayer);
   if (!entity || !yTypeItem(entity) || !doc.share.has(UNGROUP_INTENTS)) return undefined;
   const key = memberKey({ type: 'layer', id: draggedLayer });
-  const stillGrouped = afterGroups.some((group) =>
-    validMembers(group).some((member) => memberKey(member) === key)
-  );
+  const stillGrouped = afterGroups.some(group => validMembers(group).some(member => memberKey(member) === key));
   if (stillGrouped) return undefined;
   for (const group of beforeGroups) {
-    if (staleGroup(group.id) || !validMembers(group).some((member) => memberKey(member) === key)) continue;
+    if (staleGroup(group.id) || !validMembers(group).some(member => memberKey(member) === key)) continue;
     const map = groupMap.get(group.id)?.get('members');
     const edge = map instanceof Y.Map ? yMapItem(map, key) : undefined;
     if (edge && !edge.deleted && needsRootExit(doc, entity, edge)) {
@@ -65,22 +63,17 @@ export function retireLatentDeferredClaims(
   validMembers: (group: DecorationGroup) => readonly DecorationGroupMember[]
 ): void {
   const { decoMap, groupMap, staleLayer, staleGroup } = ctx;
-  if (
-    hasPlacementMode(doc) ||
-    !groupsRefChanged ||
-    groupMap.size <= beforeGroups.length ||
-    !doc.share.has(UNGROUP_INTENTS)
-  ) {
+  if (hasPlacementMode(doc) || !groupsRefChanged || groupMap.size <= beforeGroups.length || !doc.share.has(UNGROUP_INTENTS)) {
     return;
   }
-  const active = new Set([...liveUngroupIntents(doc)].map((intent) => intent.generation));
+  const active = new Set([...liveUngroupIntents(doc)].map(intent => intent.generation));
   if (!active.size) return;
   for (const parent of beforeGroups) {
     if (staleGroup(parent.id)) continue;
     const next = afterGroupById.get(parent.id);
     const removed = new Set(
       validMembers(parent)
-        .filter((member) => member.type === 'layer')
+        .filter(member => member.type === 'layer')
         .map(memberKey)
     );
     if (next) {
@@ -93,12 +86,7 @@ export function retireLatentDeferredClaims(
       if (!key.startsWith('g:')) continue;
       const hidden = groupMap.get(key.slice(2));
       const generation = hidden?.get(GROUP_LINEAGE);
-      if (
-        !hidden ||
-        hidden.get(DEFERRED_UNGROUP) !== true ||
-        typeof generation !== 'string' ||
-        !active.has(generation)
-      ) {
+      if (!hidden || hidden.get(DEFERRED_UNGROUP) !== true || typeof generation !== 'string' || !active.has(generation)) {
         continue;
       }
       const hiddenMembers = hidden.get('members');

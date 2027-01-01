@@ -13,12 +13,12 @@ import { reconcileReferenceImageLayerOrder } from './referenceImageModel';
 
 function oldVisibilityInDraft(draft: RoleDocument, groupId: string, visible: boolean): ReadonlySet<string> | null {
   const groups = draft.groups ?? [];
-  const group = groups.find((item) => item.id === groupId);
+  const group = groups.find(item => item.id === groupId);
   if (!group) return null;
   const layerIds = new Set(descendantLayerIdsForGroup(groups, groupId));
   const groupIds = new Set([groupId]);
   const collect = (id: string) => {
-    const current = groups.find((item) => item.id === id);
+    const current = groups.find(item => item.id === id);
     if (!current) return;
     for (const member of membersForGroup(current)) {
       if (member.type === 'group' && !groupIds.has(member.id)) {
@@ -28,8 +28,8 @@ function oldVisibilityInDraft(draft: RoleDocument, groupId: string, visible: boo
     }
   };
   collect(groupId);
-  draft.groups = groups.map((item) => (groupIds.has(item.id) ? { ...item, visible } : item));
-  draft.decorations = draft.decorations.map((item) => (layerIds.has(item.id) ? { ...item, visible } : item));
+  draft.groups = groups.map(item => (groupIds.has(item.id) ? { ...item, visible } : item));
+  draft.decorations = draft.decorations.map(item => (layerIds.has(item.id) ? { ...item, visible } : item));
   return layerIds;
 }
 
@@ -48,28 +48,36 @@ function oldHeadVisibility(role: RoleDocument, groupId: string, visible: boolean
 }
 
 function nested(includeHead: boolean): RoleDocument {
-  const childMembers: NonNullable<DecorationGroup['members']> = ['a', 'b'].map((id) => ({ type: 'layer', id }));
+  const childMembers: NonNullable<DecorationGroup['members']> = ['a', 'b'].map(id => ({ type: 'layer', id }));
   if (includeHead) childMembers.push({ type: 'layer', id: HEAD_LAYER_ID });
-  return syncGroups(makeRoleDocument({
-    decorations: ['a', 'b', 'outside'].map((id) => makeDecorationLayer(id)),
-    groups: [
-      makeDecorationGroup('root', { members: [{ type: 'group', id: 'child' }] }),
-      makeDecorationGroup('child', { members: childMembers })
-    ]
-  }));
+  return syncGroups(
+    makeRoleDocument({
+      decorations: ['a', 'b', 'outside'].map(id => makeDecorationLayer(id)),
+      groups: [makeDecorationGroup('root', { members: [{ type: 'group', id: 'child' }] }), makeDecorationGroup('child', { members: childMembers })]
+    })
+  );
 }
 
 describe('nested group visibility', () => {
   it('preserves distinct first/last duplicate lookups and cycles', () => {
     const role = makeRoleDocument({
-      decorations: ['a', 'b', 'b', 'c'].map((id) => makeDecorationLayer(id)),
+      decorations: ['a', 'b', 'b', 'c'].map(id => makeDecorationLayer(id)),
       groups: [
         makeDecorationGroup('root', { members: [{ type: 'group', id: 'first' }] }),
-        makeDecorationGroup('first', { members: [{ type: 'group', id: 'root' }, { type: 'layer', id: 'a' }] }),
+        makeDecorationGroup('first', {
+          members: [
+            { type: 'group', id: 'root' },
+            { type: 'layer', id: 'a' }
+          ]
+        }),
         makeDecorationGroup('root', { members: [{ type: 'group', id: 'last' }] }),
-        makeDecorationGroup('last', { members: [
-          { type: 'group', id: 'root' }, { type: 'layer', id: 'b' }, { type: 'layer', id: HEAD_LAYER_ID }
-        ] })
+        makeDecorationGroup('last', {
+          members: [
+            { type: 'group', id: 'root' },
+            { type: 'layer', id: 'b' },
+            { type: 'layer', id: HEAD_LAYER_ID }
+          ]
+        })
       ]
     });
     const oldDraft = { ...role };
@@ -77,8 +85,8 @@ describe('nested group visibility', () => {
     const newDraft = { ...role };
     setGroupVisibleInRole(newDraft, 'root', false);
     expect(newDraft).toEqual(oldDraft);
-    expect(newDraft.groups.map((group) => group.visible)).toEqual([false, false, false, true]);
-    expect(newDraft.decorations.map((layer) => layer.visible)).toEqual([true, false, false, true]);
+    expect(newDraft.groups.map(group => group.visible)).toEqual([false, false, false, true]);
+    expect(newDraft.decorations.map(layer => layer.visible)).toEqual([true, false, false, true]);
     expect(newDraft.decorations[0]).toBe(role.decorations[0]);
 
     const head = setGroupVisibilityIncludingHead(role, 'root', false);
@@ -91,15 +99,24 @@ describe('nested group visibility', () => {
 
   it('preserves group sanitization and valid no-ops', () => {
     const role = makeRoleDocument({
-      decorations: ['', 'a', 'b'].map((id) => makeDecorationLayer(id)),
-      groups: [makeDecorationGroup('legacy', {
-        members: [{ type: 'layer', id: '' }, { type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
-      })]
+      decorations: ['', 'a', 'b'].map(id => makeDecorationLayer(id)),
+      groups: [
+        makeDecorationGroup('legacy', {
+          members: [
+            { type: 'layer', id: '' },
+            { type: 'layer', id: 'a' },
+            { type: 'layer', id: 'b' }
+          ]
+        })
+      ]
     });
     const base = applyBaseGroupVisibilityUpdate(role, 'legacy', false);
     expect(base).toEqual({ ...oldBaseVisibility(role, 'legacy', false), updatedAt: base.updatedAt });
     expect(base.decorations[0]).toBe(role.decorations[0]);
-    expect(base.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
+    expect(base.groups[0].members).toEqual([
+      { type: 'layer', id: 'a' },
+      { type: 'layer', id: 'b' }
+    ]);
 
     const ordinary = nested(false);
     const unchanged = applyBaseGroupVisibilityUpdate(ordinary, 'root', true);
@@ -110,9 +127,7 @@ describe('nested group visibility', () => {
   it('keeps separate ordinary and HEAD history semantics and preserves reference order', () => {
     for (const includeHead of [false, true]) {
       const before = nested(includeHead);
-      const after = includeHead
-        ? setGroupVisibilityIncludingHead(before, 'root', false)
-        : applyBaseGroupVisibilityUpdate(before, 'root', false);
+      const after = includeHead ? setGroupVisibilityIncludingHead(before, 'root', false) : applyBaseGroupVisibilityUpdate(before, 'root', false);
       const baseline = includeHead ? oldHeadVisibility(before, 'root', false) : oldBaseVisibility(before, 'root', false);
       expect(after).toEqual({ ...baseline, updatedAt: after.updatedAt });
       expect(after.headLayer.visible).toBe(!includeHead);

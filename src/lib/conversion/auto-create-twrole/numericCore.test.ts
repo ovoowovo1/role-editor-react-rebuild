@@ -1,25 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { makeSyntheticRgbaFixture } from '../../../test/autoCreateFixtures';
 import { ALPHA_MSE_WEIGHT } from './contracts';
-import {
-  BinaryMaskIndex,
-  ErrorField,
-  SeededRandom,
-  TargetMomentIndex,
-  TileSpatialIndex,
-  bboxClip,
-  bboxIntersects,
-  cumulativeWeights
-} from './numericCore';
+import { BinaryMaskIndex, ErrorField, SeededRandom, TargetMomentIndex, TileSpatialIndex, bboxClip, bboxIntersects, cumulativeWeights } from './numericCore';
 
 describe('auto-create numeric core', () => {
   it('replays seeded random sequences and cached normal values from a snapshot', () => {
     const first = new SeededRandom(0x12345678);
     const second = new SeededRandom(0x12345678);
 
-    expect(Array.from({ length: 8 }, () => first.next())).toEqual(
-      Array.from({ length: 8 }, () => second.next())
-    );
+    expect(Array.from({ length: 8 }, () => first.next())).toEqual(Array.from({ length: 8 }, () => second.next()));
 
     first.normal();
     const snapshot = first.snapshot();
@@ -51,12 +40,7 @@ describe('auto-create numeric core', () => {
   });
 
   it('counts sparse mask pixels and narrows each row before exact mask checks', () => {
-    const mask = new Uint8Array([
-      0, 1, 0, 1, 0,
-      0, 0, 0, 0, 0,
-      1, 1, 1, 0, 0,
-      0, 0, 0, 0, 1
-    ]);
+    const mask = new Uint8Array([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1]);
     const index = new BinaryMaskIndex(mask, 5, 4);
 
     expect(index.count([0, 0, 5, 4])).toBe(6);
@@ -105,11 +89,7 @@ describe('auto-create numeric core', () => {
   });
 
   it('keeps incremental bbox error updates equivalent to a full recomputation', () => {
-    const fixture = makeSyntheticRgbaFixture(
-      6,
-      5,
-      (x, y) => [20 + x * 7, 30 + y * 11, 40 + (x + y) * 3, 255]
-    );
+    const fixture = makeSyntheticRgbaFixture(6, 5, (x, y) => [20 + x * 7, 30 + y * 11, 40 + (x + y) * 3, 255]);
     const mask = new Uint8Array(fixture.width * fixture.height);
     for (let y = 0; y < fixture.height; y += 1) {
       for (let x = 0; x < fixture.width; x += 1) {
@@ -117,15 +97,7 @@ describe('auto-create numeric core', () => {
       }
     }
     const canvas = new Float32Array(fixture.premult.length);
-    const errors = new ErrorField(
-      canvas,
-      fixture.premult,
-      fixture.straight,
-      mask,
-      fixture.width,
-      fixture.height,
-      4
-    );
+    const errors = new ErrorField(canvas, fixture.premult, fixture.straight, mask, fixture.width, fixture.height, 4);
     const initialSse = errors.totalSse;
 
     for (let y = 1; y < fixture.height; y += 1) {
@@ -167,23 +139,14 @@ describe('auto-create numeric core', () => {
   });
 
   it('keeps full scoring SSE separate from focus-mask sampling weights', () => {
-    const fixture = makeSyntheticRgbaFixture(8, 4, (x) => [40 + x * 20, 80, 120, 255]);
+    const fixture = makeSyntheticRgbaFixture(8, 4, x => [40 + x * 20, 80, 120, 255]);
     const scoringMask = new Uint8Array(32);
     const focusMask = new Uint8Array(32);
     scoringMask[0] = 1;
     scoringMask[7] = 1;
     focusMask[0] = 1;
     const canvas = new Float32Array(fixture.premult.length);
-    const errors = new ErrorField(
-      canvas,
-      fixture.premult,
-      fixture.straight,
-      scoringMask,
-      fixture.width,
-      fixture.height,
-      4,
-      focusMask
-    );
+    const errors = new ErrorField(canvas, fixture.premult, fixture.straight, scoringMask, fixture.width, fixture.height, 4, focusMask);
 
     expect(errors.totalSse).toBeGreaterThan(errors.focusSse);
     expect(errors.focusSse).toBeGreaterThan(0);
@@ -201,16 +164,16 @@ describe('auto-create numeric core', () => {
     expect(errors.focusSse).toBeCloseTo(previousFocusSse, 6);
   });
 
-  it.each([false, true])('preserves raw mask intersection, partial cells, and seeded order (same mask: %s)', (sameMask) => {
+  it.each([false, true])('preserves raw mask intersection, partial cells, and seeded order (same mask: %s)', sameMask => {
     const width = 11;
     const height = 7;
     const cell = 4;
     const pixels = Array.from({ length: width * height }, (_, i) => i);
     const target = Uint8ClampedArray.from({ length: pixels.length * 4 }, (_, i) => (i * 59 + 29) % 256);
-    const mask = Uint8Array.from(pixels.slice(0, -2), (i) => [0, 2, 255, 0, 255][i % 5]);
+    const mask = Uint8Array.from(pixels.slice(0, -2), i => [0, 2, 255, 0, 255][i % 5]);
     // Include values >1, focus-only pixels outside scoring mask, and bytes
     // outside target. Raw values are truthiness masks, not unit weights.
-    const focus = sameMask ? mask : Uint8Array.from([...pixels, 78], (i) => i % 3 === 0 ? 2 : 0);
+    const focus = sameMask ? mask : Uint8Array.from([...pixels, 78], i => (i % 3 === 0 ? 2 : 0));
     const targetFloat = Float32Array.from(target);
     const canvas = new Float32Array(target.length);
     const errors = new ErrorField(canvas, targetFloat, target, mask, width, height, cell, focus);
@@ -219,40 +182,35 @@ describe('auto-create numeric core', () => {
       focusPixels: Int32Array;
       cellPixels: Int32Array[];
     };
-    const masked = pixels.filter((pixel) => mask[pixel]);
-    const focused = masked.filter((pixel) => focus[pixel]);
+    const masked = pixels.filter(pixel => mask[pixel]);
+    const focused = masked.filter(pixel => focus[pixel]);
     const columns = Math.ceil(width / cell);
-    const cellOf = (pixel: number) =>
-      Math.floor(pixel / (width * cell)) * columns + Math.floor((pixel % width) / cell);
-    const buckets = Array.from({ length: columns * Math.ceil(height / cell) }, (_, c) =>
-      focused.filter((pixel) => cellOf(pixel) === c)
-    );
+    const cellOf = (pixel: number) => Math.floor(pixel / (width * cell)) * columns + Math.floor((pixel % width) / cell);
+    const buckets = Array.from({ length: columns * Math.ceil(height / cell) }, (_, c) => focused.filter(pixel => cellOf(pixel) === c));
     const perPixel = (pixel: number) => {
       const offset = pixel * 4;
-      return Math.fround(
-        target[offset] ** 2 + target[offset + 1] ** 2 + target[offset + 2] ** 2 +
-        ALPHA_MSE_WEIGHT * target[offset + 3] ** 2
-      );
+      return Math.fround(target[offset] ** 2 + target[offset + 1] ** 2 + target[offset + 2] ** 2 + ALPHA_MSE_WEIGHT * target[offset + 3] ** 2);
     };
     expect(Array.from(inspect.maskedPixels)).toEqual(masked);
     expect(Array.from(inspect.focusPixels)).toEqual(focused);
-    expect(inspect.cellPixels.map((entries) => Array.from(entries))).toEqual(buckets);
-    expect(Array.from(errors.cellMaskCount)).toEqual(buckets.map((entries) => entries.length));
-    expect(Array.from(errors.cellColor)).toEqual(buckets.flatMap((entries) => [0, 1, 2].map((channel) =>
-      entries.length ? Math.fround(entries.reduce((sum, pixel) => sum + target[pixel * 4 + channel], 0) / entries.length) : 0
-    )));
+    expect(inspect.cellPixels.map(entries => Array.from(entries))).toEqual(buckets);
+    expect(Array.from(errors.cellMaskCount)).toEqual(buckets.map(entries => entries.length));
+    expect(Array.from(errors.cellColor)).toEqual(
+      buckets.flatMap(entries =>
+        [0, 1, 2].map(channel => (entries.length ? Math.fround(entries.reduce((sum, pixel) => sum + target[pixel * 4 + channel], 0) / entries.length) : 0))
+      )
+    );
     expect(errors.totalSse).toBe(masked.reduce((sum, pixel) => sum + perPixel(pixel), 0));
     expect(errors.focusSse).toBe(focused.reduce((sum, pixel) => sum + perPixel(pixel), 0));
-    expect(Array.from(errors.cellW)).toEqual(buckets.map((entries) =>
-      entries.reduce((sum, pixel) => sum + perPixel(pixel), 0)
-    ));
+    expect(Array.from(errors.cellW)).toEqual(buckets.map(entries => entries.reduce((sum, pixel) => sum + perPixel(pixel), 0)));
 
     // Bring some scored pixels to zero error, then reconstruct a new index
     // from the resulting canvas as a resumed run would.
-    for (let y = 1; y < 6; y++) for (let x = 2; x < 9; x++) {
-      const offset = (y * width + x) * 4;
-      canvas.set(targetFloat.subarray(offset, offset + 4), offset);
-    }
+    for (let y = 1; y < 6; y++)
+      for (let x = 2; x < 9; x++) {
+        const offset = (y * width + x) * 4;
+        canvas.set(targetFloat.subarray(offset, offset + 4), offset);
+      }
     errors.updateBBox([2, 1, 9, 6]);
     const restored = new ErrorField(canvas.slice(), targetFloat, target, mask, width, height, cell, focus);
     expect(restored.totalSse).toBe(errors.totalSse);
@@ -265,9 +223,7 @@ describe('auto-create numeric core', () => {
     const checkpoint = rng.snapshot();
     const next = new SeededRandom(1);
     next.restore(checkpoint.state, checkpoint.spareNormal);
-    expect(Array.from({ length: 200 }, () => restored.chooseFocus(next))).toEqual(
-      Array.from({ length: 200 }, () => errors.chooseFocus(rng))
-    );
+    expect(Array.from({ length: 200 }, () => restored.chooseFocus(next))).toEqual(Array.from({ length: 200 }, () => errors.chooseFocus(rng)));
     expect(next.snapshot()).toEqual(rng.snapshot());
 
     // With no weighted error, the fallback still uses the original global
@@ -287,16 +243,7 @@ describe('auto-create numeric core', () => {
     const canvas = new Float32Array(fixture.premult.length);
     const focusMask = fixture.mask.slice();
     focusMask[3 * fixture.width + 4] = 0;
-    const errors = new ErrorField(
-      canvas,
-      fixture.premult,
-      fixture.straight,
-      fixture.mask,
-      fixture.width,
-      fixture.height,
-      4,
-      focusMask
-    );
+    const errors = new ErrorField(canvas, fixture.premult, fixture.straight, fixture.mask, fixture.width, fixture.height, 4, focusMask);
     const bbox: [number, number, number, number] = [2, 1, 8, 6];
     let exact = 0;
     for (let y = bbox[1]; y < bbox[3]; y += 1) {
@@ -317,11 +264,7 @@ describe('auto-create numeric core', () => {
   });
 
   it('matches a reference weighted local RGB mean and standard deviation', () => {
-    const fixture = makeSyntheticRgbaFixture(
-      7,
-      6,
-      (x, y) => [20 + x * 13, 15 + y * 17, 30 + (x + y) * 9, 32 + ((x * 31 + y * 47) % 224)]
-    );
+    const fixture = makeSyntheticRgbaFixture(7, 6, (x, y) => [20 + x * 13, 15 + y * 17, 30 + (x + y) * 9, 32 + ((x * 31 + y * 47) % 224)]);
     const index = new TargetMomentIndex(fixture.straight, fixture.mask, fixture.width, fixture.height);
     const actual = index.stats(3, 2, 2);
     expect(actual).not.toBeNull();
@@ -339,14 +282,15 @@ describe('auto-create numeric core', () => {
       }
     }
     const weight = values.reduce((sum, value) => sum + value.weight, 0);
-    const mean = [0, 1, 2].map((channel) => values.reduce(
-      (sum, value) => sum + value.color[channel] * value.weight,
-      0
-    ) / weight);
-    const std = [0, 1, 2].map((channel) => Math.sqrt(values.reduce((sum, value) => {
-      const delta = value.color[channel] - mean[channel];
-      return sum + delta * delta * value.weight;
-    }, 0) / weight));
+    const mean = [0, 1, 2].map(channel => values.reduce((sum, value) => sum + value.color[channel] * value.weight, 0) / weight);
+    const std = [0, 1, 2].map(channel =>
+      Math.sqrt(
+        values.reduce((sum, value) => {
+          const delta = value.color[channel] - mean[channel];
+          return sum + delta * delta * value.weight;
+        }, 0) / weight
+      )
+    );
 
     for (let channel = 0; channel < 3; channel += 1) {
       expect(actual?.mean[channel]).toBeCloseTo(mean[channel], 10);

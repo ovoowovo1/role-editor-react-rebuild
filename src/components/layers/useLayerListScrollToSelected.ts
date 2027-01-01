@@ -1,10 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer } from '../../types/role';
-import {
-  collapsedAncestorGroupIdsForLayer,
-  orderedSelectionTargetsForScroll
-} from './layerListModels';
+import { collapsedAncestorGroupIdsForLayer, orderedSelectionTargetsForScroll } from './layerListModels';
 
 export function useLayerListScrollToSelected({
   scrollRef,
@@ -38,20 +35,23 @@ export function useLayerListScrollToSelected({
   const cycleCursorRef = useRef<{ key: string; nextIndex: number }>({ key: '', nextIndex: 0 });
   const pendingScrollRowIdRef = useRef<string | null>(null);
 
-  const scrollRowToCenter = useCallback((rowId: string): boolean => {
-    const scrollEl = scrollRef.current;
-    const rowIndex = rowIndexById.get(rowId);
-    if (!scrollEl || rowIndex === undefined) return false;
-    const rowTop = offsets[rowIndex] ?? 0;
-    const rowHeight = heights[rowIndex] ?? 0;
-    const viewportHeight = scrollEl.clientHeight;
-    const maxScrollTop = Math.max(0, totalHeight - viewportHeight);
-    const centeredTop = rowTop - Math.max(0, (viewportHeight - rowHeight) / 2);
-    const nextScrollTop = Math.min(maxScrollTop, Math.max(0, centeredTop));
-    scrollEl.scrollTop = nextScrollTop;
-    updateWindow(nextScrollTop, viewportHeight);
-    return true;
-  }, [heights, offsets, rowIndexById, scrollRef, totalHeight, updateWindow]);
+  const scrollRowToCenter = useCallback(
+    (rowId: string): boolean => {
+      const scrollEl = scrollRef.current;
+      const rowIndex = rowIndexById.get(rowId);
+      if (!scrollEl || rowIndex === undefined) return false;
+      const rowTop = offsets[rowIndex] ?? 0;
+      const rowHeight = heights[rowIndex] ?? 0;
+      const viewportHeight = scrollEl.clientHeight;
+      const maxScrollTop = Math.max(0, totalHeight - viewportHeight);
+      const centeredTop = rowTop - Math.max(0, (viewportHeight - rowHeight) / 2);
+      const nextScrollTop = Math.min(maxScrollTop, Math.max(0, centeredTop));
+      scrollEl.scrollTop = nextScrollTop;
+      updateWindow(nextScrollTop, viewportHeight);
+      return true;
+    },
+    [heights, offsets, rowIndexById, scrollRef, totalHeight, updateWindow]
+  );
 
   useLayoutEffect(() => {
     const pendingRowId = pendingScrollRowIdRef.current;
@@ -70,7 +70,7 @@ export function useLayerListScrollToSelected({
     });
     if (!targets.length) return;
 
-    const key = targets.map((entry) => entry.targetId).join('\0');
+    const key = targets.map(entry => entry.targetId).join('\0');
     const index = cycleCursorRef.current.key === key ? cycleCursorRef.current.nextIndex : 0;
     const target = targets[index];
     cycleCursorRef.current = {
@@ -92,14 +92,5 @@ export function useLayerListScrollToSelected({
 
     pendingScrollRowIdRef.current = null;
     scrollRowToCenter(target.rowId);
-  }, [
-    collapsedGroupIds,
-    decorations,
-    groups,
-    onToggleGroupCollapsed,
-    roleLayerOrder,
-    scrollRowToCenter,
-    selectedIds,
-    selectedReferenceImageId
-  ]);
+  }, [collapsedGroupIds, decorations, groups, onToggleGroupCollapsed, roleLayerOrder, scrollRowToCenter, selectedIds, selectedReferenceImageId]);
 }

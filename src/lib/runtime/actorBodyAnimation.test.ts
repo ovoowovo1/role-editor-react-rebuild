@@ -7,7 +7,7 @@ describe('actor body animation metadata', () => {
 
     expect(options).toHaveLength(86);
     expect(options[0]).toEqual({ label: 'IDLE_KNIFE_TYPE', startFrame: 3, endFrame: 6 });
-    expect(options.find((option) => option.label === 'IDLE_KONGFU_TYPE')).toEqual({
+    expect(options.find(option => option.label === 'IDLE_KONGFU_TYPE')).toEqual({
       label: 'IDLE_KONGFU_TYPE',
       startFrame: 235,
       endFrame: 237

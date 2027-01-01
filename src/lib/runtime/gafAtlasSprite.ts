@@ -7,13 +7,7 @@ const subTextureCache = new WeakMap<BaseTexture, Map<string, Texture>>();
  * Reuse cropped sub-textures per BaseTexture + frame rectangle so 5,000-layer
  * scenes and frame-by-frame actor playback do not allocate fresh Texture objects.
  */
-export function getCachedSubTexture(
-  baseTexture: BaseTexture,
-  x: number,
-  y: number,
-  width: number,
-  height: number
-): Texture {
+export function getCachedSubTexture(baseTexture: BaseTexture, x: number, y: number, width: number, height: number): Texture {
   let cache = subTextureCache.get(baseTexture);
   if (!cache) {
     cache = new Map();

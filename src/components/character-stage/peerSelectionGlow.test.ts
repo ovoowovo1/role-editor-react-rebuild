@@ -9,7 +9,7 @@ vi.mock('../../lib/stage/decoSelectionFilter', () => ({
   createDecoSelectionGlowFilter: (options: object) => ({ ...options, destroy: vi.fn() })
 }));
 vi.mock('./pixiVisuals', async importOriginal => ({
-  ...await importOriginal<typeof import('./pixiVisuals')>(),
+  ...(await importOriginal<typeof import('./pixiVisuals')>()),
   createDecorationVisual: () => new Container()
 }));
 
@@ -21,7 +21,11 @@ function setup() {
   const a = makeDecorationLayer('a', { scaleX: -2, scaleY: 1.5, rotation: 90 });
   const b = makeDecorationLayer('b');
   const scene = {
-    peerGlowLayer: layer, decorationsById: new Map([['a', a], ['b', b]]),
+    peerGlowLayer: layer,
+    decorationsById: new Map([
+      ['a', a],
+      ['b', b]
+    ]),
     decoDisplays: new Map([['a', { container: new Container() }]])
   } as unknown as StageSceneState;
   return { scene, layer };

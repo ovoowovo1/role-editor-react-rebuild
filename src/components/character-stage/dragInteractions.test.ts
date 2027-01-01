@@ -4,12 +4,7 @@ import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
 import { LIVE_MULTI_DRAG_ITEM_LIMIT } from '../../constants/stage';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import {
-  beginDecorationDrag,
-  beginReferenceImageDrag,
-  commitDecorationDrag,
-  updateDecorationDrag
-} from './dragInteractions';
+import { beginDecorationDrag, beginReferenceImageDrag, commitDecorationDrag, updateDecorationDrag } from './dragInteractions';
 import type { StageRuntimeRefs, StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({
@@ -88,11 +83,7 @@ function makeMultiDragRefs(): { refs: StageRuntimeRefs; scene: StageSceneState; 
     decorationInteractionEnabled: true
   } as unknown as StageSceneState;
   const role = makeRoleDocument({
-    decorations: [
-      makeDecorationLayer('a', { x: 10, y: 20 }),
-      makeDecorationLayer('b'),
-      makeDecorationLayer('c', { x: -10, y: -20 })
-    ],
+    decorations: [makeDecorationLayer('a', { x: 10, y: 20 }), makeDecorationLayer('b'), makeDecorationLayer('c', { x: -10, y: -20 })],
     layerOrder: ['a', 'b', 'c', HEAD_LAYER_ID]
   });
   const refs: StageRuntimeRefs = {
@@ -176,9 +167,16 @@ describe('decoration drag commit', () => {
     refs.callbacksRef.current.onCollabDragPreview = publish;
     beginDecorationDrag('a', { x: 10, y: 20 }, scene.disguiseRoot, refs);
     updateDecorationDrag({ x: 15, y: 30 }, refs);
-    expect(publish).toHaveBeenCalledWith(expect.objectContaining({
-      dx: 5, dy: 10, items: [{ id: 'a', x: 10, y: 20 }, { id: 'c', x: -10, y: -20 }]
-    }));
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dx: 5,
+        dy: 10,
+        items: [
+          { id: 'a', x: 10, y: 20 },
+          { id: 'c', x: -10, y: -20 }
+        ]
+      })
+    );
     commitDecorationDrag(refs, true);
     expect(publish).toHaveBeenLastCalledWith(null);
     expect(refs.callbacksRef.current.onCommitDrag).not.toHaveBeenCalled();
@@ -251,9 +249,7 @@ describe('decoration drag commit', () => {
     expect(scene.decoDisplays.get('c')!.container.position).toMatchObject({ x: 2, y: -12 });
     expect(scene.decoDisplays.get('b')!.container.position).toMatchObject({ x: 0, y: 0 });
     expect(scene.selectionDragController.position).toMatchObject({ x: 12, y: 8 });
-    expect(root.children.indexOf(scene.selectionDragController)).toBeGreaterThan(
-      root.children.indexOf(scene.decoDisplays.get('a')!.container)
-    );
+    expect(root.children.indexOf(scene.selectionDragController)).toBeGreaterThan(root.children.indexOf(scene.decoDisplays.get('a')!.container));
 
     expect(commitDecorationDrag(refs)).toBe(true);
     expect(root.children).toEqual(children);

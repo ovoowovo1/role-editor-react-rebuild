@@ -5,14 +5,7 @@ import type { Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import type { PinOutlineDraft, PinOutlineInteractionMode } from '../../types/pinOutline';
 import { drawBrushFillOverlay, drawPinOutlineOverlay } from './stageOverlayVisuals';
 import { requestStageRender } from './stageApplicationLifecycle';
-import type {
-  BrushDrawState,
-  PinOutlineDragState,
-  PinOutlineSecondaryOverlay,
-  PinOutlineStageState,
-  PinOutlineVisualTheme,
-  StageSceneState
-} from './types';
+import type { BrushDrawState, PinOutlineDragState, PinOutlineSecondaryOverlay, PinOutlineStageState, PinOutlineVisualTheme, StageSceneState } from './types';
 
 export function useStageOverlaySync({
   appRef,

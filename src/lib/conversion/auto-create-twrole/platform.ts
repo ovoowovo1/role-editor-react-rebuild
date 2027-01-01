@@ -47,7 +47,7 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
     }
   }
 
-  return blob.arrayBuffer().then((buffer) => {
+  return blob.arrayBuffer().then(buffer => {
     const bytes = new Uint8Array(buffer);
     let binary = '';
     const chunkSize = 0x8000;
@@ -141,9 +141,9 @@ export async function loadImageFromFile(file: File): Promise<AutoCreateImage> {
 
 export function nextFrame(): Promise<void> {
   if (typeof requestAnimationFrame !== 'undefined') {
-    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    return new Promise(resolve => requestAnimationFrame(() => resolve()));
   }
-  return new Promise((resolve) => setTimeout(resolve, 0));
+  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
 export function getLocalStorage(): Storage | null {

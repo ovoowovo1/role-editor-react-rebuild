@@ -1,11 +1,5 @@
 import type { PinOutlineDraft } from '../../types/pinOutline';
-import {
-  distancePointToSegmentSquared,
-  pointInPolygon,
-  samplePinOutlineBoundary,
-  type SampledPinBoundary,
-  type Vec2
-} from './pinOutlineGeometry';
+import { distancePointToSegmentSquared, pointInPolygon, samplePinOutlineBoundary, type SampledPinBoundary, type Vec2 } from './pinOutlineGeometry';
 
 export interface DumpContainmentResult {
   targetClosed: boolean;
@@ -62,15 +56,9 @@ function validateSampledDumpInsideTarget(
     }
   }
 
-  const hasEdgeErrors =
-    Object.keys(targetSampled.edgeErrors).length > 0 ||
-    Object.keys(dumpSampled.edgeErrors).length > 0;
+  const hasEdgeErrors = Object.keys(targetSampled.edgeErrors).length > 0 || Object.keys(dumpSampled.edgeErrors).length > 0;
 
-  const isContained =
-    dumpClosed &&
-    !hasEdgeErrors &&
-    outOfBoundsPinIds.size === 0 &&
-    outOfBoundsEdgePinIds.size === 0;
+  const isContained = dumpClosed && !hasEdgeErrors && outOfBoundsPinIds.size === 0 && outOfBoundsEdgePinIds.size === 0;
 
   return {
     targetClosed,
@@ -88,11 +76,7 @@ function validateSampledDumpInsideTarget(
  * Validates that every pin and sampled edge point of the orange dump polygon
  * lies strictly inside the closed blue target polygon.
  */
-export function validateDumpInsideTarget(
-  targetDraft: PinOutlineDraft,
-  dumpDraft: PinOutlineDraft,
-  sampleStep = 0.6
-): DumpContainmentResult {
+export function validateDumpInsideTarget(targetDraft: PinOutlineDraft, dumpDraft: PinOutlineDraft, sampleStep = 0.6): DumpContainmentResult {
   const targetSampled = samplePinOutlineBoundary(targetDraft, sampleStep);
   const dumpSampled = samplePinOutlineBoundary(dumpDraft, sampleStep);
   return validateSampledDumpInsideTarget(targetSampled, dumpDraft, dumpSampled);
@@ -116,11 +100,7 @@ export interface MultiDumpContainmentResult {
  * Empty extra dump drafts (0 pins) are ignored as long as at least one dump
  * polygon is closed and valid.
  */
-export function validateDumpsInsideTarget(
-  targetDraft: PinOutlineDraft,
-  dumpDrafts: readonly PinOutlineDraft[],
-  sampleStep = 0.6
-): MultiDumpContainmentResult {
+export function validateDumpsInsideTarget(targetDraft: PinOutlineDraft, dumpDrafts: readonly PinOutlineDraft[], sampleStep = 0.6): MultiDumpContainmentResult {
   const effectiveDumps = dumpDrafts.length > 0 ? dumpDrafts : [{ pins: [], edgesByPinId: {}, selectedPinId: null, selectedEdgePinId: null }];
   const targetSampled = samplePinOutlineBoundary(targetDraft, sampleStep);
   const targetClosed = targetSampled.isClosed && targetSampled.polygon.length >= 3;
@@ -152,13 +132,7 @@ export function validateDumpsInsideTarget(
 
   const hasClosedDump = closedDumpPolygons.length > 0;
   const hasTargetEdgeErrors = Object.keys(targetSampled.edgeErrors).length > 0;
-  const isContained =
-    targetClosed &&
-    hasClosedDump &&
-    !hasUnclosedNonEmptyDump &&
-    !hasOutOfBoundsDump &&
-    !hasTargetEdgeErrors &&
-    !hasDumpEdgeErrors;
+  const isContained = targetClosed && hasClosedDump && !hasUnclosedNonEmptyDump && !hasOutOfBoundsDump && !hasTargetEdgeErrors && !hasDumpEdgeErrors;
 
   return {
     targetClosed,
@@ -177,12 +151,7 @@ export function validateDumpsInsideTarget(
  * Clamps a point to stay inside `polygon`, snapping exterior points onto the
  * nearest boundary edge slightly inset inward.
  */
-export function clampPointInsidePolygon(
-  x: number,
-  y: number,
-  polygon: readonly Vec2[],
-  inset = 0.25
-): Vec2 {
+export function clampPointInsidePolygon(x: number, y: number, polygon: readonly Vec2[], inset = 0.25): Vec2 {
   if (polygon.length < 3 || pointInPolygon(x, y, polygon)) {
     return { x, y };
   }

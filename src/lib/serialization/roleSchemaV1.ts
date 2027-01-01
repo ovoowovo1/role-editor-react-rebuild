@@ -6,7 +6,14 @@ import { clamp, createId, safeNumber } from '../math';
 import { buildLayerOrder, normalizeLayerOrder, syncDecorationsWithLayerOrder } from '../editor/layerOrdering';
 import { normalizeLegacyDecoGroupsWithCollapsed } from './legacyDecoGroups';
 import { BODY_PART_TABS, defaultPartFrames, defaultPartScales, getPartFrame, sanitizePartFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
-import { defaultHeadLayer, isMissingDecoAssetId, makeMissingDecoAssetId, normalizeHeadLayerIndex, readImportedScales, readRotationDegrees } from './roleSerializationLegacy';
+import {
+  defaultHeadLayer,
+  isMissingDecoAssetId,
+  makeMissingDecoAssetId,
+  normalizeHeadLayerIndex,
+  readImportedScales,
+  readRotationDegrees
+} from './roleSerializationLegacy';
 import { asArray, asCoercedString, asFiniteNumberOrNull, asRecord, asString, readProperty } from './rawInput';
 interface PartSelection {
   id: string;
@@ -20,9 +27,7 @@ export function resolvePart(tab: BodyPartTab, raw: unknown, fallbackScale = 1): 
   const code = asCoercedString(frameValue);
   const option = findOptionByCode(tab, code) ?? partOptions[tab][0];
   const frame = getPartFrame(option) ?? sanitizePartFrame(tab, frameValue);
-  const scale = rawRecord
-    ? sanitizePartScale(readProperty(rawRecord, 's') ?? readProperty(rawRecord, 'scale'), fallbackScale)
-    : fallbackScale;
+  const scale = rawRecord ? sanitizePartScale(readProperty(rawRecord, 's') ?? readProperty(rawRecord, 'scale'), fallbackScale) : fallbackScale;
 
   return { id: option.id, frame, scale };
 }
@@ -79,15 +84,9 @@ export function normalizeDecoration(input: unknown, index: number, seenIds?: Set
   );
 
   const rawAssetId = readProperty(inputRecord, 'assetId');
-  const resolvedId = option?.id
-    ?? (typeof rawAssetId === 'string' && !isMissingDecoAssetId(rawAssetId) ? rawAssetId : null)
-    ?? makeMissingDecoAssetId(code);
+  const resolvedId = option?.id ?? (typeof rawAssetId === 'string' && !isMissingDecoAssetId(rawAssetId) ? rawAssetId : null) ?? makeMissingDecoAssetId(code);
   const rawName = readProperty(inputRecord, 'name');
-  const resolvedName = typeof rawName === 'string'
-    ? rawName
-    : option
-      ? `${option.label} ${index + 1}`
-      : `Missing: ${code}`;
+  const resolvedName = typeof rawName === 'string' ? rawName : option ? `${option.label} ${index + 1}` : `Missing: ${code}`;
 
   return {
     id,
@@ -109,10 +108,7 @@ export function normalizeGender(value: unknown, fallback: GenderCode = 'male'): 
   return fallback;
 }
 
-export function normalizeRoleDocumentWithMeta(
-  rawRole: unknown,
-  envelope?: unknown
-): { role: RoleDocument; collapsedGroupIds: string[] } {
+export function normalizeRoleDocumentWithMeta(rawRole: unknown, envelope?: unknown): { role: RoleDocument; collapsedGroupIds: string[] } {
   const roleRecord = asRecord(rawRole) ?? {};
   const envelopeRecord = asRecord(envelope);
   const rawCamp = readProperty(roleRecord, 'camp');
@@ -125,7 +121,7 @@ export function normalizeRoleDocumentWithMeta(
   const partScales: RolePartScales = defaultPartScales();
   const parts = { ...base.parts };
 
-  BODY_PART_TABS.forEach((tab) => {
+  BODY_PART_TABS.forEach(tab => {
     const rawPart = readProperty(rawParts, tab);
     const rawFrame = readProperty(rawPartFrames, tab);
     const rawPartRecord = asRecord(rawPart);
@@ -151,19 +147,13 @@ export function normalizeRoleDocumentWithMeta(
     layerOrder = normalizeLayerOrder(stringOrder, rawDecorations);
     decorations = syncDecorationsWithLayerOrder(rawDecorations, layerOrder);
   } else {
-    const headLayerIndex = normalizeHeadLayerIndex(
-      readProperty(roleRecord, 'headLayerIndex'),
-      rawDecorations.length,
-      rawDecorations.length
-    );
+    const headLayerIndex = normalizeHeadLayerIndex(readProperty(roleRecord, 'headLayerIndex'), rawDecorations.length, rawDecorations.length);
     layerOrder = buildLayerOrder(rawDecorations, headLayerIndex);
     decorations = rawDecorations;
   }
   const prRaw = readProperty(roleRecord, 'positionRange');
   const prNum = asFiniteNumberOrNull(prRaw);
-  const positionRange = prNum !== null && prNum > 0
-    ? Math.min(prNum, MAX_POSITION_RANGE)
-    : base.positionRange ?? DEFAULT_POSITION_RANGE;
+  const positionRange = prNum !== null && prNum > 0 ? Math.min(prNum, MAX_POSITION_RANGE) : (base.positionRange ?? DEFAULT_POSITION_RANGE);
   const rawName = asString(readProperty(roleRecord, 'name'), base.name);
 
   const roleWithoutGroups: RoleDocument = {

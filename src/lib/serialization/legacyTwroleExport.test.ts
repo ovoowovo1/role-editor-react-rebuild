@@ -20,7 +20,8 @@ vi.mock('../stage/fullRoleRenderer', () => ({
       height: 256,
       nonTransparentBounds: { minX: 110, minY: 120, maxX: 111, maxY: 121 },
       encodeSourcePng
-    }))
+    })
+  )
 }));
 
 afterEach(() => {
@@ -85,12 +86,12 @@ describe('legacy twrole export', () => {
     expect(payload.data.dr).toBe(5);
     expect(payload.data.cr.head).toEqual({ f: 2, s: 1.5 });
     expect(payload.data.cr.cape).toEqual({ f: 5, s: 1.3 });
-    expect(payload.data.cr.deco.map((item) => item.c)).toEqual(['b', 'head', 'a']);
+    expect(payload.data.cr.deco.map(item => item.c)).toEqual(['b', 'head', 'a']);
     expect(payload.data.cr.deco[1].r).toBeCloseTo(Math.PI / 4);
     expect(payload.decoGroups).toHaveLength(1);
   });
 
-  it.each([true, false])('rebases visible group indices when HEAD visible is %s', (headVisible) => {
+  it.each([true, false])('rebases visible group indices when HEAD visible is %s', headVisible => {
     const doc = role({ headLayer: { ...role().headLayer, visible: headVisible } });
     const payload = buildLegacyCompactPayload(doc, new Set(['g1']));
     const order = payload.data.cr.deco.map(entry => entry.c);
@@ -108,20 +109,48 @@ describe('legacy twrole export', () => {
       layerOrder: ['a', 'hidden', 'b', 'c', 'd', HEAD_LAYER_ID],
       decorations: [layer('a'), layer('hidden', { visible: false }), layer('b'), layer('c'), layer('d')],
       groups: [
-        { id: 'leaf', name: 'Leaf', visible: true, members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'hidden' }] },
+        {
+          id: 'leaf',
+          name: 'Leaf',
+          visible: true,
+          members: [
+            { type: 'layer', id: 'a' },
+            { type: 'layer', id: 'hidden' }
+          ]
+        },
         { id: 'middle', name: 'Middle', visible: true, members: [{ type: 'group', id: 'leaf' }] },
-        { id: 'root', name: 'Root', visible: true, members: [{ type: 'group', id: 'middle' }, { type: 'layer', id: 'b' }] },
-        { id: 'other', name: 'Other', visible: true, members: [{ type: 'layer', id: 'c' }, { type: 'layer', id: 'd' }] }
+        {
+          id: 'root',
+          name: 'Root',
+          visible: true,
+          members: [
+            { type: 'group', id: 'middle' },
+            { type: 'layer', id: 'b' }
+          ]
+        },
+        {
+          id: 'other',
+          name: 'Other',
+          visible: true,
+          members: [
+            { type: 'layer', id: 'c' },
+            { type: 'layer', id: 'd' }
+          ]
+        }
       ]
     });
     const payload = buildLegacyCompactPayload(doc, new Set(['root', 'leaf']));
     expect(payload.decoGroups.map(group => group.id)).toEqual(['root', 'other']);
     expect(payload.decoGroups[0].members).toEqual([
-      { type: 'layer', id: 'a', itemIndex: 4 }, { type: 'layer', id: 'b', itemIndex: 3 }
+      { type: 'layer', id: 'a', itemIndex: 4 },
+      { type: 'layer', id: 'b', itemIndex: 3 }
     ]);
     const imported = normalizeImportedRole(payload);
     const codes = new Map(imported.role.decorations.map(deco => [deco.id, deco.code]));
-    expect(imported.role.groups.map(group => group.members.map(member => codes.get(member.id)))).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(imported.role.groups.map(group => group.members.map(member => codes.get(member.id)))).toEqual([
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
     expect(imported.collapsedGroupIds).toEqual(['root']);
   });
 
@@ -166,26 +195,48 @@ describe('legacy twrole export', () => {
 });
 
 it.each([
-  [[HEAD_LAYER_ID, 'a', 'hidden', 'b'], ['b', 'a', 'head']],
-  [['a', 'hidden', 'b', HEAD_LAYER_ID], ['head', 'b', 'a']],
-  [['a', 'hidden', HEAD_LAYER_ID, 'b'], ['b', 'head', 'a']],
-  [['a', 'hidden', 'b'], ['head', 'b', 'a']]
+  [
+    [HEAD_LAYER_ID, 'a', 'hidden', 'b'],
+    ['b', 'a', 'head']
+  ],
+  [
+    ['a', 'hidden', 'b', HEAD_LAYER_ID],
+    ['head', 'b', 'a']
+  ],
+  [
+    ['a', 'hidden', HEAD_LAYER_ID, 'b'],
+    ['b', 'head', 'a']
+  ],
+  [
+    ['a', 'hidden', 'b'],
+    ['head', 'b', 'a']
+  ]
 ])('keeps legacy visible layer order for layerOrder %j', (layerOrder, expected) => {
   const doc = role({ layerOrder, groups: [] });
-  expect(buildLegacyCompactPayload(doc).data.cr.deco.map((item) => item.c)).toEqual(expected);
-  expect(buildLegacyCompactPayload({ ...doc, headLayer: { ...doc.headLayer, visible: false } }).data.cr.deco.map((item) => item.c)).toEqual(['b', 'a']);
+  expect(buildLegacyCompactPayload(doc).data.cr.deco.map(item => item.c)).toEqual(expected);
+  expect(buildLegacyCompactPayload({ ...doc, headLayer: { ...doc.headLayer, visible: false } }).data.cr.deco.map(item => item.c)).toEqual(['b', 'a']);
 });
 
 it('encodes only the exact cropped pixels and hashes that PNG', async () => {
   const width = 5;
   const height = 4;
-  const imageData = { width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, index) => index) } as ImageData;
-  vi.mocked(captureRoleThumbnail).mockImplementationOnce(async (_role, capture) => capture({
-    width, height, imageData,
-    nonTransparentBounds: { minX: 1, minY: 1, maxX: 2, maxY: 2 },
-    encodeSourcePng
+  const imageData = {
+    width,
+    height,
+    data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, index) => index)
+  } as ImageData;
+  vi.mocked(captureRoleThumbnail).mockImplementationOnce(async (_role, capture) =>
+    capture({
+      width,
+      height,
+      imageData,
+      nonTransparentBounds: { minX: 1, minY: 1, maxX: 2, maxY: 2 },
+      encodeSourcePng
+    })
+  );
+  const createImageData = vi.fn((width: number, height: number) => ({
+    data: new Uint8ClampedArray(width * height * 4)
   }));
-  const createImageData = vi.fn((width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }));
   const putImageData = vi.fn();
   const dataUrl = 'data:image/png;base64,cHJlY2lzZS1jcm9w';
   const toDataURL = vi.fn(() => dataUrl);
@@ -196,17 +247,27 @@ it('encodes only the exact cropped pixels and hashes that PNG', async () => {
   expect(payload.thumb).toEqual({ dataUrl, pivot: { x: 1.5, y: 1 } });
   expect(payload.hash).toBe(md5Hex(dataUrl));
   expect(createImageData).toHaveBeenCalledExactlyOnceWith(2, 2);
-  expect(putImageData).toHaveBeenCalledExactlyOnceWith({
-    data: new Uint8ClampedArray([...imageData.data.slice(24, 32), ...imageData.data.slice(44, 52)])
-  }, 0, 0);
+  expect(putImageData).toHaveBeenCalledExactlyOnceWith(
+    {
+      data: new Uint8ClampedArray([...imageData.data.slice(24, 32), ...imageData.data.slice(44, 52)])
+    },
+    0,
+    0
+  );
   expect(toDataURL).toHaveBeenCalledExactlyOnceWith('image/png');
   expect(encodeSourcePng).not.toHaveBeenCalled();
 });
 
 it('encodes the original exactly once for an all-transparent thumb', async () => {
-  vi.mocked(captureRoleThumbnail).mockImplementationOnce(async (_role, capture) => capture({
-    width: 256, height: 256, imageData: null, nonTransparentBounds: null, encodeSourcePng
-  }));
+  vi.mocked(captureRoleThumbnail).mockImplementationOnce(async (_role, capture) =>
+    capture({
+      width: 256,
+      height: 256,
+      imageData: null,
+      nonTransparentBounds: null,
+      encodeSourcePng
+    })
+  );
   const payload = JSON.parse(await (await createRoleJsonBlobWithThumb(role())).text());
   expect(payload.thumb.pivot).toEqual({ x: 0, y: 0 });
   expect(encodeSourcePng).toHaveBeenCalledTimes(1);

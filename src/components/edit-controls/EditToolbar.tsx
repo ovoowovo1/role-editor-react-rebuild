@@ -184,11 +184,7 @@ export const EditToolbar = memo(function EditToolbar({
           aria-label={t('edit.face')}
           title={t('edit.face')}
         >
-          <span
-            className="material-icons face-mat-icon"
-            style={{ transform: `rotate(${facingQuarterTurns * 90 - 90}deg)` }}
-            aria-hidden="true"
-          >
+          <span className="material-icons face-mat-icon" style={{ transform: `rotate(${facingQuarterTurns * 90 - 90}deg)` }} aria-hidden="true">
             face
           </span>
         </button>

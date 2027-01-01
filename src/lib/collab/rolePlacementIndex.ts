@@ -58,8 +58,7 @@ export function indexedPlacements(root: EntityRoot): ReadonlyMap<string, readonl
   for (const txn of getYjsTransactionCleanups(doc)) {
     if (index.processed.has(txn)) continue;
     for (const [type, keys] of txn.changed) {
-      if (Object.is(type, root) ||
-          (hasPlacementSlot(keys) && Object.is(yTypeItem(type)?.parent, root))) return scanRoot(root);
+      if (Object.is(type, root) || (hasPlacementSlot(keys) && Object.is(yTypeItem(type)?.parent, root))) return scanRoot(root);
     }
   }
   const cached = index.roots.get(root);

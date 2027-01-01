@@ -70,7 +70,10 @@ function acquireSharedPreviewApp(width: number, height: number): Application {
 
 function enqueuePreviewRender<T>(task: () => Promise<T>): Promise<T> {
   const next = renderQueue.then(task);
-  renderQueue = next.then(() => undefined, () => undefined);
+  renderQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
   return next;
 }
 
@@ -153,17 +156,20 @@ export function loadActorPartPreview(option: PartOption): Promise<string | null>
   const key = cacheKey(option);
   const cached = previewCache.get(key);
   if (cached) return cached;
-  const promise = renderActorPartPreview(option).then((result) => {
-    if (result === null && previewCache.get(key) === promise) {
-      previewCache.delete(key);
+  const promise = renderActorPartPreview(option).then(
+    result => {
+      if (result === null && previewCache.get(key) === promise) {
+        previewCache.delete(key);
+      }
+      return result;
+    },
+    () => {
+      if (previewCache.get(key) === promise) {
+        previewCache.delete(key);
+      }
+      return null;
     }
-    return result;
-  }, () => {
-    if (previewCache.get(key) === promise) {
-      previewCache.delete(key);
-    }
-    return null;
-  });
+  );
   previewCache.set(key, promise);
   return promise;
 }

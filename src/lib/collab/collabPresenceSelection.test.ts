@@ -26,17 +26,14 @@ function fixture() {
   const frames: Uint8Array[] = [];
   const updates: RemotePeerPresence[][] = [];
   const motions: boolean[] = [];
-  const controller = new CollabPresenceController(
-    doc, 'websocket', { name: 'Local', color: '#123456' }, 'remote',
-    {
-      isAuthed: () => true,
-      isDestroyed: () => false,
-      bufferedAmount: () => 0,
-      send: frame => frames.push(frame.slice()),
-      onPeersChange: peers => updates.push(peers),
-      onMotion: (_peers, dragging) => motions.push(dragging)
-    }
-  );
+  const controller = new CollabPresenceController(doc, 'websocket', { name: 'Local', color: '#123456' }, 'remote', {
+    isAuthed: () => true,
+    isDestroyed: () => false,
+    bufferedAmount: () => 0,
+    send: frame => frames.push(frame.slice()),
+    onPeersChange: peers => updates.push(peers),
+    onMotion: (_peers, dragging) => motions.push(dragging)
+  });
   const sender = new Awareness(remoteDoc);
   function receive(state: Record<string, unknown> | null) {
     sender.setLocalState(state);
@@ -50,8 +47,18 @@ describe('remote selection identity', () => {
   it('preserves ordered duplicates during cursor and profile updates, and refreshes reordered selection', () => {
     withPresence(({ receive }) => {
       const [first] = receive({ name: 'Peer', selectedIds: ['a', 9, 'b', 'a'], cursor: { x: 1, y: 2 } });
-      const [moved] = receive({ name: 'Renamed', color: '#123abc', selectedIds: ['a', null, 'b', 'a'], cursor: { x: 4, y: 5 } });
-      expect(moved).toMatchObject({ name: 'Renamed', color: '#123abc', selectedIds: ['a', 'b', 'a'], cursor: { x: 4, y: 5 } });
+      const [moved] = receive({
+        name: 'Renamed',
+        color: '#123abc',
+        selectedIds: ['a', null, 'b', 'a'],
+        cursor: { x: 4, y: 5 }
+      });
+      expect(moved).toMatchObject({
+        name: 'Renamed',
+        color: '#123abc',
+        selectedIds: ['a', 'b', 'a'],
+        cursor: { x: 4, y: 5 }
+      });
       expect(moved.selectedIds).toBe(first.selectedIds);
       const [reordered] = receive({ name: 'Renamed', selectedIds: ['b', 'a', 'a'] });
       expect(reordered.selectedIds).not.toBe(first.selectedIds);
@@ -143,112 +150,86 @@ it('accepts the same stationary awareness clock after reconnect, but rejects dep
   });
 });
 
-it.each([false, true])(
-	"retains absolute preview ownership on cursor-only packets (compact: %s)",
-	(compact) => {
-		withPresence(({ controller, remoteDoc, receive, motions }) => {
-			controller.applyAuthCapabilities(true, true, compact);
-			receive({ name: "Peer", live: 1 });
-			const items = Array.from({ length: 64 }, (_, i) => ({
-				id: "shared-layer-" + i,
-				x: i,
-				y: 2,
-				rotation: 30,
-				scaleX: 2,
-				scaleY: 3,
-			}));
-			const snapshot = {
-				dragId: "held-transform",
-				dx: 0,
-				dy: 0,
-				transform: true as const,
-				items,
-			};
-			const send = (
-				sequence: number,
-				dragPreview: typeof snapshot | null,
-				cursorX: number,
-			) => {
-				const motion = { sequence, cursor: { x: cursorX, y: 0 }, dragPreview };
-				const wire =
-					compact && dragPreview
-						? encodeCompact(remoteDoc.clientID, motion)
-						: encodeMotion(remoteDoc.clientID, motion, true);
-				expect(wire).not.toBeNull();
-				controller.handleIncomingLiveMotion(wire!.subarray(1));
-				return controller.getPeers()[0];
-			};
-			const first = send(1, snapshot, 1);
-			const cursorOnly = send(2, snapshot, 2);
-			expect(cursorOnly.cursor).toEqual({ x: 2, y: 0 });
-			expect(cursorOnly.dragOrder).toBe(first.dragOrder);
-			expect(cursorOnly.dragPreview).toBe(first.dragPreview);
-			expect(motions.at(-1)).toBe(false);
-			let sequence = 2;
-			for (const field of ["x", "y", "rotation", "scaleX", "scaleY"] as const) {
-				const next = {
-					...snapshot,
-					items: items.map((item, i) =>
-						i === 63 ? { ...item, [field]: item[field] + 1 } : item,
-					),
-				};
-				const prior = send(++sequence, next, 3);
-				expect(prior.dragOrder).toBeGreaterThan(first.dragOrder!);
-				expect(prior.dragPreview?.items[63][field]).toBe(items[63][field] + 1);
-				expect(motions.at(-1)).toBe(true);
-				const identical = send(++sequence, next, 4);
-				expect(identical.dragOrder).toBe(prior.dragOrder);
-				expect(identical.dragPreview).toBe(prior.dragPreview);
-				expect(motions.at(-1)).toBe(false);
-			}
-			const ending = send(20, null, 5);
-			expect(ending.dragPreview).toBeNull();
-			expect(ending.dragOrder).toBeUndefined();
-		});
-	},
-);
+it.each([false, true])('retains absolute preview ownership on cursor-only packets (compact: %s)', compact => {
+  withPresence(({ controller, remoteDoc, receive, motions }) => {
+    controller.applyAuthCapabilities(true, true, compact);
+    receive({ name: 'Peer', live: 1 });
+    const items = Array.from({ length: 64 }, (_, i) => ({
+      id: 'shared-layer-' + i,
+      x: i,
+      y: 2,
+      rotation: 30,
+      scaleX: 2,
+      scaleY: 3
+    }));
+    const snapshot = {
+      dragId: 'held-transform',
+      dx: 0,
+      dy: 0,
+      transform: true as const,
+      items
+    };
+    const send = (sequence: number, dragPreview: typeof snapshot | null, cursorX: number) => {
+      const motion = { sequence, cursor: { x: cursorX, y: 0 }, dragPreview };
+      const wire = compact && dragPreview ? encodeCompact(remoteDoc.clientID, motion) : encodeMotion(remoteDoc.clientID, motion, true);
+      expect(wire).not.toBeNull();
+      controller.handleIncomingLiveMotion(wire!.subarray(1));
+      return controller.getPeers()[0];
+    };
+    const first = send(1, snapshot, 1);
+    const cursorOnly = send(2, snapshot, 2);
+    expect(cursorOnly.cursor).toEqual({ x: 2, y: 0 });
+    expect(cursorOnly.dragOrder).toBe(first.dragOrder);
+    expect(cursorOnly.dragPreview).toBe(first.dragPreview);
+    expect(motions.at(-1)).toBe(false);
+    let sequence = 2;
+    for (const field of ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const) {
+      const next = {
+        ...snapshot,
+        items: items.map((item, i) => (i === 63 ? { ...item, [field]: item[field] + 1 } : item))
+      };
+      const prior = send(++sequence, next, 3);
+      expect(prior.dragOrder).toBeGreaterThan(first.dragOrder!);
+      expect(prior.dragPreview?.items[63][field]).toBe(items[63][field] + 1);
+      expect(motions.at(-1)).toBe(true);
+      const identical = send(++sequence, next, 4);
+      expect(identical.dragOrder).toBe(prior.dragOrder);
+      expect(identical.dragPreview).toBe(prior.dragPreview);
+      expect(motions.at(-1)).toBe(false);
+    }
+    const ending = send(20, null, 5);
+    expect(ending.dragPreview).toBeNull();
+    expect(ending.dragOrder).toBeUndefined();
+  });
+});
 
-it("reuses identical full translation origins but accepts a corrected keyframe", () => {
-	withPresence(({ controller, remoteDoc, receive, motions }) => {
-		controller.applyAuthCapabilities(true, true);
-		receive({ name: "Peer", live: 1 });
-		const first = {
-			dragId: "move",
-			dx: 5,
-			dy: 2,
-			items: [{ id: "a", x: 0, y: 1 }],
-		};
-		const send = (
-			sequence: number,
-			dragPreview: typeof first,
-			start: boolean,
-		) => {
-			controller.handleIncomingLiveMotion(
-				encodeMotion(
-					remoteDoc.clientID,
-					{ sequence, cursor: { x: sequence, y: 0 }, dragPreview },
-					start,
-				).subarray(1),
-			);
-			return controller.getPeers()[0];
-		};
-		const old = send(1, first, true);
-		const keyframe = send(2, first, true);
-		expect(keyframe.dragPreview).toBe(old.dragPreview);
-		expect(keyframe.dragOrder).toBe(old.dragOrder);
-		const delta = send(3, first, false);
-		expect(delta.dragPreview).toBe(old.dragPreview);
-		expect(motions.at(-1)).toBe(false);
-		const corrected = send(
-			4,
-			{ ...first, items: [{ id: "a", x: 7, y: 1 }] },
-			true,
-		);
-		expect(corrected.dragOrder).toBeGreaterThan(old.dragOrder!);
-		expect(corrected.dragPreview?.items[0].x).toBe(7);
-		expect(motions.at(-1)).toBe(true);
-		const moved = send(5, { ...first, dx: 6 }, false);
-		expect(moved.dragPreview?.items).toBe(corrected.dragPreview?.items);
-		expect(moved.dragPreview?.dx).toBe(6);
-	});
+it('reuses identical full translation origins but accepts a corrected keyframe', () => {
+  withPresence(({ controller, remoteDoc, receive, motions }) => {
+    controller.applyAuthCapabilities(true, true);
+    receive({ name: 'Peer', live: 1 });
+    const first = {
+      dragId: 'move',
+      dx: 5,
+      dy: 2,
+      items: [{ id: 'a', x: 0, y: 1 }]
+    };
+    const send = (sequence: number, dragPreview: typeof first, start: boolean) => {
+      controller.handleIncomingLiveMotion(encodeMotion(remoteDoc.clientID, { sequence, cursor: { x: sequence, y: 0 }, dragPreview }, start).subarray(1));
+      return controller.getPeers()[0];
+    };
+    const old = send(1, first, true);
+    const keyframe = send(2, first, true);
+    expect(keyframe.dragPreview).toBe(old.dragPreview);
+    expect(keyframe.dragOrder).toBe(old.dragOrder);
+    const delta = send(3, first, false);
+    expect(delta.dragPreview).toBe(old.dragPreview);
+    expect(motions.at(-1)).toBe(false);
+    const corrected = send(4, { ...first, items: [{ id: 'a', x: 7, y: 1 }] }, true);
+    expect(corrected.dragOrder).toBeGreaterThan(old.dragOrder!);
+    expect(corrected.dragPreview?.items[0].x).toBe(7);
+    expect(motions.at(-1)).toBe(true);
+    const moved = send(5, { ...first, dx: 6 }, false);
+    expect(moved.dragPreview?.items).toBe(corrected.dragPreview?.items);
+    expect(moved.dragPreview?.dx).toBe(6);
+  });
 });

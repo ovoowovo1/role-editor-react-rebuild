@@ -23,13 +23,7 @@ function makeOptionSprite(option: PartOption | undefined, failedTextures: Set<st
   }
   if (failedTextures.has(option.atlas.texture)) return null;
   const atlasTexture = Texture.from(option.atlas.texture);
-  const texture = getCachedSubTexture(
-    atlasTexture.baseTexture,
-    option.atlas.x,
-    option.atlas.y,
-    option.atlas.width,
-    option.atlas.height
-  );
+  const texture = getCachedSubTexture(atlasTexture.baseTexture, option.atlas.x, option.atlas.y, option.atlas.width, option.atlas.height);
   return new Sprite(texture);
 }
 
@@ -48,12 +42,7 @@ function makeMissingDecoGraphic(size = 28): Graphics {
   return graphic;
 }
 
-function applySpriteRegistration(
-  sprite: Sprite,
-  option: PartOption | undefined,
-  fallbackSize: number,
-  failedTextures: Set<string>
-): void {
+function applySpriteRegistration(sprite: Sprite, option: PartOption | undefined, fallbackSize: number, failedTextures: Set<string>): void {
   if (option?.atlas && !failedTextures.has(option.atlas.texture)) {
     applyGafAtlasToSprite(sprite, option.atlas);
     return;
@@ -104,23 +93,12 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
     const wrapper = new Container();
     applyDecorationVisualTransform(wrapper, deco);
     wrapper.eventMode = 'none';
-    const fallback = option.atlas
-      ? [option.atlas]
-      : decorationAtlasFrames[linkage]
-        ? [decorationAtlasFrames[linkage]]
-        : [];
-    const clip = createGafClip(
-      failedTextures,
-      linkage,
-      decorationRuntimeManifest,
-      gafSources.decorationsTexture,
-      fallback,
-      {
-        alphaMask: ALPHA_MASK_DECO_CODES.has(linkage),
-        frameOneDisplayList: true,
-        timelineScale: decorationRuntimeManifest.timelineScale
-      }
-    );
+    const fallback = option.atlas ? [option.atlas] : decorationAtlasFrames[linkage] ? [decorationAtlasFrames[linkage]] : [];
+    const clip = createGafClip(failedTextures, linkage, decorationRuntimeManifest, gafSources.decorationsTexture, fallback, {
+      alphaMask: ALPHA_MASK_DECO_CODES.has(linkage),
+      frameOneDisplayList: true,
+      timelineScale: decorationRuntimeManifest.timelineScale
+    });
     wrapper.addChild(clip);
     return wrapper;
   }

@@ -11,9 +11,13 @@ if (!manifest) throw new Error('Generated decoration runtime manifest is missing
 const timelineScale = manifest.timelineScale ?? 1;
 const fullResolve = (timelineId: string) => resolveGafFrameOneDisplayList(manifest, timelineId, { timelineScale });
 const cacheResolve = (timelineId: string) => resolveGafFrameOneGeometry(manifest, timelineId, timelineScale);
-const catalog = [...new Set(Object.entries(manifest.timelinesByLinkage)
-  .filter(([linkage, timelineId]) => linkage !== 'rootTimeline' && Object.hasOwn(manifest.timelinesById, timelineId))
-  .map(([, timelineId]) => timelineId))];
+const catalog = [
+  ...new Set(
+    Object.entries(manifest.timelinesByLinkage)
+      .filter(([linkage, timelineId]) => linkage !== 'rootTimeline' && Object.hasOwn(manifest.timelinesById, timelineId))
+      .map(([, timelineId]) => timelineId)
+  )
+];
 if (!catalog.length) throw new Error('The generated decoration manifest has no linked timeline IDs.');
 
 function measure(resolve: (timelineId: string) => readonly GafFrameOneGeometry[], ids: readonly string[]) {
@@ -68,7 +72,7 @@ if (coldCase === '--cold-old' || coldCase === '--cold-new') {
     verifiedTextureDraws += expected.length;
   }
   const repeatedCodes = ['third_deco_05', 'third_xmas_deco_05', 'royal_xmas_deco_06'];
-  const repeatIds = repeatedCodes.map((linkage) => {
+  const repeatIds = repeatedCodes.map(linkage => {
     const id = manifest.timelinesByLinkage[linkage];
     if (id === undefined || !Object.hasOwn(manifest.timelinesById, id)) {
       throw new Error(`Benchmark decoration is missing from the generated manifest: ${linkage}`);
@@ -95,15 +99,36 @@ if (coldCase === '--cold-old' || coldCase === '--cold-new') {
       oldTimes.push(before.durationMs);
       cacheTimes.push(cached.durationMs);
     }
-    return { layers: ids.length, distinctTimelines: new Set(ids).size, textureDraws, before: summary(oldTimes), cached: summary(cacheTimes) };
+    return {
+      layers: ids.length,
+      distinctTimelines: new Set(ids).size,
+      textureDraws,
+      before: summary(oldTimes),
+      cached: summary(cacheTimes)
+    };
   }
 
-  console.log(JSON.stringify({
-    node: process.version,
-    timelineScale,
-    parity: { canonicalTimelines: catalog.length, textureDraws: verifiedTextureDraws, fields: ['painter order', 'element ID', 'alpha', 'all six affine components'] },
-    firstAccessCatalogSweep: { distinctTimelines: catalog.length, textureDraws: coldTextureDraws, before: summary(coldOriginal), cached: summary(coldCached) },
-    repeatedRoleWarm: measureRole(repeated),
-    mixedRoleWarm: measureRole(mixed)
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        node: process.version,
+        timelineScale,
+        parity: {
+          canonicalTimelines: catalog.length,
+          textureDraws: verifiedTextureDraws,
+          fields: ['painter order', 'element ID', 'alpha', 'all six affine components']
+        },
+        firstAccessCatalogSweep: {
+          distinctTimelines: catalog.length,
+          textureDraws: coldTextureDraws,
+          before: summary(coldOriginal),
+          cached: summary(coldCached)
+        },
+        repeatedRoleWarm: measureRole(repeated),
+        mixedRoleWarm: measureRole(mixed)
+      },
+      null,
+      2
+    )
+  );
 }

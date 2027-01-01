@@ -16,7 +16,7 @@ export const ColorBlockGrid = memo(function ColorBlockGrid({ presets, loading = 
   const previewOptionsByPreset = useMemo(
     () =>
       new Map(
-        presets.map((preset) => {
+        presets.map(preset => {
           const unique: NonNullable<ReturnType<typeof findOptionByCode>>[] = [];
           const seen = new Set<string>();
           for (const item of preset.deco) {
@@ -40,7 +40,7 @@ export const ColorBlockGrid = memo(function ColorBlockGrid({ presets, loading = 
       </div>
       {error ? <div className="choice-empty-state">{error}</div> : null}
       <div className="color-block-grid">
-        {presets.map((preset) => {
+        {presets.map(preset => {
           const previewOptions = previewOptionsByPreset.get(preset.id) ?? [];
           return (
             <button
@@ -50,12 +50,9 @@ export const ColorBlockGrid = memo(function ColorBlockGrid({ presets, loading = 
               title={`${preset.label} (${t('colorBlock.decoCount', { count: preset.deco.length })})`}
               onClick={() => onPick(preset)}
             >
-              <span
-                className="color-block-swatch"
-                style={{ '--color-block-swatch': preset.color } as CSSProperties}
-              />
+              <span className="color-block-swatch" style={{ '--color-block-swatch': preset.color } as CSSProperties} />
               <span className="color-block-preview-row">
-                {previewOptions.map((option) => (
+                {previewOptions.map(option => (
                   <AssetPreview key={option.id} option={option} size={18} />
                 ))}
               </span>

@@ -15,12 +15,8 @@ function insertAfterSelectionInOrder(layerOrder: readonly string[], selectedIds:
   return 0;
 }
 
-function updateDecorationVisibility(
-  role: RoleDocument,
-  matches: (id: string) => boolean,
-  visible?: boolean
-): RoleDocument {
-  const decorations = editDecorationArrayByPredicate(role.decorations, (layer) => {
+function updateDecorationVisibility(role: RoleDocument, matches: (id: string) => boolean, visible?: boolean): RoleDocument {
+  const decorations = editDecorationArrayByPredicate(role.decorations, layer => {
     if (!matches(layer.id)) return layer;
     const nextVisible = visible ?? !layer.visible;
     return nextVisible === layer.visible ? layer : { ...layer, visible: nextVisible };
@@ -28,45 +24,35 @@ function updateDecorationVisibility(
   return decorations === role.decorations ? role : { ...role, decorations };
 }
 
-export function roleWithSelectedVisibility(
-  role: RoleDocument,
-  selectedIds: readonly string[],
-  visible: boolean
-): RoleDocument {
+export function roleWithSelectedVisibility(role: RoleDocument, selectedIds: readonly string[], visible: boolean): RoleDocument {
   if (!selectedIds.length) return role;
   const selected = new Set(selectedIds);
-  return updateDecorationVisibility(role, (id) => selected.has(id), visible);
+  return updateDecorationVisibility(role, id => selected.has(id), visible);
 }
 
 export function roleWithToggledDecorationVisibility(role: RoleDocument, id: string): RoleDocument {
   // Preserve toggling all matching entries for legacy input containing duplicate IDs.
-  return updateDecorationVisibility(role, (layerId) => layerId === id);
+  return updateDecorationVisibility(role, layerId => layerId === id);
 }
 
 export function roleWithDeletedDecoration(role: RoleDocument, id: string): RoleDocument {
   const previousOrder = normalizeLayerOrder(role.layerOrder, role.decorations);
-  const decorations = role.decorations.filter((item) => item.id !== id);
-  const layerOrder = id === HEAD_LAYER_ID
-    ? previousOrder
-    : previousOrder.filter((layerId) => layerId !== id);
+  const decorations = role.decorations.filter(item => item.id !== id);
+  const layerOrder = id === HEAD_LAYER_ID ? previousOrder : previousOrder.filter(layerId => layerId !== id);
   const previousGroups = role.groups ?? [];
   let groups: RoleDocument['groups'] = previousGroups;
   let groupsChanged = false;
   if (previousGroups.length) {
-    const nextGroups = previousGroups.map((group) => {
+    const nextGroups = previousGroups.map(group => {
       const members = membersForGroup(group);
-      const filtered = members.filter((member) => member.type === 'group' || member.id !== id);
+      const filtered = members.filter(member => member.type === 'group' || member.id !== id);
       if (filtered.length === members.length) return group;
       groupsChanged = true;
       return withGroupMembers(group, filtered, previousGroups);
     });
     if (groupsChanged) groups = nextGroups;
   }
-  if (
-    decorations.length === role.decorations.length &&
-    layerOrder.length === previousOrder.length &&
-    !groupsChanged
-  ) {
+  if (decorations.length === role.decorations.length && layerOrder.length === previousOrder.length && !groupsChanged) {
     return role;
   }
   return {
@@ -81,22 +67,15 @@ export function copiedClipboardItems(selectedDecorations: DecorationLayer[]): Ed
   return selectedDecorations.map(({ id: _id, ...rest }) => rest);
 }
 
-export function roleWithMovedSelectedToBoundary(
-  role: RoleDocument,
-  selectedIds: string[],
-  boundary: 'top' | 'bottom'
-): RoleDocument {
-  const selectedSet = new Set(selectedIds.filter((id) => id !== HEAD_LAYER_ID));
+export function roleWithMovedSelectedToBoundary(role: RoleDocument, selectedIds: string[], boundary: 'top' | 'bottom'): RoleDocument {
+  const selectedSet = new Set(selectedIds.filter(id => id !== HEAD_LAYER_ID));
   if (!selectedSet.size) return role;
   const previousOrder = normalizeLayerOrder(role.layerOrder, role.decorations);
-  const moving = previousOrder.filter((id) => selectedSet.has(id));
+  const moving = previousOrder.filter(id => selectedSet.has(id));
   if (!moving.length) return role;
-  const remaining = previousOrder.filter((id) => !selectedSet.has(id));
+  const remaining = previousOrder.filter(id => !selectedSet.has(id));
   const nextOrder = boundary === 'top' ? [...moving, ...remaining] : [...remaining, ...moving];
-  if (
-    nextOrder.length === previousOrder.length &&
-    nextOrder.every((id, index) => id === previousOrder[index])
-  ) {
+  if (nextOrder.length === previousOrder.length && nextOrder.every((id, index) => id === previousOrder[index])) {
     return role;
   }
   return {
@@ -115,18 +94,14 @@ export function roleWithPastedBaseClipboard(
   if (!clipboard.length) return null;
   const previousOrder = normalizeLayerOrder(role.layerOrder, role.decorations);
   const insertOrderIndex = insertAfterSelectionInOrder(previousOrder, selectedIds);
-  const pasted = clipboard.map((item) => ({
+  const pasted = clipboard.map(item => ({
     ...item,
     id: createId('deco'),
     x: item.x + offset,
     y: item.y + offset
   }));
-  const pastedIds = pasted.map((item) => item.id);
-  const nextOrder = [
-    ...previousOrder.slice(0, insertOrderIndex),
-    ...pastedIds,
-    ...previousOrder.slice(insertOrderIndex)
-  ];
+  const pastedIds = pasted.map(item => item.id);
+  const nextOrder = [...previousOrder.slice(0, insertOrderIndex), ...pastedIds, ...previousOrder.slice(insertOrderIndex)];
   return {
     role: {
       ...role,

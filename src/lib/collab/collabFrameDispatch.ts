@@ -30,10 +30,7 @@ export interface CollabFrameDispatchContext {
   onStatusChange(status: CollabConnectionStatus, errorMessage?: string | null, hasPassword?: boolean): void;
 }
 
-export function dispatchCollabIncomingFrame(
-  ctx: CollabFrameDispatchContext,
-  bytes: Uint8Array
-): void {
+export function dispatchCollabIncomingFrame(ctx: CollabFrameDispatchContext, bytes: Uint8Array): void {
   if (bytes.length < 1) return;
   const frameType = bytes[0];
   const payload = bytes.subarray(1);
@@ -49,7 +46,7 @@ export function dispatchCollabIncomingFrame(
   if (frameType === MSG_SYNC) {
     const decoder = decoding.createDecoder(payload);
     const replyEncoder = encoding.createEncoder();
-    const message = syncProtocol.readSyncMessage(decoder, replyEncoder, ctx.doc, ctx.remoteOrigin, (error) => {
+    const message = syncProtocol.readSyncMessage(decoder, replyEncoder, ctx.doc, ctx.remoteOrigin, error => {
       throw error;
     });
     if (encoding.length(replyEncoder) > 0) {

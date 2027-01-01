@@ -1,31 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
-import type {
-  PinOutlineDraft,
-  PinOutlineDraftChangeOptions,
-  PinOutlineInteractionMode,
-  PinOutlinePrecision
-} from '../../types/pinOutline';
+import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode, PinOutlinePrecision } from '../../types/pinOutline';
 import { samplePinOutlineBoundary } from '../../lib/conversion/pinOutlineGeometry';
-import {
-  DEFAULT_CIVIL_PIN_MATERIAL_CODE,
-  PIN_OUTLINE_CURATED_LIST,
-  resolvePinOutlineMaterial
-} from '../../lib/conversion/pinOutlineMaterials';
-import {
-  generatePinOutlineDecos,
-  type PinOutlineConversionResult
-} from '../../lib/conversion/pinOutlineToDeco';
+import { DEFAULT_CIVIL_PIN_MATERIAL_CODE, PIN_OUTLINE_CURATED_LIST, resolvePinOutlineMaterial } from '../../lib/conversion/pinOutlineMaterials';
+import { generatePinOutlineDecos, type PinOutlineConversionResult } from '../../lib/conversion/pinOutlineToDeco';
 import { clamp } from '../../lib/math';
 import { AssetPreview } from '../AssetPreview';
 import { ExtraWarnings } from './ExtraActionStatus';
 import { formatNumber } from './extraPanelModels';
-import {
-  PinEdgeEditorSection,
-  PinStageModeButtons,
-  canReplaceExistingGroup
-} from './PinDraftControls';
+import { PinEdgeEditorSection, PinStageModeButtons, canReplaceExistingGroup } from './PinDraftControls';
 
 export interface PinOutlinePanelProps {
   decoOptions: PartOption[];
@@ -38,11 +22,7 @@ export interface PinOutlinePanelProps {
   onDeleteSelectedPin(): void;
   onClearDraft(): void;
   onLastGroupIdChange(groupId: string | null): void;
-  onReplaceGroupBatch(
-    replaceGroupId: string | null,
-    decorations: DecorationLayer[],
-    groupName: string
-  ): { count: number; groupId: string | null };
+  onReplaceGroupBatch(replaceGroupId: string | null, decorations: DecorationLayer[], groupName: string): { count: number; groupId: string | null };
   onStatus(message: string): void;
 }
 
@@ -72,16 +52,13 @@ export function PinOutlinePanel({
   const [lastResult, setLastResult] = useState<PinOutlineConversionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const resolvedMaterial = useMemo(
-    () => resolvePinOutlineMaterial(role.camp, civilMaterialCode, decoOptions),
-    [civilMaterialCode, decoOptions, role.camp]
-  );
+  const resolvedMaterial = useMemo(() => resolvePinOutlineMaterial(role.camp, civilMaterialCode, decoOptions), [civilMaterialCode, decoOptions, role.camp]);
 
   const civilChoices = useMemo(() => {
-    const byCode = new Map(decoOptions.map((opt) => [opt.code, opt]));
-    return PIN_OUTLINE_CURATED_LIST
-      .map((spec) => ({ spec, option: byCode.get(spec.code) }))
-      .filter((entry): entry is { spec: (typeof PIN_OUTLINE_CURATED_LIST)[number]; option: PartOption } => Boolean(entry.option));
+    const byCode = new Map(decoOptions.map(opt => [opt.code, opt]));
+    return PIN_OUTLINE_CURATED_LIST.map(spec => ({ spec, option: byCode.get(spec.code) })).filter(
+      (entry): entry is { spec: (typeof PIN_OUTLINE_CURATED_LIST)[number]; option: PartOption } => Boolean(entry.option)
+    );
   }, [decoOptions]);
 
   const sampled = useMemo(() => samplePinOutlineBoundary(draft, 0.8), [draft]);
@@ -119,11 +96,7 @@ export function PinOutlinePanel({
       );
       if (count > 0) {
         onLastGroupIdChange(groupId);
-        onStatus(
-          replaceExisting && canReplaceExisting
-            ? t('extra.pinOutline.status.replaced', { count })
-            : t('extra.pinOutline.status.generated', { count })
-        );
+        onStatus(replaceExisting && canReplaceExisting ? t('extra.pinOutline.status.replaced', { count }) : t('extra.pinOutline.status.generated', { count }));
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
@@ -135,20 +108,12 @@ export function PinOutlinePanel({
     }
   };
 
-  const canGenerate = Boolean(
-    resolvedMaterial &&
-    draft.pins.length >= 3 &&
-    !hasFormulaError &&
-    sampled.signedArea >= 1
-  );
+  const canGenerate = Boolean(resolvedMaterial && draft.pins.length >= 3 && !hasFormulaError && sampled.signedArea >= 1);
 
-  const localizedWarnings = useMemo(
-    () => {
-      void locale;
-      return (lastResult?.warnings ?? []).map((item) => t(item.key, item.params));
-    },
-    [lastResult, locale]
-  );
+  const localizedWarnings = useMemo(() => {
+    void locale;
+    return (lastResult?.warnings ?? []).map(item => t(item.key, item.params));
+  }, [lastResult, locale]);
 
   const thicknessId = `${idPrefix}-thickness`;
   const maxLayersId = `${idPrefix}-max-layers`;
@@ -163,28 +128,13 @@ export function PinOutlinePanel({
           <span className="pin-outline-badge">{t('extra.pinOutline.pinCount', { count: draft.pins.length })}</span>
         </div>
 
-        <PinStageModeButtons
-          mode={mode}
-          testIdPrefix="pin-outline-mode"
-          includeAriaPressed
-          onModeChange={onModeChange}
-        />
+        <PinStageModeButtons mode={mode} testIdPrefix="pin-outline-mode" includeAriaPressed onModeChange={onModeChange} />
 
         <div className="pin-outline-mini-actions">
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={draft.pins.length === 0}
-            onClick={onDeleteSelectedPin}
-          >
+          <button type="button" className="primary-button subtle" disabled={draft.pins.length === 0} onClick={onDeleteSelectedPin}>
             {t('extra.pinOutline.deletePin')}
           </button>
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={draft.pins.length === 0}
-            onClick={handleClearPins}
-          >
+          <button type="button" className="primary-button subtle" disabled={draft.pins.length === 0} onClick={handleClearPins}>
             {t('extra.pinOutline.clearPins')}
           </button>
         </div>
@@ -196,12 +146,7 @@ export function PinOutlinePanel({
       </div>
 
       {/* Selected edge picker & geometry mode (shown once 2+ pins exist) */}
-      <PinEdgeEditorSection
-        draft={draft}
-        edgeErrors={sampled.edgeErrors}
-        edgeSelectTestId="pin-outline-edge-select"
-        onDraftChange={onDraftChange}
-      />
+      <PinEdgeEditorSection draft={draft} edgeErrors={sampled.edgeErrors} edgeSelectTestId="pin-outline-edge-select" onDraftChange={onDraftChange} />
 
       {/* Compact Material & Core Settings */}
       <div className="extra-section pin-outline-compact-block">
@@ -254,7 +199,7 @@ export function PinOutlinePanel({
             max={3.5}
             step={0.1}
             value={targetThickness}
-            onChange={(event) => setTargetThickness(clamp(Number(event.target.value) || 1.2, 0.4, 3.5))}
+            onChange={event => setTargetThickness(clamp(Number(event.target.value) || 1.2, 0.4, 3.5))}
           />
         </div>
 
@@ -262,7 +207,7 @@ export function PinOutlinePanel({
           <span>{t('extra.pinOutline.precision')}</span>
         </div>
         <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.precision')}>
-          {PRECISIONS.map((item) => (
+          {PRECISIONS.map(item => (
             <button
               key={item}
               type="button"
@@ -288,16 +233,12 @@ export function PinOutlinePanel({
                 max={2000}
                 step={10}
                 value={maxLayers}
-                onChange={(event) => setMaxLayers(clamp(Math.round(Number(event.target.value) || 200), 10, 2000))}
+                onChange={event => setMaxLayers(clamp(Math.round(Number(event.target.value) || 200), 10, 2000))}
               />
             </label>
             <label className="extra-group-name" htmlFor={groupNameId}>
               <span>{t('extra.groupName')}</span>
-              <input
-                id={groupNameId}
-                value={groupName}
-                onChange={(event) => setGroupName(event.target.value)}
-              />
+              <input id={groupNameId} value={groupName} onChange={event => setGroupName(event.target.value)} />
             </label>
           </div>
         </details>
@@ -312,17 +253,10 @@ export function PinOutlinePanel({
           disabled={!canGenerate}
           onClick={() => runGenerate(canReplaceExisting)}
         >
-          {canReplaceExisting
-            ? t('extra.pinOutline.regenerateReplace')
-            : t('extra.pinOutline.generate')}
+          {canReplaceExisting ? t('extra.pinOutline.regenerateReplace') : t('extra.pinOutline.generate')}
         </button>
         {canReplaceExisting ? (
-          <button
-            type="button"
-            className="primary-button subtle"
-            disabled={!canGenerate}
-            onClick={() => runGenerate(false)}
-          >
+          <button type="button" className="primary-button subtle" disabled={!canGenerate} onClick={() => runGenerate(false)}>
             {t('extra.pinOutline.insertAsNewGroup')}
           </button>
         ) : null}
@@ -342,7 +276,11 @@ export function PinOutlinePanel({
       ) : null}
 
       <ExtraWarnings warnings={localizedWarnings} />
-      {error ? <div className="extra-message error" role="alert">{error}</div> : null}
+      {error ? (
+        <div className="extra-message error" role="alert">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 }

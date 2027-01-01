@@ -39,14 +39,7 @@ export interface UseCollabSessionOptions {
   bridgeRef: MutableRefObject<RoleCollabBridge | null>;
 }
 
-export function useCollabSession({
-  roleRef,
-  setRoleDirect,
-  selectedIds,
-  clearHistory,
-  setStatus,
-  bridgeRef
-}: UseCollabSessionOptions) {
+export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHistory, setStatus, bridgeRef }: UseCollabSessionOptions) {
   const [state, setState] = useState<CollabRoomState>(() => ({
     status: 'disconnected',
     roomId: null,
@@ -63,7 +56,7 @@ export function useCollabSession({
   useEffect(() => {
     if (state.status !== 'connected') {
       previousPeers.current = [];
-      setDeparture(current => current.length ? [] : current);
+      setDeparture(current => (current.length ? [] : current));
       return;
     }
     const online = new Set(remotePeers.map(peer => peer.clientId));
@@ -88,13 +81,12 @@ export function useCollabSession({
     selectedIdsRef.current = selectedIds;
   }, [state.profile, selectedIds]);
 
-  const {
-    hasActiveTransform,
-    resetTransformPreview,
-    clearTransformPreviewPacket,
-    rebaseTransformPreview,
-    finishTransformPreview
-  } = useCollabHistoryBridge(bridgeRef, engineRef, motion, setRoleDirect);
+  const { hasActiveTransform, resetTransformPreview, clearTransformPreviewPacket, rebaseTransformPreview, finishTransformPreview } = useCollabHistoryBridge(
+    bridgeRef,
+    engineRef,
+    motion,
+    setRoleDirect
+  );
 
   // Sync local selection to Awareness
   useEffect(() => {
@@ -104,8 +96,7 @@ export function useCollabSession({
   // A late create reply or lazy import must not override a newer room choice.
   const roomAttempt = useRef(0);
   const mounted = useRef(true);
-  const isCurrentAttempt = useCallback((attempt: number) =>
-    mounted.current && attempt === roomAttempt.current, []);
+  const isCurrentAttempt = useCallback((attempt: number) => mounted.current && attempt === roomAttempt.current, []);
 
   // A file can take time to read and parse. Keep it bound to the room
   // attempt and editor access that existed when the user chose the file.
@@ -133,18 +124,21 @@ export function useCollabSession({
   }, [finishTransformPreview, motion]);
 
   const connectEngine = useCallback(
-    async (options: {
-      roomId: string;
-      transportMode: CollabTransportMode;
-      authToken?: string;
-      password?: string;
-      hasPassword?: boolean;
-      fallbackRole?: RoleDocument;
-    }, attempt = ++roomAttempt.current) => {
+    async (
+      options: {
+        roomId: string;
+        transportMode: CollabTransportMode;
+        authToken?: string;
+        password?: string;
+        hasPassword?: boolean;
+        fallbackRole?: RoleDocument;
+      },
+      attempt = ++roomAttempt.current
+    ) => {
       teardownEngine();
       previousRole.current = roleRef.current;
       clearHistory();
-      setState((prev) => ({
+      setState(prev => ({
         ...prev,
         status: 'connecting',
         roomId: options.roomId,
@@ -166,7 +160,7 @@ export function useCollabSession({
         callbacks: {
           onRecoveryFailure: () => setStatus(t('collab.recoveryFailed')),
           onStatusChange: (status, errorMessage = null, hasPassword) => {
-            setState((prev) => ({
+            setState(prev => ({
               ...prev,
               status,
               errorMessage: errorMessage ?? null,
@@ -193,13 +187,17 @@ export function useCollabSession({
             motion.current = peers;
             motion.draw?.(dragging);
           },
-          onPeersChange: (peers) => {
+          onPeersChange: peers => {
             motion.current = peers;
-            setLayerPeers(previous => previous.length === peers.length && peers.every((peer, i) => {
-              const old = previous[i];
-              return peer.clientId === old.clientId && peer.name === old.name && peer.color === old.color
-                && peer.selectedIds === old.selectedIds;
-            }) ? previous : peers);
+            setLayerPeers(previous =>
+              previous.length === peers.length &&
+              peers.every((peer, i) => {
+                const old = previous[i];
+                return peer.clientId === old.clientId && peer.name === old.name && peer.color === old.color && peer.selectedIds === old.selectedIds;
+              })
+                ? previous
+                : peers
+            );
             setRemotePeers(peers);
           }
         }
@@ -209,7 +207,18 @@ export function useCollabSession({
       engine.setLocalSelection(selectedIdsRef.current);
       return true;
     },
-    [clearHistory, clearTransformPreviewPacket, isCurrentAttempt, motion, rebaseTransformPreview, resetTransformPreview, roleRef, setRoleDirect, setStatus, teardownEngine]
+    [
+      clearHistory,
+      clearTransformPreviewPacket,
+      isCurrentAttempt,
+      motion,
+      rebaseTransformPreview,
+      resetTransformPreview,
+      roleRef,
+      setRoleDirect,
+      setStatus,
+      teardownEngine
+    ]
   );
 
   const createRoom = useCallback(
@@ -217,7 +226,7 @@ export function useCollabSession({
       const attempt = ++roomAttempt.current;
       const transportMode: CollabTransportMode = options.transportMode ?? 'websocket';
       teardownEngine();
-      setState((prev) => ({
+      setState(prev => ({
         ...prev,
         status: 'connecting',
         roomId: null,
@@ -232,19 +241,22 @@ export function useCollabSession({
           transportMode
         });
         if (!isCurrentAttempt(attempt)) return null;
-        const connected = await connectEngine({
-          roomId: created.roomId,
-          transportMode,
-          authToken: created.authToken,
-          password: transportMode === 'local' ? options.password : undefined,
-          hasPassword: created.hasPassword,
-          fallbackRole: roleRef.current
-        }, attempt);
+        const connected = await connectEngine(
+          {
+            roomId: created.roomId,
+            transportMode,
+            authToken: created.authToken,
+            password: transportMode === 'local' ? options.password : undefined,
+            hasPassword: created.hasPassword,
+            fallbackRole: roleRef.current
+          },
+          attempt
+        );
         return connected ? created.roomId : null;
       } catch (error) {
         if (!isCurrentAttempt(attempt)) return null;
         const message = error instanceof Error ? error.message : String(error);
-        setState((prev) => ({ ...prev, status: 'error', errorMessage: message }));
+        setState(prev => ({ ...prev, status: 'error', errorMessage: message }));
         setStatus(message);
         return null;
       }
@@ -279,7 +291,7 @@ export function useCollabSession({
     previousRole.current = null;
     clearHistory();
     syncRoomQueryUrl(null, 'websocket');
-    setState((prev) => ({
+    setState(prev => ({
       ...prev,
       status: 'disconnected',
       roomId: null,
@@ -298,16 +310,19 @@ export function useCollabSession({
     profileRef.current = merged;
     saveStoredProfile(merged);
     engineRef.current?.setLocalProfile(merged);
-    setState((current) => ({ ...current, profile: merged }));
+    setState(current => ({ ...current, profile: merged }));
   }, []);
 
-  const updateDragPreview = useCallback((preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
-    engineRef.current?.setLocalDragPreview(preview, cursor);
-    // Pointer release relinquishes the local canvas override even if a
-    // no-op/cancel produced no role update. Still-active remote previews
-    // must be redrawn without waiting for their owners to move again.
-    if (!preview && motion.current.some(peer => peer.dragPreview)) motion.draw?.(true);
-  }, [motion]);
+  const updateDragPreview = useCallback(
+    (preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
+      engineRef.current?.setLocalDragPreview(preview, cursor);
+      // Pointer release relinquishes the local canvas override even if a
+      // no-op/cancel produced no role update. Still-active remote previews
+      // must be redrawn without waiting for their owners to move again.
+      if (!preview && motion.current.some(peer => peer.dragPreview)) motion.draw?.(true);
+    },
+    [motion]
+  );
 
   const updateCursor = useCallback((point: CollabCursorPoint | null) => {
     engineRef.current?.setLocalCursor(point);
@@ -339,7 +354,6 @@ export function useCollabSession({
       if (!isCurrentAttempt(attempt)) return;
       void connectRef.current({ roomId: initial.roomId, transportMode: initial.transportMode });
     });
-
   }, [connectRef, isCurrentAttempt]);
 
   const remotePeersByLayerId = useMemo(() => {

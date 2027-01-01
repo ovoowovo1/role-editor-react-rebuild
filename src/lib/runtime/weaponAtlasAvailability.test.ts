@@ -3,19 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gafSources } from '../../mock/gafManifest';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from './actorBodyAnimation';
 import { actorAnimationUsesWeaponAtlas } from './actorClip';
-import {
-  clearLoadedWeaponAtlasFailure,
-  prepareWeaponAtlasForAnimation,
-  recordWeaponAtlasResult,
-  weaponAtlasNeedsLoad
-} from './weaponAtlasAvailability';
+import { clearLoadedWeaponAtlasFailure, prepareWeaponAtlasForAnimation, recordWeaponAtlasResult, weaponAtlasNeedsLoad } from './weaponAtlasAvailability';
 
 const runtimeLoader = vi.hoisted(() => ({
   getLoadedWeaponRuntimeManifest: vi.fn(),
   loadWeaponRuntimeManifest: vi.fn()
 }));
-vi.mock('./weaponRuntimeManifest', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./weaponRuntimeManifest')>(),
+vi.mock('./weaponRuntimeManifest', async importOriginal => ({
+  ...(await importOriginal<typeof import('./weaponRuntimeManifest')>()),
   ...runtimeLoader
 }));
 const readyRuntime = { elements: {}, timelinesById: {}, timelinesByLinkage: {} };
@@ -45,10 +40,16 @@ describe('optional weapon atlas', () => {
     let complete: (() => void) | undefined;
     let completeRuntime: (() => void) | undefined;
     runtimeLoader.loadWeaponRuntimeManifest.mockImplementation(
-      () => new Promise((resolve) => { completeRuntime = () => resolve(readyRuntime); })
+      () =>
+        new Promise(resolve => {
+          completeRuntime = () => resolve(readyRuntime);
+        })
     );
     const load = vi.spyOn(Assets, 'load').mockImplementation(
-      () => new Promise((resolve) => { complete = () => resolve({}); })
+      () =>
+        new Promise(resolve => {
+          complete = () => resolve({});
+        })
     );
 
     const request = prepareWeaponAtlasForAnimation(ASSET_WEAPON);

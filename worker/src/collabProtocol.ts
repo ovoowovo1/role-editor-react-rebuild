@@ -55,13 +55,7 @@ function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export async function hashRoomPassword(password: string, saltHex: string): Promise<string> {
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(password),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  );
+  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(password), { name: 'PBKDF2' }, false, ['deriveBits']);
   const saltBytes = hexToBytes(saltHex);
   const bits = await crypto.subtle.deriveBits(
     {
@@ -76,11 +70,7 @@ export async function hashRoomPassword(password: string, saltHex: string): Promi
   return bytesToHex(new Uint8Array(bits));
 }
 
-export async function verifyRoomPassword(
-  password: string,
-  saltHex: string,
-  expectedHashHex: string
-): Promise<boolean> {
+export async function verifyRoomPassword(password: string, saltHex: string, expectedHashHex: string): Promise<boolean> {
   if (!password || !saltHex || !expectedHashHex) return false;
   const computedHex = await hashRoomPassword(password, saltHex);
   return timingSafeEqualBytes(hexToBytes(computedHex), hexToBytes(expectedHashHex));

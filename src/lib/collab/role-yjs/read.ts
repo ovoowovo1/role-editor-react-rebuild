@@ -2,14 +2,7 @@ import { GROUP_LINEAGE, DEFERRED_UNGROUP, UNGROUP_INTENTS, hasActiveDeferredReve
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
 import { createDefaultRole } from '../../../mock/options';
-import type {
-  DecorationGroup,
-  DecorationGroupMember,
-  DecorationLayer,
-  GenderCode,
-  HeadLayerTransform,
-  RoleDocument
-} from '../../../types/role';
+import type { DecorationGroup, DecorationGroupMember, DecorationLayer, GenderCode, HeadLayerTransform, RoleDocument } from '../../../types/role';
 import { normalizeGroupsForRole } from '../../editor/groupTree';
 import { compareOrderKeys } from '../fractionalIndex';
 import { placementOverlay } from '../rolePlacementOverlay';
@@ -92,7 +85,7 @@ function readGroup(id: string, map: Y.Map<unknown>, overlay?: Map<string, string
     id,
     name: asString(map.get('name'), id),
     visible: asBoolean(map.get('visible'), true),
-    members: memberEntries.map((entry) => entry.member)
+    members: memberEntries.map(entry => entry.member)
   };
 }
 
@@ -112,9 +105,7 @@ export function readMetadata(meta: Y.Map<unknown>) {
   }
 
   const positionRangeRaw = meta.get('positionRange');
-  const positionRange = typeof positionRangeRaw === 'number' && Number.isFinite(positionRangeRaw)
-    ? positionRangeRaw
-    : base.positionRange;
+  const positionRange = typeof positionRangeRaw === 'number' && Number.isFinite(positionRangeRaw) ? positionRangeRaw : base.positionRange;
 
   return {
     name: asString(meta.get('name'), base.name),
@@ -128,21 +119,13 @@ export function readMetadata(meta: Y.Map<unknown>) {
   };
 }
 
-export function layerOrderKey(
-  id: string,
-  meta: Y.Map<unknown>,
-  decorations: Y.Map<Y.Map<unknown>>
-): string {
+export function layerOrderKey(id: string, meta: Y.Map<unknown>, decorations: Y.Map<Y.Map<unknown>>): string {
   if (id === HEAD_LAYER_ID) {
     const headMap = meta.get('headLayer');
-    return headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
-      ? (headMap.get('orderKey') as string)
-      : 'V';
+    return headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string' ? (headMap.get('orderKey') as string) : 'V';
   }
   const entry = decorations.get(id);
-  return entry instanceof Y.Map && typeof entry.get('orderKey') === 'string'
-    ? (entry.get('orderKey') as string)
-    : 'V';
+  return entry instanceof Y.Map && typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
 }
 
 export function yDocToRoleDocument(doc: Y.Doc): RoleDocument {
@@ -154,16 +137,10 @@ export function readUpdatedAt(meta: Y.Map<unknown>, overlayTime = ''): string {
   return overlayTime > metadataTime ? overlayTime : metadataTime;
 }
 
-export function readOrderedLayers(
-  decoMap: RoleRoots['decorations'], headMap: Y.Map<unknown> | undefined, readLayer: typeof readDecoration
-): LayerProjection {
-  const headOrderKey = headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string'
-    ? (headMap.get('orderKey') as string)
-    : 'V';
+export function readOrderedLayers(decoMap: RoleRoots['decorations'], headMap: Y.Map<unknown> | undefined, readLayer: typeof readDecoration): LayerProjection {
+  const headOrderKey = headMap instanceof Y.Map && typeof headMap.get('orderKey') === 'string' ? (headMap.get('orderKey') as string) : 'V';
 
-  const sortableLayers: Array<{ id: string; orderKey: string; deco: DecorationLayer | null }> = [
-    { id: HEAD_LAYER_ID, orderKey: headOrderKey, deco: null }
-  ];
+  const sortableLayers: Array<{ id: string; orderKey: string; deco: DecorationLayer | null }> = [{ id: HEAD_LAYER_ID, orderKey: headOrderKey, deco: null }];
 
   decoMap.forEach((entry, id) => {
     if (!(entry instanceof Y.Map) || id === HEAD_LAYER_ID) return;
@@ -213,13 +190,12 @@ export function projectRoleDocument(
     }
     const orderKey = typeof entry.get('orderKey') === 'string' ? (entry.get('orderKey') as string) : 'V';
     const group = readGroup(id, entry, overlay?.memberships.get(id));
-    if (!overlay && typeof original === 'string') group.members = group.members.filter(member =>
-      member.type !== 'layer' || !suppressDeferredMember(entry, memberKey(member), decoMap.get(member.id))
-    );
-    sortableGroups.push({id, orderKey, group});
+    if (!overlay && typeof original === 'string')
+      group.members = group.members.filter(member => member.type !== 'layer' || !suppressDeferredMember(entry, memberKey(member), decoMap.get(member.id)));
+    sortableGroups.push({ id, orderKey, group });
   });
   sortableGroups.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey) || compareOrderKeys(a.id, b.id));
-  const projectedGroups = sortableGroups.map((entry) => entry.group);
+  const projectedGroups = sortableGroups.map(entry => entry.group);
   if (dissolved.size) {
     const claimed = new Set(projectedGroups.flatMap(group => group.members.map(memberKey)));
     for (const group of projectedGroups) {
@@ -231,8 +207,7 @@ export function projectRoleDocument(
         // still survives. Its latent children remain visible in the parent.
         return readGroup(member.id, hidden).members.filter(child => {
           const key = memberKey(child);
-          if (child.type !== 'layer' || claimed.has(key) ||
-              suppressDeferredMember(hidden, key, decoMap.get(child.id))) return false;
+          if (child.type !== 'layer' || claimed.has(key) || suppressDeferredMember(hidden, key, decoMap.get(child.id))) return false;
           claimed.add(key);
           return true;
         });
@@ -241,11 +216,8 @@ export function projectRoleDocument(
   }
   // A retained layer projection must be checked against its own sources.
   // Without a matching map (including malformed entries), use its exact order.
-  const layerSource = previous
-    ? previous.sources?.size === layers.decorations.length ? previous.sources : undefined
-    : decoMap;
-  const canonical = (!hasPlacementMode(doc) || (overlay !== undefined && !dissolved.size)) &&
-    groupsAlreadyCanonical(projectedGroups, layers, layerSource);
+  const layerSource = previous ? (previous.sources?.size === layers.decorations.length ? previous.sources : undefined) : decoMap;
+  const canonical = (!hasPlacementMode(doc) || (overlay !== undefined && !dissolved.size)) && groupsAlreadyCanonical(projectedGroups, layers, layerSource);
   const conflicts = canonical ? undefined : conflictingMemberships(doc, groupMap, decoMap, headMap, overlay?.memberships);
   if (conflicts?.size) {
     for (const { group } of sortableGroups) {
@@ -262,12 +234,20 @@ export function projectRoleDocument(
     updatedAt: readUpdatedAt(meta, overlay?.timestamp)
   };
 
-  return rememberSource(doc, meta, {
-    ...roleDraft,
-    // Compact placements have already materialized their winning edges. Skip
-    // cloning the forest only when conflict resolution found nothing to remove
-    // and the existing validator proves every projected membership is canonical.
-    groups: canonical || (overlay && !conflicts?.size && groupsAlreadyCanonical(projectedGroups, layers, layerSource))
-      ? projectedGroups : normalizeGroupsForRole(roleDraft)
-  }, previous?.sources && { meta, layers: previous.sources, groups: new Map(groupMap.entries()) }, true);
+  return rememberSource(
+    doc,
+    meta,
+    {
+      ...roleDraft,
+      // Compact placements have already materialized their winning edges. Skip
+      // cloning the forest only when conflict resolution found nothing to remove
+      // and the existing validator proves every projected membership is canonical.
+      groups:
+        canonical || (overlay && !conflicts?.size && groupsAlreadyCanonical(projectedGroups, layers, layerSource))
+          ? projectedGroups
+          : normalizeGroupsForRole(roleDraft)
+    },
+    previous?.sources && { meta, layers: previous.sources, groups: new Map(groupMap.entries()) },
+    true
+  );
 }

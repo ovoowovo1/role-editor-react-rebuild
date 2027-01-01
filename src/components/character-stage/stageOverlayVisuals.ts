@@ -1,10 +1,6 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { BrushFillMask, BrushFillPoint } from '../../lib/conversion/brushFillToDeco';
-import {
-  resolveCurveControlPoint,
-  samplePinOutlineBoundary,
-  type Vec2
-} from '../../lib/conversion/pinOutlineGeometry';
+import { resolveCurveControlPoint, samplePinOutlineBoundary, type Vec2 } from '../../lib/conversion/pinOutlineGeometry';
 import { quarterTurnRotationRadians } from '../../lib/stage/characterStageHelpers';
 import { createDecoHoverGlowFilter, createDecoSelectionGlowFilter } from '../../lib/stage/decoSelectionFilter';
 import type { PinOutlineStageState } from './types';
@@ -59,21 +55,14 @@ export function drawBrushFillOverlay(scene: BrushFillOverlayScene, mask: BrushFi
  * scene is built, when the mask prop changes, and when a stroke is committed,
  * so pointer-down only needs to reset the inexpensive draft layer.
  */
-export function beginBrushFillDraft(
-  scene: BrushFillOverlayScene,
-  mask: BrushFillMask,
-  points: readonly BrushFillPoint[]
-): void {
+export function beginBrushFillDraft(scene: BrushFillOverlayScene, mask: BrushFillMask, points: readonly BrushFillPoint[]): void {
   drawBrushPoints(scene.brushFillDraftGraphic, points);
   scene.brushFillOverlay.visible = mask.points.length > 0 || points.length > 0;
   scene.brushFillOverlay.eventMode = 'none';
 }
 
 /** Append only the newly interpolated points to the transient stroke graphic. */
-export function appendBrushFillDraft(
-  scene: BrushFillOverlayScene,
-  points: readonly BrushFillPoint[]
-): void {
+export function appendBrushFillDraft(scene: BrushFillOverlayScene, points: readonly BrushFillPoint[]): void {
   drawBrushPoints(scene.brushFillDraftGraphic, points, false);
   if (points.length) scene.brushFillOverlay.visible = true;
 }
@@ -135,10 +124,7 @@ function syncPinNumberLabels(
     // Place badge slightly up-right in screen space so it never obscures the pin crosshair.
     const ox = labelOffset * 0.85;
     const oy = -labelOffset * 0.85;
-    label.position.set(
-      pin.x + (offsetCos * ox - offsetSin * oy),
-      pin.y + (offsetSin * ox + offsetCos * oy)
-    );
+    label.position.set(pin.x + (offsetCos * ox - offsetSin * oy), pin.y + (offsetSin * ox + offsetCos * oy));
     label.scale.set(invScale);
     label.rotation = counterRotation;
     label.alpha = interactive ? 0.96 : 0.65;
@@ -203,12 +189,7 @@ function drawPolyline(graphic: Graphics, points: readonly Vec2[]): void {
   }
 }
 
-export function drawPinOutlineOverlay(
-  scene: PinOutlineOverlayScene,
-  state: PinOutlineStageState,
-  stageScale = 1,
-  facingQuarterTurns = 0
-): void {
+export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinOutlineStageState, stageScale = 1, facingQuarterTurns = 0): void {
   const overlay = scene.pinOutlineOverlay;
   const graphic = scene.pinOutlineGraphic;
   if (!overlay || !graphic) return;
@@ -216,9 +197,7 @@ export function drawPinOutlineOverlay(
   graphic.clear();
   const pins = state.draft.pins;
   const secondary = state.secondaryOverlay;
-  const secondaryList = secondary
-    ? [secondary, ...(secondary.extraOverlays ?? [])].filter((item) => item.draft.pins.length > 0)
-    : [];
+  const secondaryList = secondary ? [secondary, ...(secondary.extraOverlays ?? [])].filter(item => item.draft.pins.length > 0) : [];
   const hasSecondary = secondaryList.length > 0;
   const interactive = state.mode !== 'off';
   if (!interactive && pins.length === 0 && !hasSecondary) {
@@ -244,7 +223,7 @@ export function drawPinOutlineOverlay(
   const sampled = pins.length > 0 ? samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale)) : null;
 
   // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
-  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some((item) => item.theme === 'blackDump');
+  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some(item => item.theme === 'blackDump');
   if (drawActiveFillFirst && sampled && sampled.isClosed) {
     drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
   }

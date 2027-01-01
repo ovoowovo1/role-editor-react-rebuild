@@ -19,12 +19,7 @@ import type {
 } from '../../types/collab';
 import type { RoleHistoryPatch } from '../editor/editorHistoryTypes';
 import type { RoleDocument } from '../../types/role';
-import {
-  encodeControlFrame,
-  encodePrefixedFrame,
-  MSG_SYNC,
-  type CollabControlMessage
-} from './collabFrameProtocol';
+import { encodeControlFrame, encodePrefixedFrame, MSG_SYNC, type CollabControlMessage } from './collabFrameProtocol';
 import {
   authenticateRemoteRoom,
   createCollabRoomOnServer,
@@ -36,15 +31,8 @@ import {
 } from './collabWire';
 import { CollabPersistenceManager, IDB_ORIGIN, restoreSessionState, type RestoredSessionState } from './collabPersistence';
 import { CollabPresenceController } from './collabPresenceController';
-import {
-  dispatchCollabIncomingFrame,
-  type CollabFrameDispatchContext
-} from './collabFrameDispatch';
-import {
-  createBroadcastCollabTransport,
-  createWebSocketCollabTransport,
-  type CollabTransport
-} from './collabTransports';
+import { dispatchCollabIncomingFrame, type CollabFrameDispatchContext } from './collabFrameDispatch';
+import { createBroadcastCollabTransport, createWebSocketCollabTransport, type CollabTransport } from './collabTransports';
 import {
   applyRoleDiffToYDoc,
   applyRolePatchToYDoc,
@@ -57,13 +45,7 @@ import {
 } from './roleYjsSchema';
 import { createRoleUndoManager, type RoleUndoManager } from './roleUndo';
 
-export {
-  authenticateRemoteRoom,
-  createCollabRoomOnServer,
-  getCollabApiBase,
-  verifyLocalRoomPassword,
-  type CreateRemoteRoomResult
-};
+export { authenticateRemoteRoom, createCollabRoomOnServer, getCollabApiBase, verifyLocalRoomPassword, type CreateRemoteRoomResult };
 
 const REMOTE_ORIGIN = 'remote-sync';
 
@@ -122,22 +104,14 @@ export class CollabSessionEngine {
     this.readRole = createRoleProjection(this.doc);
     this.undoManager = createRoleUndoManager(this.doc);
     this.persistence = new CollabPersistenceManager(this.roomId);
-    this.presence = new CollabPresenceController(
-      this.doc,
-      this.transportMode,
-      config.profile,
-      REMOTE_ORIGIN,
-      {
-        isAuthed: () => this.authed,
-        isDestroyed: () => this.destroyed,
-        bufferedAmount: () => this.transport?.bufferedAmount?.() ?? 0,
-        send: (frame) => this.transport?.send(frame),
-        onPeersChange: (peers) => this.callbacks.onPeersChange(peers),
-        onMotion: this.callbacks.onMotion
-          ? (peers, dragging) => this.callbacks.onMotion?.(peers, dragging)
-          : undefined
-      }
-    );
+    this.presence = new CollabPresenceController(this.doc, this.transportMode, config.profile, REMOTE_ORIGIN, {
+      isAuthed: () => this.authed,
+      isDestroyed: () => this.destroyed,
+      bufferedAmount: () => this.transport?.bufferedAmount?.() ?? 0,
+      send: frame => this.transport?.send(frame),
+      onPeersChange: peers => this.callbacks.onPeersChange(peers),
+      onMotion: this.callbacks.onMotion ? (peers, dragging) => this.callbacks.onMotion?.(peers, dragging) : undefined
+    });
     this.awareness = this.presence.awareness;
     if (import.meta.env.DEV) getDevTestHooks()?.onCollabEngineCreated?.(this);
     this.frameDispatchCtx = {
@@ -150,10 +124,9 @@ export class CollabSessionEngine {
       markSynced: () => {
         this.synced = true;
       },
-      send: (frame) => this.transport?.send(frame),
-      onControlFrame: (control) => this.handleControlFrame(control),
-      onStatusChange: (status, message, hasPassword) =>
-        this.callbacks.onStatusChange(status, message, hasPassword)
+      send: frame => this.transport?.send(frame),
+      onControlFrame: control => this.handleControlFrame(control),
+      onStatusChange: (status, message, hasPassword) => this.callbacks.onStatusChange(status, message, hasPassword)
     };
 
     this.doc.on('update', this.handleDocUpdate);
@@ -209,11 +182,7 @@ export class CollabSessionEngine {
       if (this.destroyed) return;
       if (!ok) {
         this.authed = false;
-        this.callbacks.onStatusChange(
-          'auth-required',
-          this.password ? 'Invalid room password' : null,
-          true
-        );
+        this.callbacks.onStatusChange('auth-required', this.password ? 'Invalid room password' : null, true);
         return;
       }
     }
@@ -251,7 +220,7 @@ export class CollabSessionEngine {
       roomId: this.roomId,
       isDestroyed: () => this.destroyed,
       isAuthed: () => this.authed,
-      onIncomingFrame: (bytes) => this.handleIncomingFrame(bytes)
+      onIncomingFrame: bytes => this.handleIncomingFrame(bytes)
     });
     if (!transport) {
       this.synced = true;
@@ -276,7 +245,7 @@ export class CollabSessionEngine {
       isCacheRestored: () => this.cacheRestored,
       hasPassword: () => this.hasPassword,
       getCredentials: () => ({ authToken: this.authToken, password: this.password }),
-      grantAccess: (cached) => this.grantAccess(cached),
+      grantAccess: cached => this.grantAccess(cached),
       denyAccess: () => {
         this.accessGranted = false;
       },
@@ -288,10 +257,9 @@ export class CollabSessionEngine {
           this.presence.publishLocalAwareness();
         }
       },
-      onStatusChange: (status, message, hasPassword) =>
-        this.callbacks.onStatusChange(status, message, hasPassword),
-      onControlFrame: (control) => this.handleControlFrame(control),
-      onIncomingFrame: (bytes) => this.handleIncomingFrame(bytes)
+      onStatusChange: (status, message, hasPassword) => this.callbacks.onStatusChange(status, message, hasPassword),
+      onControlFrame: control => this.handleControlFrame(control),
+      onIncomingFrame: bytes => this.handleIncomingFrame(bytes)
     });
   }
 
@@ -320,11 +288,7 @@ export class CollabSessionEngine {
         this.transport?.send(encodeControlFrame({ type: 'compact-transform-ready' }));
       }
       this.sendSyncStep1();
-      this.presence.applyAuthCapabilities(
-        liveEnabled,
-        control.liveBatch === true,
-        control.compactTransform === true
-      );
+      this.presence.applyAuthCapabilities(liveEnabled, control.liveBatch === true, control.compactTransform === true);
     }
   }
 
@@ -401,12 +365,18 @@ export class CollabSessionEngine {
     const changes = recoveryChanges(delta);
     if (!changes.length) return;
     const source = String(this.doc.clientID);
-    await saveRecovery({
-      room: this.transportMode + ':' + this.roomId,
-      source, operation: source + ':' + ++this.recoverySequence, created: Date.now(), changes
-    }, () => {
-      if (!this.destroyed) this.callbacks.onRecoveryFailure?.();
-    });
+    await saveRecovery(
+      {
+        room: this.transportMode + ':' + this.roomId,
+        source,
+        operation: source + ':' + ++this.recoverySequence,
+        created: Date.now(),
+        changes
+      },
+      () => {
+        if (!this.destroyed) this.callbacks.onRecoveryFailure?.();
+      }
+    );
   }
 
   private commitEdit(before: RoleDocument, after: RoleDocument, txId?: string, patch?: RoleHistoryPatch): boolean {

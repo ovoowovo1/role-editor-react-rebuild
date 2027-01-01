@@ -1,10 +1,5 @@
 import type { DecorationLayer, RoleDocument, TransformValues } from '../../types/role';
-import {
-  ORIGINAL_DECO_MAX_RATIO,
-  ORIGINAL_DECO_MAX_SCALE,
-  ORIGINAL_DECO_MIN_RATIO,
-  ORIGINAL_DECO_MIN_SCALE
-} from '../../constants/editor';
+import { ORIGINAL_DECO_MAX_RATIO, ORIGINAL_DECO_MAX_SCALE, ORIGINAL_DECO_MIN_RATIO, ORIGINAL_DECO_MIN_SCALE } from '../../constants/editor';
 import { clamp, clampToDisc, normalizeDegrees, round } from '../math';
 import { editDecorations } from './decorationEdits';
 import { mapSelectedDecorationTransforms } from './editorTransformUpdates';
@@ -15,13 +10,7 @@ import {
   type DecoGroupParentTransform,
   type DecoGroupSnapshot
 } from './decoGroupTransform';
-import {
-  clampDecoRatio,
-  clampDecoScaleForLayer,
-  decorationScaleBounds,
-  getFirstSelected,
-  positionRangeFromRole
-} from './editorRoleUtils';
+import { clampDecoRatio, clampDecoScaleForLayer, decorationScaleBounds, getFirstSelected, positionRangeFromRole } from './editorRoleUtils';
 
 export interface ValueBounds {
   min: number;
@@ -32,11 +21,7 @@ export function makeDefaultGroupTransform(): DecoGroupParentTransform {
   return { ...DECO_GROUP_IDENTITY };
 }
 
-export function clampGroupParentPosition(
-  parent: DecoGroupParentTransform,
-  snapshot: DecoGroupSnapshot,
-  range: number
-): DecoGroupParentTransform {
+export function clampGroupParentPosition(parent: DecoGroupParentTransform, snapshot: DecoGroupSnapshot, range: number): DecoGroupParentTransform {
   const disc = clampToDisc(snapshot.centroidX + parent.dx, snapshot.centroidY + parent.dy, range);
   return {
     ...parent,
@@ -75,18 +60,12 @@ export function groupRatioBoundsForSnapshot(snapshot: DecoGroupSnapshot | null):
   return { min, max };
 }
 
-export function selectionScaleBounds(
-  selectedDecorations: DecorationLayer[],
-  groupBounds: ValueBounds | null
-): ValueBounds {
+export function selectionScaleBounds(selectedDecorations: DecorationLayer[], groupBounds: ValueBounds | null): ValueBounds {
   if (selectedDecorations.length === 1) return decorationScaleBounds(selectedDecorations[0]);
   return groupBounds ?? { min: ORIGINAL_DECO_MIN_SCALE, max: ORIGINAL_DECO_MAX_SCALE };
 }
 
-export function selectionRatioBounds(
-  selectedDecorations: DecorationLayer[],
-  groupBounds: ValueBounds | null
-): ValueBounds {
+export function selectionRatioBounds(selectedDecorations: DecorationLayer[], groupBounds: ValueBounds | null): ValueBounds {
   if (selectedDecorations.length === 1) {
     return { min: ORIGINAL_DECO_MIN_RATIO, max: ORIGINAL_DECO_MAX_RATIO };
   }
@@ -179,9 +158,7 @@ export function nextGroupTransformForPatch({
   }
 
   const shouldClampPosition = typeof patch.posX === 'number' || typeof patch.posY === 'number';
-  nextGroupTransform = shouldClampPosition
-    ? clampGroupParentPosition(nextGroupTransform, snapshot, positionRange)
-    : nextGroupTransform;
+  nextGroupTransform = shouldClampPosition ? clampGroupParentPosition(nextGroupTransform, snapshot, positionRange) : nextGroupTransform;
 
   const shouldPreserveFirstPosition =
     (typeof patch.rotate === 'number' || typeof patch.scale === 'number' || typeof patch.ratio === 'number') &&
@@ -216,13 +193,8 @@ export function nextGroupTransformForNudge(
   );
 }
 
-export function nextGroupTransformForFlip(
-  currentTransform: DecoGroupParentTransform,
-  axis: 'horizontal' | 'vertical'
-): DecoGroupParentTransform {
-  return axis === 'horizontal'
-    ? { ...currentTransform, scaleX: -currentTransform.scaleX }
-    : { ...currentTransform, scaleY: -currentTransform.scaleY };
+export function nextGroupTransformForFlip(currentTransform: DecoGroupParentTransform, axis: 'horizontal' | 'vertical'): DecoGroupParentTransform {
+  return axis === 'horizontal' ? { ...currentTransform, scaleX: -currentTransform.scaleX } : { ...currentTransform, scaleY: -currentTransform.scaleY };
 }
 
 type Position = Pick<DecorationLayer, 'x' | 'y'>;
@@ -249,13 +221,7 @@ export function groupTranslationForPatch(
   return { dx: bounded.x === x ? dx : bounded.x - centerX, dy: bounded.y === y ? dy : bounded.y - centerY };
 }
 
-export function applyGroupTranslation(
-  role: RoleDocument,
-  ids: string[],
-  dx: number,
-  dy: number,
-  baseline?: ReadonlyMap<string, Position>
-): RoleDocument {
+export function applyGroupTranslation(role: RoleDocument, ids: string[], dx: number, dy: number, baseline?: ReadonlyMap<string, Position>): RoleDocument {
   return editDecorations(role, ids, item => {
     const origin = baseline?.get(item.id) ?? item;
     const x = origin.x + dx;
@@ -270,7 +236,7 @@ export function applyGroupTransformToSelectedRole(
   snapshot: DecoGroupSnapshot,
   parent: DecoGroupParentTransform
 ): RoleDocument {
-  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, item => {
     const derived = applyGroupParentToItem(parent, snapshot, item.id);
     if (!derived) return item;
     return {
@@ -284,11 +250,7 @@ export function applyGroupTransformToSelectedRole(
   });
 }
 
-export function applySingleTransformPatchToSelectedRole(
-  role: RoleDocument,
-  selectedDecorationIds: string[],
-  patch: Partial<TransformValues>
-): RoleDocument {
+export function applySingleTransformPatchToSelectedRole(role: RoleDocument, selectedDecorationIds: string[], patch: Partial<TransformValues>): RoleDocument {
   const first = getFirstSelected(role, selectedDecorationIds);
   if (!first) return role;
 
@@ -297,7 +259,7 @@ export function applySingleTransformPatchToSelectedRole(
   const deltaY = typeof patch.posY === 'number' ? patch.posY - first.y : 0;
   const shouldClampPosition = typeof patch.posX === 'number' || typeof patch.posY === 'number';
 
-  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, item => {
     const next = { ...item };
     if (typeof patch.rotate === 'number') next.rotation = normalizeDegrees(patch.rotate);
     if (typeof patch.scale === 'number') {
@@ -321,25 +283,16 @@ export function applySingleTransformPatchToSelectedRole(
   });
 }
 
-export function nudgeSelectedRole(
-  role: RoleDocument,
-  selectedDecorationIds: string[],
-  dx: number,
-  dy: number
-): RoleDocument {
+export function nudgeSelectedRole(role: RoleDocument, selectedDecorationIds: string[], dx: number, dy: number): RoleDocument {
   const range = positionRangeFromRole(role);
-  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, item => {
     const disc = clampToDisc(item.x + dx, item.y + dy, range);
     return { ...item, x: disc.x, y: disc.y };
   });
 }
 
-export function flipSelectedRole(
-  role: RoleDocument,
-  selectedDecorationIds: string[],
-  axis: 'horizontal' | 'vertical'
-): RoleDocument {
-  return mapSelectedDecorationTransforms(role, selectedDecorationIds, (item) => {
+export function flipSelectedRole(role: RoleDocument, selectedDecorationIds: string[], axis: 'horizontal' | 'vertical'): RoleDocument {
+  return mapSelectedDecorationTransforms(role, selectedDecorationIds, item => {
     return axis === 'horizontal' ? { ...item, scaleX: -item.scaleX } : { ...item, scaleY: -item.scaleY };
   });
 }

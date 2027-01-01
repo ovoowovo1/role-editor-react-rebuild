@@ -1,15 +1,10 @@
 import { ALPHA_MSE_WEIGHT, INV_255 } from './contracts';
 import type { AutoCreateDiagnosticsCollector } from './diagnostics';
 import type { BBox, Candidate, TransformedImage } from './internalTypes';
-import { BinaryMaskIndex, pixelOffset } from './numericCore';
+import { type BinaryMaskIndex, pixelOffset } from './numericCore';
 import { candidateContainmentMode } from './containment';
 
-export function replacePartialSseCannotBeat(
-  beforeSse: number,
-  partialAfterSse: number,
-  denominator: number,
-  incumbentGainMse: number
-): boolean {
+export function replacePartialSseCannotBeat(beforeSse: number, partialAfterSse: number, denominator: number, incumbentGainMse: number): boolean {
   return (beforeSse - partialAfterSse) / denominator <= incumbentGainMse;
 }
 
@@ -51,21 +46,11 @@ export function alphaOverPatch(
   }
 }
 
-export function alphaOverFull(
-  canvas: Float32Array,
-  canvasWidth: number,
-  bbox: BBox,
-  rgba: TransformedImage
-): void {
+export function alphaOverFull(canvas: Float32Array, canvasWidth: number, bbox: BBox, rgba: TransformedImage): void {
   alphaOverPatch(canvas, canvasWidth, rgba, 0, 0, bbox[0], bbox[1], rgba.width, rgba.height);
 }
 
-export function copyPatchToCanvas(
-  canvas: Float32Array,
-  canvasWidth: number,
-  patch: Float32Array,
-  bbox: BBox
-): void {
+export function copyPatchToCanvas(canvas: Float32Array, canvasWidth: number, patch: Float32Array, bbox: BBox): void {
   const [left, top, right, bottom] = bbox;
   const patchWidth = right - left;
   for (let y = top; y < bottom; y += 1) {
@@ -75,13 +60,7 @@ export function copyPatchToCanvas(
   }
 }
 
-export function maskedSseFull(
-  canvas: Float32Array,
-  targetPremult: Float32Array,
-  maskIndex: BinaryMaskIndex,
-  width: number,
-  bbox: BBox
-): number {
+export function maskedSseFull(canvas: Float32Array, targetPremult: Float32Array, maskIndex: BinaryMaskIndex, width: number, bbox: BBox): number {
   const [left, top, right, bottom] = bbox;
   let sse = 0;
   for (let y = top; y < bottom; y += 1) {
@@ -129,10 +108,7 @@ export function maskedSsePatch(
       const db = patch[patchOffset + 2] - targetPremult[targetOffset + 2];
       const da = patch[patchOffset + 3] - targetPremult[targetOffset + 3];
       sse += dr * dr + dg * dg + db * db + ALPHA_MSE_WEIGHT * da * da;
-      if (
-        sse >= stopAt &&
-        replacePartialSseCannotBeat(beforeSse, sse, denominator, incumbentGainMse)
-      ) {
+      if (sse >= stopAt && replacePartialSseCannotBeat(beforeSse, sse, denominator, incumbentGainMse)) {
         diagnostics?.add('replaceAfterSseEarlyRejected');
         return sse;
       }
@@ -156,11 +132,7 @@ export interface EvaluateCandidateContext {
   onPixelEvaluated?: () => void;
 }
 
-export function evaluateCandidateCore(
-  ctx: EvaluateCandidateContext,
-  candidate: Candidate,
-  incumbentScore: number
-): Candidate | null {
+export function evaluateCandidateCore(ctx: EvaluateCandidateContext, candidate: Candidate, incumbentScore: number): Candidate | null {
   const [left, top, right, bottom] = candidate.bbox;
   if (candidate.rgba.width !== right - left || candidate.rgba.height !== bottom - top) return null;
 
@@ -170,14 +142,7 @@ export function evaluateCandidateCore(
   const { canvas, targetPremult: target, mask, placementMask, width, height, diagnostics } = ctx;
   if (rgba.alphaSum <= 0) return null;
 
-  const containmentMode = candidateContainmentMode(
-    rgba,
-    candidate.bbox,
-    placementMask,
-    width,
-    height,
-    ctx.placementMaskIndex
-  );
+  const containmentMode = candidateContainmentMode(rgba, candidate.bbox, placementMask, width, height, ctx.placementMaskIndex);
   if (containmentMode === 'invalid') {
     diagnostics?.add('containmentRejected');
     return null;
@@ -186,12 +151,7 @@ export function evaluateCandidateCore(
   else diagnostics?.add('containmentFallbacks');
 
   const [alphaLeft, alphaTop, alphaRight, alphaBottom] = rgba.alphaBounds;
-  const visibleBounds: BBox = [
-    left + alphaLeft,
-    top + alphaTop,
-    left + alphaRight,
-    top + alphaBottom
-  ];
+  const visibleBounds: BBox = [left + alphaLeft, top + alphaTop, left + alphaRight, top + alphaBottom];
   if (ctx.maskIndex.count(visibleBounds) <= 0) return null;
 
   let containmentPixelsChecked = 0;
@@ -241,9 +201,7 @@ export function evaluateCandidateCore(
   }
 
   let afterSse = 0;
-  const afterSseLimit = incumbentScore === Number.NEGATIVE_INFINITY
-    ? Number.POSITIVE_INFINITY
-    : beforeSse - (incumbentScore + penalty) * denominator;
+  const afterSseLimit = incumbentScore === Number.NEGATIVE_INFINITY ? Number.POSITIVE_INFINITY : beforeSse - (incumbentScore + penalty) * denominator;
   for (let localY = 0; localY < rgba.height; localY += 1) {
     const spanStart = rgba.alphaRowStart[localY];
     const spanEnd = rgba.alphaRowEnd[localY];
@@ -281,10 +239,7 @@ export function evaluateCandidateCore(
       const ab = afterB - target[offset + 2];
       const aa = afterA - target[offset + 3];
       afterSse += ar * ar + ag * ag + ab * ab + ALPHA_MSE_WEIGHT * aa * aa;
-      if (
-        afterSse >= afterSseLimit &&
-        (beforeSse - afterSse) / denominator - penalty <= incumbentScore
-      ) {
+      if (afterSse >= afterSseLimit && (beforeSse - afterSse) / denominator - penalty <= incumbentScore) {
         diagnostics?.add('candidateAfterSseEarlyRejected');
         return null;
       }

@@ -6,11 +6,11 @@ import type { Grid, Material, Pose, Shape } from './types';
 
 const MAX_REINFORCE_COPIES = 2;
 
-function countPoseKeys(stack:readonly Pose[]){
-  const keyCounts=new Map<string,number>();
-  for(let j=0;j<stack.length;j++){
-    const k=poseKey(stack[j]);
-    keyCounts.set(k,(keyCounts.get(k)??0)+1);
+function countPoseKeys(stack: readonly Pose[]) {
+  const keyCounts = new Map<string, number>();
+  for (let j = 0; j < stack.length; j++) {
+    const k = poseKey(stack[j]);
+    keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
   }
   return keyCounts;
 }
@@ -18,51 +18,52 @@ function countPoseKeys(stack:readonly Pose[]){
 // Opaque but off-colour pixels cannot be repaired from below the entire stack.
 // Reinforce the partially transparent, clean lip already covering each seam
 // at its own depth (capped at MAX_REINFORCE_COPIES identical poses).
-export function fringeCandidates(stack:Pose[],grid:Grid,cells:Uint8Array,white:boolean,threshold:number){
-  const keyCounts=countPoseKeys(stack);
-  const hits=new Map<number,number>();
-  const c=new Float64Array(4);
-  let tested=0;
-  for(let i=0;i<cells.length && tested<4096;i++){
-    if(cells[i]!==4){
-      i=cells.indexOf(4,i+1);
-      if(i<0)break;
+export function fringeCandidates(stack: Pose[], grid: Grid, cells: Uint8Array, white: boolean, threshold: number) {
+  const keyCounts = countPoseKeys(stack);
+  const hits = new Map<number, number>();
+  const c = new Float64Array(4);
+  let tested = 0;
+  for (let i = 0; i < cells.length && tested < 4096; i++) {
+    if (cells[i] !== 4) {
+      i = cells.indexOf(4, i + 1);
+      if (i < 0) break;
     }
     tested++;
-    const x=grid.x+(i%grid.width+0.5)*grid.step;
-    const y=grid.y+(Math.floor(i/grid.width)+0.5)*grid.step;
-    for(let j=stack.length-1;j>=0;j--){
-      const p=stack[j],dx=x-p.x,dy=y-p.y;
-      sample(p.m,(dx*p.cos+dy*p.sin)/p.sx-p.m.originX-0.5,
-        (dy*p.cos-dx*p.sin)/p.sy-p.m.originY-0.5,c);
-      if(c[3]<=1.02)continue;
-      const err=white?255-Math.min(c[0],c[1],c[2]):Math.max(c[0],c[1],c[2]);
-      if(err<=threshold && c[3]<255 && (keyCounts.get(poseKey(p))??0)<MAX_REINFORCE_COPIES){
-        hits.set(j,(hits.get(j)??0)+1);
+    const x = grid.x + ((i % grid.width) + 0.5) * grid.step;
+    const y = grid.y + (Math.floor(i / grid.width) + 0.5) * grid.step;
+    for (let j = stack.length - 1; j >= 0; j--) {
+      const p = stack[j],
+        dx = x - p.x,
+        dy = y - p.y;
+      sample(p.m, (dx * p.cos + dy * p.sin) / p.sx - p.m.originX - 0.5, (dy * p.cos - dx * p.sin) / p.sy - p.m.originY - 0.5, c);
+      if (c[3] <= 1.02) continue;
+      const err = white ? 255 - Math.min(c[0], c[1], c[2]) : Math.max(c[0], c[1], c[2]);
+      if (err <= threshold && c[3] < 255 && (keyCounts.get(poseKey(p)) ?? 0) < MAX_REINFORCE_COPIES) {
+        hits.set(j, (hits.get(j) ?? 0) + 1);
       }
       break;
     }
   }
-  return [...hits].sort((a,b)=>b[1]-a[1]).map(([index])=>index);
+  return [...hits].sort((a, b) => b[1] - a[1]).map(([index]) => index);
 }
 
-export function reinforce(stack:Pose[],indices:number[],room:number){
-  const keyCounts=countPoseKeys(stack);
-  const picked:number[]=[];
-  for(let i=0;i<indices.length && picked.length<room;i++){
-    const j=indices[i];
-    const src=stack[j];
-    if(!src)continue;
-    const k=poseKey(src);
-    const count=keyCounts.get(k)??0;
-    if(count>=MAX_REINFORCE_COPIES)continue;
-    keyCounts.set(k,count+1);
+export function reinforce(stack: Pose[], indices: number[], room: number) {
+  const keyCounts = countPoseKeys(stack);
+  const picked: number[] = [];
+  for (let i = 0; i < indices.length && picked.length < room; i++) {
+    const j = indices[i];
+    const src = stack[j];
+    if (!src) continue;
+    const k = poseKey(src);
+    const count = keyCounts.get(k) ?? 0;
+    if (count >= MAX_REINFORCE_COPIES) continue;
+    keyCounts.set(k, count + 1);
     picked.push(j);
   }
-  picked.sort((a,b)=>b-a);
-  const out=stack.slice();
-  for(const j of picked){
-    out.splice(j,0,{...stack[j]});
+  picked.sort((a, b) => b - a);
+  const out = stack.slice();
+  for (const j of picked) {
+    out.splice(j, 0, { ...stack[j] });
   }
   return out;
 }
@@ -73,11 +74,12 @@ function findSolidAnchor(m: Material, white: boolean, threshold: number): { x: n
     for (let x = 0; x < m.width; x++) {
       const k = (y * m.width + x) * 4;
       if (m.rgba[k + 3] < 245) continue;
-      const r = m.rgba[k], g = m.rgba[k + 1], b = m.rgba[k + 2];
-      const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
-      const ok = white
-        ? 255 - lo <= threshold && hi - lo <= whiteChroma
-        : hi <= threshold && hi - lo <= 8;
+      const r = m.rgba[k],
+        g = m.rgba[k + 1],
+        b = m.rgba[k + 2];
+      const lo = Math.min(r, g, b),
+        hi = Math.max(r, g, b);
+      const ok = white ? 255 - lo <= threshold && hi - lo <= whiteChroma : hi <= threshold && hi - lo <= 8;
       if (ok) return { x: m.originX + x + 0.5, y: m.originY + y + 0.5 };
     }
   }
@@ -118,19 +120,12 @@ export function opaqueSeamRepairs(
       const p = stack[j];
       const dx = x - p.x;
       const dy = y - p.y;
-      sample(
-        p.m,
-        (dx * p.cos + dy * p.sin) / p.sx - p.m.originX - 0.5,
-        (dy * p.cos - dx * p.sin) / p.sy - p.m.originY - 0.5,
-        c
-      );
+      sample(p.m, (dx * p.cos + dy * p.sin) / p.sx - p.m.originX - 0.5, (dy * p.cos - dx * p.sin) / p.sy - p.m.originY - 0.5, c);
       if (c[3] <= 1.02) continue;
       if (c[3] >= 245) {
         const lo = Math.min(c[0], c[1], c[2]);
         const hi = Math.max(c[0], c[1], c[2]);
-        const bad = white
-          ? 255 - lo > threshold || hi - lo > whiteChroma
-          : hi > threshold || hi - lo > 8;
+        const bad = white ? 255 - lo > threshold || hi - lo > whiteChroma : hi > threshold || hi - lo > 8;
         if (bad) {
           const entry = hitStats.get(j) ?? { count: 0, sumX: 0, sumY: 0 };
           entry.count++;
@@ -153,7 +148,7 @@ export function opaqueSeamRepairs(
 
   // Even rounds: nudge/shrink the opaque culprit slightly toward the nearest pocket.
   if (round % 2 === 0 || room <= 0 || !pool.length) {
-    const scales = [0.97, 0.94, 0.90];
+    const scales = [0.97, 0.94, 0.9];
     const scale = scales[Math.floor(round / 2) % scales.length];
     const nsx = culprit.sx * scale;
     const nsy = culprit.sy * scale;

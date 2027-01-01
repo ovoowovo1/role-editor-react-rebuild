@@ -8,11 +8,7 @@ import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
 import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
 import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeometry';
-import {
-  buildBlackAreaFillDiagnostics,
-  stringifyDiagnostics,
-  type DiagnosticGrid
-} from '../../lib/conversion/blackAreaFillDiagnostics';
+import { buildBlackAreaFillDiagnostics, stringifyDiagnostics, type DiagnosticGrid } from '../../lib/conversion/blackAreaFillDiagnostics';
 import { startBlackFillV2, type FillSession } from '../../lib/conversion/blackAreaFillWorkerClient';
 import {
   DEFAULT_BLACK_AREA_FILL_OPTIONS,
@@ -39,11 +35,7 @@ export interface UseBlackAreaFillSessionOptions {
   blackGroupId: string | null;
   onLastGroupIdChange(groupId: string | null): void;
   onPreviewChange?(preview: BlackAreaFillStagePreview | null): void;
-  onReplaceGroupBatch(
-    replaceGroupId: string | null,
-    decorations: DecorationLayer[],
-    groupName: string
-  ): { count: number; groupId: string | null };
+  onReplaceGroupBatch(replaceGroupId: string | null, decorations: DecorationLayer[], groupName: string): { count: number; groupId: string | null };
   onStatus(message: string): void;
 }
 
@@ -60,8 +52,7 @@ export function useBlackAreaFillSession({
 }: UseBlackAreaFillSessionOptions) {
   const camp = normalizeCampCode(role.camp);
   const [useWhite, setUseWhite] = useState(false);
-  const whiteCamp: 'third' | 'royal' | undefined =
-    useWhite && (camp === 'third' || camp === 'royal') ? camp : undefined;
+  const whiteCamp: 'third' | 'royal' | undefined = useWhite && (camp === 'third' || camp === 'royal') ? camp : undefined;
   const [whiteGroupId, setWhiteGroupId] = useState<string | null>(null);
   const lastGroupId = whiteCamp ? whiteGroupId : blackGroupId;
 
@@ -84,7 +75,7 @@ export function useBlackAreaFillSession({
   const whiteCap = whiteUnlimited ? undefined : Number(whiteLimit);
   const validWhiteCap = whiteCap === undefined || (Number.isSafeInteger(whiteCap) && whiteCap >= 1);
   const [strictLimit, setStrictLimit] = useState(true);
-  const requestedLayers = whiteCamp ? whiteCap ?? Infinity : unlimitedBudget ? Infinity : preferredLayerCount;
+  const requestedLayers = whiteCamp ? (whiteCap ?? Infinity) : unlimitedBudget ? Infinity : preferredLayerCount;
   const [gapPatchRounds, setGapPatchRounds] = useState(6);
   const [gapPatchSamples, setGapPatchSamples] = useState(120);
   const [gapPatchMaterials, setGapPatchMaterials] = useState(10);
@@ -109,13 +100,16 @@ export function useBlackAreaFillSession({
   const activeDecorations = progress?.best?.decorations;
   const activeBestCount = activeDecorations?.length ?? 0;
 
-  useEffect(() => () => {
-    generation.current++;
-    generationRole.current = null;
-    session.current?.cancel();
-    session.current = null;
-    onPreviewChangeRef.current?.(null);
-  }, []);
+  useEffect(
+    () => () => {
+      generation.current++;
+      generationRole.current = null;
+      session.current?.cancel();
+      session.current = null;
+      onPreviewChangeRef.current?.(null);
+    },
+    []
+  );
 
   useEffect(() => {
     onPreviewChangeRef.current?.(
@@ -130,32 +124,24 @@ export function useBlackAreaFillSession({
 
   const dumpDrafts = useMemo(() => getDumpDrafts(draft), [draft]);
   const activeDumpIndex = getActiveDumpIndex(draft);
-  const containment = useMemo(
-    () => validateDumpsInsideTarget(draft.target, dumpDrafts),
-    [draft.target, dumpDrafts]
-  );
+  const containment = useMemo(() => validateDumpsInsideTarget(draft.target, dumpDrafts), [draft.target, dumpDrafts]);
 
-  const canGenerate = Boolean(
-    !running &&
-    decoOptions.length > 0 &&
-    (!whiteCamp || validWhiteCap) &&
-    containment.isContained
-  );
+  const canGenerate = Boolean(!running && decoOptions.length > 0 && (!whiteCamp || validWhiteCap) && containment.isContained);
   const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
 
-  const draftSignature = useMemo(() => JSON.stringify({
-    whiteCamp: whiteCamp ?? 'black',
-    blackThreshold,
-    target: draft.target.pins.map((p) => [p.x, p.y]),
-    dumps: dumpDrafts.map((d) => d.pins.map((p) => [p.x, p.y]))
-  }), [whiteCamp, blackThreshold, draft.target.pins, dumpDrafts]);
+  const draftSignature = useMemo(
+    () =>
+      JSON.stringify({
+        whiteCamp: whiteCamp ?? 'black',
+        blackThreshold,
+        target: draft.target.pins.map(p => [p.x, p.y]),
+        dumps: dumpDrafts.map(d => d.pins.map(p => [p.x, p.y]))
+      }),
+    [whiteCamp, blackThreshold, draft.target.pins, dumpDrafts]
+  );
 
   const canResumeApplied = Boolean(
-    !running &&
-    canGenerate &&
-    resumeSnapshot &&
-    resumeSnapshot.decorations.length > 0 &&
-    resumeSnapshot.signature === draftSignature
+    !running && canGenerate && resumeSnapshot && resumeSnapshot.decorations.length > 0 && resumeSnapshot.signature === draftSignature
   );
 
   const finish = useCallback(() => {
@@ -185,13 +171,7 @@ export function useBlackAreaFillSession({
     finish();
     const text = message
       ? t(whiteCamp ? 'extra.whiteFill.failed' : 'status.blackAreaFillFailed', { message })
-      : t(
-          whiteCamp === 'third' && concentrateCyan
-            ? 'extra.whiteFill.noPocketFit'
-            : whiteCamp
-              ? 'extra.whiteFill.empty'
-              : 'status.blackAreaFillEmpty'
-        );
+      : t(whiteCamp === 'third' && concentrateCyan ? 'extra.whiteFill.noPocketFit' : whiteCamp ? 'extra.whiteFill.empty' : 'status.blackAreaFillEmpty');
     setError(text);
     onStatus(text);
   };
@@ -213,7 +193,7 @@ export function useBlackAreaFillSession({
           preferredLayerCount: Number.isFinite(requestedLayers) ? requestedLayers : 'infinity',
           unlimitedBudget: whiteCamp ? whiteCap === undefined : unlimitedBudget,
           strictLimit: !whiteCamp && !unlimitedBudget ? strictLimit : null,
-          whiteLimit: whiteCamp ? whiteCap ?? 'infinity' : null,
+          whiteLimit: whiteCamp ? (whiteCap ?? 'infinity') : null,
           concentrateCyan: whiteCamp === 'third' ? concentrateCyan : null,
           ...(whiteCamp
             ? {}
@@ -275,10 +255,7 @@ export function useBlackAreaFillSession({
     }
   };
 
-  const runGenerate = async (
-    replaceExisting: boolean,
-    resumeConfig?: { initialMode: 'coverage' | 'compact'; decorations: readonly DecorationLayer[] }
-  ) => {
+  const runGenerate = async (replaceExisting: boolean, resumeConfig?: { initialMode: 'coverage' | 'compact'; decorations: readonly DecorationLayer[] }) => {
     if (!canGenerate) return;
     const id = ++generation.current;
     generationRole.current = role;
@@ -327,7 +304,7 @@ export function useBlackAreaFillSession({
                 })
           }
         },
-        (update) => {
+        update => {
           if (id === generation.current) {
             if (update.precision) {
               lastPrecision.current = update.precision;
@@ -339,7 +316,7 @@ export function useBlackAreaFillSession({
             setProgress(update);
           }
         },
-        (message) => {
+        message => {
           if (id === generation.current) fail(message);
         },
         resumeConfig

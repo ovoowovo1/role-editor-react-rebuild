@@ -1,19 +1,8 @@
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
-import type {
-  DecorationGroup,
-  DecorationGroupMember,
-  DecorationLayer,
-  RoleDocument
-} from '../../../types/role';
+import type { DecorationGroup, DecorationGroupMember, DecorationLayer, RoleDocument } from '../../../types/role';
 import { placementOverlay, writeOverlayPlacement } from '../rolePlacementOverlay';
-import {
-  createLocalPlacementFrontier,
-  hasCompactPlacementMode,
-  hasPlacementMode,
-  initializeRecreatedPlacement,
-  setPlacement
-} from '../rolePlacementSlots';
+import { createLocalPlacementFrontier, hasCompactPlacementMode, hasPlacementMode, initializeRecreatedPlacement, setPlacement } from '../rolePlacementSlots';
 import { localOrderUpdates } from './orderKeys';
 import { conflictingMemberships } from './read';
 import { memberKey, parseMemberKey } from './roots';
@@ -52,13 +41,14 @@ export function prepareMembershipWrite(
       }
     }
   }
-  const removedGroup = beforeGroups.some(group =>
-    !afterGroupById.has(group.id) && groupMap.has(group.id) && !staleGroup(group.id));
-  const editingMembership = removedGroup || afterGroups.some(group => {
-    if (staleGroup(group.id)) return false;
-    const previous = beforeGroupById.get(group.id);
-    return previous ? groupMap.has(group.id) && !sameMembers(validMembers(previous), validMembers(group)) : !groupMap.has(group.id);
-  });
+  const removedGroup = beforeGroups.some(group => !afterGroupById.has(group.id) && groupMap.has(group.id) && !staleGroup(group.id));
+  const editingMembership =
+    removedGroup ||
+    afterGroups.some(group => {
+      if (staleGroup(group.id)) return false;
+      const previous = beforeGroupById.get(group.id);
+      return previous ? groupMap.has(group.id) && !sameMembers(validMembers(previous), validMembers(group)) : !groupMap.has(group.id);
+    });
   const trackPlacements = hasPlacementMode(doc);
   const useOverlay = hasCompactPlacementMode(doc);
   const priorPlacement = useOverlay && editingMembership ? placementOverlay(groupMap, decoMap, headMap) : undefined;
@@ -74,8 +64,8 @@ export function prepareMembershipWrite(
       }
     }
   }
-  const entityFor = (member: DecorationGroupMember) => member.type === 'group' ? groupMap.get(member.id)
-    : member.id === HEAD_LAYER_ID ? headMap : decoMap.get(member.id);
+  const entityFor = (member: DecorationGroupMember) =>
+    member.type === 'group' ? groupMap.get(member.id) : member.id === HEAD_LAYER_ID ? headMap : decoMap.get(member.id);
   type PlacementChange = {
     member: DecorationGroupMember;
     entity: Y.Map<unknown>;
@@ -101,7 +91,10 @@ export function prepareMembershipWrite(
   if (editingMembership && trackPlacements && !useOverlay) {
     const previousOwners = new Map<string, { member: DecorationGroupMember; parent: string }>();
     const afterOwners = new Map<string, { member: DecorationGroupMember; parent: string }>();
-    for (const [list, owners] of [[beforeGroups, previousOwners], [afterGroups, afterOwners]] as const) {
+    for (const [list, owners] of [
+      [beforeGroups, previousOwners],
+      [afterGroups, afterOwners]
+    ] as const) {
       for (const group of list) {
         if (staleGroup(group.id)) continue;
         for (const member of validMembers(group)) owners.set(memberKey(member), { member, parent: group.id });
@@ -123,11 +116,12 @@ export function prepareMembershipWrite(
   if (!useOverlay && (editingMembership || addedKeys.size)) {
     for (const [parent, keys] of conflictingMemberships(doc, groupMap, decoMap, headMap)) {
       const members = groupMap.get(parent)?.get('members');
-      if (members instanceof Y.Map) for (const key of keys) {
-        if (!editingMembership && !addedKeys.has(key)) continue;
-        members.delete(key);
-        markMutated();
-      }
+      if (members instanceof Y.Map)
+        for (const key of keys) {
+          if (!editingMembership && !addedKeys.has(key)) continue;
+          members.delete(key);
+          markMutated();
+        }
     }
   }
   function commitPlacements(): boolean {
@@ -174,8 +168,7 @@ export function prepareMembershipWrite(
         const existing = priorPlacement.memberships.get(group.id) ?? new Map();
         // The local fractional-order planner returns no writes on the same
         // requested order. Avoid materializing its two key arrays in that case.
-        const updates = sameMembers(previous, members)
-          ? undefined : localOrderUpdates(previous.map(memberKey), members.map(memberKey), existing);
+        const updates = sameMembers(previous, members) ? undefined : localOrderUpdates(previous.map(memberKey), members.map(memberKey), existing);
         if (!updates?.size && !rejectedPlacements.size && !recreatedMembers?.size && !mayNeedRoot.size) continue;
         for (const member of members) {
           const key = memberKey(member);

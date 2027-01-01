@@ -8,26 +8,41 @@ import { getBlackFillWasmSync } from './wasmKernel';
 /** Continue a verified high-coverage full budget without changing fresh search. */
 export function canRefineResumedBlackBudget(
   request: Pick<FillRequest, 'whiteCamp' | 'underlay' | 'options'>,
-  hasResume: boolean, layerCount: number, coverage: number
+  hasResume: boolean,
+  layerCount: number,
+  coverage: number
 ): boolean {
   const cap = request.options.maxLayerCount;
-  return hasResume && !request.whiteCamp && !request.underlay?.length &&
-    cap !== undefined && cap <= 100 && layerCount === cap && coverage >= 0.9 && coverage < 0.97;
+  return (
+    hasResume && !request.whiteCamp && !request.underlay?.length && cap !== undefined && cap <= 100 && layerCount === cap && coverage >= 0.9 && coverage < 0.97
+  );
 }
 
 /** Anchor stretching helps moderately constrained Royal layouts. Keep the
  * scarce-budget and other-material searches unchanged. */
 export function canUseAnchoredBudgetRefinement(
-  request: Pick<FillRequest, 'whiteCamp' | 'underlay' | 'options' | 'draft'>, hasResume: boolean, stack: readonly Pose[], coverage: number
+  request: Pick<FillRequest, 'whiteCamp' | 'underlay' | 'options' | 'draft'>,
+  hasResume: boolean,
+  stack: readonly Pose[],
+  coverage: number
 ): boolean {
   const cap = request.options.maxLayerCount;
   const target = request.draft.target;
   // An anchored axis is most useful along a small set of long straight
   // silhouette edges; keep the original optimizer for dense/curved outlines.
-  return hasResume && !request.whiteCamp && !request.underlay?.length && cap !== undefined &&
-    cap >= 30 && cap <= 64 && stack.length === cap && coverage < 0.9 &&
-    target.pins.length <= 16 && Object.keys(target.edgesByPinId).length === 0 &&
-    stack.every(pose => pose.m.part.code.startsWith('royal_'));
+  return (
+    hasResume &&
+    !request.whiteCamp &&
+    !request.underlay?.length &&
+    cap !== undefined &&
+    cap >= 30 &&
+    cap <= 64 &&
+    stack.length === cap &&
+    coverage < 0.9 &&
+    target.pins.length <= 16 &&
+    Object.keys(target.edgesByPinId).length === 0 &&
+    stack.every(pose => pose.m.part.code.startsWith('royal_'))
+  );
 }
 
 /** Reusing coverage-ranked edits is useful only when artifact cleanup is
@@ -35,8 +50,7 @@ export function canUseAnchoredBudgetRefinement(
  * configured (capped) pixel tolerance in visible foreground defects. */
 export function canReuseIndependentBudgetRefinement(result: BlackFillV2Result, maxLeakRatio: number): boolean {
   const total = result.verification?.total ?? 0;
-  return total > 0 && result.leakSamples === 0 &&
-    visibleCount(result) <= Math.floor(total * Math.max(0, Math.min(maxLeakRatio, MAX_LEAK)) / 10);
+  return total > 0 && result.leakSamples === 0 && visibleCount(result) <= Math.floor((total * Math.max(0, Math.min(maxLeakRatio, MAX_LEAK))) / 10);
 }
 
 function rankBudgetRefinements(stack: readonly Pose[], coarse: Shape, threshold: number, minScale: number, anchored = false) {
@@ -57,9 +71,13 @@ function rankBudgetRefinements(stack: readonly Pose[], coarse: Shape, threshold:
     };
     const fitted = wasm.optSearchContourLayer(gridId, original);
     add(fitted.pose, fitted.score);
-    const angle = original.deg * Math.PI / 180;
+    const angle = (original.deg * Math.PI) / 180;
     for (const f of [1.025, 1.06, 1.12, 1.24, 1.48]) {
-      for (const [x, y] of [[f, 1], [1, f], [f, f]]) {
+      for (const [x, y] of [
+        [f, 1],
+        [1, f],
+        [f, f]
+      ]) {
         add(place(original.m, center, original.sx * x, original.sy * y, angle));
       }
     }
@@ -68,17 +86,16 @@ function rankBudgetRefinements(stack: readonly Pose[], coarse: Shape, threshold:
       // A symmetric scale can spill on an already-flush opposite edge.
       const hull = original.m.hull;
       const core = original.m.core;
-      const xs = hull.map(p => p.x - core.x), ys = hull.map(p => p.y - core.y);
+      const xs = hull.map(p => p.x - core.x),
+        ys = hull.map(p => p.y - core.y);
       for (const f of [1.06, 1.15, 1.3]) {
         for (const x of [Math.min(...xs), Math.max(...xs)]) {
           const d = original.sx * (1 - f) * x;
-          add(place(original.m, {x:center.x + d * original.cos, y:center.y + d * original.sin},
-            original.sx * f, original.sy, angle));
+          add(place(original.m, { x: center.x + d * original.cos, y: center.y + d * original.sin }, original.sx * f, original.sy, angle));
         }
         for (const y of [Math.min(...ys), Math.max(...ys)]) {
           const d = original.sy * (1 - f) * y;
-          add(place(original.m, {x:center.x - d * original.sin, y:center.y + d * original.cos},
-            original.sx, original.sy * f, angle));
+          add(place(original.m, { x: center.x - d * original.sin, y: center.y + d * original.cos }, original.sx, original.sy * f, angle));
         }
       }
     }
@@ -112,15 +129,17 @@ export function createBudgetRefiner(coarse: Shape, threshold: number, minScale: 
       let independent: typeof candidates = [];
       if (reuseIndependent && ranked && !reused && ranked.stack.length === current.stack.length) {
         const previous = ranked.stack;
-        const delta = previous.map((pose, i) => pose !== current.stack[i] ? i : -1).filter(i => i >= 0);
+        const delta = previous.map((pose, i) => (pose !== current.stack[i] ? i : -1)).filter(i => i >= 0);
         if (delta.length === 1) {
           const changed = delta[0];
           const dirty = [previous[changed], current.stack[changed]];
           // Neither old nor new support of an independent proposal may
           // intersect the accepted edit. Only reuse a small ranked tail,
           // then refresh to discover new high-value nearby adjustments.
-          independent = candidates.slice(cursor).filter(({ index, pose }) => index !== changed &&
-            !dirty.some(p => posesMayOverlap(p, current.stack[index]) || posesMayOverlap(p, pose))).slice(0, 4);
+          independent = candidates
+            .slice(cursor)
+            .filter(({ index, pose }) => index !== changed && !dirty.some(p => posesMayOverlap(p, current.stack[index]) || posesMayOverlap(p, pose)))
+            .slice(0, 4);
         }
       }
       if (independent.length) {
@@ -135,7 +154,10 @@ export function createBudgetRefiner(coarse: Shape, threshold: number, minScale: 
         const { index, pose } = candidates[cursor++];
         const origin = current.stack[index];
         let keys = tried.get(origin);
-        if (!keys) { keys = new Set(); tried.set(origin, keys); }
+        if (!keys) {
+          keys = new Set();
+          tried.set(origin, keys);
+        }
         const key = poseKey(pose);
         if (keys.has(key)) continue;
         keys.add(key);

@@ -2,16 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { t, useLocale } from '../../i18n';
 import type { DecorationLayer, PartOption } from '../../types/role';
 import type { ImageToDecoConversionOptions } from '../../lib/conversion/imageToDeco';
-import {
-  convertBrushFillToDecos,
-  type BrushFillConversionResult,
-  type BrushFillMask,
-  type BrushFillSource
-} from '../../lib/conversion/brushFillToDeco';
-import {
-  brushResultStats,
-  type BrushFillSourceMode
-} from './extraPanelModels';
+import { convertBrushFillToDecos, type BrushFillConversionResult, type BrushFillMask, type BrushFillSource } from '../../lib/conversion/brushFillToDeco';
+import { brushResultStats, type BrushFillSourceMode } from './extraPanelModels';
 
 export function useExtraBrushConversion({
   decoOptions,
@@ -38,19 +30,16 @@ export function useExtraBrushConversion({
   const [brushFilling, setBrushFilling] = useState(false);
 
   useEffect(() => {
-    if (brushDecoId && decoOptions.some((option) => option.id === brushDecoId)) return;
+    if (brushDecoId && decoOptions.some(option => option.id === brushDecoId)) return;
     setBrushDecoId(decoOptions[0]?.id ?? '');
   }, [brushDecoId, decoOptions]);
 
   const hasBrushRange = brushFillMask.points.length > 0;
   const canBrushFill = Boolean(hasBrushRange && !brushFilling && decoOptions.length && (brushSourceMode === 'color' || brushDecoId));
-  const brushSummary = useMemo(
-    () => {
-      void locale;
-      return brushResultStats(brushResult, brushFillMask.points.length, t);
-    },
-    [brushFillMask.points.length, brushResult, locale]
-  );
+  const brushSummary = useMemo(() => {
+    void locale;
+    return brushResultStats(brushResult, brushFillMask.points.length, t);
+  }, [brushFillMask.points.length, brushResult, locale]);
 
   const mountedRef = useRef(true);
   const convertSeqRef = useRef(0);
@@ -80,9 +69,7 @@ export function useExtraBrushConversion({
     setBrushResult(null);
 
     try {
-      const source: BrushFillSource = brushSourceMode === 'color'
-        ? { type: 'color', color: brushColor }
-        : { type: 'deco', assetId: brushDecoId };
+      const source: BrushFillSource = brushSourceMode === 'color' ? { type: 'color', color: brushColor } : { type: 'deco', assetId: brushDecoId };
       const converted = await convertBrushFillToDecos(brushFillMask, source, decoOptions, options);
       if (isStale()) return;
       setBrushResult(converted);

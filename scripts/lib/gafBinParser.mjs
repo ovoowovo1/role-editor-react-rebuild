@@ -129,19 +129,11 @@ function readMatrix6(r) {
 }
 
 function readColorTransform(r) {
-  return [
-    r.readFloat(),
-    r.readFloat(),
-    r.readFloat(),
-    r.readFloat(),
-    r.readFloat(),
-    r.readFloat(),
-    r.readFloat()
-  ];
+  return [r.readFloat(), r.readFloat(), r.readFloat(), r.readFloat(), r.readFloat(), r.readFloat(), r.readFloat()];
 }
 
 function cloneInstances(inst) {
-  return inst.map((x) => ({
+  return inst.map(x => ({
     objectId: x.objectId,
     zIndex: x.zIndex,
     alpha: x.alpha,
@@ -169,7 +161,7 @@ function sortInstances(frame) {
 }
 
 function getTextureAtlasScale(config, scale) {
-  let tas = config.textureAtlasScales.find((t) => approxEq(t.scale, scale));
+  let tas = config.textureAtlasScales.find(t => approxEq(t.scale, scale));
   if (!tas) {
     tas = { scale, csfs: [] };
     config.textureAtlasScales.push(tas);
@@ -179,7 +171,7 @@ function getTextureAtlasScale(config, scale) {
 
 function getTextureAtlasCSF(config, scale, csf) {
   const tas = getTextureAtlasScale(config, scale);
-  let row = tas.csfs.find((c) => approxEq(c.csf, csf));
+  let row = tas.csfs.find(c => approxEq(c.csf, csf));
   if (!row) {
     row = { csf, sources: [], elements: new Map() };
     tas.csfs.push(row);
@@ -188,7 +180,7 @@ function getTextureAtlasCSF(config, scale, csf) {
 }
 
 function updateTextureAtlasSources(csRow, atlasID, source) {
-  let src = csRow.sources.find((s) => s.id === atlasID);
+  let src = csRow.sources.find(s => s.id === atlasID);
   if (!src) {
     src = { id: atlasID, source };
     csRow.sources.push(src);
@@ -197,7 +189,7 @@ function updateTextureAtlasSources(csRow, atlasID, source) {
 
 function readTextureAtlasTag(tagID, r, config) {
   const scale = r.readFloat();
-  if (!config.scaleValues.some((s) => approxEq(s, scale))) config.scaleValues.push(scale);
+  if (!config.scaleValues.some(s => approxEq(s, scale))) config.scaleValues.push(scale);
 
   const tas = getTextureAtlasScale(config, scale);
 
@@ -218,7 +210,7 @@ function readTextureAtlasTag(tagID, r, config) {
     for (let j = 0; j < sourceLength; j++) {
       const source = r.readUTF();
       const csf = r.readFloat();
-      if (!config.csfValues.some((c) => approxEq(c, csf))) config.csfValues.push(csf);
+      if (!config.csfValues.some(c => approxEq(c, csf))) config.csfValues.push(csf);
       const csRow = getTextureAtlasCSF(config, scale, csf);
       updateTextureAtlasSources(csRow, atlasID, source);
       csRow.elements = sharedElements;
@@ -284,8 +276,7 @@ function readAnimationMasks(tagID, r, timeline) {
   for (let i = 0; i < length; i++) {
     const objectID = String(r.readUint32());
     const regionID = String(r.readUint32());
-    const type =
-      tagID === TAG_DEFINE_ANIMATION_MASKS ? TYPE_TEXTURE : getAnimationObjectTypeString(r.readUint16());
+    const type = tagID === TAG_DEFINE_ANIMATION_MASKS ? TYPE_TEXTURE : getAnimationObjectTypeString(r.readUint16());
     timeline.animationObjects.set(objectID, { regionId: regionID, type, mask: true });
   }
 }
@@ -295,8 +286,7 @@ function readAnimationObjects(tagID, r, timeline) {
   for (let i = 0; i < length; i++) {
     const objectID = String(r.readUint32());
     const regionID = String(r.readUint32());
-    const type =
-      tagID === TAG_DEFINE_ANIMATION_OBJECTS ? TYPE_TEXTURE : getAnimationObjectTypeString(r.readUint16());
+    const type = tagID === TAG_DEFINE_ANIMATION_OBJECTS ? TYPE_TEXTURE : getAnimationObjectTypeString(r.readUint16());
     timeline.animationObjects.set(objectID, { regionId: regionID, type, mask: false });
   }
 }
@@ -430,7 +420,16 @@ function readTimeline(r, cfg) {
   const hasLinkage = r.readBoolean();
   const linkage = hasLinkage ? r.readUTF() : '';
 
-  return createTimeline(cfg.versionMajor, cfg.versionMinor, timelineId, cfg.id, framesCount, { x: bx, y: by, width: bw, height: bh }, { x: px, y: py }, linkage);
+  return createTimeline(
+    cfg.versionMajor,
+    cfg.versionMinor,
+    timelineId,
+    cfg.id,
+    framesCount,
+    { x: bx, y: by, width: bw, height: bh },
+    { x: px, y: py },
+    linkage
+  );
 }
 
 function finalizeDefaults(cfg) {
@@ -444,15 +443,15 @@ function finalizeDefaults(cfg) {
   cfg.defaultScale = defaultScale;
   cfg.defaultCSF = defaultCSF;
 
-  const atlasScale = cfg.textureAtlasScales.find((t) => approxEq(t.scale, defaultScale));
+  const atlasScale = cfg.textureAtlasScales.find(t => approxEq(t.scale, defaultScale));
   let elementsMap = new Map();
   if (atlasScale) {
-    const csfRow = atlasScale.csfs.find((c) => approxEq(c.csf, defaultCSF));
+    const csfRow = atlasScale.csfs.find(c => approxEq(c.csf, defaultCSF));
     if (csfRow?.elements) elementsMap = csfRow.elements;
   }
   cfg.defaultElements = elementsMap;
 
-  cfg.timelineById = new Map(cfg.timelines.map((t) => [String(t.id), t]));
+  cfg.timelineById = new Map(cfg.timelines.map(t => [String(t.id), t]));
 }
 
 /**
@@ -471,7 +470,7 @@ export function parseGafBinary(buffer, assetId = 'asset') {
     throw new Error(`Unsupported GAF version ${versionMajor}.${versionMinor} (max ${MAX_VERSION})`);
   }
 
-  if ((compression >>> 0) === SIGNATURE_GAC) {
+  if (compression >>> 0 === SIGNATURE_GAC) {
     throw new Error('GAF compressed format (GAC) is not supported by generate:gaf yet');
   }
 

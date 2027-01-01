@@ -7,10 +7,7 @@ import { ActorClip } from '../runtime/actorClip';
 import { createGafClip, type GafMovieClip } from '../runtime/gafMovieClip';
 import { actorRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { actorPartRuntime, getPartFrame, isRuntimeEmptyFrame, sanitizePartScale } from '../runtime/twlibPartRuntime';
-import {
-  displayTransformPatchForHeadLayer,
-  type DisplayTransformPatch
-} from './characterStageHelpers';
+import { displayTransformPatchForHeadLayer, type DisplayTransformPatch } from './characterStageHelpers';
 
 function getRolePartFrame(role: RoleDocument, category: BodyPartTab, option: PartOption | undefined): number {
   return role.partFrames?.[category] ?? getPartFrame(option) ?? actorPartRuntime[category].defaultFrame;
@@ -21,15 +18,17 @@ function getRolePartScale(role: RoleDocument, category: BodyPartTab): number {
 }
 
 function headLayerForRole(role: RoleDocument) {
-  return role.headLayer ?? {
-    x: 0,
-    y: 0,
-    scaleX: getRolePartScale(role, 'head'),
-    scaleY: getRolePartScale(role, 'head'),
-    rotation: 0,
-    visible: true,
-    opacity: 1
-  };
+  return (
+    role.headLayer ?? {
+      x: 0,
+      y: 0,
+      scaleX: getRolePartScale(role, 'head'),
+      scaleY: getRolePartScale(role, 'head'),
+      rotation: 0,
+      visible: true,
+      opacity: 1
+    }
+  );
 }
 
 export function applyDisplayTransform(wrapper: Container, patch: DisplayTransformPatch): void {
@@ -43,13 +42,7 @@ export function applyDisplayTransform(wrapper: Container, patch: DisplayTransfor
 /** Build the persisted head layer or an identical visual clone for overlays. */
 export function createHeadLayerClip(role: RoleDocument, failedTextures: Set<string>): GafMovieClip {
   const headLibrary = actorPartRuntime.head.library;
-  const headLayerClip = createGafClip(
-    failedTextures,
-    headLibrary,
-    actorRuntimeManifest,
-    gafSources.actorTexture,
-    actorAtlasFrames[headLibrary] ?? []
-  );
+  const headLayerClip = createGafClip(failedTextures, headLibrary, actorRuntimeManifest, gafSources.actorTexture, actorAtlasFrames[headLibrary] ?? []);
   const headOption = getBodyPartOption('head', role.parts.head);
   const headFrame = getRolePartFrame(role, 'head', headOption);
   headLayerClip.gotoAndStop(headFrame);
@@ -59,10 +52,7 @@ export function createHeadLayerClip(role: RoleDocument, failedTextures: Set<stri
   return headLayerClip;
 }
 
-export function prepareDisguiseRoot(
-  role: RoleDocument,
-  failedTextures: Set<string>
-): { disguiseRoot: Container; headLayerClip: GafMovieClip } {
+export function prepareDisguiseRoot(role: RoleDocument, failedTextures: Set<string>): { disguiseRoot: Container; headLayerClip: GafMovieClip } {
   const disguiseRoot = new Container();
   const headLayerClip = createHeadLayerClip(role, failedTextures);
 

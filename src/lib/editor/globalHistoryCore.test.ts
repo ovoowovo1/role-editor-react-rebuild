@@ -62,10 +62,7 @@ describe('globalHistoryCore', () => {
     let state = createGlobalHistoryState();
     const roleEntry: GlobalHistoryEntry = {
       domain: 'role',
-      entry: makeRoleHistoryEntry(
-        makeRoleDocument({ name: 'before' }),
-        makeRoleDocument({ name: 'after' })
-      )!
+      entry: makeRoleHistoryEntry(makeRoleDocument({ name: 'before' }), makeRoleDocument({ name: 'after' }))!
     };
     const imageEntry: GlobalHistoryEntry = {
       domain: 'reference-image',
@@ -92,7 +89,7 @@ describe('globalHistoryCore', () => {
 
     const undoneDomains: string[] = [];
     for (let i = 0; i < 4; i += 1) {
-      const result = popGlobalUndo(state, (entry) => {
+      const result = popGlobalUndo(state, entry => {
         undoneDomains.push(entry.domain);
         return entry;
       });
@@ -105,7 +102,7 @@ describe('globalHistoryCore', () => {
 
     const redoneDomains: string[] = [];
     for (let i = 0; i < 4; i += 1) {
-      const result = shiftGlobalRedo(state, (entry) => {
+      const result = shiftGlobalRedo(state, entry => {
         redoneDomains.push(entry.domain);
         return entry;
       });
@@ -120,18 +117,14 @@ describe('globalHistoryCore', () => {
   it('trims oldest entries at the limit and increments prunedGeneration when discarding history', () => {
     let state = createGlobalHistoryState();
     for (let i = 0; i < 5; i += 1) {
-      state = pushGlobalHistoryEntry(
-        state,
-        { domain: 'pin-outline', before: pinDraft(i), after: pinDraft(i + 1) },
-        3
-      );
+      state = pushGlobalHistoryEntry(state, { domain: 'pin-outline', before: pinDraft(i), after: pinDraft(i + 1) }, 3);
     }
 
     expect(state.past).toHaveLength(3);
     expect(state.past[0].domain === 'pin-outline' && state.past[0].after.pins.length).toBe(3);
     expect(state.prunedGeneration).toBe(2);
 
-    const undone = popGlobalUndo(state, (entry) => entry, 3);
+    const undone = popGlobalUndo(state, entry => entry, 3);
     state = undone.state;
     const genBeforeDiscard = state.prunedGeneration;
 
@@ -155,20 +148,20 @@ describe('globalHistoryCore', () => {
 
   it('collects reachable reference image URLs across past and future and releases them once evicted or cleared', () => {
     let state = createGlobalHistoryState();
+    state = pushGlobalHistoryEntry(state, { domain: 'reference-image', before: refSnapshot([]), after: refSnapshot(['blob:first']) }, 2);
     state = pushGlobalHistoryEntry(
       state,
-      { domain: 'reference-image', before: refSnapshot([]), after: refSnapshot(['blob:first']) },
-      2
-    );
-    state = pushGlobalHistoryEntry(
-      state,
-      { domain: 'reference-image', before: refSnapshot(['blob:first']), after: refSnapshot(['blob:first', 'blob:second']) },
+      {
+        domain: 'reference-image',
+        before: refSnapshot(['blob:first']),
+        after: refSnapshot(['blob:first', 'blob:second'])
+      },
       2
     );
     expect([...collectReachableReferenceImageUrls(state)].sort()).toEqual(['blob:first', 'blob:second']);
 
     // Undo moves second entry to future; both URLs must remain reachable.
-    state = popGlobalUndo(state, (entry) => entry, 2).state;
+    state = popGlobalUndo(state, entry => entry, 2).state;
     expect([...collectReachableReferenceImageUrls(state)].sort()).toEqual(['blob:first', 'blob:second']);
 
     // Clearing redo drops blob:second from reachable set.
@@ -186,8 +179,8 @@ describe('globalHistoryCore', () => {
 
   it('does not mutate state when undo or redo is unavailable or resolver returns null', () => {
     const empty = createGlobalHistoryState();
-    expect(popGlobalUndo(empty, (entry) => entry)).toEqual({ state: empty, applied: false, skipped: false });
-    expect(shiftGlobalRedo(empty, (entry) => entry)).toEqual({ state: empty, applied: false, skipped: false });
+    expect(popGlobalUndo(empty, entry => entry)).toEqual({ state: empty, applied: false, skipped: false });
+    expect(shiftGlobalRedo(empty, entry => entry)).toEqual({ state: empty, applied: false, skipped: false });
 
     const withRole = pushGlobalHistoryEntry(empty, {
       domain: 'role',
@@ -215,7 +208,7 @@ describe('globalHistoryCore', () => {
     expect([...live.past].sort()).toEqual(['tx-live', 'tx-stale']);
     expect([...live.future]).toEqual([]);
 
-    const undone = popGlobalUndo(state, (entry) => {
+    const undone = popGlobalUndo(state, entry => {
       if (entry.domain === 'role-crdt' && entry.txId === 'tx-stale') {
         return { status: 'skip' };
       }

@@ -618,9 +618,10 @@ export class ErrorField {
     const y = Math.floor(pixel / this.width);
     const colorBase = cellIndex * 3;
     const fallbackOffset = pixel * 4;
-    const color: Vec3 = this.cellMaskCount[cellIndex] > 0
-      ? [this.cellColor[colorBase], this.cellColor[colorBase + 1], this.cellColor[colorBase + 2]]
-      : [this.targetStraight[fallbackOffset], this.targetStraight[fallbackOffset + 1], this.targetStraight[fallbackOffset + 2]];
+    const color: Vec3 =
+      this.cellMaskCount[cellIndex] > 0
+        ? [this.cellColor[colorBase], this.cellColor[colorBase + 1], this.cellColor[colorBase + 2]]
+        : [this.targetStraight[fallbackOffset], this.targetStraight[fallbackOffset + 1], this.targetStraight[fallbackOffset + 2]];
     return { x, y, color, cell: [cy, cx] };
   }
 

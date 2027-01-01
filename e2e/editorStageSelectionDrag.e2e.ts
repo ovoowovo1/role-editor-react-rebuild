@@ -140,9 +140,12 @@ test('supports 5,500 decos with multiple groups and F-key cycling scroll in righ
   await importRoleFile(page, fixture);
   await expect(page.getByTestId('layer-row-e2e-deco-1')).toBeVisible();
   // Wait for deferred stage sync on 5,500-deco import to populate decoDisplays.
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  }));
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
 
   const canvas = page.locator('.pixi-host canvas');
   await expect(canvas).toBeVisible();
@@ -160,7 +163,7 @@ test('supports 5,500 decos with multiple groups and F-key cycling scroll in righ
 
   // Scroll the right panel to the middle so neither target is visible.
   const layerScroll = page.getByTestId('layer-list-scroll');
-  await layerScroll.evaluate((el) => {
+  await layerScroll.evaluate(el => {
     el.scrollTop = el.scrollHeight / 2;
   });
   await expect(page.getByTestId('layer-row-e2e-deco-1')).toHaveCount(0);
@@ -214,7 +217,7 @@ test('switches directly to nearby decos without 50x50 blocking box and updates h
 
   // 1. Hover over deco 1 -> pointer cursor.
   await page.mouse.move(centerX, centerY);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(canvas).toHaveCSS('cursor', 'pointer');
 
   // 2. Click deco 1 to select it.
@@ -229,8 +232,8 @@ test('switches directly to nearby decos without 50x50 blocking box and updates h
 
   // 4. Move to empty space -> cursor resets to default (not pointer).
   await page.mouse.move(canvasBox.x + 8, canvasBox.y + 8);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  const emptyCursor = await canvas.evaluate((el) => (el as HTMLCanvasElement).style.cursor);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const emptyCursor = await canvas.evaluate(el => (el as HTMLCanvasElement).style.cursor);
   expect(emptyCursor).toBe('');
 
   expectNoPageErrors(monitor);

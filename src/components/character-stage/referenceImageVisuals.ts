@@ -59,10 +59,7 @@ export function destroyReferenceImageDisplay(record: ReferenceImageDisplayRecord
   }
 }
 
-export function applyReferenceImageDisplayTransform(
-  record: ReferenceImageDisplayRecord,
-  image: ReferenceImageLayer
-): void {
+export function applyReferenceImageDisplayTransform(record: ReferenceImageDisplayRecord, image: ReferenceImageLayer): void {
   record.container.position.set(image.x, image.y);
   // The texture's natural dimensions provide the image size; changing Sprite
   // width before an object URL finishes loading would bake in a wrong scale.
@@ -82,7 +79,7 @@ export function syncReferenceImageDisplayRecords(
   reorder = true,
   lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
-  const byId = new Map(images.map((image) => [image.id, image]));
+  const byId = new Map(images.map(image => [image.id, image]));
   for (const [id, record] of records) {
     const image = byId.get(id);
     if (!image || record.displayKey !== image.src) {
@@ -107,9 +104,7 @@ export function syncReferenceImageDisplayRecords(
   }
 
   if (reorder) {
-    const ordered = images
-      .map((image) => records.get(image.id)?.container)
-      .filter((container): container is Container => Boolean(container));
+    const ordered = images.map(image => records.get(image.id)?.container).filter((container): container is Container => Boolean(container));
     if (root.children.length !== ordered.length || root.children.some((child, index) => child !== ordered[index])) {
       root.removeChildren();
       root.addChild(...ordered);

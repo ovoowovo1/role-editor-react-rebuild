@@ -11,7 +11,9 @@ const results = [];
 for (const layers of [600, 3000]) {
   const role = makeEditorSmokeRole(1);
   role.decorations = Array.from({ length: layers }, (_, i) => ({
-    ...role.decorations[0], id: 'bench-layer-' + i, x: i % 31
+    ...role.decorations[0],
+    id: 'bench-layer-' + i,
+    x: i % 31
   }));
   const doc = new Y.Doc();
   replaceYDocFromRole(doc, role);
@@ -37,10 +39,13 @@ for (const layers of [600, 3000]) {
     throw new Error('Incorrect cache recovery');
   }
   results.push({
-    layers, edits: deltas.length, snapshotBytes: median(snapshots),
+    layers,
+    edits: deltas.length,
+    snapshotBytes: median(snapshots),
     ordinarySnapshotEncodeMs: median(encodeMs),
     journalBytes: median(deltas.map(update => update.length)),
-    compactedBytes: snapshot.length, compactMs
+    compactedBytes: snapshot.length,
+    compactMs
   });
   compacted.destroy();
   doc.destroy();

@@ -27,11 +27,16 @@ describe('keyboard shortcut helpers', () => {
       preventDefault: true
     });
     expect(resolveKeyboardShortcutCommand({ key: 'g', ctrlKey: true }, { hasSelection: true, canGroupSelected: false })).toBeNull();
-    expect(resolveKeyboardShortcutCommand({
-      key: 'c',
-      ctrlKey: true,
-      target: { tagName: 'INPUT', type: 'text' } as unknown as EventTarget
-    }, selectable)).toBeNull();
+    expect(
+      resolveKeyboardShortcutCommand(
+        {
+          key: 'c',
+          ctrlKey: true,
+          target: { tagName: 'INPUT', type: 'text' } as unknown as EventTarget
+        },
+        selectable
+      )
+    ).toBeNull();
   });
 
   it('lets a focused range input use native value keys without disabling other shortcuts', () => {
@@ -80,14 +85,17 @@ describe('keyboard shortcut helpers', () => {
     });
     expect(resolveKeyboardShortcutCommand({ key: 'f' }, { hasSelection: false, canGroupSelected: false })).toBeNull();
     expect(resolveKeyboardShortcutCommand({ key: 'Delete' }, { hasSelection: false, canGroupSelected: true })).toBeNull();
-    expect(
-      resolveKeyboardShortcutCommand({ key: 'Delete' }, { hasSelection: false, canGroupSelected: false, canDeletePin: true })
-    ).toEqual({ action: 'deleteSelected', preventDefault: true });
+    expect(resolveKeyboardShortcutCommand({ key: 'Delete' }, { hasSelection: false, canGroupSelected: false, canDeletePin: true })).toEqual({
+      action: 'deleteSelected',
+      preventDefault: true
+    });
     expect(
       resolveKeyboardShortcutCommand(
         {
           key: 'Delete',
-          target: { closest: (sel: string) => (sel === 'dialog[open]' ? ({} as Element) : null) } as unknown as EventTarget
+          target: {
+            closest: (sel: string) => (sel === 'dialog[open]' ? ({} as Element) : null)
+          } as unknown as EventTarget
         },
         selectable
       )

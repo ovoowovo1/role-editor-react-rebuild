@@ -18,7 +18,7 @@ export function makeYieldTick(shouldAbort?: () => boolean): Checkpoint {
     const now = performance.now();
     if (now - last >= 24) {
       last = now;
-      return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+      return new Promise<void>(resolve => setTimeout(resolve, 0)).then(() => {
         if (shouldAbort?.()) throw stopErr;
       });
     }
@@ -30,11 +30,7 @@ export function makeYieldTick(shouldAbort?: () => boolean): Checkpoint {
  * Build a lightweight ~180px optimization grid with backdrop and distance maps.
  * Reused across all WASM Shrink-Optimize-Heal and Clean Re-synthesis rounds.
  */
-export async function buildFineOptShape(
-  request: FillRequest,
-  shape: Shape,
-  resolution = 128
-): Promise<Shape> {
+export async function buildFineOptShape(request: FillRequest, shape: Shape, resolution = 128): Promise<Shape> {
   return refineSolverShape(request, shape, resolution, noopTick);
 }
 
@@ -138,10 +134,7 @@ export async function optimizeSubsetLayers(
       const original = cur[i];
       let chosen = original;
       let bestScore = wasm.optEvalPose(gridId, original);
-      for (const { pose: p } of [
-        wasm.optSearchLayoutLayer(gridId, original),
-        wasm.optSearchContourLayer(gridId, original)
-      ]) {
+      for (const { pose: p } of [wasm.optSearchLayoutLayer(gridId, original), wasm.optSearchContourLayer(gridId, original)]) {
         if (Math.min(Math.abs(p.sx), Math.abs(p.sy)) < floorScale || !contained(p, shape)) continue;
         const score = wasm.optEvalPose(gridId, p);
         if (score > bestScore + 0.001) {
@@ -183,19 +176,7 @@ export function healOnFineGrid(
     const rem = maxAdd - added;
     let progress = false;
     if (rem > 0) {
-      const arcCands = planArcStrips(
-        shape,
-        pool,
-        fineShape.grid,
-        ev.cells,
-        false,
-        threshold,
-        floorScale,
-        Math.min(3, rem),
-        round + seedOffset,
-        stack,
-        0
-      );
+      const arcCands = planArcStrips(shape, pool, fineShape.grid, ev.cells, false, threshold, floorScale, Math.min(3, rem), round + seedOffset, stack, 0);
       if (arcCands.length) {
         const trial = [...arcCands.slice(0, Math.min(3, rem)), ...stack];
         const nextEv = evalOnGrid(trial, fineShape, threshold);
@@ -223,17 +204,7 @@ export function healOnFineGrid(
       const gm = gapMap(fineShape.grid, ev.cells, 2);
       const gap = gm(round + seedOffset);
       if (gap) {
-        const cand = propose(
-          stack,
-          shape,
-          pool,
-          gap,
-          round + seedOffset,
-          stack.length + 1,
-          false,
-          threshold,
-          floorScale
-        );
+        const cand = propose(stack, shape, pool, gap, round + seedOffset, stack.length + 1, false, threshold, floorScale);
         if (cand && cand.length > stack.length && cand.length <= input.length + maxAdd) {
           const nextEv = evalOnGrid(cand, fineShape, threshold);
           if (nextEv.spill === 0 && nextEv.ratio > ev.ratio + 0.0002) {

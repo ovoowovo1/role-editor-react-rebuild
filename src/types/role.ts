@@ -87,9 +87,7 @@ export interface DecorationLayer {
   opacity: number;
 }
 
-export type DecorationGroupMember =
-  | { type: 'layer'; id: string }
-  | { type: 'group'; id: string };
+export type DecorationGroupMember = { type: 'layer'; id: string } | { type: 'group'; id: string };
 
 export interface DecorationGroup {
   id: string;

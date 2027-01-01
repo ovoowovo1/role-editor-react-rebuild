@@ -5,19 +5,11 @@ import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { createDefaultRole, partOptions } from '../src/mock/options';
 import { syncGroups, touch } from '../src/lib/editor/editorRoleUtils';
-import {
-  applyRoleHistoryPatch,
-  createHistoryIdPool,
-  createRoleHistoryPatch
-} from '../src/lib/editor/editorRoleHistoryPatch';
+import { applyRoleHistoryPatch, createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
 import { createRoleTransactionDraft } from '../src/lib/editor/roleTransactionDraft';
 import { roleWithMovedSelectedToBoundary } from '../src/lib/editor/editorDecorationMutations';
 import { roleWithUngrouped } from '../src/lib/editor/editorGroupMutations';
-import {
-  applyRolePatchToYDoc,
-  LOCAL_YJS_ORIGIN,
-  replaceYDocFromRole
-} from '../src/lib/collab/roleYjsSchema';
+import { applyRolePatchToYDoc, LOCAL_YJS_ORIGIN, replaceYDocFromRole } from '../src/lib/collab/roleYjsSchema';
 import { createRoleUndoManager } from '../src/lib/collab/roleUndo';
 import type { DecorationLayer, RoleDocument } from '../src/types/role';
 
@@ -61,12 +53,12 @@ interface BenchmarkOptions {
 function parseOptions(argv: string[]): BenchmarkOptions {
   const value = (name: string, fallback: string): string => {
     const index = argv.indexOf(`--${name}`);
-    return index >= 0 ? argv[index + 1] ?? fallback : fallback;
+    return index >= 0 ? (argv[index + 1] ?? fallback) : fallback;
   };
   const layers = value('layers', '100,1000,5000')
     .split(',')
     .map(Number)
-    .filter((count) => Number.isInteger(count) && count > 0);
+    .filter(count => Number.isInteger(count) && count > 0);
   return {
     layers: layers.length ? layers : [100, 1000, 5000],
     warmup: Math.max(0, Number(value('warmup', '1')) || 1),
@@ -78,7 +70,7 @@ function parseOptions(argv: string[]): BenchmarkOptions {
 
 function makeFixture(count: number): RoleDocument {
   const role = createDefaultRole();
-  const option = partOptions.deco.find((candidate) => candidate.atlas) ?? partOptions.deco[0];
+  const option = partOptions.deco.find(candidate => candidate.atlas) ?? partOptions.deco[0];
   const decorations: DecorationLayer[] = Array.from({ length: count }, (_, index) => ({
     id: `bench-${index}`,
     code: option.code,
@@ -99,18 +91,17 @@ function makeFixture(count: number): RoleDocument {
       {
         id: 'bench-group',
         name: 'Benchmark group',
-        members: decorations.slice(0, Math.min(20, count)).map((item) => ({ type: 'layer', id: item.id })),
+        members: decorations.slice(0, Math.min(20, count)).map(item => ({ type: 'layer', id: item.id })),
         visible: true
       }
     ],
-    layerOrder: [...decorations.map((item) => item.id), HEAD_LAYER_ID]
+    layerOrder: [...decorations.map(item => item.id), HEAD_LAYER_ID]
   };
 }
 
 function summarize(samples: number[]): TimingSummary {
   const sorted = [...samples].sort((a, b) => a - b);
-  const percentile = (rank: number) =>
-    sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * rank) - 1))];
+  const percentile = (rank: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * rank) - 1))];
   return {
     median: percentile(0.5),
     p95: percentile(0.95),
@@ -122,12 +113,8 @@ function summarize(samples: number[]): TimingSummary {
 function makeScenarioRunner(role: RoleDocument, scenario: ScenarioName): () => void {
   const midIdx = Math.floor(role.decorations.length / 2);
   const singleId = role.decorations[midIdx].id;
-  const multiIds = role.decorations
-    .slice(Math.max(0, midIdx - 10), Math.min(role.decorations.length, midIdx + 10))
-    .map((d) => d.id);
-  const boundaryIds = role.decorations
-    .slice(midIdx, Math.min(role.decorations.length, midIdx + 10))
-    .map((d) => d.id);
+  const multiIds = role.decorations.slice(Math.max(0, midIdx - 10), Math.min(role.decorations.length, midIdx + 10)).map(d => d.id);
+  const boundaryIds = role.decorations.slice(midIdx, Math.min(role.decorations.length, midIdx + 10)).map(d => d.id);
   const pool = createHistoryIdPool();
 
   if (scenario === 'collab-single-edit-and-undo' || scenario === 'collab-20-layer-edit-and-undo') {
@@ -219,9 +206,7 @@ function runSustainedStress(count: number, steps = 50): SustainedResult {
   const patches = [];
   const midIdx = Math.floor(count / 2);
   const singleId = current.decorations[midIdx].id;
-  const multiIds = current.decorations
-    .slice(Math.max(0, midIdx - 10), Math.min(count, midIdx + 10))
-    .map((d) => d.id);
+  const multiIds = current.decorations.slice(Math.max(0, midIdx - 10), Math.min(count, midIdx + 10)).map(d => d.id);
 
   (globalThis as { gc?: () => void }).gc?.();
   const heapBefore = process.memoryUsage().heapUsed;
@@ -233,11 +218,7 @@ function runSustainedStress(count: number, steps = 50): SustainedResult {
     if (mod === 0) {
       draft.translateDecorations(multiIds, 1, -1);
     } else if (mod === 1) {
-      draft.patchDecorationForSelectionDrag(
-        singleId,
-        { x: (i % 50) - 25, opacity: 0.5 + (i % 5) * 0.1 },
-        [singleId]
-      );
+      draft.patchDecorationForSelectionDrag(singleId, { x: (i % 50) - 25, opacity: 0.5 + (i % 5) * 0.1 }, [singleId]);
     } else {
       draft.toggleDecorationVisibility(singleId);
     }

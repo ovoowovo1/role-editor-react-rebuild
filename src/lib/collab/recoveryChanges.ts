@@ -39,8 +39,7 @@ export function recoveryChanges(patch: RoleHistoryPatch): RecoveryChange[] {
     for (const item of batch.presence) add(target, ids[item.index], 'presence', item.before, item.after);
   }
   const visibility = patch.decorations.visibility;
-  visibility?.indices.forEach((index, i) =>
-    add('layer', ids[index], 'visible', Boolean(visibility.before[i]), Boolean(visibility.after[i])));
+  visibility?.indices.forEach((index, i) => add('layer', ids[index], 'visible', Boolean(visibility.before[i]), Boolean(visibility.after[i])));
   if (patch.layerOrder) {
     const resolve = (index: number) => ids[index];
     add('role', '', 'layerOrder', Array.from(patch.layerOrder.before, resolve), Array.from(patch.layerOrder.after, resolve));
@@ -54,7 +53,8 @@ const transforms = new Set(['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible',
 export function recoveryPreview(role: RoleDocument, change: RecoveryChange) {
   const { target, field, id } = change;
   switch (target) {
-    case 'head': return transforms.has(field) ? role.headLayer : null;
+    case 'head':
+      return transforms.has(field) ? role.headLayer : null;
     case 'layer': {
       if (!transforms.has(field) && field !== 'name') return null;
       const byId = layerIndex(role.decorations);
@@ -62,36 +62,49 @@ export function recoveryPreview(role: RoleDocument, change: RecoveryChange) {
       const index = byId.get(id);
       return index === undefined ? null : role.decorations[index];
     }
-    case 'group': return field === 'name' || field === 'visible'
-      ? role.groups.find(group => group.id === id) ?? null : null;
-    case 'role': return field === 'name' ? role : null;
+    case 'group':
+      return field === 'name' || field === 'visible' ? (role.groups.find(group => group.id === id) ?? null) : null;
+    case 'role':
+      return field === 'name' ? role : null;
     case 'partFrames':
     case 'partScales':
       return ['head', 'hand', 'foot', 'cape'].includes(field) ? role[target] : null;
-    default: return null;
+    default:
+      return null;
   }
 }
 
 export function restoreField(role: RoleDocument, change: RecoveryChange, expected: unknown, value: unknown): RoleDocument | null {
   const object = recoveryPreview(role, change);
   const { target, field } = change;
-  if (!object || Reflect.get(object, field) !== expected || value === expected ||
-      typeof value !== typeof expected || !['number', 'string', 'boolean'].includes(typeof value) ||
-      (typeof value === 'number' && !Number.isFinite(value)) ||
-      (value !== change.before && value !== change.after)) return null;
+  if (
+    !object ||
+    Reflect.get(object, field) !== expected ||
+    value === expected ||
+    typeof value !== typeof expected ||
+    !['number', 'string', 'boolean'].includes(typeof value) ||
+    (typeof value === 'number' && !Number.isFinite(value)) ||
+    (value !== change.before && value !== change.after)
+  )
+    return null;
   const next = { ...role, updatedAt: new Date().toISOString() };
   switch (target) {
     case 'layer':
       next.decorations = editDecorationArray(role.decorations, [change.id], layer => ({ ...layer, [field]: value }));
       break;
     case 'group':
-      next.groups = role.groups.map(group => group === object ? { ...group, [field]: value } : group);
+      next.groups = role.groups.map(group => (group === object ? { ...group, [field]: value } : group));
       break;
-    case 'head': next.headLayer = { ...role.headLayer, [field]: value }; break;
-    case 'role': return { ...next, [field]: value };
+    case 'head':
+      next.headLayer = { ...role.headLayer, [field]: value };
+      break;
+    case 'role':
+      return { ...next, [field]: value };
     case 'partFrames':
-    case 'partScales': return { ...next, [target]: { ...role[target], [field]: value } };
-    default: return null;
+    case 'partScales':
+      return { ...next, [target]: { ...role[target], [field]: value } };
+    default:
+      return null;
   }
   return next;
 }

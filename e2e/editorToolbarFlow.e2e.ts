@@ -37,7 +37,7 @@ test('copy, paste, mirror copy, and delete selected update exported layer count'
   await page.getByTestId('undo-button').click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(5);
   const mirrorLayers = await visibleLayerIds(page);
-  const verticalCopyId = mirrorLayers.find((id) => !layersBeforeVertical.includes(id));
+  const verticalCopyId = mirrorLayers.find(id => !layersBeforeVertical.includes(id));
   expect(verticalCopyId).toBeDefined();
   await expect(page.getByTestId(`layer-row-${verticalCopyId}`)).toHaveClass(/selected/);
   await page.getByTestId('redo-button').click();
@@ -63,8 +63,8 @@ test('centre mirror copy buttons expand a single selection around the role centr
   await expect(page.locator('[data-testid^="layer-row-"].selected')).toHaveCount(1);
   let exportPath = await downloadJsonExport(page, testInfo, 'toolbar-centre-horizontal.json');
   let entries = nonHeadDecoEntries(await readLegacyPayload(exportPath));
-  expect(entries.filter((entry) => entry.x === 8 && entry.y === -6)).toHaveLength(1);
-  expect(entries.filter((entry) => entry.x === 0 && entry.y === 0)).toHaveLength(2);
+  expect(entries.filter(entry => entry.x === 8 && entry.y === -6)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === 0 && entry.y === 0)).toHaveLength(2);
 
   await page.getByTestId('undo-button').click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(3);
@@ -77,8 +77,8 @@ test('centre mirror copy buttons expand a single selection around the role centr
   await expect(page.locator('[data-testid^="layer-row-"].selected')).toHaveCount(1);
   exportPath = await downloadJsonExport(page, testInfo, 'toolbar-centre-vertical.json');
   entries = nonHeadDecoEntries(await readLegacyPayload(exportPath));
-  expect(entries.filter((entry) => entry.x === 8 && entry.y === -6)).toHaveLength(1);
-  expect(entries.filter((entry) => entry.x === 0 && entry.y === 0)).toHaveLength(3);
+  expect(entries.filter(entry => entry.x === 8 && entry.y === -6)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === 0 && entry.y === 0)).toHaveLength(3);
   expectNoPageErrors(monitor);
 });
 
@@ -88,17 +88,20 @@ test('centre mirror copy preserves the current multi-selection centre', async ({
 
   await importRoleFile(page, fixture, 2);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
 
   await page.getByTestId('toolbar-center-mirror-copy-horizontal-button').click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(5);
   await expect(page.locator('[data-testid^="layer-row-"].selected')).toHaveCount(2);
   const exportPath = await downloadJsonExport(page, testInfo, 'toolbar-centre-multi-horizontal.json');
   const entries = nonHeadDecoEntries(await readLegacyPayload(exportPath));
-  expect(entries.filter((entry) => entry.x === 0 && entry.y === 0)).toHaveLength(1);
-  expect(entries.filter((entry) => entry.x === 8 && entry.y === -6)).toHaveLength(1);
-  expect(entries.filter((entry) => entry.x === 4 && entry.y === 3)).toHaveLength(1);
-  expect(entries.filter((entry) => entry.x === -4 && entry.y === -3)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === 0 && entry.y === 0)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === 8 && entry.y === -6)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === 4 && entry.y === 3)).toHaveLength(1);
+  expect(entries.filter(entry => entry.x === -4 && entry.y === -3)).toHaveLength(1);
   expectNoPageErrors(monitor);
 });
 
@@ -115,7 +118,7 @@ test('restores the recorded selection when undoing and redoing a paste', async (
   await page.keyboard.press(`${modifier}+C`);
   await page.keyboard.press(`${modifier}+V`);
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(3);
-  const pastedLayerId = (await visibleLayerIds(page)).find((id) => id !== 'e2e-deco-1' && id !== 'head');
+  const pastedLayerId = (await visibleLayerIds(page)).find(id => id !== 'e2e-deco-1' && id !== 'head');
   if (!pastedLayerId) throw new Error('Expected paste to add a deco layer.');
   const pastedRow = page.getByTestId(`layer-row-${pastedLayerId}`);
   await expect(pastedRow).toHaveClass(/selected/);
@@ -163,7 +166,7 @@ test('stage scrollbars stay stable during resize and zoom changes', async ({ pag
 
   const expectStableStage = async (zoomed: boolean) => {
     await expect(stage).toHaveCSS('overflow', zoomed ? 'scroll' : 'clip');
-    const frames = await stage.evaluate(async (element) => {
+    const frames = await stage.evaluate(async element => {
       const canvas = element.querySelector('canvas')!;
       const measure = () => {
         const canvasRect = canvas.getBoundingClientRect();
@@ -176,12 +179,14 @@ test('stage scrollbars stay stable during resize and zoom changes', async ({ pag
           canvasHeight: canvasRect.height
         };
       };
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const frames = [];
       for (let frame = 0; frame < 8; frame++) {
-        frames.push(await new Promise<ReturnType<typeof measure>>((resolve) => {
-          requestAnimationFrame(() => resolve(measure()));
-        }));
+        frames.push(
+          await new Promise<ReturnType<typeof measure>>(resolve => {
+            requestAnimationFrame(() => resolve(measure()));
+          })
+        );
       }
       return frames;
     });
@@ -190,7 +195,7 @@ test('stage scrollbars stay stable during resize and zoom changes', async ({ pag
     expect(Math.abs(first.canvasWidth - first.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(first.canvasHeight - first.height)).toBeLessThanOrEqual(1);
 
-    const position = await stage.evaluate((element) => {
+    const position = await stage.evaluate(element => {
       element.scrollTo(0, 0);
       element.scrollTo(40, 40);
       return [element.scrollLeft, element.scrollTop];
@@ -216,9 +221,9 @@ test('stage scale, face rotate, and animation controls respond without page erro
   await importRoleFile(page, fixture, 1);
   await expect(page.getByTestId('stage-scale-value')).toHaveCount(0);
   await page.getByTestId('stage-scale-plus-button').click();
-  await expect.poll(async () => page.locator('.stage-bg').evaluate((element) => (element as HTMLElement).style.transform)).toContain('scale(1.5)');
+  await expect.poll(async () => page.locator('.stage-bg').evaluate(element => (element as HTMLElement).style.transform)).toContain('scale(1.5)');
   await page.getByTestId('stage-scale-minus-button').click();
-  await expect.poll(async () => page.locator('.stage-bg').evaluate((element) => (element as HTMLElement).style.transform)).toContain('scale(1)');
+  await expect.poll(async () => page.locator('.stage-bg').evaluate(element => (element as HTMLElement).style.transform)).toContain('scale(1)');
 
   await expect(page.locator('.playback-tool')).toBeVisible();
   await expect(page.getByTestId('toolbar-playback-toggle-button')).toHaveAttribute('aria-pressed', 'true');

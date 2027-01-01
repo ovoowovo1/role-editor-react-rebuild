@@ -49,7 +49,8 @@ export class ExperienceMemory {
           (stat.accepted ?? 0) > (stat.trials ?? 0) ||
           !Number.isFinite(stat.gain_sum) ||
           !Number.isFinite(stat.ema_gain)
-        ) return null;
+        )
+          return null;
         parsed[key] = {
           trials: stat.trials as number,
           accepted: stat.accepted as number,
@@ -68,7 +69,11 @@ export class ExperienceMemory {
 
   snapshotState(): string {
     const sortedStats = (stats: Record<string, MemoryStat>): Record<string, MemoryStat> =>
-      Object.fromEntries(Object.keys(stats).sort().map((key) => [key, { ...stats[key] }]));
+      Object.fromEntries(
+        Object.keys(stats)
+          .sort()
+          .map(key => [key, { ...stats[key] }])
+      );
     return JSON.stringify({
       version: MEMORY_VERSION,
       source_stats: sortedStats(this.payload.source_stats),
@@ -107,7 +112,7 @@ export class ExperienceMemory {
   }
 
   colorBin(color: Vec3): string {
-    return color.map((value) => clamp(Math.floor(clamp(value, 0, 255) / 16), 0, 15)).join(',');
+    return color.map(value => clamp(Math.floor(clamp(value, 0, 255) / 16), 0, 15)).join(',');
   }
 
   private colorKey(sourceName: string, color: Vec3): string {

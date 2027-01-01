@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BrushFillConversionResult } from '../../lib/conversion/brushFillToDeco';
 import type { ImageToDecoConversionResult } from '../../lib/conversion/imageToDeco';
-import {
-  brushResultStats,
-  fileBaseName,
-  formatNumber,
-  imageGroupName,
-  imageResultStats,
-  progressLabel,
-  progressPercent
-} from './extraPanelModels';
+import { brushResultStats, fileBaseName, formatNumber, imageGroupName, imageResultStats, progressLabel, progressPercent } from './extraPanelModels';
 
 const translate = (key: string) => key;
 

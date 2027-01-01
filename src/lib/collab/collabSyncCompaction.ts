@@ -26,14 +26,12 @@ export function mayShrinkSyncUpdate(doc: Y.Doc, vector: Uint8Array): boolean {
       if (item.deleted) {
         // A nested tombstone under a deleted parent can still collapse
         // into a GC span; keep the compactor for that case.
-        if (!(item.content instanceof Y.ContentDeleted) || !(item.parent instanceof Y.AbstractType) ||
-            yTypeItem(item.parent)?.deleted) return true;
+        if (!(item.content instanceof Y.ContentDeleted) || !(item.parent instanceof Y.AbstractType) || yTypeItem(item.parent)?.deleted) return true;
         continue;
       }
       if (item.length !== 1) return true;
       if (item.parentSub !== null) continue;
-      if (hasImportEnvelope || item.parent !== imports || !(item.content instanceof Y.ContentType) ||
-          !(item.content.type instanceof Y.Map)) return true;
+      if (hasImportEnvelope || item.parent !== imports || !(item.content instanceof Y.ContentType) || !(item.content.type instanceof Y.Map)) return true;
       hasImportEnvelope = true;
     }
   }

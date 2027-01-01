@@ -1,9 +1,6 @@
 import { deepStrictEqual, strictEqual } from 'node:assert';
 import { performance } from 'node:perf_hooks';
-import {
-  roleWithSelectedVisibility,
-  roleWithToggledDecorationVisibility
-} from '../src/lib/editor/editorDecorationMutations';
+import { roleWithSelectedVisibility, roleWithToggledDecorationVisibility } from '../src/lib/editor/editorDecorationMutations';
 import { createHistoryIdPool, createRoleHistoryPatch } from '../src/lib/editor/editorRoleHistoryPatch';
 import { cloneRole } from '../src/lib/editor/editorRoleUtils';
 import { createDefaultRole, partOptions } from '../src/mock/options';
@@ -13,31 +10,49 @@ const layers = Number(process.argv[2] ?? 5_000);
 if (!Number.isSafeInteger(layers) || layers < 10) throw new Error('Pass a layer count of at least 10.');
 const warmups = 30;
 const samples = 120;
-const option = partOptions.deco.find((candidate) => candidate.atlas) ?? partOptions.deco[0];
+const option = partOptions.deco.find(candidate => candidate.atlas) ?? partOptions.deco[0];
 const decorations: DecorationLayer[] = Array.from({ length: layers }, (_, index) => ({
-  id: `bench-visible-${index}`, code: option.code, assetId: option.id, name: `Layer ${index}`,
-  x: index % 80 - 40, y: Math.floor(index / 80) % 80 - 40,
-  scaleX: 1, scaleY: 1, rotation: index % 360, visible: true, opacity: 1
+  id: `bench-visible-${index}`,
+  code: option.code,
+  assetId: option.id,
+  name: `Layer ${index}`,
+  x: (index % 80) - 40,
+  y: (Math.floor(index / 80) % 80) - 40,
+  scaleX: 1,
+  scaleY: 1,
+  rotation: index % 360,
+  visible: true,
+  opacity: 1
 }));
-const groupIds = decorations.slice(0, 12).map((item) => item.id);
+const groupIds = decorations.slice(0, 12).map(item => item.id);
 const role: RoleDocument = {
-  ...createDefaultRole(), decorations, headLayerIndex: Math.floor(layers / 2),
+  ...createDefaultRole(),
+  decorations,
+  headLayerIndex: Math.floor(layers / 2),
   updatedAt: '2026-01-01T00:00:00.000Z',
-  groups: [{ id: 'fixture', name: 'Fixture', itemIds: groupIds, visible: true, collapsed: false,
-    members: groupIds.map((id) => ({ type: 'layer', id })) }]
+  groups: [
+    {
+      id: 'fixture',
+      name: 'Fixture',
+      itemIds: groupIds,
+      visible: true,
+      collapsed: false,
+      members: groupIds.map(id => ({ type: 'layer', id }))
+    }
+  ]
 };
 
 // Previous command code cloned the document, then mapped the target layers.
 function legacySelected(ids: readonly string[], visible: boolean) {
   const next = cloneRole(role);
   const selected = new Set(ids);
-  next.decorations = next.decorations.map((item) => selected.has(item.id) ? { ...item, visible } : item);
+  next.decorations = next.decorations.map(item => (selected.has(item.id) ? { ...item, visible } : item));
   return next;
 }
 
 function legacyToggle(id: string) {
   const next = cloneRole(role);
-  next.decorations = next.decorations.map((item) => item.id === id ? { ...item, visible: !item.visible } : item);
+  next.decorations = next.decorations.map(item => (item.id === id ? { ...item, visible: !item.visible } : item));
   return next;
 }
 
@@ -85,14 +100,34 @@ const single = decorations[Math.floor(layers / 2)].id;
 const sparse = decorations.filter((_, index) => index % 250 === 0).map(({ id }) => id);
 const dense = decorations.filter((_, index) => index % 5 !== 0).map(({ id }) => id);
 const cases = [
-  { name: 'toggle-one', selected: 1, old: () => legacyToggle(single),
-    current: () => roleWithToggledDecorationVisibility(role, single), changed: 1 },
-  { name: 'hide-sparse', selected: sparse.length, old: () => legacySelected(sparse, false),
-    current: () => roleWithSelectedVisibility(role, sparse, false), changed: sparse.length },
-  { name: 'hide-dense', selected: dense.length, old: () => legacySelected(dense, false),
-    current: () => roleWithSelectedVisibility(role, dense, false), changed: dense.length },
-  { name: 'show-already-visible', selected: dense.length, old: () => legacySelected(dense, true),
-    current: () => roleWithSelectedVisibility(role, dense, true), changed: 0 }
+  {
+    name: 'toggle-one',
+    selected: 1,
+    old: () => legacyToggle(single),
+    current: () => roleWithToggledDecorationVisibility(role, single),
+    changed: 1
+  },
+  {
+    name: 'hide-sparse',
+    selected: sparse.length,
+    old: () => legacySelected(sparse, false),
+    current: () => roleWithSelectedVisibility(role, sparse, false),
+    changed: sparse.length
+  },
+  {
+    name: 'hide-dense',
+    selected: dense.length,
+    old: () => legacySelected(dense, false),
+    current: () => roleWithSelectedVisibility(role, dense, false),
+    changed: dense.length
+  },
+  {
+    name: 'show-already-visible',
+    selected: dense.length,
+    old: () => legacySelected(dense, true),
+    current: () => roleWithSelectedVisibility(role, dense, true),
+    changed: 0
+  }
 ];
 
 const results = cases.map(({ name, selected, old, current, changed }) => {
@@ -108,7 +143,9 @@ const results = cases.map(({ name, selected, old, current, changed }) => {
   const afterPatch = createRoleHistoryPatch(role, shared);
   deepStrictEqual(afterPatch, beforePatch, `history patch differs in ${name}`);
   return {
-    name, selected, changed,
+    name,
+    selected,
+    changed,
     replacedDecorationRecords: { before: beforeReplaced, shared: afterReplaced },
     mutationOnly: compare(old, current, false),
     mutationAndHistoryPatch: compare(old, current, true)

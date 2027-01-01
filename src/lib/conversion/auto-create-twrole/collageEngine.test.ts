@@ -12,13 +12,13 @@ import {
 } from './contracts';
 import { AutoCreateDiagnosticsCollector } from './diagnostics';
 import type { Candidate, SourceTile, TileRecord, TransformedImage } from './internalTypes';
-import { SeededRandom, TileSpatialIndex } from './numericCore';
+import { SeededRandom, type TileSpatialIndex } from './numericCore';
 
 const { proposeCandidateMock } = vi.hoisted(() => ({
   proposeCandidateMock: vi.fn()
 }));
 
-vi.mock('./candidateSearch', async (importOriginal) => {
+vi.mock('./candidateSearch', async importOriginal => {
   const original = await importOriginal<typeof import('./candidateSearch')>();
   return {
     ...original,
@@ -72,7 +72,7 @@ function engine({
   settings?: Partial<AutoCreateTwroleSettings>;
   diagnostics?: AutoCreateDiagnosticsCollector | null;
 } = {}): ColorLearningCollage {
-  if (width === 1 && target.every((value) => value === 0)) target.set([255, 0, 0, 255]);
+  if (width === 1 && target.every(value => value === 0)) target.set([255, 0, 0, 255]);
   return new ColorLearningCollage(
     [source()],
     target,
@@ -111,11 +111,7 @@ function tile(id: string, bbox: TileRecord['bbox'] = [0, 0, 1, 1]): TileRecord {
   };
 }
 
-function canonicalSnapshotTile(
-  id: string,
-  centerX: number,
-  bbox: TileRecord['bbox']
-): AutoCreateTwroleSnapshot['tiles'][number] {
+function canonicalSnapshotTile(id: string, centerX: number, bbox: TileRecord['bbox']): AutoCreateTwroleSnapshot['tiles'][number] {
   const x = centerX - 1;
   return {
     ...tile(id, bbox),
@@ -164,11 +160,7 @@ function paddedRedCandidate(): Candidate {
   const rgba: TransformedImage = {
     width: 3,
     height: 1,
-    data: new Uint8ClampedArray([
-      0, 0, 0, 0,
-      255, 0, 0, 255,
-      0, 0, 0, 0
-    ]),
+    data: new Uint8ClampedArray([0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0]),
     alphaBounds: [1, 0, 2, 1],
     alphaRowStart: new Int32Array([1]),
     alphaRowEnd: new Int32Array([2]),
@@ -233,12 +225,7 @@ describe('auto-create collage ordering and reversible edits', () => {
     const roundedThreshold = beforeSse - incumbentGain * denominator;
 
     expect((beforeSse - roundedThreshold) / denominator).toBeGreaterThan(incumbentGain);
-    expect(replacePartialSseCannotBeat(
-      beforeSse,
-      roundedThreshold,
-      denominator,
-      incumbentGain
-    )).toBe(false);
+    expect(replacePartialSseCannotBeat(beforeSse, roundedThreshold, denominator, incumbentGain)).toBe(false);
   });
 
   it('exports editor layers top-first while keeping legacy draw order bottom-first', () => {
@@ -246,16 +233,8 @@ describe('auto-create collage ordering and reversible edits', () => {
     const internals = collage as unknown as EngineInternals;
     internals.tiles.push(tile('bottom'), tile('middle'), tile('top'));
 
-    expect(collage.exportDecorations().map((decoration) => decoration.id)).toEqual([
-      'top',
-      'middle',
-      'bottom'
-    ]);
-    expect(collage.exportLegacyDeco().map((decoration) => decoration.c)).toEqual([
-      'bottom',
-      'middle',
-      'top'
-    ]);
+    expect(collage.exportDecorations().map(decoration => decoration.id)).toEqual(['top', 'middle', 'bottom']);
+    expect(collage.exportLegacyDeco().map(decoration => decoration.c)).toEqual(['bottom', 'middle', 'top']);
   });
 
   it('keeps fused checkpoint exports and precomputed signatures byte-for-byte equivalent', () => {
@@ -280,7 +259,7 @@ describe('auto-create collage ordering and reversible edits', () => {
       settingsSignature: regular.settingsSignature
     });
     expect(JSON.stringify(cached)).toBe(JSON.stringify(regular));
-    expect(cached.tiles.map((entry) => entry.decoration.id)).toEqual(['bottom', 'top']);
+    expect(cached.tiles.map(entry => entry.decoration.id)).toEqual(['bottom', 'top']);
 
     // A sent checkpoint stays self-contained if later search work updates or
     // prunes its source records. Its JSON values and property order stay fixed.
@@ -335,10 +314,7 @@ describe('auto-create collage ordering and reversible edits', () => {
     const secondRgba: TransformedImage = {
       width: 2,
       height: 1,
-      data: new Uint8ClampedArray([
-        255, 0, 0, 255,
-        255, 0, 0, 255
-      ]),
+      data: new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]),
       alphaBounds: [0, 0, 2, 1],
       alphaRowStart: new Int32Array([0]),
       alphaRowEnd: new Int32Array([2]),
@@ -350,14 +326,9 @@ describe('auto-create collage ordering and reversible edits', () => {
       rgba: secondRgba,
       bbox: [0, 0, 2, 1]
     };
-    proposeCandidateMock
-      .mockImplementationOnce(() => first)
-      .mockImplementationOnce(() => second);
+    proposeCandidateMock.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
     const diagnostics = new AutoCreateDiagnosticsCollector();
-    const target = new Uint8ClampedArray([
-      255, 0, 0, 255,
-      255, 0, 0, 255
-    ]);
+    const target = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]);
     const collage = engine({
       width: 2,
       target,
@@ -382,10 +353,7 @@ describe('auto-create collage ordering and reversible edits', () => {
     const secondRgba: TransformedImage = {
       width: 2,
       height: 1,
-      data: new Uint8ClampedArray([
-        255, 0, 0, 255,
-        255, 0, 0, 255
-      ]),
+      data: new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]),
       alphaBounds: [0, 0, 2, 1],
       alphaRowStart: new Int32Array([0]),
       alphaRowEnd: new Int32Array([2]),
@@ -397,13 +365,8 @@ describe('auto-create collage ordering and reversible edits', () => {
       rgba: secondRgba,
       bbox: [0, 0, 2, 1]
     };
-    proposeCandidateMock
-      .mockImplementationOnce(() => first)
-      .mockImplementationOnce(() => second);
-    const target = new Uint8ClampedArray([
-      255, 0, 0, 255,
-      255, 0, 0, 255
-    ]);
+    proposeCandidateMock.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+    const target = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]);
     const collage = engine({
       width: 2,
       target,
@@ -431,11 +394,7 @@ describe('auto-create collage ordering and reversible edits', () => {
 
   it('accepts an Add candidate whose transparent padding crosses the target silhouette', () => {
     proposeCandidateMock.mockImplementation(() => paddedRedCandidate());
-    const target = new Uint8ClampedArray([
-      0, 0, 0, 0,
-      255, 0, 0, 255,
-      0, 0, 0, 0
-    ]);
+    const target = new Uint8ClampedArray([0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0]);
     const collage = engine({
       width: 3,
       target,
@@ -464,13 +423,8 @@ describe('auto-create collage ordering and reversible edits', () => {
     const second = redCandidate();
     second.centerX = 1.5;
     second.bbox = [1, 0, 2, 1];
-    proposeCandidateMock
-      .mockImplementationOnce(() => first)
-      .mockImplementationOnce(() => second);
-    const target = new Uint8ClampedArray([
-      255, 0, 0, 255,
-      255, 0, 0, 255
-    ]);
+    proposeCandidateMock.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+    const target = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]);
     const collage = engine({
       width: 2,
       target,
@@ -486,10 +440,7 @@ describe('auto-create collage ordering and reversible edits', () => {
     const blueRgba: TransformedImage = {
       width: 2,
       height: 1,
-      data: new Uint8ClampedArray([
-        0, 0, 255, 255,
-        0, 0, 255, 255
-      ]),
+      data: new Uint8ClampedArray([0, 0, 255, 255, 0, 0, 255, 255]),
       alphaBounds: [0, 0, 2, 1],
       alphaRowStart: new Int32Array([0]),
       alphaRowEnd: new Int32Array([2]),
@@ -501,14 +452,9 @@ describe('auto-create collage ordering and reversible edits', () => {
       rgba: blueRgba,
       bbox: [0, 0, 2, 1]
     };
-    proposeCandidateMock
-      .mockImplementationOnce(() => first)
-      .mockImplementationOnce(() => second);
+    proposeCandidateMock.mockImplementationOnce(() => first).mockImplementationOnce(() => second);
     const diagnostics = new AutoCreateDiagnosticsCollector();
-    const target = new Uint8ClampedArray([
-      255, 0, 0, 255,
-      255, 0, 0, 255
-    ]);
+    const target = new Uint8ClampedArray([255, 0, 0, 255, 255, 0, 0, 255]);
     const collage = engine({
       width: 2,
       target,
@@ -521,19 +467,11 @@ describe('auto-create collage ordering and reversible edits', () => {
   });
 
   it('matches a scalar alpha/SSE reference for semi-transparent source pixels', () => {
-    const target = new Uint8ClampedArray([
-      80, 20, 10, 128,
-      1, 2, 3, 4,
-      0, 200, 0, 255
-    ]);
+    const target = new Uint8ClampedArray([80, 20, 10, 128, 1, 2, 3, 4, 0, 200, 0, 255]);
     const rgba: TransformedImage = {
       width: 3,
       height: 1,
-      data: new Uint8ClampedArray([
-        200, 40, 20, 128,
-        0, 0, 0, 0,
-        0, 220, 0, 255
-      ]),
+      data: new Uint8ClampedArray([200, 40, 20, 128, 0, 0, 0, 0, 0, 220, 0, 255]),
       alphaBounds: [0, 0, 3, 1],
       alphaRowStart: new Int32Array([0]),
       alphaRowEnd: new Int32Array([3]),
@@ -579,9 +517,11 @@ describe('auto-create collage ordering and reversible edits', () => {
       expectedAfter += ar * ar + ag * ag + ab * ab + ALPHA_MSE_WEIGHT * aa * aa;
     }
 
-    const evaluated = (collage as unknown as {
-      evaluateCandidateCore: (value: Candidate, incumbent: number) => Candidate | null;
-    }).evaluateCandidateCore(candidate, Number.NEGATIVE_INFINITY);
+    const evaluated = (
+      collage as unknown as {
+        evaluateCandidateCore: (value: Candidate, incumbent: number) => Candidate | null;
+      }
+    ).evaluateCandidateCore(candidate, Number.NEGATIVE_INFINITY);
     const globalDen = 2 * (3 + ALPHA_MSE_WEIGHT);
     expect(evaluated).not.toBeNull();
     expect(evaluated?.sseBefore).toBeCloseTo(expectedBefore, 10);
@@ -595,10 +535,7 @@ describe('auto-create collage ordering and reversible edits', () => {
     outside.centerX = 1.5;
     outside.bbox = [1, 0, 2, 1];
     proposeCandidateMock.mockImplementation(() => outside);
-    const target = new Uint8ClampedArray([
-      0, 0, 255, 255,
-      255, 0, 0, 255
-    ]);
+    const target = new Uint8ClampedArray([0, 0, 255, 255, 255, 0, 0, 255]);
     const collage = engine({
       width: 2,
       target,

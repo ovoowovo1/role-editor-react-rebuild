@@ -10,7 +10,8 @@ afterEach(() => {
 });
 
 it.each(['durable-duplicate', 'not-durable', 'new-delete', 'unresolved-delete', 'unresolved-struct'] as const)(
-  'preserves checkpoint provenance when the checkpoint is %s', async mode => {
+  'preserves checkpoint provenance when the checkpoint is %s',
+  async mode => {
     const seed = new Y.Doc();
     const doc = new Y.Doc();
     const room = 'provenance-' + mode;
@@ -29,7 +30,10 @@ it.each(['durable-duplicate', 'not-durable', 'new-delete', 'unresolved-delete', 
       let checkpoint = updates[2];
       if (mode === 'durable-duplicate' || mode === 'not-durable') cached = Y.mergeUpdates(updates);
       if (mode === 'unresolved-delete') cached = updates[0];
-      if (mode === 'unresolved-struct') { cached = Uint8Array.of(0, 0); checkpoint = updates[1]; }
+      if (mode === 'unresolved-struct') {
+        cached = Uint8Array.of(0, 0);
+        checkpoint = updates[1];
+      }
       const storage = { getItem: vi.fn(() => bytesToBase64(checkpoint)), removeItem: vi.fn() };
       vi.stubGlobal('sessionStorage', storage);
       vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(cached);
@@ -68,7 +72,12 @@ it('marks a merged in-flight save as not durable when opening the room again', a
   const manager = new CollabPersistenceManager('in-flight');
   vi.stubGlobal('indexedDB', {});
   let finish!: (saved: boolean) => void;
-  vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementation(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
   vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
   try {
     author.getMap('root').set('x', 3);
@@ -87,70 +96,78 @@ it('marks a merged in-flight save as not durable when opening the room again', a
   }
 });
 
-it.each(['queued', 'in-flight'] as const)(
-  'recovers a %s edit after both writes fail on exit, without a pagehide', async mode => {
-    const room = 'failed-exit-' + mode;
-    const author = new Y.Doc();
-    const reader = new Y.Doc();
-    const manager = new CollabPersistenceManager(room);
-    const recovery = new CollabPersistenceManager(room);
-    const journal = new Map<string, string>();
-    const shared = new Map<string, string>();
-    vi.stubGlobal('indexedDB', {});
-    vi.stubGlobal('localStorage', {
-      get length() { return shared.size; },
-      key: (i: number) => [...shared.keys()][i] ?? null,
-      getItem: (key: string) => shared.get(key) ?? null,
-      setItem: (key: string, value: string) => shared.set(key, value),
-      removeItem: (key: string) => shared.delete(key)
-    });
-    vi.stubGlobal('sessionStorage', {
-      getItem: (key: string) => journal.get(key) ?? null,
-      setItem: (key: string, value: string) => journal.set(key, value),
-      removeItem: (key: string) => journal.delete(key)
-    });
-    vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
-    let fail!: (saved: boolean) => void;
-    const write = vi.spyOn(cache, 'writeCollabRoomUpdate')
-      .mockImplementationOnce(() => new Promise(resolve => { fail = resolve; }))
-      .mockRejectedValueOnce(new Error('write aborted'))
-      .mockResolvedValue(true);
-    try {
-      author.getMap('root').set('x', 3);
-      manager.enqueueUpdate(Y.encodeStateAsUpdate(author));
-      if (mode === 'in-flight') manager.flush();
-      manager.destroy();
-      expect(journal.size).toBe(0);
-      fail(false);
-      // Let both saves finish before reopening the room.
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(write).toHaveBeenCalledTimes(2);
-      expect(shared.size).toBe(1);
+it.each(['queued', 'in-flight'] as const)('recovers a %s edit after both writes fail on exit, without a pagehide', async mode => {
+  const room = 'failed-exit-' + mode;
+  const author = new Y.Doc();
+  const reader = new Y.Doc();
+  const manager = new CollabPersistenceManager(room);
+  const recovery = new CollabPersistenceManager(room);
+  const journal = new Map<string, string>();
+  const shared = new Map<string, string>();
+  vi.stubGlobal('indexedDB', {});
+  vi.stubGlobal('localStorage', {
+    get length() {
+      return shared.size;
+    },
+    key: (i: number) => [...shared.keys()][i] ?? null,
+    getItem: (key: string) => shared.get(key) ?? null,
+    setItem: (key: string, value: string) => shared.set(key, value),
+    removeItem: (key: string) => shared.delete(key)
+  });
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => journal.get(key) ?? null,
+    setItem: (key: string, value: string) => journal.set(key, value),
+    removeItem: (key: string) => journal.delete(key)
+  });
+  vi.spyOn(cache, 'restoreCollabRoomCache').mockResolvedValue(null);
+  let fail!: (saved: boolean) => void;
+  const write = vi
+    .spyOn(cache, 'writeCollabRoomUpdate')
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          fail = resolve;
+        })
+    )
+    .mockRejectedValueOnce(new Error('write aborted'))
+    .mockResolvedValue(true);
+  try {
+    author.getMap('root').set('x', 3);
+    manager.enqueueUpdate(Y.encodeStateAsUpdate(author));
+    if (mode === 'in-flight') manager.flush();
+    manager.destroy();
+    expect(journal.size).toBe(0);
+    fail(false);
+    // Let both saves finish before reopening the room.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(shared.size).toBe(1);
 
-      const another = await restoreSessionState('other-room');
-      expect(another).toEqual({ update: null, durable: true });
-      const state = await restoreSessionState(room);
-      expect(state).toEqual({ update: null, durable: true });
-      recovery.applyCachedAndReloadCheckpoint(reader, state);
-      expect(reader.getMap('root').get('x')).toBe(3);
-      expect(write).toHaveBeenCalledTimes(3);
-      await vi.waitFor(() => {
-        expect(journal.size).toBe(0);
-        expect(shared.size).toBe(0);
-      });
-    } finally {
-      manager.destroy();
-      recovery.destroy();
-      author.destroy();
-      reader.destroy();
-    }
+    const another = await restoreSessionState('other-room');
+    expect(another).toEqual({ update: null, durable: true });
+    const state = await restoreSessionState(room);
+    expect(state).toEqual({ update: null, durable: true });
+    recovery.applyCachedAndReloadCheckpoint(reader, state);
+    expect(reader.getMap('root').get('x')).toBe(3);
+    expect(write).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => {
+      expect(journal.size).toBe(0);
+      expect(shared.size).toBe(0);
+    });
+  } finally {
+    manager.destroy();
+    recovery.destroy();
+    author.destroy();
+    reader.destroy();
   }
-);
+});
 
 it('replays final edits from two closed tabs only in the matching room, then clears them after the save', async () => {
   const entries = new Map<string, string>();
   const localStorage = {
-    get length() { return entries.size; },
+    get length() {
+      return entries.size;
+    },
     key: (index: number) => [...entries.keys()][index] ?? null,
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => entries.set(key, value),
@@ -160,9 +177,15 @@ it('replays final edits from two closed tabs only in the matching room, then cle
   vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal('indexedDB', {});
   let finish!: (saved: boolean) => void;
-  const write = vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementationOnce(() =>
-    new Promise(resolve => { finish = resolve; })
-  ).mockResolvedValue(true);
+  const write = vi
+    .spyOn(cache, 'writeCollabRoomUpdate')
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    )
+    .mockResolvedValue(true);
   const authors = [new Y.Doc(), new Y.Doc()];
   const managers = authors.map(() => new CollabPersistenceManager('room-a'));
   const recovered = new Y.Doc();
@@ -210,7 +233,8 @@ it('does not share a large checkpoint across tabs or change the same-tab fallbac
 });
 
 it.each(['exact', 'newer', 'preexisting', 'cross-tab', 'failed', 'grown', 'resume-before-commit'] as const)(
-  'clears only the exact durable same-tab pagehide checkpoint (%s)', async mode => {
+  'clears only the exact durable same-tab pagehide checkpoint (%s)',
+  async mode => {
     const author = new Y.Doc();
     const view = new Y.Doc();
     const room = 'page-cache-' + mode;
@@ -228,8 +252,15 @@ it.each(['exact', 'newer', 'preexisting', 'cross-tab', 'failed', 'grown', 'resum
     });
     author.on('update', bytes => updates.push(bytes));
     let finish!: (saved: boolean) => void;
-    const write = vi.spyOn(cache, 'writeCollabRoomUpdate')
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(false);
+    const write = vi
+      .spyOn(cache, 'writeCollabRoomUpdate')
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = resolve;
+          })
+      )
+      .mockResolvedValue(false);
     vi.useFakeTimers();
     try {
       author.getMap('root').set('old', 1);
@@ -288,11 +319,13 @@ it.each(['!', 'AQ=='])('ignores invalid same-tab checkpoint %s without blocking 
   const session = new Map([['tw-collab-pending:checkpoint-corruption', invalid]]);
   const closing = new Map<string, string>();
   const wrapStorage = (entries: Map<string, string>) => ({
-    get length() { return entries.size; },
+    get length() {
+      return entries.size;
+    },
     key: (index: number) => [...entries.keys()][index] ?? null,
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => entries.set(key, value),
-    removeItem: (key: string) => entries.delete(key),
+    removeItem: (key: string) => entries.delete(key)
   });
   vi.stubGlobal('sessionStorage', wrapStorage(session));
   vi.stubGlobal('localStorage', wrapStorage(closing));
@@ -330,43 +363,41 @@ it.each(['!', 'AQ=='])('ignores invalid same-tab checkpoint %s without blocking 
   }
 });
 
-it.each(['pagehide', 'leave'] as const)(
-  'keeps offline deletions when IndexedDB is unavailable at %s', async exit => {
-    vi.useFakeTimers();
-    const room = 'no-indexed-db-' + exit;
-    const recovery = new CollabPersistenceManager(room);
-    const doc = new Y.Doc();
-    const restored = new Y.Doc();
-    const manager = new CollabPersistenceManager(room);
-    const journal = new Map<string, string>();
-    vi.stubGlobal('indexedDB', undefined);
-    vi.stubGlobal('sessionStorage', {
-      getItem: (key: string) => journal.get(key) ?? null,
-      setItem: (key: string, value: string) => journal.set(key, value),
-      removeItem: (key: string) => journal.delete(key)
-    });
-    try {
-      doc.getMap('root').set('offline', 'original');
-      const base = Y.encodeStateAsUpdate(doc);
-      const vector = Y.encodeStateVector(doc);
-      doc.getMap('root').delete('offline');
-      manager.enqueueUpdate(Y.encodeStateAsUpdate(doc, vector));
-      if (exit === 'pagehide') manager.checkpointForReload(true);
-      manager.destroy();
-      const cached = await restoreSessionState(room);
-      recovery.applyCachedAndReloadCheckpoint(restored, cached);
-      Y.applyUpdate(restored, base);
-      expect(restored.getMap('root').has('offline')).toBe(false);
-    } finally {
-      manager.destroy();
-      recovery.destroy();
-      await vi.advanceTimersByTimeAsync(2_000);
-      vi.useRealTimers();
-      doc.destroy();
-      restored.destroy();
-    }
+it.each(['pagehide', 'leave'] as const)('keeps offline deletions when IndexedDB is unavailable at %s', async exit => {
+  vi.useFakeTimers();
+  const room = 'no-indexed-db-' + exit;
+  const recovery = new CollabPersistenceManager(room);
+  const doc = new Y.Doc();
+  const restored = new Y.Doc();
+  const manager = new CollabPersistenceManager(room);
+  const journal = new Map<string, string>();
+  vi.stubGlobal('indexedDB', undefined);
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => journal.get(key) ?? null,
+    setItem: (key: string, value: string) => journal.set(key, value),
+    removeItem: (key: string) => journal.delete(key)
+  });
+  try {
+    doc.getMap('root').set('offline', 'original');
+    const base = Y.encodeStateAsUpdate(doc);
+    const vector = Y.encodeStateVector(doc);
+    doc.getMap('root').delete('offline');
+    manager.enqueueUpdate(Y.encodeStateAsUpdate(doc, vector));
+    if (exit === 'pagehide') manager.checkpointForReload(true);
+    manager.destroy();
+    const cached = await restoreSessionState(room);
+    recovery.applyCachedAndReloadCheckpoint(restored, cached);
+    Y.applyUpdate(restored, base);
+    expect(restored.getMap('root').has('offline')).toBe(false);
+  } finally {
+    manager.destroy();
+    recovery.destroy();
+    await vi.advanceTimersByTimeAsync(2_000);
+    vi.useRealTimers();
+    doc.destroy();
+    restored.destroy();
   }
-);
+});
 
 it.each([
   { quotaExceeded: true, leftRoom: false, bytes: 32 },
@@ -391,7 +422,9 @@ it.each([
       if (quotaExceeded) throw new Error('Quota exceeded');
       savedValue = value;
     },
-    removeItem: () => { savedValue = null; }
+    removeItem: () => {
+      savedValue = null;
+    }
   });
   const manager = new CollabPersistenceManager('large-unsaved');
   const doc = new Y.Doc();
@@ -399,7 +432,9 @@ it.each([
   let committed: (() => void) | undefined;
   const write = vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementation((_roomId, _update, onCommitted) => {
     committed = onCommitted;
-    return new Promise(resolve => { finish = resolve; });
+    return new Promise(resolve => {
+      finish = resolve;
+    });
   });
   try {
     doc.getMap('role').set('text', 'x'.repeat(bytes));
@@ -428,7 +463,8 @@ it.each([
 });
 
 it.each(['missing-disk', 'full-checkpoint', 'available-checkpoint'] as const)(
-  'keeps the last edit on same-tab rejoin after failed exit saves (%s)', async mode => {
+  'keeps the last edit on same-tab rejoin after failed exit saves (%s)',
+  async mode => {
     vi.useFakeTimers();
     const room = `failed-exit-${mode}`;
     const recovery = new CollabPersistenceManager(room);
@@ -442,7 +478,9 @@ it.each(['missing-disk', 'full-checkpoint', 'available-checkpoint'] as const)(
     vi.stubGlobal('indexedDB', mode === 'missing-disk' ? undefined : {});
     const shared = new Map<string, string>();
     vi.stubGlobal('localStorage', {
-      get length() { return shared.size; },
+      get length() {
+        return shared.size;
+      },
       key: (i: number) => [...shared.keys()][i] ?? null,
       getItem: (key: string) => shared.get(key) ?? null,
       setItem: (key: string, value: string) => {
@@ -496,7 +534,8 @@ it.each(['missing-disk', 'full-checkpoint', 'available-checkpoint'] as const)(
 );
 
 it.each(['write pending', 'write failed', 'shared backup initially unavailable'] as const)(
-  'recovers a previously restored same-tab checkpoint from a subsequently closed tab (%s)', async status => {
+  'recovers a previously restored same-tab checkpoint from a subsequently closed tab (%s)',
+  async status => {
     vi.useFakeTimers();
     const room = `recovered-tab-close-${status}`;
     const author = new Y.Doc();
@@ -507,7 +546,9 @@ it.each(['write pending', 'write failed', 'shared backup initially unavailable']
     const session = new Map<string, string>();
     const closing = new Map<string, string>();
     const wrap = (entries: Map<string, string>) => ({
-      get length() { return entries.size; },
+      get length() {
+        return entries.size;
+      },
       key: (i: number) => [...entries.keys()][i] ?? null,
       getItem: (key: string) => entries.get(key) ?? null,
       setItem: (key: string, value: string) => entries.set(key, value),
@@ -515,15 +556,27 @@ it.each(['write pending', 'write failed', 'shared backup initially unavailable']
     });
     vi.stubGlobal('sessionStorage', wrap(session));
     let closingBlocked = status === 'shared backup initially unavailable';
-    const local = { ...wrap(closing), get length() { return closing.size; }, setItem(key: string, value: string) {
-      if (closingBlocked) throw new Error('Quota exceeded');
-      closing.set(key, value);
-    } };
+    const local = {
+      ...wrap(closing),
+      get length() {
+        return closing.size;
+      },
+      setItem(key: string, value: string) {
+        if (closingBlocked) throw new Error('Quota exceeded');
+        closing.set(key, value);
+      }
+    };
     vi.stubGlobal('localStorage', local);
     vi.stubGlobal('indexedDB', {});
     let finish: ((saved: boolean) => void) | undefined;
-    const write = vi.spyOn(cache, 'writeCollabRoomUpdate')
-      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    const write = vi
+      .spyOn(cache, 'writeCollabRoomUpdate')
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = resolve;
+          })
+      )
       .mockResolvedValue(true);
     try {
       author.getMap('root').set('offline', 'original');
@@ -571,7 +624,9 @@ it.each([false, true])('clears only the recovered backup after durability (alrea
   const session = new Map<string, string>();
   const closing = new Map<string, string>();
   const wrap = (entries: Map<string, string>) => ({
-    get length() { return entries.size; },
+    get length() {
+      return entries.size;
+    },
     key: (i: number) => [...entries.keys()][i] ?? null,
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => entries.set(key, value),
@@ -581,7 +636,12 @@ it.each([false, true])('clears only the recovered backup after durability (alrea
   vi.stubGlobal('localStorage', wrap(closing));
   vi.stubGlobal('indexedDB', {});
   let finish: ((saved: boolean) => void) | undefined;
-  const write = vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const write = vi.spyOn(cache, 'writeCollabRoomUpdate').mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
   try {
     author.getMap('root').set('restored', true);
     const checkpoint = Y.encodeStateAsUpdate(author);
@@ -613,7 +673,8 @@ it.each([false, true])('clears only the recovered backup after durability (alrea
 });
 
 it.each(['first-failure', 'two-failures', 'coalesced-edit'] as const)(
-  'retries an idle recovered large checkpoint and clears only durable receipts (%s)', async mode => {
+  'retries an idle recovered large checkpoint and clears only durable receipts (%s)',
+  async mode => {
     vi.useFakeTimers();
     const room = 'recovery-retry-' + mode;
     const key = 'tw-collab-pending:' + room;
@@ -624,7 +685,9 @@ it.each(['first-failure', 'two-failures', 'coalesced-edit'] as const)(
     const session = new Map<string, string>();
     const closing = new Map<string, string>();
     const storage = (entries: Map<string, string>) => ({
-      get length() { return entries.size; },
+      get length() {
+        return entries.size;
+      },
       key: (i: number) => [...entries.keys()][i] ?? null,
       getItem: (k: string) => entries.get(k) ?? null,
       setItem: (k: string, value: string) => entries.set(k, value),
@@ -680,8 +743,10 @@ it.each(['first-failure', 'two-failures', 'coalesced-edit'] as const)(
 );
 
 it.each([
-  { recovered: true, large: false }, { recovered: true, large: true },
-  { recovered: false, large: false }, { recovered: false, large: true }
+  { recovered: true, large: false },
+  { recovered: true, large: true },
+  { recovered: false, large: false },
+  { recovered: false, large: true }
 ])('keeps failed writes protected after leaving (recovered=$recovered, large=$large)', async ({ recovered, large }) => {
   vi.useFakeTimers();
   const room = `exit-write-${recovered}-${large}`;
@@ -693,7 +758,9 @@ it.each([
   const session = new Map<string, string>();
   const closing = new Map<string, string>();
   const storage = (entries: Map<string, string>) => ({
-    get length() { return entries.size; },
+    get length() {
+      return entries.size;
+    },
     key: (i: number) => [...entries.keys()][i] ?? null,
     getItem: (k: string) => entries.get(k) ?? null,
     setItem: (k: string, value: string) => entries.set(k, value),
@@ -761,7 +828,9 @@ it('does not consume shared checkpoint capacity by re-encoding the same causal u
   const sessions = Array.from({ length: 3 }, () => new Map<string, string>());
   let tab = 0;
   vi.stubGlobal('localStorage', {
-    get length() { return shared.size; },
+    get length() {
+      return shared.size;
+    },
     key: (i: number) => [...shared.keys()][i] ?? null,
     getItem: (key: string) => shared.get(key) ?? null,
     setItem: (key: string, value: string) => shared.set(key, value),
@@ -779,32 +848,37 @@ it('does not consume shared checkpoint capacity by re-encoding the same causal u
   const docs = Array.from({ length: 3 }, () => new Y.Doc());
   const managers = docs.map(() => new CollabPersistenceManager('same-checkpoint'));
   try {
-    for (let i = 0; i < 3; i++) seed.getMap('root').set('old'+i, i);
+    for (let i = 0; i < 3; i++) seed.getMap('root').set('old' + i, i);
     const merged = new Y.Doc();
     Y.applyUpdate(merged, Y.encodeStateAsUpdate(seed));
     try {
       for (let i = 0; i < docs.length; i++) {
         tab = i;
         const doc = docs[i];
-        doc.clientID = 110+i;
-        Y.applyUpdate(doc,Y.encodeStateAsUpdate(merged));
+        doc.clientID = 110 + i;
+        Y.applyUpdate(doc, Y.encodeStateAsUpdate(merged));
         const vector = Y.encodeStateVector(doc);
         doc.transact(() => {
-          doc.getMap('root').delete('old'+i);
-          doc.getMap('root').set('new'+i,'x'.repeat(61_000));
-          if (i > 0) doc.getMap('root').set('new'+(i-1),'next');
+          doc.getMap('root').delete('old' + i);
+          doc.getMap('root').set('new' + i, 'x'.repeat(61_000));
+          if (i > 0) doc.getMap('root').set('new' + (i - 1), 'next');
         });
-        const update = Y.encodeStateAsUpdate(doc,vector);
-        Y.applyUpdate(merged,update);
+        const update = Y.encodeStateAsUpdate(doc, vector);
+        Y.applyUpdate(merged, update);
         managers[i].enqueueUpdate(update);
-        expect(managers[i].checkpointForReload(true,true)).toBe(true);
-        expect(managers[i].checkpointForReload(true,true)).toBe(true);
-        expect(shared.size).toBe(i+1);
+        expect(managers[i].checkpointForReload(true, true)).toBe(true);
+        expect(managers[i].checkpointForReload(true, true)).toBe(true);
+        expect(shared.size).toBe(i + 1);
       }
-      expect([...shared.values()].reduce((total, encoded) => total+encoded.length,0)).toBeLessThan(256*1024);
-    } finally { merged.destroy(); }
+      expect([...shared.values()].reduce((total, encoded) => total + encoded.length, 0)).toBeLessThan(256 * 1024);
+    } finally {
+      merged.destroy();
+    }
   } finally {
-    managers.forEach((manager, i) => { tab=i; manager.destroy(); });
-    for (const doc of [seed,...docs]) doc.destroy();
+    managers.forEach((manager, i) => {
+      tab = i;
+      manager.destroy();
+    });
+    for (const doc of [seed, ...docs]) doc.destroy();
   }
 });

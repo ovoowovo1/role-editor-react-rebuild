@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  type ReactNode,
-  type RefObject
-} from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 
 type FocusableElement = HTMLElement & { focus(options?: FocusOptions): void };
 
@@ -64,9 +58,7 @@ export function Modal({
     if (!dialog || !open) return;
     ignoreCloseEventsRef.current = 0;
 
-    const previouslyFocused = document.activeElement instanceof HTMLElement
-      ? document.activeElement as FocusableElement
-      : null;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? (document.activeElement as FocusableElement) : null;
 
     if (!dialog.open) {
       if (typeof dialog.showModal === 'function') {
@@ -76,9 +68,7 @@ export function Modal({
       }
     }
     const focusTarget = initialFocusRef?.current ?? closeButtonRef.current;
-    const timer = focusTarget
-      ? window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 0)
-      : null;
+    const timer = focusTarget ? window.setTimeout(() => focusTarget.focus({ preventScroll: true }), 0) : null;
 
     return () => {
       if (timer !== null) window.clearTimeout(timer);
@@ -132,11 +122,11 @@ export function Modal({
       aria-labelledby={resolvedTitleId}
       aria-describedby={subtitle ? generatedSubtitleId : undefined}
       {...({ closedby: dismissDisabled ? 'none' : 'any' } as Record<string, string>)}
-      onCancel={(event) => {
+      onCancel={event => {
         event.preventDefault();
         if (!dismissDisabled) onClose();
       }}
-      onClose={(event) => {
+      onClose={event => {
         if (ignoreCloseEventsRef.current > 0) {
           ignoreCloseEventsRef.current -= 1;
           return;
@@ -153,7 +143,7 @@ export function Modal({
           onClose();
         }
       }}
-      onKeyDown={(event) => {
+      onKeyDown={event => {
         event.stopPropagation();
         event.nativeEvent.stopPropagation();
       }}
@@ -166,13 +156,7 @@ export function Modal({
         <div className="modal-header-actions">
           {headerActions}
           {showCloseButton ? (
-            <button
-              ref={closeButtonRef}
-              type="button"
-              className="button button--secondary modal-close"
-              disabled={dismissDisabled}
-              onClick={onClose}
-            >
+            <button ref={closeButtonRef} type="button" className="button button--secondary modal-close" disabled={dismissDisabled} onClick={onClose}>
               {closeLabel}
             </button>
           ) : null}

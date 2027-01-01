@@ -12,12 +12,7 @@ import {
   MSG_SYNC,
   type CollabControlMessage
 } from './collabFrameProtocol';
-import {
-  collabRoomPath,
-  COMPACT_PLACEMENT_PROTOCOL,
-  PLACEMENT_UPGRADE_MESSAGE,
-  placementProtocolForRoom
-} from './placementRoomProtocol';
+import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, placementProtocolForRoom } from './placementRoomProtocol';
 import { getCollabApiBase, toWebSocketUrl } from './collabWire';
 import { restoreSessionState, type RestoredSessionState } from './collabPersistence';
 import { mayShrinkSyncUpdate } from './collabSyncCompaction';
@@ -57,7 +52,7 @@ export function createBroadcastCollabTransport(host: BroadcastTransportHost): Co
   };
 
   return {
-    send: (frame) => {
+    send: frame => {
       if (!host.isDestroyed()) channel.postMessage(frame);
     },
     submitAuth: () => undefined,
@@ -107,11 +102,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
   const connect = () => {
     reconnectTimer = null;
     if (host.isDestroyed() || closedByUser || ws) return;
-    host.onStatusChange(
-      reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
-      null,
-      host.hasPassword()
-    );
+    host.onStatusChange(reconnectAttempt > 0 ? 'reconnecting' : 'connecting', null, host.hasPassword());
     const url = toWebSocketUrl(getCollabApiBase(), collabRoomPath(host.roomId, 'ws'));
     const socket = new WebSocket(url);
     ws = socket;
@@ -139,12 +130,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
     let incoming = Promise.resolve();
     socket.onmessage = (event: MessageEvent) => {
       if (host.isDestroyed()) return;
-      const bytes =
-        event.data instanceof ArrayBuffer
-          ? new Uint8Array(event.data)
-          : typeof event.data === 'string'
-            ? encodeTextBytes(event.data)
-            : null;
+      const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : typeof event.data === 'string' ? encodeTextBytes(event.data) : null;
       if (!bytes) return;
       incoming = incoming
         .then(async () => {
@@ -177,9 +163,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
             }
           }
           const { authToken, password } = host.getCredentials();
-          const waitingForPassword =
-            control?.type === 'auth-error' ||
-            (control?.type === 'auth-required' && !authToken && !password);
+          const waitingForPassword = control?.type === 'auth-error' || (control?.type === 'auth-required' && !authToken && !password);
           if (control?.type === 'error') {
             closedByUser = true;
             clearSyncTimer();
@@ -197,11 +181,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
               const vector = decoding.readVarUint8Array(decoder);
               const original = Y.encodeStateAsUpdate(host.doc, vector);
               let update = original;
-              if (
-                original.byteLength >= LARGE_SYNC_UPDATE_BYTES &&
-                typeof Worker !== 'undefined' &&
-                mayShrinkSyncUpdate(host.doc, vector)
-              ) {
+              if (original.byteLength >= LARGE_SYNC_UPDATE_BYTES && typeof Worker !== 'undefined' && mayShrinkSyncUpdate(host.doc, vector)) {
                 const smaller = await tryCompactSyncUpdate(Y.encodeStateAsUpdate(host.doc), vector);
                 if (smaller && smaller.byteLength < original.byteLength) update = smaller;
               }
@@ -223,7 +203,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
           host.onIncomingFrame(bytes);
           if (host.isSynced()) reconnectAttempt = 0;
         })
-        .catch((error) => {
+        .catch(error => {
           console.error('Collaboration WebSocket message handling failed', error);
           socket.close();
         });
@@ -247,7 +227,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
   };
 
   const transport: CollabTransport = {
-    send: (frame) => {
+    send: frame => {
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(frame);
     },
     retryPendingConnection: () => {
@@ -256,7 +236,7 @@ export function createWebSocketCollabTransport(host: WebSocketTransportHost): Co
       connect();
     },
     bufferedAmount: () => ws?.bufferedAmount ?? 0,
-    submitAuth: (auth) => {
+    submitAuth: auth => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         if (!host.isSynced()) armSyncTimer(ws);
         ws.send(encodeControlFrame({ type: 'auth', ...auth }));

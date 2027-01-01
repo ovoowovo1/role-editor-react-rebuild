@@ -30,10 +30,7 @@ export function shouldRenderAutoCreateWorkspacePreview(
   return result !== null && !running;
 }
 
-export function workspacePreviewRole(
-  role: RoleDocument,
-  decorations: DecorationLayer[]
-): RoleDocument {
+export function workspacePreviewRole(role: RoleDocument, decorations: DecorationLayer[]): RoleDocument {
   return {
     ...role,
     decorations: [...decorations],
@@ -43,13 +40,8 @@ export function workspacePreviewRole(
   };
 }
 
-export async function renderAutoCreateWorkspacePreview({
-  role,
-  result
-}: AutoCreateWorkspacePreviewRequest): Promise<AutoCreateWorkspacePreviewResult> {
-  const insertScale = Number.isFinite(result.insertScale) && result.insertScale > 0
-    ? result.insertScale
-    : 1;
+export async function renderAutoCreateWorkspacePreview({ role, result }: AutoCreateWorkspacePreviewRequest): Promise<AutoCreateWorkspacePreviewResult> {
+  const insertScale = Number.isFinite(result.insertScale) && result.insertScale > 0 ? result.insertScale : 1;
   // Preserve the main-editor bundle boundary: the full Pixi/GAF renderer is
   // only needed after AutoCreate has produced an output.
   const { renderFullRoleToDataUrl } = await import('../../lib/stage/fullRoleRenderer');

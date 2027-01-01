@@ -172,10 +172,12 @@ export function dualHashBytes(bytes: ArrayLike<number>): string {
  * are intentionally excluded.
  */
 export function autoCreateSnapshotSettingsSignature(settings: AutoCreateTwroleSettings): string {
-  const payload = JSON.stringify(SNAPSHOT_ALGORITHM_SETTING_KEYS.map((key) => {
-    const value = settings[key];
-    return [key, typeof value === 'number' && !Number.isFinite(value) ? String(value) : value];
-  }));
+  const payload = JSON.stringify(
+    SNAPSHOT_ALGORITHM_SETTING_KEYS.map(key => {
+      const value = settings[key];
+      return [key, typeof value === 'number' && !Number.isFinite(value) ? String(value) : value];
+    })
+  );
   return `${SNAPSHOT_SETTINGS_POLICY_VERSION}:${payload.length}:${dualHashString(payload, true)}`;
 }
 

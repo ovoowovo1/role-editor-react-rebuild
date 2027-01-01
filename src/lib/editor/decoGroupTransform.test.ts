@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DecorationLayer } from '../../types/role';
 import { makeRoleDocument } from '../../test/roleFixtures';
-import {
-  applyGroupParentToItem,
-  deriveFirstItemPosition,
-  snapshotGroupSelection,
-  snapshotKeyFromIds
-} from './decoGroupTransform';
-import {
-  applySingleTransformPatchToSelectedRole,
-  nextGroupTransformForPatch,
-  selectionRatioBounds
-} from './editorGroupTransformCommands';
+import { applyGroupParentToItem, deriveFirstItemPosition, snapshotGroupSelection, snapshotKeyFromIds } from './decoGroupTransform';
+import { applySingleTransformPatchToSelectedRole, nextGroupTransformForPatch, selectionRatioBounds } from './editorGroupTransformCommands';
 
 function layer(id: string, patch: Partial<DecorationLayer> = {}): DecorationLayer {
   return {
@@ -55,7 +46,10 @@ describe('deco group transform', () => {
     expect(rotated?.x).toBeCloseTo(5);
     expect(rotated?.y).toBeCloseTo(5);
     expect(rotated?.rotation).toBeCloseTo(90);
-    expect(deriveFirstItemPosition({ scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 5, dy: 0 }, snapshot!)).toEqual({ x: 5, y: 0 });
+    expect(deriveFirstItemPosition({ scaleX: 1, scaleY: 1, rotationDeg: 0, dx: 5, dy: 0 }, snapshot!)).toEqual({
+      x: 5,
+      y: 0
+    });
   });
 
   it('preserves signed flip information through matrix decomposition', () => {

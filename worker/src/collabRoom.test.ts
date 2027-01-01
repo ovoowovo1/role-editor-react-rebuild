@@ -1,6 +1,4 @@
-import {
-  collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE
-} from '../../src/lib/collab/placementRoomProtocol';
+import { collabRoomPath, COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE } from '../../src/lib/collab/placementRoomProtocol';
 import { describe, expect, it, vi } from 'vitest';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
@@ -29,13 +27,7 @@ import {
   MSG_CONTROL,
   MSG_SYNC
 } from '../../src/lib/collab/collabFrameProtocol';
-import {
-  generateRoomId,
-  generateSaltHex,
-  hashRoomPassword,
-  isValidRoomId,
-  verifyRoomPassword
-} from './collabProtocol';
+import { generateRoomId, generateSaltHex, hashRoomPassword, isValidRoomId, verifyRoomPassword } from './collabProtocol';
 import { CollabRoomDurableObject } from './collabRoom';
 import worker, { type Env } from './index';
 
@@ -52,11 +44,7 @@ function createMockSocket(): MockSocket {
     sent: [],
     attachment: null,
     send(data) {
-      const bytes = typeof data === 'string'
-        ? new TextEncoder().encode(data)
-        : data instanceof Uint8Array
-          ? new Uint8Array(data)
-          : new Uint8Array(data);
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Uint8Array ? new Uint8Array(data) : new Uint8Array(data);
       this.sent.push(bytes);
     },
     serializeAttachment(value) {
@@ -69,7 +57,12 @@ function createMockSocket(): MockSocket {
 }
 
 function createMockDurableObjectState() {
-  let meta: { password_salt: string | null; password_hash: string | null; created_at: number; updated_at: number } | null = null;
+  let meta: {
+    password_salt: string | null;
+    password_hash: string | null;
+    created_at: number;
+    updated_at: number;
+  } | null = null;
   let snapshot: { state: ArrayBuffer; updated_at: number } | null = null;
   let updates: Array<{ seq: number; payload: ArrayBuffer; created_at: number }> = [];
   let pending: ArrayBuffer | null = null;
@@ -88,7 +81,12 @@ function createMockDurableObjectState() {
         rows = meta ? [meta] : [];
       } else if (q.startsWith('INSERT INTO room_meta')) {
         if (q.includes('NULL, NULL')) {
-          meta = { password_salt: null, password_hash: null, created_at: bindings[0] as number, updated_at: bindings[1] as number };
+          meta = {
+            password_salt: null,
+            password_hash: null,
+            created_at: bindings[0] as number,
+            updated_at: bindings[1] as number
+          };
         } else {
           meta = {
             password_salt: bindings[0] as string | null,
@@ -107,9 +105,7 @@ function createMockDurableObjectState() {
       } else if (q.startsWith('DELETE FROM room_tokens WHERE token NOT IN')) {
         const limit = bindings[0] as number;
         if (tokens.size > limit) {
-          const kept = [...tokens.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, limit);
+          const kept = [...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
           tokens.clear();
           for (const [k, exp] of kept) tokens.set(k, exp);
         }
@@ -150,7 +146,9 @@ function createMockDurableObjectState() {
 
   const background: Promise<unknown>[] = [];
   const state = {
-    waitUntil(promise: Promise<unknown>) { background.push(promise); },
+    waitUntil(promise: Promise<unknown>) {
+      background.push(promise);
+    },
     storage: {
       sql,
       transactionSync<T>(fn: () => T): T {
@@ -221,8 +219,7 @@ describe('CollabRoomDurableObject', () => {
     // Public fetch grants access and sends auth-ok / Step 1 before accepting
     // any client frames. A room creator can still send its token on open.
     ws.serializeAttachment({ authed: true, clientClocks: {} });
-    await room.webSocketMessage(ws as unknown as WebSocket,
-      asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
+    await room.webSocketMessage(ws as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
     expect(ws.sent).toHaveLength(0);
   });
 
@@ -264,7 +261,14 @@ describe('CollabRoomDurableObject', () => {
     // Authenticate both sockets via control frame
     wsA.sent.length = 0;
     await room.webSocketMessage(wsA as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: created.authToken })));
-    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({ type: 'auth-ok', live: 1, liveBatch: true, compactTransform: true, hasPassword: true, placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
+    expect(decodeControlFrame(wsA.sent[0].subarray(1))).toEqual({
+      type: 'auth-ok',
+      live: 1,
+      liveBatch: true,
+      compactTransform: true,
+      hasPassword: true,
+      placementProtocol: COMPACT_PLACEMENT_PROTOCOL
+    });
     expect(wsA.sent[1][0]).toBe(MSG_SYNC); // Sync Step 1
 
     await room.webSocketMessage(wsB as unknown as WebSocket, asBuf(encodeControlFrame({ type: 'auth', token: authedB.authToken })));
@@ -274,7 +278,7 @@ describe('CollabRoomDurableObject', () => {
     const clientDocA = new Y.Doc();
     Y.applyUpdate(clientDocA, Y.encodeStateAsUpdate(seedDoc));
     const updateChunks: Uint8Array[] = [];
-    clientDocA.on('update', (u) => updateChunks.push(u));
+    clientDocA.on('update', u => updateChunks.push(u));
     clientDocA.getMap('meta').set('name', 'Updated By A');
 
     const syncEnc = encoding.createEncoder();
@@ -321,7 +325,7 @@ describe('CollabRoomDurableObject', () => {
     mock.sockets.splice(mock.sockets.indexOf(wsA), 1);
     await room.webSocketClose(wsA as unknown as WebSocket);
     // Peer B receives awareness removal frame for A
-    expect(wsB.sent.some((frame) => frame[0] === MSG_AWARENESS)).toBe(true);
+    expect(wsB.sent.some(frame => frame[0] === MSG_AWARENESS)).toBe(true);
 
     // Last socket closes -> updates compacted into y_snapshots
     mock.sockets.splice(mock.sockets.indexOf(wsB), 1);
@@ -383,18 +387,20 @@ it('persists and forwards a threshold update before compacting the room snapshot
     const room = new CollabRoomDurableObject(mock.state, {});
     seed.getMap('meta').set('name', 'seed');
     await room.initRoom({ initialStateBase64: bytesToBase64(Y.encodeStateAsUpdate(seed)) });
-    const a = createMockSocket(), b = createMockSocket();
+    const a = createMockSocket(),
+      b = createMockSocket();
     mock.sockets.push(a, b);
     a.serializeAttachment({ authed: true, clientClocks: {} });
     b.serializeAttachment({ authed: true, clientClocks: {} });
     let delta: Uint8Array | undefined;
-    seed.on('update', update => { delta = update; });
+    seed.on('update', update => {
+      delta = update;
+    });
     for (let i = 0; i < 100; i++) {
       seed.getMap('meta').set('name', String(i));
       const frame = encoding.createEncoder();
       syncProtocol.writeUpdate(frame, delta!);
-      await room.webSocketMessage(a as unknown as WebSocket,
-        asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(frame))));
+      await room.webSocketMessage(a as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(frame))));
     }
     expect(b.sent).toHaveLength(100);
     expect(mock.getUpdates()).toHaveLength(100);
@@ -413,20 +419,23 @@ it('persists and forwards a threshold update before compacting the room snapshot
   }
 });
 
-
 it('enforces compact-placement-v1 room routes before accessing the durable object', async () => {
   const mock = createMockDurableObjectState();
   const room = new CollabRoomDurableObject(mock.state, {});
   const stub = vi.fn(() => room);
   const env = { COLLAB_ROOMS: { getByName: stub } } as unknown as Env;
   const call = (path: string, method = 'GET', body?: Record<string, unknown>) =>
-    worker.fetch(new Request('http://127.0.0.1:5173/api' + path, {
-      method, headers: { Origin: 'http://127.0.0.1:5173' },
-      body: body === undefined ? undefined : JSON.stringify(body)
-    }), env);
+    worker.fetch(
+      new Request('http://127.0.0.1:5173/api' + path, {
+        method,
+        headers: { Origin: 'http://127.0.0.1:5173' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      }),
+      env
+    );
 
   const created = await call('/collab/rooms', 'POST', { password: 'local-fixture' });
-  const { roomId, placementProtocol } = await created.json() as { roomId: string; placementProtocol: string };
+  const { roomId, placementProtocol } = (await created.json()) as { roomId: string; placementProtocol: string };
   expect(created.status).toBe(201);
   expect(isPlacementRoomId(roomId)).toBe(true);
   expect(isValidRoomId(roomId)).toBe(false);
@@ -437,7 +446,11 @@ it('enforces compact-placement-v1 room routes before accessing the durable objec
   expect((await call('/collab/rooms/compact-placement-v1', 'POST', {})).status).toBe(404);
   expect((await call('/collab/rooms/ABCDEFGHIJKL/info', 'GET')).status).toBe(400);
   expect((await call('/collab/rooms/v2.ABCDEFGHIJKL/info', 'GET')).status).toBe(400);
-  for (const [action, method] of [['info', 'GET'], ['auth', 'POST'], ['ws', 'GET']] as const) {
+  for (const [action, method] of [
+    ['info', 'GET'],
+    ['auth', 'POST'],
+    ['ws', 'GET']
+  ] as const) {
     const denied = await call('/collab/rooms/' + roomId + '/' + action, method);
     expect(denied.status).toBe(426);
     expect(await denied.json()).toEqual({ error: PLACEMENT_UPGRADE_MESSAGE });
@@ -446,7 +459,6 @@ it('enforces compact-placement-v1 room routes before accessing the durable objec
   expect(stub).not.toHaveBeenCalled();
   expect((await call(collabRoomPath(roomId, 'info'))).status).toBe(200);
 });
-
 
 it.each(['overwrite', 'delete'] as const)('persists a pending %s across a room restart without growing on resend', async operation => {
   const mock = createMockDurableObjectState();
@@ -461,7 +473,8 @@ it.each(['overwrite', 'delete'] as const)('persists a pending %s across a room r
     mock.sockets.push(peer);
     return peer;
   };
-  const a = makePeer(), b = makePeer();
+  const a = makePeer(),
+    b = makePeer();
   const frame = (update: Uint8Array) => {
     const encoder = encoding.createEncoder();
     syncProtocol.writeUpdate(encoder, update);
@@ -503,7 +516,6 @@ it.each(['overwrite', 'delete'] as const)('persists a pending %s across a room r
   restored.destroy();
 });
 
-
 it.each([
   { edits: 48, bytes: 0, compact: false },
   { edits: 49, bytes: 0, compact: true },
@@ -523,15 +535,13 @@ it.each([
       doc.getMap('meta').set('lastEdit', i + ':' + 'x'.repeat(bytes));
       const enc = encoding.createEncoder();
       syncProtocol.writeUpdate(enc, Y.encodeStateAsUpdate(doc, vector));
-      await room.webSocketMessage(peer as unknown as WebSocket,
-        asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(enc))));
+      await room.webSocketMessage(peer as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(enc))));
     }
     // An unloaded object must recover the persisted row count and byte budget.
     const reopened = new CollabRoomDurableObject(mock.state, {});
     const sync = encoding.createEncoder();
     syncProtocol.writeSyncStep1(sync, doc);
-    await reopened.webSocketMessage(peer as unknown as WebSocket,
-      asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(sync))));
+    await reopened.webSocketMessage(peer as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(sync))));
     await reopened.webSocketClose(peer as unknown as WebSocket);
     expect(mock.getUpdates()).toHaveLength(compact ? 0 : edits);
     expect(mock.getSnapshot() === initial).toBe(!compact);
@@ -611,45 +621,43 @@ it.each([
   }
 });
 
-it.each(['decode', 'snapshot', 'token'] as const)(
-  'does not create a room if initialization fails at %s, and can retry in place',
-  async (phase) => {
-    const mock = createMockDurableObjectState();
-    const room = new CollabRoomDurableObject(mock.state, {});
-    const seed = new Y.Doc();
-    const restored = new Y.Doc();
-    try {
-      seed.getMap('meta').set('name', 'not committed');
-      const abandoned = Y.encodeStateAsUpdate(seed);
-      const sql = mock.state.storage.sql;
-      const exec = sql.exec.bind(sql);
-      const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
-        if ((phase === 'snapshot' && query.startsWith('INSERT INTO y_snapshots')) ||
-            (phase === 'token' && query.startsWith('INSERT INTO room_tokens'))) {
-          throw new Error('fixture write failed');
-        }
-        return exec(query, ...bindings);
-      });
-      try {
-        const initialStateBase64 = bytesToBase64(phase === 'decode' ? Uint8Array.of(1) : abandoned);
-        await expect(room.initRoom({ password: 'not saved', initialStateBase64 })).rejects.toThrow();
-      } finally {
-        spy.mockRestore();
+it.each(['decode', 'snapshot', 'token'] as const)('does not create a room if initialization fails at %s, and can retry in place', async phase => {
+  const mock = createMockDurableObjectState();
+  const room = new CollabRoomDurableObject(mock.state, {});
+  const seed = new Y.Doc();
+  const restored = new Y.Doc();
+  try {
+    seed.getMap('meta').set('name', 'not committed');
+    const abandoned = Y.encodeStateAsUpdate(seed);
+    const sql = mock.state.storage.sql;
+    const exec = sql.exec.bind(sql);
+    const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
+      if ((phase === 'snapshot' && query.startsWith('INSERT INTO y_snapshots')) || (phase === 'token' && query.startsWith('INSERT INTO room_tokens'))) {
+        throw new Error('fixture write failed');
       }
-      expect(await room.getRoomInfo()).toMatchObject({ exists: false });
-      expect(mock.getSnapshot()).toBeNull();
-      expect(mock.getTokenCount()).toBe(0);
-      const good = Y.encodeStateAsUpdate(restored);
-      await expect(room.initRoom({ initialStateBase64: bytesToBase64(good) })).resolves.toMatchObject({ hasPassword: false });
-      expect(mock.getTokenCount()).toBe(1);
-      expect(mock.getSnapshot()?.state).toEqual(good.buffer);
-      expect((await room.getRoomInfo()).exists).toBe(true);
+      return exec(query, ...bindings);
+    });
+    try {
+      const initialStateBase64 = bytesToBase64(phase === 'decode' ? Uint8Array.of(1) : abandoned);
+      await expect(room.initRoom({ password: 'not saved', initialStateBase64 })).rejects.toThrow();
     } finally {
-      seed.destroy();
-      restored.destroy();
+      spy.mockRestore();
     }
+    expect(await room.getRoomInfo()).toMatchObject({ exists: false });
+    expect(mock.getSnapshot()).toBeNull();
+    expect(mock.getTokenCount()).toBe(0);
+    const good = Y.encodeStateAsUpdate(restored);
+    await expect(room.initRoom({ initialStateBase64: bytesToBase64(good) })).resolves.toMatchObject({
+      hasPassword: false
+    });
+    expect(mock.getTokenCount()).toBe(1);
+    expect(mock.getSnapshot()?.state).toEqual(good.buffer);
+    expect((await room.getRoomInfo()).exists).toBe(true);
+  } finally {
+    seed.destroy();
+    restored.destroy();
   }
-);
+});
 
 it('preserves a password room and its previous snapshot on failed reinitialization', async () => {
   const mock = createMockDurableObjectState();
@@ -689,10 +697,7 @@ it('preserves a password room and its previous snapshot on failed reinitializati
 it('reuses the committed metadata when two password initializations overlap', async () => {
   const mock = createMockDurableObjectState();
   const room = new CollabRoomDurableObject(mock.state, {});
-  const [a, b] = await Promise.all([
-    room.initRoom({ password: 'first password' }),
-    room.initRoom({ password: 'second password' })
-  ]);
+  const [a, b] = await Promise.all([room.initRoom({ password: 'first password' }), room.initRoom({ password: 'second password' })]);
   expect(a.hasPassword && b.hasPassword).toBe(true);
   expect(mock.getTokenCount()).toBe(2);
   const results = await Promise.all([room.authenticate('first password'), room.authenticate('second password')]);
@@ -732,7 +737,9 @@ it('falls back only after a size rejection, and rolls back all snapshot parts an
       expect(mock.getTokenCount()).toBe(0);
 
       failTail = false;
-      await expect(room.initRoom({ password: 'kept on success', initialStateBase64 })).resolves.toMatchObject({ hasPassword: true });
+      await expect(room.initRoom({ password: 'kept on success', initialStateBase64 })).resolves.toMatchObject({
+        hasPassword: true
+      });
       expect(mock.getTokenCount()).toBe(1);
       expect(mock.getUpdates().length).toBeGreaterThan(1);
       Y.applyUpdate(cold, new Uint8Array(mock.getSnapshot()!.state));
@@ -761,10 +768,11 @@ it('compacts large rooms atomically on close, keeps split rows ordered, and can 
     else syncProtocol.writeSyncStep1(frame, author);
     await target.webSocketMessage(socket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(frame))));
   };
-  const add = (offset: number, count: number) => author.transact(() => {
-    const rows = author.getMap('rows');
-    for (let i = offset; i < offset + count; i++) rows.set(String(i), 'x'.repeat(780));
-  });
+  const add = (offset: number, count: number) =>
+    author.transact(() => {
+      const rows = author.getMap('rows');
+      for (let i = offset; i < offset + count; i++) rows.set(String(i), 'x'.repeat(780));
+    });
   const sql = mock.state.storage.sql;
   const exec = sql.exec.bind(sql);
   let fault = true;
@@ -852,8 +860,10 @@ it('keeps the previous room if a large edit cannot all be written, then persists
   const exec = sql.exec.bind(sql);
   let failTail = true;
   const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
-    if ((query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates')) &&
-        (bindings[0] as Uint8Array).byteLength > 2 * 1024 * 1024) {
+    if (
+      (query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates')) &&
+      (bindings[0] as Uint8Array).byteLength > 2 * 1024 * 1024
+    ) {
       throw new Error('string or blob too big: SQLITE_TOOBIG');
     }
     if (failTail && query.startsWith('INSERT INTO y_updates') && Number(bindings[2]) < 0) {
@@ -888,214 +898,234 @@ it('keeps the previous room if a large edit cannot all be written, then persists
   }
 }, 15_000);
 
-it.each([false, true])('persists oversized pending imports atomically before missing dependencies arrive (partial edit: %s)', async partial => {
-  const mock = createMockDurableObjectState();
-  const author = new Y.Doc();
-  const remaining = new Y.Doc();
-  const restored = new Y.Doc();
-  const a = Object.assign(createMockSocket(), { close: vi.fn() });
-  const b = createMockSocket();
-  for (const peer of [a, b]) peer.serializeAttachment({ authed: true, clientClocks: {} });
-  mock.sockets.push(a, b);
-  const send = async (room: CollabRoomDurableObject, update: Uint8Array) => {
-    const encoder = encoding.createEncoder();
-    syncProtocol.writeUpdate(encoder, update);
-    await room.webSocketMessage(a as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(encoder))));
-  };
-  const recover = (doc: Y.Doc) => {
-    Y.applyUpdate(doc, new Uint8Array(mock.getSnapshot()!.state));
-    for (const row of mock.getUpdates()) Y.applyUpdate(doc, new Uint8Array(row.payload));
-  };
-  const room = new CollabRoomDurableObject(mock.state, {});
-  author.getMap('rows').set('root', 'prior');
-  const initial = Y.encodeStateAsUpdate(author);
-  await room.initRoom({ initialStateBase64: bytesToBase64(initial) });
-  const firstVector = Y.encodeStateVector(author);
-  author.getMap('meta').set('name', 'missing predecessor');
-  const predecessor = Y.encodeStateAsUpdate(author, firstVector);
-  const secondVector = Y.encodeStateVector(author);
-  author.transact(() => {
-    for (let i = 0; i < 3100; i++) author.getMap('rows').set('layer-' + i, 'ordinary layer '.repeat(65));
-    if (partial) author.getMap('rows').delete('root');
-  });
-  const tail = Y.encodeStateAsUpdate(author, secondVector);
-  Y.applyUpdate(remaining, initial);
-  Y.applyUpdate(remaining, tail);
-  expect(remaining.store.pendingStructs!.update.byteLength).toBeGreaterThan(2 * 1024 * 1024);
+it.each([false, true])(
+  'persists oversized pending imports atomically before missing dependencies arrive (partial edit: %s)',
+  async partial => {
+    const mock = createMockDurableObjectState();
+    const author = new Y.Doc();
+    const remaining = new Y.Doc();
+    const restored = new Y.Doc();
+    const a = Object.assign(createMockSocket(), { close: vi.fn() });
+    const b = createMockSocket();
+    for (const peer of [a, b]) peer.serializeAttachment({ authed: true, clientClocks: {} });
+    mock.sockets.push(a, b);
+    const send = async (room: CollabRoomDurableObject, update: Uint8Array) => {
+      const encoder = encoding.createEncoder();
+      syncProtocol.writeUpdate(encoder, update);
+      await room.webSocketMessage(a as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(encoder))));
+    };
+    const recover = (doc: Y.Doc) => {
+      Y.applyUpdate(doc, new Uint8Array(mock.getSnapshot()!.state));
+      for (const row of mock.getUpdates()) Y.applyUpdate(doc, new Uint8Array(row.payload));
+    };
+    const room = new CollabRoomDurableObject(mock.state, {});
+    author.getMap('rows').set('root', 'prior');
+    const initial = Y.encodeStateAsUpdate(author);
+    await room.initRoom({ initialStateBase64: bytesToBase64(initial) });
+    const firstVector = Y.encodeStateVector(author);
+    author.getMap('meta').set('name', 'missing predecessor');
+    const predecessor = Y.encodeStateAsUpdate(author, firstVector);
+    const secondVector = Y.encodeStateVector(author);
+    author.transact(() => {
+      for (let i = 0; i < 3100; i++) author.getMap('rows').set('layer-' + i, 'ordinary layer '.repeat(65));
+      if (partial) author.getMap('rows').delete('root');
+    });
+    const tail = Y.encodeStateAsUpdate(author, secondVector);
+    Y.applyUpdate(remaining, initial);
+    Y.applyUpdate(remaining, tail);
+    expect(remaining.store.pendingStructs!.update.byteLength).toBeGreaterThan(2 * 1024 * 1024);
 
-  const sql = mock.state.storage.sql;
-  const exec = sql.exec.bind(sql);
-  let failTail = true;
-  let writes = 0;
-  const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
-    if (query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates') || query.startsWith('INSERT INTO y_pending')) {
-      writes++;
-      if ((bindings[0] as Uint8Array).byteLength > 2 * 1024 * 1024) throw new Error('string or blob too big: SQLITE_TOOBIG');
+    const sql = mock.state.storage.sql;
+    const exec = sql.exec.bind(sql);
+    let failTail = true;
+    let writes = 0;
+    const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
+      if (query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates') || query.startsWith('INSERT INTO y_pending')) {
+        writes++;
+        if ((bindings[0] as Uint8Array).byteLength > 2 * 1024 * 1024) throw new Error('string or blob too big: SQLITE_TOOBIG');
+      }
+      if (failTail && query.startsWith('INSERT INTO y_updates') && Number(bindings[2]) < 0) {
+        throw new Error('fixture pending split failed');
+      }
+      return exec(query, ...bindings);
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await send(room, tail);
+      expect(a.close).toHaveBeenCalledWith(1011, 'Room sync failed');
+      expect(mock.getUpdates()).toHaveLength(0);
+      expect(mock.getPending()).toBeNull();
+      expect(new Uint8Array(mock.getSnapshot()!.state)).toEqual(initial);
+      expect(b.sent).toHaveLength(0);
+
+      failTail = false;
+      await send(room, tail);
+      expect(a.close).toHaveBeenCalledOnce();
+      expect(mock.getUpdates().length).toBeGreaterThan(0);
+      expect(mock.getUpdates().every(row => row.seq < 0)).toBe(true);
+      expect(mock.getPending()).toBeNull();
+      expect(b.sent).toHaveLength(partial ? 1 : 0);
+      const persistedWrites = writes;
+      for (let i = 0; i < 3; i++) await send(room, tail);
+      expect(writes).toBe(persistedWrites);
+
+      // Small additional pending-only updates should append normal V1
+      // journal rows, not rewrite the already-durable multi-megabyte state.
+      const snapshot = mock.getSnapshot();
+      const vector = Y.encodeStateVector(author);
+      author.getMap('meta').set('extra', 'next pending edit');
+      const extra = Y.encodeStateAsUpdate(author, vector);
+      await send(room, extra);
+      expect(mock.getSnapshot()).toEqual(snapshot);
+      expect(mock.getUpdates().filter(row => row.seq > 0)).toHaveLength(1);
+      expect(new Uint8Array(mock.getUpdates().at(-1)!.payload)).toEqual(extra);
+      const afterExtraWrites = writes;
+      await send(room, extra);
+      expect(writes).toBe(afterExtraWrites);
+      expect(b.sent).toHaveLength(partial ? 1 : 0);
+
+      const restarted = new CollabRoomDurableObject(mock.state, {});
+      await send(restarted, predecessor);
+      expect(a.close).toHaveBeenCalledOnce();
+      recover(restored);
+      expect(restored.store.pendingStructs).toBeNull();
+      expect(restored.store.pendingDs).toBeNull();
+      expect(Y.encodeStateAsUpdate(restored)).toEqual(Y.encodeStateAsUpdate(author));
+      expect(b.sent).toHaveLength(partial ? 2 : 1);
+    } finally {
+      error.mockRestore();
+      spy.mockRestore();
+      author.destroy();
+      remaining.destroy();
+      restored.destroy();
     }
-    if (failTail && query.startsWith('INSERT INTO y_updates') && Number(bindings[2]) < 0) {
-      throw new Error('fixture pending split failed');
-    }
-    return exec(query, ...bindings);
-  });
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    await send(room, tail);
-    expect(a.close).toHaveBeenCalledWith(1011, 'Room sync failed');
-    expect(mock.getUpdates()).toHaveLength(0);
-    expect(mock.getPending()).toBeNull();
-    expect(new Uint8Array(mock.getSnapshot()!.state)).toEqual(initial);
-    expect(b.sent).toHaveLength(0);
+  },
+  60_000
+);
 
-    failTail = false;
-    await send(room, tail);
-    expect(a.close).toHaveBeenCalledOnce();
-    expect(mock.getUpdates().length).toBeGreaterThan(0);
-    expect(mock.getUpdates().every(row => row.seq < 0)).toBe(true);
-    expect(mock.getPending()).toBeNull();
-    expect(b.sent).toHaveLength(partial ? 1 : 0);
-    const persistedWrites = writes;
-    for (let i = 0; i < 3; i++) await send(room, tail);
-    expect(writes).toBe(persistedWrites);
-
-    // Small additional pending-only updates should append normal V1
-    // journal rows, not rewrite the already-durable multi-megabyte state.
-    const snapshot = mock.getSnapshot();
-    const vector = Y.encodeStateVector(author);
-    author.getMap('meta').set('extra', 'next pending edit');
-    const extra = Y.encodeStateAsUpdate(author, vector);
-    await send(room, extra);
-    expect(mock.getSnapshot()).toEqual(snapshot);
-    expect(mock.getUpdates().filter(row => row.seq > 0)).toHaveLength(1);
-    expect(new Uint8Array(mock.getUpdates().at(-1)!.payload)).toEqual(extra);
-    const afterExtraWrites = writes;
-    await send(room, extra);
-    expect(writes).toBe(afterExtraWrites);
-    expect(b.sent).toHaveLength(partial ? 1 : 0);
-
-    const restarted = new CollabRoomDurableObject(mock.state, {});
-    await send(restarted, predecessor);
-    expect(a.close).toHaveBeenCalledOnce();
-    recover(restored);
-    expect(restored.store.pendingStructs).toBeNull();
-    expect(restored.store.pendingDs).toBeNull();
-    expect(Y.encodeStateAsUpdate(restored)).toEqual(Y.encodeStateAsUpdate(author));
-    expect(b.sent).toHaveLength(partial ? 2 : 1);
-  } finally {
-    error.mockRestore();
-    spy.mockRestore();
-    author.destroy();
-    remaining.destroy();
-    restored.destroy();
-  }
-}, 60_000);
-
-it.each([['count', false], ['bytes', false], ['count', true], ['bytes', true]] as const)('bounds the raw pending journal tail by %s and replays a previous pending row (mixed: %s)', async (limit, mixed) => {
-  const mock = createMockDurableObjectState();
-  const author = new Y.Doc(), expected = new Y.Doc(), restored = new Y.Doc(), independent = new Y.Doc();
-  let room = new CollabRoomDurableObject(mock.state, {});
-  const socket = Object.assign(createMockSocket(), { close: vi.fn() });
-  socket.serializeAttachment({ authed: true, clientClocks: {} });
-  const witness = createMockSocket();
-  witness.serializeAttachment({ authed: true, clientClocks: {} });
-  mock.sockets.push(socket, witness);
-  const send = async (target: CollabRoomDurableObject, update: Uint8Array) => {
-    const encoder = encoding.createEncoder();
-    syncProtocol.writeUpdate(encoder, update);
-    await target.webSocketMessage(socket as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(encoder))));
-  };
-  author.getMap('meta').set('name', 'seed');
-  const initial = Y.encodeStateAsUpdate(author);
-  await room.initRoom({ initialStateBase64: bytesToBase64(initial) });
-  let vector = Y.encodeStateVector(author);
-  author.getMap('meta').set('missing', 'dependency');
-  const predecessor = Y.encodeStateAsUpdate(author, vector);
-  vector = Y.encodeStateVector(author);
-  author.transact(() => {
-    for (let i = 0; i < 1500; i++) author.getMap('rows').set(String(i), 'x'.repeat(900));
-  });
-  const bulk = Y.encodeStateAsUpdate(author, vector);
-  Y.applyUpdate(expected, initial);
-  Y.applyUpdate(expected, bulk);
-  const size = expected.store.pendingStructs!.update.byteLength;
-  expect(size).toBeGreaterThan(1024 * 1024);
-  // Reject the next expansion, with the previous large V2 pending row
-  // still in SQLite. This models crossing the single-row threshold.
-  const maxRow = size + 64;
-  const sql = mock.state.storage.sql;
-  const run = sql.exec.bind(sql);
-  let failRawLength = -1;
-  const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
-    if ((query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates') || query.startsWith('INSERT INTO y_pending')) &&
-        (bindings[0] as Uint8Array).byteLength > maxRow) throw new Error('string or blob too big: SQLITE_TOOBIG');
-    if (query.startsWith('INSERT INTO y_updates') && bindings[2] === null &&
-        (bindings[0] as Uint8Array).byteLength === failRawLength) throw new Error('fixture raw journal write failed');
-    return run(query, ...bindings);
-  });
-  try {
-    await send(room, bulk);
-    const originalPending = mock.getPending();
-    expect(originalPending).not.toBeNull();
-    const initialSnapshot = mock.getSnapshot();
-    const threshold = limit === 'count' ? 48 : 1;
-    for (let i = 0; i <= threshold; i++) {
-      vector = Y.encodeStateVector(author);
-      author.getMap('meta').set('increment-' + i, limit === 'count' ? 'z'.repeat(128) : 'y'.repeat(20_000));
-      const tail = Y.encodeStateAsUpdate(author, vector);
-      const independentVector = Y.encodeStateVector(independent);
-      if (mixed) independent.transact(() => {
-        independent.getMap('meta').set(`applied-${i}`, 'normal edit');
-        if (i > 0) independent.getMap('meta').delete(`applied-${i - 1}`);
-      });
-      const delta = mixed ? Y.mergeUpdates([tail, Y.encodeStateAsUpdate(independent, independentVector)]) : tail;
-      if (mixed && i === 0) {
-        const published = witness.sent.length;
-        failRawLength = delta.byteLength;
-        const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-          await send(room, delta);
-          expect(socket.close).toHaveBeenCalledWith(1011, 'Room sync failed');
-          expect(mock.getUpdates()).toHaveLength(0);
+it.each([
+  ['count', false],
+  ['bytes', false],
+  ['count', true],
+  ['bytes', true]
+] as const)(
+  'bounds the raw pending journal tail by %s and replays a previous pending row (mixed: %s)',
+  async (limit, mixed) => {
+    const mock = createMockDurableObjectState();
+    const author = new Y.Doc(),
+      expected = new Y.Doc(),
+      restored = new Y.Doc(),
+      independent = new Y.Doc();
+    let room = new CollabRoomDurableObject(mock.state, {});
+    const socket = Object.assign(createMockSocket(), { close: vi.fn() });
+    socket.serializeAttachment({ authed: true, clientClocks: {} });
+    const witness = createMockSocket();
+    witness.serializeAttachment({ authed: true, clientClocks: {} });
+    mock.sockets.push(socket, witness);
+    const send = async (target: CollabRoomDurableObject, update: Uint8Array) => {
+      const encoder = encoding.createEncoder();
+      syncProtocol.writeUpdate(encoder, update);
+      await target.webSocketMessage(socket as unknown as WebSocket, asBuf(encodePrefixedFrame(MSG_SYNC, encoding.toUint8Array(encoder))));
+    };
+    author.getMap('meta').set('name', 'seed');
+    const initial = Y.encodeStateAsUpdate(author);
+    await room.initRoom({ initialStateBase64: bytesToBase64(initial) });
+    let vector = Y.encodeStateVector(author);
+    author.getMap('meta').set('missing', 'dependency');
+    const predecessor = Y.encodeStateAsUpdate(author, vector);
+    vector = Y.encodeStateVector(author);
+    author.transact(() => {
+      for (let i = 0; i < 1500; i++) author.getMap('rows').set(String(i), 'x'.repeat(900));
+    });
+    const bulk = Y.encodeStateAsUpdate(author, vector);
+    Y.applyUpdate(expected, initial);
+    Y.applyUpdate(expected, bulk);
+    const size = expected.store.pendingStructs!.update.byteLength;
+    expect(size).toBeGreaterThan(1024 * 1024);
+    // Reject the next expansion, with the previous large V2 pending row
+    // still in SQLite. This models crossing the single-row threshold.
+    const maxRow = size + 64;
+    const sql = mock.state.storage.sql;
+    const run = sql.exec.bind(sql);
+    let failRawLength = -1;
+    const spy = vi.spyOn(sql, 'exec').mockImplementation((query, ...bindings) => {
+      if (
+        (query.startsWith('INSERT INTO y_snapshots') || query.startsWith('INSERT INTO y_updates') || query.startsWith('INSERT INTO y_pending')) &&
+        (bindings[0] as Uint8Array).byteLength > maxRow
+      )
+        throw new Error('string or blob too big: SQLITE_TOOBIG');
+      if (query.startsWith('INSERT INTO y_updates') && bindings[2] === null && (bindings[0] as Uint8Array).byteLength === failRawLength)
+        throw new Error('fixture raw journal write failed');
+      return run(query, ...bindings);
+    });
+    try {
+      await send(room, bulk);
+      const originalPending = mock.getPending();
+      expect(originalPending).not.toBeNull();
+      const initialSnapshot = mock.getSnapshot();
+      const threshold = limit === 'count' ? 48 : 1;
+      for (let i = 0; i <= threshold; i++) {
+        vector = Y.encodeStateVector(author);
+        author.getMap('meta').set('increment-' + i, limit === 'count' ? 'z'.repeat(128) : 'y'.repeat(20_000));
+        const tail = Y.encodeStateAsUpdate(author, vector);
+        const independentVector = Y.encodeStateVector(independent);
+        if (mixed)
+          independent.transact(() => {
+            independent.getMap('meta').set(`applied-${i}`, 'normal edit');
+            if (i > 0) independent.getMap('meta').delete(`applied-${i - 1}`);
+          });
+        const delta = mixed ? Y.mergeUpdates([tail, Y.encodeStateAsUpdate(independent, independentVector)]) : tail;
+        if (mixed && i === 0) {
+          const published = witness.sent.length;
+          failRawLength = delta.byteLength;
+          const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+          try {
+            await send(room, delta);
+            expect(socket.close).toHaveBeenCalledWith(1011, 'Room sync failed');
+            expect(mock.getUpdates()).toHaveLength(0);
+            expect(mock.getPending()).toEqual(originalPending);
+            expect(mock.getSnapshot()).toEqual(initialSnapshot);
+            expect(witness.sent).toHaveLength(published);
+            socket.close.mockClear();
+          } finally {
+            quiet.mockRestore();
+            failRawLength = -1;
+          }
+        }
+        await send(room, delta);
+        if (i < threshold) {
           expect(mock.getPending()).toEqual(originalPending);
           expect(mock.getSnapshot()).toEqual(initialSnapshot);
-          expect(witness.sent).toHaveLength(published);
-          socket.close.mockClear();
-        } finally {
-          quiet.mockRestore();
-          failRawLength = -1;
+          expect(mock.getUpdates().filter(row => row.seq > 0)).toHaveLength(i + 1);
+          expect(new Uint8Array(mock.getUpdates().at(-1)!.payload)).toEqual(delta);
+          if (i === 0) room = new CollabRoomDurableObject(mock.state, {});
+        } else {
+          expect(mock.getPending()).toBeNull();
+          expect(mock.getSnapshot()).not.toEqual(initialSnapshot);
+          expect(mock.getUpdates().every(row => row.seq < 0)).toBe(true);
         }
       }
-      await send(room, delta);
-      if (i < threshold) {
-        expect(mock.getPending()).toEqual(originalPending);
-        expect(mock.getSnapshot()).toEqual(initialSnapshot);
-        expect(mock.getUpdates().filter(row => row.seq > 0)).toHaveLength(i + 1);
-        expect(new Uint8Array(mock.getUpdates().at(-1)!.payload)).toEqual(delta);
-        if (i === 0) room = new CollabRoomDurableObject(mock.state, {});
-      } else {
-        expect(mock.getPending()).toBeNull();
-        expect(mock.getSnapshot()).not.toEqual(initialSnapshot);
-        expect(mock.getUpdates().every(row => row.seq < 0)).toBe(true);
-      }
+      expect(socket.close).not.toHaveBeenCalled();
+      // After the new split, another small update can be replayed following
+      // a cold restart, before the predecessor supplies the missing clocks.
+      vector = Y.encodeStateVector(author);
+      author.getMap('meta').set('final', 'last pending edit');
+      await send(room, Y.encodeStateAsUpdate(author, vector));
+      const restarted = new CollabRoomDurableObject(mock.state, {});
+      await send(restarted, predecessor);
+      expect(socket.close).not.toHaveBeenCalled();
+      Y.applyUpdate(restored, new Uint8Array(mock.getSnapshot()!.state));
+      for (const row of mock.getUpdates()) Y.applyUpdate(restored, new Uint8Array(row.payload));
+      if (mock.getPending()) Y.applyUpdateV2(restored, new Uint8Array(mock.getPending()!));
+      Y.applyUpdate(author, Y.encodeStateAsUpdate(independent));
+      expect(Y.encodeStateAsUpdate(restored)).toEqual(Y.encodeStateAsUpdate(author));
+    } finally {
+      spy.mockRestore();
+      for (const doc of [author, expected, restored, independent]) doc.destroy();
     }
-    expect(socket.close).not.toHaveBeenCalled();
-    // After the new split, another small update can be replayed following
-    // a cold restart, before the predecessor supplies the missing clocks.
-    vector = Y.encodeStateVector(author);
-    author.getMap('meta').set('final', 'last pending edit');
-    await send(room, Y.encodeStateAsUpdate(author, vector));
-    const restarted = new CollabRoomDurableObject(mock.state, {});
-    await send(restarted, predecessor);
-    expect(socket.close).not.toHaveBeenCalled();
-    Y.applyUpdate(restored, new Uint8Array(mock.getSnapshot()!.state));
-    for (const row of mock.getUpdates()) Y.applyUpdate(restored, new Uint8Array(row.payload));
-    if (mock.getPending()) Y.applyUpdateV2(restored, new Uint8Array(mock.getPending()!));
-    Y.applyUpdate(author, Y.encodeStateAsUpdate(independent));
-    expect(Y.encodeStateAsUpdate(restored)).toEqual(Y.encodeStateAsUpdate(author));
-  } finally {
-    spy.mockRestore();
-    for (const doc of [author, expected, restored, independent]) doc.destroy();
-  }
-}, 60_000);
+  },
+  60_000
+);
 
 it('rejects non-string auth fields cleanly and caps awareness clientClocks per socket', async () => {
   const mock = createMockDurableObjectState();
@@ -1107,10 +1137,7 @@ it('rejects non-string auth fields cleanly and caps awareness clientClocks per s
   ws.serializeAttachment({ authed: false, clientClocks: {} });
 
   // Non-string password / token must not throw TypeError or SQLite error
-  const badAuthFrame = encodePrefixedFrame(
-    MSG_CONTROL,
-    new TextEncoder().encode(JSON.stringify({ type: 'auth', password: 12345, token: { bad: true } }))
-  );
+  const badAuthFrame = encodePrefixedFrame(MSG_CONTROL, new TextEncoder().encode(JSON.stringify({ type: 'auth', password: 12345, token: { bad: true } })));
   await room.webSocketMessage(ws as unknown as WebSocket, asBuf(badAuthFrame));
   expect(decodeControlFrame(ws.sent[0].subarray(1))).toEqual({
     type: 'auth-error',

@@ -57,13 +57,10 @@ test('imports a role, downloads .twrole, imports back, and preserves compact exp
 
   const twrolePath = await downloadTwrole(page, testInfo, 'round-trip-role.twrole');
   const twrolePayload = await readLegacyPayload(twrolePath);
-  expect(nonHeadDecoCodes(twrolePayload).sort()).toEqual(sourceRole.decorations.map((deco) => deco.code).sort());
+  expect(nonHeadDecoCodes(twrolePayload).sort()).toEqual(sourceRole.decorations.map(deco => deco.code).sort());
   expect(twrolePayload.data.dr).toBe(9);
   expect(twrolePayload.decoGroups).toHaveLength(2);
-  expect(twrolePayload.decoGroups?.map((group) => group.name)).toEqual([
-    'E2E Child Group',
-    'E2E Parent Group'
-  ]);
+  expect(twrolePayload.decoGroups?.map(group => group.name)).toEqual(['E2E Child Group', 'E2E Parent Group']);
   expect(twrolePayload.decoGroups?.[1]?.members?.[0]).toMatchObject({
     type: 'group',
     id: 'e2e-child-group'
@@ -78,7 +75,7 @@ test('imports a role, downloads .twrole, imports back, and preserves compact exp
 
   const exportedJsonPath = await downloadJsonExport(roundTripPage, testInfo, 'round-trip-export.json');
   const exportedPayload = await readLegacyPayload(exportedJsonPath);
-  expect(nonHeadDecoCodes(exportedPayload).sort()).toEqual(sourceRole.decorations.map((deco) => deco.code).sort());
+  expect(nonHeadDecoCodes(exportedPayload).sort()).toEqual(sourceRole.decorations.map(deco => deco.code).sort());
   expect(exportedPayload.data.dr).toBe(9);
   expect(exportedPayload.decoGroups).toHaveLength(2);
   expect(exportedPayload.decoGroups?.[1]?.members?.[0]).toMatchObject({
@@ -106,12 +103,24 @@ test('round-trips visible nested group members after a hidden layer is omitted',
   const [a, hidden, c, unrelated] = role.decorations;
   hidden.visible = false;
   role.groups = [
-    { id: 'partial-child', name: 'Partial Child', visible: true, members: [
-      { type: 'layer', id: a.id }, { type: 'layer', id: hidden.id }
-    ] },
-    { id: 'surviving-parent', name: 'Surviving Parent', visible: true, members: [
-      { type: 'group', id: 'partial-child' }, { type: 'layer', id: c.id }
-    ] }
+    {
+      id: 'partial-child',
+      name: 'Partial Child',
+      visible: true,
+      members: [
+        { type: 'layer', id: a.id },
+        { type: 'layer', id: hidden.id }
+      ]
+    },
+    {
+      id: 'surviving-parent',
+      name: 'Surviving Parent',
+      visible: true,
+      members: [
+        { type: 'group', id: 'partial-child' },
+        { type: 'layer', id: c.id }
+      ]
+    }
   ];
   await importRoleFile(page, await writeRoleFixture(info, 'hidden-group-source', role), 4);
   await expect(page.getByTestId('layer-row-' + hidden.id)).toHaveClass(/muted/);

@@ -7,41 +7,16 @@ import {
   type AutoCreateTwroleSettings,
   type AutoCreateTwroleSnapshot
 } from './contracts';
-import type {
-  AutoCreateCanvas,
-  BBox,
-  Candidate,
-  SourceTile,
-  TargetImageData,
-  TileRecord,
-  TransformedImage,
-  Vec3
-} from './internalTypes';
-import { AutoCreateDiagnosticsCollector } from './diagnostics';
-import {
-  BinaryMaskIndex,
-  ErrorField,
-  SeededRandom,
-  TargetMomentIndex,
-  TileSpatialIndex,
-  bboxClip,
-  bboxIntersects,
-  pixelOffset
-} from './numericCore';
+import type { AutoCreateCanvas, BBox, Candidate, SourceTile, TargetImageData, TileRecord, TransformedImage, Vec3 } from './internalTypes';
+import type { AutoCreateDiagnosticsCollector } from './diagnostics';
+import { BinaryMaskIndex, ErrorField, type SeededRandom, TargetMomentIndex, TileSpatialIndex, bboxClip, bboxIntersects, pixelOffset } from './numericCore';
 import { clamp } from '../../math';
 import { canvasToDataUrl, createCanvas, get2d } from './platform';
 import { premultToStraightImageData } from './sourcePipeline';
 import { ExperienceMemory } from './experienceMemory';
 import { VariantCache } from './variantCache';
 import { candidateContainmentMode, candidateFitsContainment } from './containment';
-import {
-  autoMaxRenderedPx,
-  buildDecoDraft,
-  chooseSourceIds,
-  decorationFromDraft,
-  proposeCandidate,
-  sourceChoiceScores
-} from './candidateSearch';
+import { autoMaxRenderedPx, buildDecoDraft, chooseSourceIds, decorationFromDraft, proposeCandidate, sourceChoiceScores } from './candidateSearch';
 import {
   alphaOverFull,
   alphaOverPatch,
@@ -117,7 +92,10 @@ export class ColorLearningCollage {
     private readonly diagnostics: AutoCreateDiagnosticsCollector | null = null
   ) {
     this.canvas = new Float32Array(width * height * 4);
-    const maskCount = Math.max(1, mask.reduce((sum, value) => sum + (value ? 1 : 0), 0));
+    const maskCount = Math.max(
+      1,
+      mask.reduce((sum, value) => sum + (value ? 1 : 0), 0)
+    );
     this.globalDen = maskCount * (3 + ALPHA_MSE_WEIGHT);
     this.targetMoments = new TargetMomentIndex(targetStraight, mask, width, height);
     this.sourceScoreScratch = new Float64Array(sources.length);
@@ -126,16 +104,7 @@ export class ColorLearningCollage {
     for (let pixel = 0; pixel < mask.length; pixel += 1) {
       focusMask[pixel] = mask[pixel] && placementMask[pixel] ? 1 : 0;
     }
-    this.errors = new ErrorField(
-      this.canvas,
-      targetPremult,
-      targetStraight,
-      mask,
-      width,
-      height,
-      settings.errorCellSize,
-      focusMask
-    );
+    this.errors = new ErrorField(this.canvas, targetPremult, targetStraight, mask, width, height, settings.errorCellSize, focusMask);
     this.cache = new VariantCache(settings.variantCacheItems, diagnostics);
     this.maskIndex = new BinaryMaskIndex(mask, width, height);
     this.placementMaskIndex = new BinaryMaskIndex(placementMask, width, height);
@@ -155,13 +124,10 @@ export class ColorLearningCollage {
   restoreFromSnapshot(snapshot: AutoCreateTwroleSnapshot): boolean {
     const restoredExperience = this.memory.prepareSnapshotState(snapshot.experienceState);
     if (!restoredExperience) return false;
-    const restored = validateAndBuildRestoredTiles(
-      snapshot,
-      this.sources,
-      this.width,
-      this.height,
-      { cache: this.cache, placementMask: this.placementMask }
-    );
+    const restored = validateAndBuildRestoredTiles(snapshot, this.sources, this.width, this.height, {
+      cache: this.cache,
+      placementMask: this.placementMask
+    });
     if (!restored) return false;
 
     this.tiles.splice(0, this.tiles.length, ...restored);
@@ -299,7 +265,11 @@ export class ColorLearningCollage {
         globalDen: this.globalDen,
         tilePenaltyMse: this.settings.tilePenaltyMse,
         diagnostics: this.diagnostics,
-        onPixelEvaluated: this.diagnostics ? () => { this.diagnosticCandidatePixels += 1; } : undefined
+        onPixelEvaluated: this.diagnostics
+          ? () => {
+              this.diagnosticCandidatePixels += 1;
+            }
+          : undefined
       },
       candidate,
       incumbentScore
@@ -348,7 +318,18 @@ export class ColorLearningCollage {
     const focus = this.errors.chooseFocus(this.rng);
     const target = this.focusGradientColor(focus.x, focus.y);
     const allScores = sourceChoiceScores(this.sources, target.color, this.memory, this.settings, target.std, this.sourceScoreScratch);
-    const sourceIds = chooseSourceIds(this.sources, target.color, this.memory, this.rng, this.settings, target.std, undefined, undefined, allScores, this.sourceIdScratch);
+    const sourceIds = chooseSourceIds(
+      this.sources,
+      target.color,
+      this.memory,
+      this.rng,
+      this.settings,
+      target.std,
+      undefined,
+      undefined,
+      allScores,
+      this.sourceIdScratch
+    );
     if (!sourceIds.length) return null;
 
     this.fillCumulativeScores(sourceIds, allScores);
@@ -371,8 +352,7 @@ export class ColorLearningCollage {
       acceptGeometry: (bbox: BBox) => {
         const best = bestSlot >= 0 ? this.candidateScratch[bestSlot] : null;
         if (!best) return true;
-        const upperScore = this.errors.focusSseUpperBound(bbox) / Math.max(1, this.globalDen)
-          - this.settings.tilePenaltyMse;
+        const upperScore = this.errors.focusSseUpperBound(bbox) / Math.max(1, this.globalDen) - this.settings.tilePenaltyMse;
         return upperScore > best.score;
       }
     };
@@ -473,14 +453,7 @@ export class ColorLearningCollage {
   }
 
   private candidateFitsPlacementFast(candidate: Candidate): boolean {
-    const mode = candidateContainmentMode(
-      candidate.rgba,
-      candidate.bbox,
-      this.placementMask,
-      this.width,
-      this.height,
-      this.placementMaskIndex
-    );
+    const mode = candidateContainmentMode(candidate.rgba, candidate.bbox, this.placementMask, this.width, this.height, this.placementMaskIndex);
     if (mode === 'invalid') {
       this.diagnostics?.add('containmentRejected');
       return false;
@@ -490,13 +463,7 @@ export class ColorLearningCollage {
       return true;
     }
     this.diagnostics?.add('containmentFallbacks');
-    const fits = candidateFitsContainment(
-      candidate.rgba,
-      candidate.bbox,
-      this.placementMask,
-      this.width,
-      this.height
-    );
+    const fits = candidateFitsContainment(candidate.rgba, candidate.bbox, this.placementMask, this.width, this.height);
     if (!fits) this.diagnostics?.add('containmentRejected');
     return fits;
   }
@@ -560,12 +527,7 @@ export class ColorLearningCollage {
     const patchWidth = right - left;
     const out = this.acquirePatchBuffer(patchWidth * (bottom - top) * 4);
     const tileIndices = this.spatialIndex.query(bbox, this.spatialQueryScratch);
-    if (
-      replaceIndex != null &&
-      replacement &&
-      bboxIntersects(replacement.bbox, bbox) &&
-      !tileIndices.includes(replaceIndex)
-    ) {
+    if (replaceIndex != null && replacement && bboxIntersects(replacement.bbox, bbox) && !tileIndices.includes(replaceIndex)) {
       tileIndices.push(replaceIndex);
       tileIndices.sort((a, b) => a - b);
     }
@@ -586,25 +548,13 @@ export class ColorLearningCollage {
       const ib = Math.min(bottom, tileBox[3]);
       if (ir <= il || ib <= it) continue;
 
-      alphaOverPatch(
-        out,
-        patchWidth,
-        rgba,
-        il - tileBox[0],
-        it - tileBox[1],
-        il - left,
-        it - top,
-        ir - il,
-        ib - it
-      );
+      alphaOverPatch(out, patchWidth, rgba, il - tileBox[0], it - tileBox[1], il - left, it - top, ir - il, ib - it);
     }
     return out;
   }
 
   tryPruneOnce(): boolean {
-    return this.diagnostics
-      ? this.diagnostics.measure('pruneReplace', () => this.tryPruneOnceCore())
-      : this.tryPruneOnceCore();
+    return this.diagnostics ? this.diagnostics.measure('pruneReplace', () => this.tryPruneOnceCore()) : this.tryPruneOnceCore();
   }
 
   private tryPruneOnceCore(): boolean {
@@ -725,12 +675,16 @@ export class ColorLearningCollage {
       if (!candidate) continue;
       this.candidateScratch[proposalSlot] = candidate;
       if (!this.candidateFitsPlacementFast(candidate)) continue;
-      const union = bboxClip([
-        Math.min(old.bbox[0], candidate.bbox[0]),
-        Math.min(old.bbox[1], candidate.bbox[1]),
-        Math.max(old.bbox[2], candidate.bbox[2]),
-        Math.max(old.bbox[3], candidate.bbox[3])
-      ], this.width, this.height);
+      const union = bboxClip(
+        [
+          Math.min(old.bbox[0], candidate.bbox[0]),
+          Math.min(old.bbox[1], candidate.bbox[1]),
+          Math.max(old.bbox[2], candidate.bbox[2]),
+          Math.max(old.bbox[3], candidate.bbox[3])
+        ],
+        this.width,
+        this.height
+      );
       if (!union) continue;
       const beforeUnion = maskedSseFull(this.canvas, this.targetPremult, this.maskIndex, this.width, union);
       const stopAt = beforeUnion - bestGainMse * globalDen;
@@ -763,12 +717,11 @@ export class ColorLearningCollage {
     if (!best) return false;
     this.assertCandidateContained(best);
 
-    const union = bboxClip([
-      Math.min(old.bbox[0], best.bbox[0]),
-      Math.min(old.bbox[1], best.bbox[1]),
-      Math.max(old.bbox[2], best.bbox[2]),
-      Math.max(old.bbox[3], best.bbox[3])
-    ], this.width, this.height);
+    const union = bboxClip(
+      [Math.min(old.bbox[0], best.bbox[0]), Math.min(old.bbox[1], best.bbox[1]), Math.max(old.bbox[2], best.bbox[2]), Math.max(old.bbox[3], best.bbox[3])],
+      this.width,
+      this.height
+    );
     if (!union) return false;
     const afterPatch = this.renderPatchFromTiles(union, undefined, tileIndex, best);
     copyPatchToCanvas(this.canvas, this.width, afterPatch, union);

@@ -7,7 +7,7 @@ const targetFixture = vi.hoisted(() => ({
   pixels: new Uint8ClampedArray(8)
 }));
 
-vi.mock('./platform', async (importOriginal) => {
+vi.mock('./platform', async importOriginal => {
   const original = await importOriginal<typeof import('./platform')>();
   const context = {
     clearRect: vi.fn(),
@@ -93,9 +93,11 @@ describe('auto-create target containment mask', () => {
     };
 
     expect(targetSignatureForImage(first)).not.toBe(targetSignatureForImage(second));
-    expect(targetSignatureForImage(first)).toBe(targetSignatureForImage({
-      ...first,
-      straight: new Uint8ClampedArray(first.straight)
-    }));
+    expect(targetSignatureForImage(first)).toBe(
+      targetSignatureForImage({
+        ...first,
+        straight: new Uint8ClampedArray(first.straight)
+      })
+    );
   });
 });

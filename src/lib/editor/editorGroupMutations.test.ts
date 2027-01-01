@@ -3,22 +3,20 @@ import { applyRoleHistoryPatch, createHistoryIdPool } from './editorRoleHistoryP
 import { syncGroups } from './editorRoleUtils';
 import { createRoleTransactionDraft } from './roleTransactionDraft';
 import { makeDecorationGroup, makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
-import {
-  makeGroupMap,
-  roleWithUngrouped,
-  setGroupVisibleInRole,
-  ungroupedSelectedIds
-} from './editorGroupMutations';
+import { makeGroupMap, roleWithUngrouped, setGroupVisibleInRole, ungroupedSelectedIds } from './editorGroupMutations';
 
 function groupedRole() {
   const child = makeDecorationGroup('child', {
-    members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]
+    members: [
+      { type: 'layer', id: 'a' },
+      { type: 'layer', id: 'b' }
+    ]
   });
   const parent = makeDecorationGroup('parent', {
     members: [{ type: 'group', id: 'child' }]
   });
   return makeRoleDocument({
-    decorations: ['a', 'b', 'c'].map((id) => makeDecorationLayer(id)),
+    decorations: ['a', 'b', 'c'].map(id => makeDecorationLayer(id)),
     groups: [parent, child]
   });
 }
@@ -40,12 +38,12 @@ describe('editor group mutations', () => {
     expect(draft.patchGroupFields('missing', { name: 'Ignored' })).toBe(false);
 
     const committed = draft.finalize()!;
-    expect(committed.after.groups.find((group) => group.id === 'child')?.name).toBe('Details');
+    expect(committed.after.groups.find(group => group.id === 'child')?.name).toBe('Details');
     expect(committed.after.decorations).toBe(before.decorations);
     const undone = applyRoleHistoryPatch(committed.after, committed.patch, 'before');
-    expect(undone.groups.find((group) => group.id === 'child')?.name).toBe('child');
+    expect(undone.groups.find(group => group.id === 'child')?.name).toBe('child');
     const redone = applyRoleHistoryPatch(undone, committed.patch, 'after');
-    expect(redone.groups.find((group) => group.id === 'child')?.name).toBe('Details');
+    expect(redone.groups.find(group => group.id === 'child')?.name).toBe('Details');
   });
 
   it('updates visibility recursively for nested groups and their layers', () => {
@@ -53,10 +51,10 @@ describe('editor group mutations', () => {
 
     setGroupVisibleInRole(role, 'parent', false);
 
-    expect(role.groups.every((group) => group.visible === false)).toBe(true);
-    expect(role.decorations.find((item) => item.id === 'a')?.visible).toBe(false);
-    expect(role.decorations.find((item) => item.id === 'b')?.visible).toBe(false);
-    expect(role.decorations.find((item) => item.id === 'c')?.visible).toBe(true);
+    expect(role.groups.every(group => group.visible === false)).toBe(true);
+    expect(role.decorations.find(item => item.id === 'a')?.visible).toBe(false);
+    expect(role.decorations.find(item => item.id === 'b')?.visible).toBe(false);
+    expect(role.decorations.find(item => item.id === 'c')?.visible).toBe(true);
   });
 
   it('leaves a role unchanged when the requested group does not exist', () => {
@@ -75,9 +73,12 @@ describe('editor group mutations', () => {
 
     const next = roleWithUngrouped(role, 'child');
 
-    expect(next.groups.map((group) => group.id)).toEqual(['parent']);
-    expect(next.groups[0].members).toEqual([{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }]);
-    expect(next.decorations.slice(0, 2).every((item) => item.visible)).toBe(true);
+    expect(next.groups.map(group => group.id)).toEqual(['parent']);
+    expect(next.groups[0].members).toEqual([
+      { type: 'layer', id: 'a' },
+      { type: 'layer', id: 'b' }
+    ]);
+    expect(next.decorations.slice(0, 2).every(item => item.visible)).toBe(true);
     expect(next.decorations[2]).toBe(role.decorations[2]);
   });
 });

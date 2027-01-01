@@ -1,9 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import {
-  HISTORY_LIMIT,
-  type GlobalHistoryEntry,
-  type GlobalHistoryLeafEntry
-} from '../lib/editor/editorHistoryTypes';
+import { HISTORY_LIMIT, type GlobalHistoryEntry, type GlobalHistoryLeafEntry } from '../lib/editor/editorHistoryTypes';
 import type { CollabHistorySyncAction, CollabHistorySyncPayload } from '../types/collab';
 import {
   clearGlobalHistory,
@@ -19,10 +15,7 @@ import {
   type LiveRoleCrdtTxIds
 } from '../lib/editor/globalHistoryCore';
 
-export type GlobalHistorySyncListener = (
-  action: CollabHistorySyncAction,
-  liveRoleCrdtTxIds?: CollabHistorySyncPayload
-) => void;
+export type GlobalHistorySyncListener = (action: CollabHistorySyncAction, liveRoleCrdtTxIds?: CollabHistorySyncPayload) => void;
 
 export interface GlobalHistoryController {
   canUndo: boolean;
@@ -48,14 +41,11 @@ export function useGlobalHistory(limit = HISTORY_LIMIT): GlobalHistoryController
   const txBufferRef = useRef<GlobalHistoryLeafEntry[]>([]);
   const syncListenersRef = useRef<Set<GlobalHistorySyncListener>>(new Set());
 
-  const emitSync = useCallback(
-    (action: CollabHistorySyncAction, payload?: CollabHistorySyncPayload) => {
-      for (const listener of syncListenersRef.current) {
-        listener(action, payload);
-      }
-    },
-    []
-  );
+  const emitSync = useCallback((action: CollabHistorySyncAction, payload?: CollabHistorySyncPayload) => {
+    for (const listener of syncListenersRef.current) {
+      listener(action, payload);
+    }
+  }, []);
 
   const commitState = useCallback((next: GlobalHistoryState) => {
     if (next === stateRef.current) return;
@@ -158,15 +148,9 @@ export function useGlobalHistory(limit = HISTORY_LIMIT): GlobalHistoryController
     emitSync('clear-redo');
   }, [commitState, emitSync]);
 
-  const collectUrls = useCallback(
-    () => collectReachableReferenceImageUrls(stateRef.current),
-    []
-  );
+  const collectUrls = useCallback(() => collectReachableReferenceImageUrls(stateRef.current), []);
 
-  const collectTxIds = useCallback(
-    () => collectLiveRoleCrdtTxIds(stateRef.current),
-    []
-  );
+  const collectTxIds = useCallback(() => collectLiveRoleCrdtTxIds(stateRef.current), []);
 
   const subscribeSync = useCallback((listener: GlobalHistorySyncListener) => {
     syncListenersRef.current.add(listener);

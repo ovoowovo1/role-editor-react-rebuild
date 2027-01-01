@@ -3,7 +3,12 @@ import { makeDecorationLayer, makeRoleDocument, makeDecorationGroup } from '../.
 import { applyTransformUpdate } from './editorTransformUpdates';
 import { decorationTransformsBetween, editDecorationArray } from './decorationEdits';
 import { getFirstSelected } from './editorRoleUtils';
-import { applySingleTransformPatchToSelectedRole, nudgeSelectedRole, flipSelectedRole, applyGroupTransformToSelectedRole } from './editorGroupTransformCommands';
+import {
+  applySingleTransformPatchToSelectedRole,
+  nudgeSelectedRole,
+  flipSelectedRole,
+  applyGroupTransformToSelectedRole
+} from './editorGroupTransformCommands';
 import { snapshotGroupSelection, DECO_GROUP_IDENTITY } from './decoGroupTransform';
 import { createHistoryIdPool, makeRoleHistoryEntry } from './editorRoleHistoryPatch';
 
@@ -11,11 +16,23 @@ function frozenRole() {
   const role = makeRoleDocument({
     positionRange: 60,
     decorations: [makeDecorationLayer('a'), makeDecorationLayer('b', { x: 10 }), makeDecorationLayer('c')],
-    groups: [makeDecorationGroup('g', { members: [{ type: 'layer', id: 'a' }, { type: 'layer', id: 'b' }] })]
+    groups: [
+      makeDecorationGroup('g', {
+        members: [
+          { type: 'layer', id: 'a' },
+          { type: 'layer', id: 'b' }
+        ]
+      })
+    ]
   });
   role.decorations.forEach(Object.freeze);
-  role.groups!.forEach(group => { Object.freeze(group.members); Object.freeze(group); });
-  Object.freeze(role.decorations); Object.freeze(role.groups); Object.freeze(role);
+  role.groups!.forEach(group => {
+    Object.freeze(group.members);
+    Object.freeze(group);
+  });
+  Object.freeze(role.decorations);
+  Object.freeze(role.groups);
+  Object.freeze(role);
   return role;
 }
 
@@ -61,7 +78,10 @@ describe('immutable transform updates', () => {
     expect(getFirstSelected(next, ['missing'])).toBeUndefined();
     expect(nudgeSelectedRole(next, ids, 0, 0)).toBe(next);
     expect(nudgeSelectedRole(next, ['missing'], 2, 1)).toBe(next);
-    const replaced = { ...next, decorations: editDecorationArray(next.decorations, ['999'], layer => ({ ...layer, id: 'replacement' })) };
+    const replaced = {
+      ...next,
+      decorations: editDecorationArray(next.decorations, ['999'], layer => ({ ...layer, id: 'replacement' }))
+    };
     expect(getFirstSelected(replaced, ['999'])).toBeUndefined();
     expect(nudgeSelectedRole(replaced, ['999'], 1, 0)).toBe(replaced);
     expect(nudgeSelectedRole(replaced, ['replacement'], 1, 0).decorations[999].x).toBe(3);
@@ -71,7 +91,12 @@ describe('immutable transform updates', () => {
     expect(flipped.decorations[1000].scaleY).toBe(-1);
     expect(getFirstSelected(duplicate, ['999'])).toBe(duplicate.decorations[999]);
     expect(flipped.decorations[0]).toBe(decorations[0]);
-    const dense = nudgeSelectedRole(role, decorations.map(layer => layer.id), 1, 0);
+    const dense = nudgeSelectedRole(
+      role,
+      decorations.map(layer => layer.id),
+      1,
+      0
+    );
     expect(dense.decorations.every(layer => layer.x === 1)).toBe(true);
   });
 

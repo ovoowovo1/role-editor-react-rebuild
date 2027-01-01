@@ -8,10 +8,7 @@ import {
   type DecoGroupParentTransform,
   type DecoGroupSnapshot
 } from '../lib/editor/decoGroupTransform';
-import {
-  getFirstSelected,
-  orderedSelectedDecorations
-} from '../lib/editor/editorRoleUtils';
+import { getFirstSelected, orderedSelectedDecorations } from '../lib/editor/editorRoleUtils';
 import {
   editValuesForGroupTransform,
   groupRatioBoundsForSnapshot,
@@ -25,10 +22,7 @@ import {
 const LARGE_SELECTION_SNAPSHOT_CAP = 80;
 const DEG_TO_RAD = Math.PI / 180;
 
-function matchesDerivedTransform(
-  actual: DecorationLayer,
-  derived: { scaleX: number; scaleY: number; rotation: number }
-): boolean {
+function matchesDerivedTransform(actual: DecorationLayer, derived: { scaleX: number; scaleY: number; rotation: number }): boolean {
   const actualRad = actual.rotation * DEG_TO_RAD;
   const derivedRad = derived.rotation * DEG_TO_RAD;
   const acos = Math.cos(actualRad);
@@ -109,17 +103,11 @@ export function useEditorGroupTransformState({
   );
 
   const groupScaleBounds = useMemo(() => groupScaleBoundsForSnapshot(groupSnapshot), [groupSnapshot]);
-  const scaleBounds = useMemo(
-    () => selectionScaleBounds(selectedDecorations, groupScaleBounds),
-    [groupScaleBounds, selectedDecorations]
-  );
+  const scaleBounds = useMemo(() => selectionScaleBounds(selectedDecorations, groupScaleBounds), [groupScaleBounds, selectedDecorations]);
   const scaleBoundsRef = useCommittedRef(scaleBounds);
 
   const groupRatioBounds = useMemo(() => groupRatioBoundsForSnapshot(groupSnapshot), [groupSnapshot]);
-  const ratioBounds = useMemo(
-    () => selectionRatioBounds(selectedDecorations, groupRatioBounds),
-    [groupRatioBounds, selectedDecorations]
-  );
+  const ratioBounds = useMemo(() => selectionRatioBounds(selectedDecorations, groupRatioBounds), [groupRatioBounds, selectedDecorations]);
 
   const ensureGroupSnapshot = useCallback((): DecoGroupSnapshot | null => {
     if (selectedDecorationIds.length < 2) return null;
@@ -136,10 +124,7 @@ export function useEditorGroupTransformState({
     const currentRole = roleRef.current;
     const ordered = orderedSelectedDecorations(currentRole, selectedDecorationIds);
     const snapshot = snapshotGroupSelection(ordered);
-    scaleBoundsRef.current = selectionScaleBounds(
-      selectedDecorationsRef.current,
-      groupScaleBoundsForSnapshot(snapshot)
-    );
+    scaleBoundsRef.current = selectionScaleBounds(selectedDecorationsRef.current, groupScaleBoundsForSnapshot(snapshot));
     setCurrentGroupSnapshot(snapshot, selectedDecorationIds);
     resetGroupTransform();
     return snapshot;

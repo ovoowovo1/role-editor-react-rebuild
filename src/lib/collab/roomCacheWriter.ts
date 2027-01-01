@@ -7,15 +7,9 @@ const COMPACT_TIMEOUT_MS = 15_000;
 const COMPACT_FAILURE_BACKOFF_MS = 10_000;
 
 export type CacheWorkerJob =
-  | { kind: 'merge'; updates: Uint8Array[] }
-  | { kind: 'compact'; roomId: string; minimum: number }
-  | { kind: 'sync'; snapshot: Uint8Array; vector: Uint8Array };
+  { kind: 'merge'; updates: Uint8Array[] } | { kind: 'compact'; roomId: string; minimum: number } | { kind: 'sync'; snapshot: Uint8Array; vector: Uint8Array };
 
-function runCacheJob(
-  job: CacheWorkerJob,
-  timeoutMs = 2_000,
-  onTimeoutOrError?: () => void
-): Promise<Uint8Array | null> {
+function runCacheJob(job: CacheWorkerJob, timeoutMs = 2_000, onTimeoutOrError?: () => void): Promise<Uint8Array | null> {
   let worker: Worker;
   try {
     worker = new Worker(new URL('./collabCache.worker.ts', import.meta.url), { type: 'module' });
@@ -43,7 +37,11 @@ function runCacheJob(
     };
     worker.onerror = () => finish(null, true);
     worker.onmessageerror = () => finish(null, true);
-    try { worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []); } catch { finish(null, true); }
+    try {
+      worker.postMessage(job, job.kind === 'sync' ? [job.snapshot.buffer as ArrayBuffer] : []);
+    } catch {
+      finish(null, true);
+    }
   });
 }
 
@@ -53,20 +51,20 @@ function requestCompaction(roomId: string, minimum: number): Promise<void> {
   const retryAt = compactRetryAfter.get(roomId);
   if (retryAt !== undefined && Date.now() < retryAt) return Promise.resolve();
   let failed = false;
-  const completion = runCacheJob(
-    { kind: 'compact', roomId, minimum },
-    COMPACT_TIMEOUT_MS,
-    () => { failed = true; }
-  ).then(() => {
-    if (failed) {
-      const now = Date.now();
-      // A room may never be opened again after a failed worker launch.
-      for (const [id, deadline] of compactRetryAfter) {
-        if (deadline <= now) compactRetryAfter.delete(id);
-      }
-      compactRetryAfter.set(roomId, now + COMPACT_FAILURE_BACKOFF_MS);
-    } else compactRetryAfter.delete(roomId);
-  }).finally(() => running.delete(roomId));
+  const completion = runCacheJob({ kind: 'compact', roomId, minimum }, COMPACT_TIMEOUT_MS, () => {
+    failed = true;
+  })
+    .then(() => {
+      if (failed) {
+        const now = Date.now();
+        // A room may never be opened again after a failed worker launch.
+        for (const [id, deadline] of compactRetryAfter) {
+          if (deadline <= now) compactRetryAfter.delete(id);
+        }
+        compactRetryAfter.set(roomId, now + COMPACT_FAILURE_BACKOFF_MS);
+      } else compactRetryAfter.delete(roomId);
+    })
+    .finally(() => running.delete(roomId));
   running.set(roomId, completion);
   return completion;
 }
@@ -80,9 +78,7 @@ export function restoreCollabRoomCache(roomId: string): Promise<Uint8Array | nul
   });
 }
 
-export async function writeCollabRoomUpdate(
-  roomId: string, update: Uint8Array, onCommitted?: () => void
-): Promise<boolean> {
+export async function writeCollabRoomUpdate(roomId: string, update: Uint8Array, onCommitted?: () => void): Promise<boolean> {
   const count = await appendCollabRoomUpdate(roomId, update);
   if (count > 0) onCommitted?.();
   const minimum = collabCacheCompactCount(update.byteLength);

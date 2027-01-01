@@ -6,13 +6,7 @@ import {
   type AutoCreateTwroleSettings,
   type AutoCreateTwroleSnapshot
 } from './contracts';
-import type {
-  BBox,
-  SourceTile,
-  TargetImageData,
-  TileRecord,
-  TransformedImage
-} from './internalTypes';
+import type { BBox, SourceTile, TargetImageData, TileRecord, TransformedImage } from './internalTypes';
 import { sourceSignatureForTiles } from './sourcePipeline';
 import { variantGeometry, type VariantCache } from './variantCache';
 import { candidateFitsContainment } from './containment';
@@ -55,7 +49,7 @@ export function validateAndBuildRestoredTiles(
       typeof tile.legacy !== 'object' ||
       !Array.isArray(tile.bbox) ||
       tile.bbox.length !== 4 ||
-      tile.bbox.some((value) => !Number.isInteger(value))
+      tile.bbox.some(value => !Number.isInteger(value))
     ) {
       return null;
     }
@@ -63,14 +57,7 @@ export function validateAndBuildRestoredTiles(
     const source = sources[tile.sourceId];
     if (!source || source.idx !== tile.sourceId) return null;
 
-    const canonical = canonicalCandidateTransform(
-      source,
-      tile.sxInternal,
-      tile.syInternal,
-      tile.rDeg,
-      width,
-      height
-    );
+    const canonical = canonicalCandidateTransform(source, tile.sxInternal, tile.syInternal, tile.rDeg, width, height);
     if (
       Math.abs(canonical.sxInternal - tile.sxInternal) > 1.0e-12 ||
       Math.abs(canonical.syInternal - tile.syInternal) > 1.0e-12 ||
@@ -82,12 +69,7 @@ export function validateAndBuildRestoredTiles(
     }
 
     const geometry = variantGeometry(source, tile.sxInternal, tile.syInternal, tile.rDeg);
-    if (
-      !Number.isFinite(geometry.width) ||
-      !Number.isFinite(geometry.height) ||
-      geometry.width > width * 1.5 ||
-      geometry.height > height * 1.5
-    ) {
+    if (!Number.isFinite(geometry.width) || !Number.isFinite(geometry.height) || geometry.width > width * 1.5 || geometry.height > height * 1.5) {
       return null;
     }
 
@@ -111,16 +93,7 @@ export function validateAndBuildRestoredTiles(
       return null;
     }
 
-    const draft = buildDecoDraft(
-      source,
-      tile.centerX,
-      tile.centerY,
-      tile.sxInternal,
-      tile.syInternal,
-      tile.rDeg,
-      width,
-      height
-    );
+    const draft = buildDecoDraft(source, tile.centerX, tile.centerY, tile.sxInternal, tile.syInternal, tile.rDeg, width, height);
     const decorationMatches =
       typeof tile.decoration.id === 'string' &&
       tile.decoration.id.length > 0 &&
@@ -248,9 +221,10 @@ export function exportCollageLegacyDeco(tiles: readonly TileRecord[]): AutoCreat
   return legacy;
 }
 
-export function exportCollageResultTiles(
-  tiles: readonly TileRecord[]
-): { decorations: DecorationLayer[]; legacy: AutoCreateTwroleLegacyDecoEntry[] } {
+export function exportCollageResultTiles(tiles: readonly TileRecord[]): {
+  decorations: DecorationLayer[];
+  legacy: AutoCreateTwroleLegacyDecoEntry[];
+} {
   const decorations: DecorationLayer[] = [];
   const legacy: AutoCreateTwroleLegacyDecoEntry[] = [];
   for (const tile of tiles) {

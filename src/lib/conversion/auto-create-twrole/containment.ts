@@ -3,10 +3,7 @@ import type { BinaryMaskIndex } from './numericCore';
 
 export type CandidateContainmentMode = 'invalid' | 'fast' | 'scan';
 
-type ContainmentRaster = Pick<
-  TransformedImage,
-  'width' | 'height' | 'data' | 'alphaBounds' | 'alphaRowStart' | 'alphaRowEnd' | 'alphaSum'
->;
+type ContainmentRaster = Pick<TransformedImage, 'width' | 'height' | 'data' | 'alphaBounds' | 'alphaRowStart' | 'alphaRowEnd' | 'alphaSum'>;
 
 /**
  * Erodes the exact target-alpha mask by one output pixel. Canvas2D and Pixi
@@ -14,12 +11,7 @@ type ContainmentRaster = Pick<
  * Testing candidates against this interior mask keeps Pixi's sampling fringe
  * inside the original (non-eroded) target silhouette without clipping output.
  */
-export function erodeContainmentMask(
-  containmentMask: Uint8Array,
-  width: number,
-  height: number,
-  radius = 1
-): Uint8Array {
+export function erodeContainmentMask(containmentMask: Uint8Array, width: number, height: number, radius = 1): Uint8Array {
   const output = new Uint8Array(Math.max(0, width * height));
   if (width <= 0 || height <= 0 || containmentMask.length !== width * height) return output;
   const safeRadius = Math.max(0, Math.round(radius));
@@ -38,9 +30,17 @@ export function erodeContainmentMask(
       for (let pixel = row + 1; pixel < end; pixel += 1) {
         const top = pixel - width;
         const bottom = pixel + width;
-        if (containmentMask[pixel] && containmentMask[pixel - 1] && containmentMask[pixel + 1] &&
-            containmentMask[top - 1] && containmentMask[top] && containmentMask[top + 1] &&
-            containmentMask[bottom - 1] && containmentMask[bottom] && containmentMask[bottom + 1]) {
+        if (
+          containmentMask[pixel] &&
+          containmentMask[pixel - 1] &&
+          containmentMask[pixel + 1] &&
+          containmentMask[top - 1] &&
+          containmentMask[top] &&
+          containmentMask[top + 1] &&
+          containmentMask[bottom - 1] &&
+          containmentMask[bottom] &&
+          containmentMask[bottom + 1]
+        ) {
           output[pixel] = 1;
         }
       }
@@ -59,11 +59,7 @@ export function erodeContainmentMask(
         }
         for (let dx = -safeRadius; dx <= safeRadius; dx += 1) {
           const checkX = x + dx;
-          if (
-            checkX < 0 ||
-            checkX >= width ||
-            containmentMask[checkY * width + checkX] === 0
-          ) {
+          if (checkX < 0 || checkX >= width || containmentMask[checkY * width + checkX] === 0) {
             inside = false;
             break;
           }
@@ -88,14 +84,7 @@ export function candidateFitsContainment(
   targetHeight: number,
   containmentIndex?: BinaryMaskIndex
 ): boolean {
-  const mode = candidateContainmentMode(
-    rgba,
-    bbox,
-    containmentMask,
-    targetWidth,
-    targetHeight,
-    containmentIndex
-  );
+  const mode = candidateContainmentMode(rgba, bbox, containmentMask, targetWidth, targetHeight, containmentIndex);
   if (mode === 'invalid') return false;
   if (mode === 'fast') return true;
 
@@ -170,12 +159,7 @@ export function candidateContainmentMode(
   const visibleTop = top + alphaTop;
   const visibleRight = left + alphaRight;
   const visibleBottom = top + alphaBottom;
-  if (
-    visibleLeft < 0 ||
-    visibleTop < 0 ||
-    visibleRight > targetWidth ||
-    visibleBottom > targetHeight
-  ) {
+  if (visibleLeft < 0 || visibleTop < 0 || visibleRight > targetWidth || visibleBottom > targetHeight) {
     // alphaBounds are exact, so crossing the canvas here proves that at least
     // one visible source pixel is outside it. Full-raster transparent padding
     // is deliberately ignored.

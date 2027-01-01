@@ -14,18 +14,16 @@ export interface DecorationSelectionIndex {
 const indexSnapshots = new WeakMap<DecorationSelectionIndex, readonly DecorationLayer[]>();
 const sameId = (left: DecorationLayer, right: DecorationLayer) => left.id === right.id;
 
-export function decorationSelectionIndex(
-  decorations: readonly DecorationLayer[], previous?: DecorationSelectionIndex
-): DecorationSelectionIndex {
+export function decorationSelectionIndex(decorations: readonly DecorationLayer[], previous?: DecorationSelectionIndex): DecorationSelectionIndex {
   if (previous && previous.ids.length === decorations.length) {
     const snapshot = decorations.length > PERSISTENT_VECTOR_THRESHOLD ? indexSnapshots.get(previous) : undefined;
     // Direct projection updates can use ordinary arrays. Their exact changed
     // positions cover all edits; still check IDs in case a point edit replaces one.
     const changes = snapshot && decorationTransformsBetween(snapshot, decorations);
-    const sameOrder = changes && changes.length < decorations.length / 4
-      ? changes.every(position => previous.ids[position] === decorations[position].id)
-      : (snapshot && samePersistentDecorationArray(snapshot, decorations, sameId)) ??
-        previous.ids.every((id, index) => id === decorations[index].id);
+    const sameOrder =
+      changes && changes.length < decorations.length / 4
+        ? changes.every(position => previous.ids[position] === decorations[position].id)
+        : ((snapshot && samePersistentDecorationArray(snapshot, decorations, sameId)) ?? previous.ids.every((id, index) => id === decorations[index].id));
     if (sameOrder) {
       if (decorations.length > PERSISTENT_VECTOR_THRESHOLD) indexSnapshots.set(previous, decorations);
       return previous;
@@ -45,17 +43,13 @@ export function validIndexedLayerIds(index: DecorationSelectionIndex, ids: strin
   return ids.filter(id => id === HEAD_LAYER_ID || index.positions.has(id));
 }
 
-export function stableIndexedSelectionIds(
-  index: DecorationSelectionIndex, selected: string[], transientActive: boolean, ...fallbacks: string[][]
-): string[] {
+export function stableIndexedSelectionIds(index: DecorationSelectionIndex, selected: string[], transientActive: boolean, ...fallbacks: string[][]): string[] {
   const current = validIndexedLayerIds(index, selected);
   if (current.length || !transientActive) return current;
   return validIndexedLayerIds(index, fallbacks.find(ids => ids.length) ?? []);
 }
 
-export function orderedIndexedDecorations(
-  decorations: DecorationLayer[], index: DecorationSelectionIndex, ids: string[]
-): DecorationLayer[] {
+export function orderedIndexedDecorations(decorations: DecorationLayer[], index: DecorationSelectionIndex, ids: string[]): DecorationLayer[] {
   const selected = new Set(ids);
   if (selected.size > decorations.length / 4) return decorations.filter(layer => selected.has(layer.id));
   return [...selected]

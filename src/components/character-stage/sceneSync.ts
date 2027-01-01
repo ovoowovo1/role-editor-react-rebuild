@@ -1,27 +1,14 @@
 import { decorationTransformsBetween, layerIndex } from '../../lib/editor/decorationEdits';
 import { releaseDragBatch } from './dragBatch';
-import { Container } from 'pixi.js';
+import type { Container } from 'pixi.js';
 import type { DecorationLayer, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../../lib/editor/layerOrdering';
 import { HEAD_LAYER_ID } from '../../constants/layers';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
-import {
-  decorationDisplayKey,
-  decorationTransformKey,
-  replaceContainerChildrenChunked,
-  sameChildOrder
-} from '../../lib/stage/characterStageHelpers';
-import {
-  applyDecorationDisplayTransform,
-  createDisguiseEntryDisplay
-} from './pixiVisuals';
+import { decorationDisplayKey, decorationTransformKey, replaceContainerChildrenChunked, sameChildOrder } from '../../lib/stage/characterStageHelpers';
+import { applyDecorationDisplayTransform, createDisguiseEntryDisplay } from './pixiVisuals';
 import type { StageSceneState } from './types';
-import {
-  hideHoverHighlight,
-  syncHeadLayerSelection,
-  syncHoverHighlight,
-  syncSelectionDragController
-} from './selectionControllerSync';
+import { hideHoverHighlight, syncHeadLayerSelection, syncHoverHighlight, syncSelectionDragController } from './selectionControllerSync';
 import { syncReferenceImageDisplayRecords } from './referenceImageVisuals';
 import { flushTranslations, buildDecorationHitIndex, type DecorationHitIndex } from './decorationHitIndex';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
@@ -33,11 +20,14 @@ interface OrderCache {
   requestedOrder?: readonly string[];
   referenceImageCount: number;
 }
-const referenceSyncCache = new WeakMap<StageSceneState, {
-  images: readonly ReferenceImageLayer[];
-  options: ReferenceImageOptions;
-  lockedReferenceImageIds?: ReadonlySet<string>;
-}>();
+const referenceSyncCache = new WeakMap<
+  StageSceneState,
+  {
+    images: readonly ReferenceImageLayer[];
+    options: ReferenceImageOptions;
+    lockedReferenceImageIds?: ReadonlySet<string>;
+  }
+>();
 const interactionLockCache = new WeakMap<StageSceneState, ReadonlySet<string> | undefined>();
 const orderCache = new WeakMap<StageSceneState, OrderCache>();
 const hitIndexSources = new WeakMap<DecorationHitIndex, readonly DecorationLayer[]>();
@@ -105,27 +95,25 @@ export function isDecorationDisplaySyncCurrent(scene: StageSceneState, role: Rol
   return scene.displaySync?.decorations === role.decorations;
 }
 
-export function syncDisguiseChildOrder(
-  scene: StageSceneState,
-  role: RoleDocument,
-  layerOrder?: readonly string[]
-): void {
+export function syncDisguiseChildOrder(scene: StageSceneState, role: RoleDocument, layerOrder?: readonly string[]): void {
   const roleLayerOrder = role.layerOrder;
   const cached = orderCache.get(scene);
   const requestedLayerOrder = layerOrder?.length ? layerOrder : undefined;
   const referenceImageCount = scene.referenceImageDisplays?.size ?? 0;
-  if (cached &&
+  if (
+    cached &&
     cached.referenceImageCount === referenceImageCount &&
     (cached.roleLayerOrder === roleLayerOrder ||
-      (cached.roleLayerOrder.length === roleLayerOrder.length &&
-        cached.roleLayerOrder.every((id, index) => id === roleLayerOrder[index]))) &&
+      (cached.roleLayerOrder.length === roleLayerOrder.length && cached.roleLayerOrder.every((id, index) => id === roleLayerOrder[index]))) &&
     (cached.requestedOrder === requestedLayerOrder ||
-      (cached.requestedOrder && requestedLayerOrder &&
+      (cached.requestedOrder &&
+        requestedLayerOrder &&
         cached.requestedOrder.length === requestedLayerOrder.length &&
         cached.requestedOrder.every((id, index) => id === requestedLayerOrder[index]))) &&
-    (cached.decorations === role.decorations || decorationTransformsBetween(cached.decorations, role.decorations) ||
-      (cached.decorations.length === role.decorations.length &&
-        cached.decorations.every((deco, index) => deco.id === role.decorations[index].id)))) {
+    (cached.decorations === role.decorations ||
+      decorationTransformsBetween(cached.decorations, role.decorations) ||
+      (cached.decorations.length === role.decorations.length && cached.decorations.every((deco, index) => deco.id === role.decorations[index].id)))
+  ) {
     cached.decorations = role.decorations;
     cached.roleLayerOrder = roleLayerOrder;
     cached.requestedOrder = requestedLayerOrder;
@@ -138,9 +126,7 @@ export function syncDisguiseChildOrder(
 
   releaseDragBatch(scene);
   const requestedOrder = requestedLayerOrder ?? layerIdsForRole(role).reverse();
-  const roleContainer = (id: string) => id === HEAD_LAYER_ID
-    ? scene.headLayerClip
-    : scene.decoDisplays.get(id)?.container;
+  const roleContainer = (id: string) => (id === HEAD_LAYER_ID ? scene.headLayerClip : scene.decoDisplays.get(id)?.container);
   const imageContainers = new Map<string, Container>();
   for (const [id, record] of scene.referenceImageDisplays?.entries?.() ?? []) imageContainers.set(`${REFERENCE_IMAGE_LAYER_PREFIX}${id}`, record.container);
   const orderedChildren: Container[] = [];
@@ -191,7 +177,10 @@ export function syncDisguiseChildOrder(
   );
   scene.layerOrder = [...requestedOrder];
   orderCache.set(scene, {
-    decorations: role.decorations, roleLayerOrder, requestedOrder: requestedLayerOrder, referenceImageCount
+    decorations: role.decorations,
+    roleLayerOrder,
+    requestedOrder: requestedLayerOrder,
+    referenceImageCount
   });
   if (sameChildOrder(scene.lastDisguiseChildOrder, fullOrder)) return;
   if (!tryMoveSingleChild(scene.disguiseRoot, fullOrder) && !tryInsertSingleChild(scene.disguiseRoot, fullOrder)) {
@@ -201,11 +190,7 @@ export function syncDisguiseChildOrder(
   scene.decorationHitIndex = null;
 }
 
-export function setDecorationInteractionEnabled(
-  scene: StageSceneState,
-  enabled: boolean,
-  lockedReferenceImageIds?: ReadonlySet<string>
-): void {
+export function setDecorationInteractionEnabled(scene: StageSceneState, enabled: boolean, lockedReferenceImageIds?: ReadonlySet<string>): void {
   const prevLocked = interactionLockCache.get(scene);
   if (scene.decorationInteractionEnabled === enabled && prevLocked === lockedReferenceImageIds) return;
   scene.decorationInteractionEnabled = enabled;
@@ -220,49 +205,30 @@ export function setDecorationInteractionEnabled(
   }
 }
 
-export function ensureDecorationHitIndex(
-  scene: StageSceneState,
-  role: RoleDocument
-): DecorationHitIndex {
+export function ensureDecorationHitIndex(scene: StageSceneState, role: RoleDocument): DecorationHitIndex {
   if (!scene.decorationHitIndex) {
     const effectiveOrder = scene.layerOrder.length ? scene.layerOrder : layerIdsForRole(role).reverse();
     const previews = scene.remoteDragPositions;
-    const decorations = previews?.size ? role.decorations.map(layer => {
-      const point = previews.get(layer.id);
-      return point ? { ...layer, ...point, ...scene.remoteTransformPositions?.get(layer.id) } : layer;
-    }) : role.decorations;
-    scene.decorationHitIndex = buildDecorationHitIndex(
-      decorations,
-      scene.decoDisplays,
-      effectiveOrder
-    );
+    const decorations = previews?.size
+      ? role.decorations.map(layer => {
+          const point = previews.get(layer.id);
+          return point ? { ...layer, ...point, ...scene.remoteTransformPositions?.get(layer.id) } : layer;
+        })
+      : role.decorations;
+    scene.decorationHitIndex = buildDecorationHitIndex(decorations, scene.decoDisplays, effectiveOrder);
     if (!previews?.size) hitIndexSources.set(scene.decorationHitIndex, role.decorations);
   }
   flushTranslations(scene.decorationHitIndex);
   return scene.decorationHitIndex;
 }
 
-function selectedDecorationsFromLookup(
-  decorationsById: Map<string, DecorationLayer>,
-  selectedIds: readonly string[]
-): DecorationLayer[] {
-  return selectedIds
-    .map((id) => decorationsById.get(id))
-    .filter((deco): deco is DecorationLayer => Boolean(deco));
+function selectedDecorationsFromLookup(decorationsById: Map<string, DecorationLayer>, selectedIds: readonly string[]): DecorationLayer[] {
+  return selectedIds.map(id => decorationsById.get(id)).filter((deco): deco is DecorationLayer => Boolean(deco));
 }
 
-export function syncSelectionControllerForIds(
-  scene: StageSceneState,
-  selectedIds: readonly string[],
-  hasActiveDrag = false,
-  headGlowAlwaysOn = false
-): void {
+export function syncSelectionControllerForIds(scene: StageSceneState, selectedIds: readonly string[], hasActiveDrag = false, headGlowAlwaysOn = false): void {
   syncHeadLayerSelection(scene, selectedIds, headGlowAlwaysOn);
-  syncSelectionDragController(
-    scene,
-    selectedDecorationsFromLookup(scene.decorationsById, selectedIds),
-    hasActiveDrag
-  );
+  syncSelectionDragController(scene, selectedDecorationsFromLookup(scene.decorationsById, selectedIds), hasActiveDrag);
 }
 
 function queueHitIndexTranslations(
@@ -273,12 +239,21 @@ function queueHitIndexTranslations(
 ): boolean {
   const hitIndex = scene.decorationHitIndex;
   const previous = scene.displaySync;
-  if (!hitIndex || !previous || !changes?.size || changes.size > MAX_INDEX_TRANSLATIONS ||
-      previous.pending.size || scene.dragBatch || activeDragIds?.size ||
-      scene.remoteDragPositions?.size || scene.remoteTransformPositions?.size ||
-      hitIndexSources.get(hitIndex) !== previous.decorations ||
-      previous.decorations.length !== role.decorations.length ||
-      orderCache.get(scene)?.roleLayerOrder !== role.layerOrder) return false;
+  if (
+    !hitIndex ||
+    !previous ||
+    !changes?.size ||
+    changes.size > MAX_INDEX_TRANSLATIONS ||
+    previous.pending.size ||
+    scene.dragBatch ||
+    activeDragIds?.size ||
+    scene.remoteDragPositions?.size ||
+    scene.remoteTransformPositions?.size ||
+    hitIndexSources.get(hitIndex) !== previous.decorations ||
+    previous.decorations.length !== role.decorations.length ||
+    orderCache.get(scene)?.roleLayerOrder !== role.layerOrder
+  )
+    return false;
 
   const queued = hitIndex.pending;
   if (queued?.size) {
@@ -289,15 +264,25 @@ function queueHitIndexTranslations(
   for (const index of changes) {
     const before = previous.decorations[index];
     const after = role.decorations[index];
-    if (!before || !after || before.id !== after.id || before.code !== after.code || before.assetId !== after.assetId ||
-        before.rotation !== after.rotation || before.scaleX !== after.scaleX || before.scaleY !== after.scaleY ||
-        before.opacity !== after.opacity || before.visible !== after.visible ||
-        !Number.isFinite(after.x) || !Number.isFinite(after.y)) return false;
+    if (
+      !before ||
+      !after ||
+      before.id !== after.id ||
+      before.code !== after.code ||
+      before.assetId !== after.assetId ||
+      before.rotation !== after.rotation ||
+      before.scaleX !== after.scaleX ||
+      before.scaleY !== after.scaleY ||
+      before.opacity !== after.opacity ||
+      before.visible !== after.visible ||
+      !Number.isFinite(after.x) ||
+      !Number.isFinite(after.y)
+    )
+      return false;
     const entry = hitIndex.entriesById.get(before.id);
     const display = scene.decoDisplays.get(before.id);
     const point = queued?.get(before.id);
-    if (!entry || (point?.x ?? entry.tx) !== before.x || (point?.y ?? entry.ty) !== before.y ||
-        display?.appliedDecoration !== before) return false;
+    if (!entry || (point?.x ?? entry.tx) !== before.x || (point?.y ?? entry.ty) !== before.y || display?.appliedDecoration !== before) return false;
     // Keep only the latest committed translation for each entry.
     const offset = { x: after.x, y: after.y };
     offsets.set(after.id, offset);
@@ -309,11 +294,7 @@ function queueHitIndexTranslations(
   return true;
 }
 
-export function syncDecorationDisplayRecords(
-  scene: StageSceneState,
-  role: RoleDocument,
-  activeDragIds?: ReadonlySet<string> | null
-): void {
+export function syncDecorationDisplayRecords(scene: StageSceneState, role: RoleDocument, activeDragIds?: ReadonlySet<string> | null): void {
   const decorationsById = scene.decorationsById;
   const previous = scene.displaySync;
   if (previous?.decorations === role.decorations && previous.pending.size === 0) return;
@@ -349,10 +330,7 @@ export function syncDecorationDisplayRecords(
       record = undefined;
     }
     if (!record) {
-      const container = createDisguiseEntryDisplay(
-        deco,
-        scene.failedTextures
-      );
+      const container = createDisguiseEntryDisplay(deco, scene.failedTextures);
       if (!container) {
         pending.add(deco.id);
         continue;
@@ -381,7 +359,7 @@ export function syncDecorationDisplayRecords(
   }
 
   if (membershipChanged) {
-    const ids = new Set(role.decorations.map((deco) => deco.id));
+    const ids = new Set(role.decorations.map(deco => deco.id));
     for (const id of decorationsById.keys()) {
       if (ids.has(id)) continue;
       decorationsById.delete(id);
@@ -399,15 +377,8 @@ export function syncDecorationDisplayRecords(
   scene.displaySync = { decorations: role.decorations, pending };
 }
 
-export function resolveHoveredDecoration(
-  scene: StageSceneState,
-  id: string,
-  fallbackDecorations?: readonly DecorationLayer[]
-): DecorationLayer | null {
-  const hoverDeco =
-    scene.decorationsById?.get(id) ??
-    fallbackDecorations?.find((deco) => deco.id === id) ??
-    null;
+export function resolveHoveredDecoration(scene: StageSceneState, id: string, fallbackDecorations?: readonly DecorationLayer[]): DecorationLayer | null {
+  const hoverDeco = scene.decorationsById?.get(id) ?? fallbackDecorations?.find(deco => deco.id === id) ?? null;
   if (!hoverDeco) return null;
   const point = scene.remoteDragPositions?.get(id);
   const transform = scene.remoteTransformPositions?.get(id);
@@ -421,14 +392,9 @@ export function syncReferenceImages(
   lockedReferenceImageIds?: ReadonlySet<string>
 ): void {
   const previous = referenceSyncCache.get(scene);
-  if (
-    previous?.images === images &&
-    previous.options === options &&
-    previous.lockedReferenceImageIds === lockedReferenceImageIds
-  ) return;
+  if (previous?.images === images && previous.options === options && previous.lockedReferenceImageIds === lockedReferenceImageIds) return;
   releaseDragBatch(scene);
-  if (!previous || previous.images.length !== images.length || images.some((image) =>
-    scene.referenceImageDisplays.get(image.id)?.displayKey !== image.src)) {
+  if (!previous || previous.images.length !== images.length || images.some(image => scene.referenceImageDisplays.get(image.id)?.displayKey !== image.src)) {
     orderCache.delete(scene);
   }
   scene.referenceImagesById.clear();

@@ -2,12 +2,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  createRendererApp,
-  DEFAULT_BODY_LIMIT,
-  errorMessage,
-  type EvaluateMethod
-} from './serverCore.js';
+import { createRendererApp, DEFAULT_BODY_LIMIT, errorMessage, type EvaluateMethod } from './serverCore.js';
 import type { TwroleBrowserRenderer } from './protocol.js';
 
 type RendererWindow = Window & {
@@ -98,9 +93,7 @@ class BrowserRenderer {
   }
 
   async call<T>(method: EvaluateMethod, payload?: unknown, retry = true): Promise<T> {
-    let outcome:
-      | { ok: true; value: T }
-      | { ok: false; message: string; retryable: boolean };
+    let outcome: { ok: true; value: T } | { ok: false; message: string; retryable: boolean };
     try {
       const page = await this.getPage();
       outcome = await withTimeout(
@@ -112,7 +105,11 @@ class BrowserRenderer {
             }
             const fn = renderer[methodName];
             if (typeof fn !== 'function') {
-              return { ok: false as const, message: `Renderer method ${methodName} is not available.`, retryable: false };
+              return {
+                ok: false as const,
+                message: `Renderer method ${methodName} is not available.`,
+                retryable: false
+              };
             }
             try {
               const value = await (fn as (value?: unknown) => unknown)(arg);
@@ -126,10 +123,7 @@ class BrowserRenderer {
             }
           },
           { methodName: method, arg: payload }
-        ) as Promise<
-          | { ok: true; value: T }
-          | { ok: false; message: string; retryable: boolean }
-        >,
+        ) as Promise<{ ok: true; value: T } | { ok: false; message: string; retryable: boolean }>,
         EVALUATE_TIMEOUT_MS,
         `Renderer method ${method}`
       );
@@ -179,16 +173,12 @@ class BrowserRenderer {
 
       await page.goto(defaultAppUrl(), { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForFunction(
-        () =>
-          (window as RendererWindow).__TWROLE_RENDER_TO_DATA_URL__?.ready === true ||
-          document.body.dataset.twroleBatchRenderer === 'error',
+        () => (window as RendererWindow).__TWROLE_RENDER_TO_DATA_URL__?.ready === true || document.body.dataset.twroleBatchRenderer === 'error',
         null,
         { timeout: 60_000 }
       );
       const bootError = await page.evaluate(() =>
-        document.body.dataset.twroleBatchRenderer === 'error'
-          ? (document.body.textContent || 'Batch renderer initialization failed.')
-          : null
+        document.body.dataset.twroleBatchRenderer === 'error' ? document.body.textContent || 'Batch renderer initialization failed.' : null
       );
       if (bootError) {
         throw new Error(bootError);
@@ -220,7 +210,7 @@ const app = createRendererApp({
 const server = app.listen(PORT, HOST, () => {
   console.log(`Renderer service listening on http://${HOST}:${PORT}`);
   console.log(`Renderer app URL: ${defaultAppUrl()}`);
-  void renderer.getPage().catch((error) => {
+  void renderer.getPage().catch(error => {
     console.error(`Renderer boot failed: ${errorMessage(error)}`);
   });
 });

@@ -11,13 +11,13 @@ const warmups = 8;
 const samples = 40;
 const requestedLayers = process.argv.slice(2);
 const layerCounts = requestedLayers.length ? requestedLayers.map(Number) : [1_000, 5_000];
-if (layerCounts.some((count) => !Number.isSafeInteger(count) || count < 1)) {
+if (layerCounts.some(count => !Number.isSafeInteger(count) || count < 1)) {
   throw new Error('Pass positive integer layer counts as separate arguments, for example 1000 5000.');
 }
 
 function fixtures(count: number) {
   const defaultRole = createDefaultRole('royal', 'female');
-  const atlasOptions = partOptions.deco.filter((part) => part.atlas && part.code).slice(0, 8);
+  const atlasOptions = partOptions.deco.filter(part => part.atlas && part.code).slice(0, 8);
   if (!atlasOptions.length) throw new Error('Benchmark fixture requires a decoration atlas symbol.');
   const decorations: DecorationLayer[] = Array.from({ length: count }, (_, index) => {
     const option = atlasOptions[index % atlasOptions.length];
@@ -27,8 +27,8 @@ function fixtures(count: number) {
       code: unknown ? 'bench-unknown-deco' : option.code,
       assetId: unknown ? 'bench-unknown-deco' : option.id,
       name: `Fixture ${index}`,
-      x: index % 61 - 30,
-      y: Math.floor(index / 61) % 61 - 30,
+      x: (index % 61) - 30,
+      y: (Math.floor(index / 61) % 61) - 30,
       scaleX: index % 7 === 0 ? -0.25 : 0.25,
       scaleY: index % 5 === 0 ? -0.5 : 0.25,
       rotation: index % 360,
@@ -38,7 +38,12 @@ function fixtures(count: number) {
   });
   const headLayer = {
     ...defaultRole.headLayer,
-    x: 5, y: -7, scaleX: 0.75, scaleY: -0.8, rotation: 27, opacity: 0.8
+    x: 5,
+    y: -7,
+    scaleX: 0.75,
+    scaleY: -0.8,
+    rotation: 27,
+    opacity: 0.8
   };
   const headLayerIndex = Math.floor(count / 2);
   const groupIds = [decorations[0].id, HEAD_LAYER_ID];
@@ -49,25 +54,47 @@ function fixtures(count: number) {
     decorations,
     headLayer,
     headLayerIndex,
-    groups: [{
-      id: 'benchmark-group', name: 'Fixture group', visible: true, collapsed: false,
-      itemIds: groupIds, members: groupIds.map((id) => ({ type: 'layer', id }))
-    }]
+    groups: [
+      {
+        id: 'benchmark-group',
+        name: 'Fixture group',
+        visible: true,
+        collapsed: false,
+        itemIds: groupIds,
+        members: groupIds.map(id => ({ type: 'layer', id }))
+      }
+    ]
   };
-  const legacyDecos = decorations.map((item) => ({
-    id: item.id, c: item.code, x: item.x, y: item.y, sx: item.scaleX, sy: item.scaleY,
-    r: item.rotation * Math.PI / 180, visible: item.visible, opacity: item.opacity
+  const legacyDecos = decorations.map(item => ({
+    id: item.id,
+    c: item.code,
+    x: item.x,
+    y: item.y,
+    sx: item.scaleX,
+    sy: item.scaleY,
+    r: (item.rotation * Math.PI) / 180,
+    visible: item.visible,
+    opacity: item.opacity
   }));
   legacyDecos.splice(headLayerIndex, 0, {
-    id: HEAD_LAYER_ID, c: 'head', x: headLayer.x, y: headLayer.y, sx: headLayer.scaleX,
-    sy: headLayer.scaleY, r: headLayer.rotation * Math.PI / 180, visible: true, opacity: headLayer.opacity
+    id: HEAD_LAYER_ID,
+    c: 'head',
+    x: headLayer.x,
+    y: headLayer.y,
+    sx: headLayer.scaleX,
+    sy: headLayer.scaleY,
+    r: (headLayer.rotation * Math.PI) / 180,
+    visible: true,
+    opacity: headLayer.opacity
   });
   const legacy = {
     data: {
       dr: 5,
       cr: {
-        head: { f: 1, s: 0.75 }, hand: { f: 2, s: 1.15 },
-        foot: { f: 1, s: 0.8 }, cape: { f: 1, s: 1.2 },
+        head: { f: 1, s: 0.75 },
+        hand: { f: 2, s: 1.15 },
+        foot: { f: 1, s: 0.8 },
+        cape: { f: 1, s: 1.2 },
         deco: legacyDecos.reverse()
       }
     },
@@ -138,7 +165,5 @@ function measure(payload: unknown) {
   };
 }
 
-const results = layerCounts.flatMap((layers) =>
-  Object.entries(fixtures(layers)).map(([format, payload]) => ({ layers, format, ...measure(payload) }))
-);
+const results = layerCounts.flatMap(layers => Object.entries(fixtures(layers)).map(([format, payload]) => ({ layers, format, ...measure(payload) })));
 console.log(JSON.stringify({ node: process.version, warmups, samples, results }, null, 2));

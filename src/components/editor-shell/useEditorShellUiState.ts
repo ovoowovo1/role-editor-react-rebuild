@@ -7,11 +7,7 @@ import { useGlobalHistory, type GlobalHistoryController } from '../../hooks/useG
 import { usePlaybackUiState } from './usePlaybackUiState';
 import { useBlackAreaFillDraftState, usePinOutlineDraftState } from './useShellDraftStates';
 
-export function useEditorShellUiState(
-  initialTopBarMode: TopBarMode,
-  onPartTabChange: (tab: PartTab) => void,
-  history?: GlobalHistoryController
-) {
+export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabChange: (tab: PartTab) => void, history?: GlobalHistoryController) {
   const fallbackHistory = useGlobalHistory();
   const globalHistory = history ?? fallbackHistory;
 

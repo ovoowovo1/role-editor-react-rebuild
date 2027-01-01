@@ -15,12 +15,7 @@ import { stampOrderMaintenance } from '../orderMaintenance';
 import { yMapItem, yTypeItem } from '../yjsInternals';
 import * as Y from 'yjs';
 import { HEAD_LAYER_ID } from '../../../constants/layers';
-import type {
-  DecorationGroup,
-  DecorationGroupMember,
-  DecorationLayer,
-  RoleDocument
-} from '../../../types/role';
+import type { DecorationGroup, DecorationGroupMember, DecorationLayer, RoleDocument } from '../../../types/role';
 import { changedDecorationIndices } from '../../editor/decorationEdits';
 import type { RoleHistoryPatch } from '../../editor/editorHistoryTypes';
 import { normalizeLayerOrder } from '../../editor/layerOrdering';
@@ -28,34 +23,12 @@ import { MAX_DENSE_MEMBER_BATCH, generateKeyBetween } from '../fractionalIndex';
 import { markGroupGeneration } from '../rolePlacementOverlay';
 import { hasPlacementMode } from '../rolePlacementSlots';
 import { localOrderUpdates, type CompactOrder } from './orderKeys';
-import {
-  BODY_PARTS,
-  DECO_SCALAR_KEYS,
-  HEAD_LAYER_SCALAR_KEYS,
-  LOCAL_YJS_ORIGIN,
-  ensureHeadLayerMap,
-  memberKey,
-  rememberSource
-} from './roots';
-import {
-  findSameOrderChangedDecorationIndices,
-  tryApplySimpleLayerDiff,
-  unclaimedDeletionIds
-} from './simpleDiff';
-import {
-  beginYDocWriteContext,
-  replaceYDocFromRole,
-  writeDecorationMap,
-  writeGroupMap,
-  type ReadyWriteContext
-} from './writeContext';
+import { BODY_PARTS, DECO_SCALAR_KEYS, HEAD_LAYER_SCALAR_KEYS, LOCAL_YJS_ORIGIN, ensureHeadLayerMap, memberKey, rememberSource } from './roots';
+import { findSameOrderChangedDecorationIndices, tryApplySimpleLayerDiff, unclaimedDeletionIds } from './simpleDiff';
+import { beginYDocWriteContext, replaceYDocFromRole, writeDecorationMap, writeGroupMap, type ReadyWriteContext } from './writeContext';
 import { prepareMembershipWrite, sameMembers, type MembershipWrite } from './membershipWrite';
 import { tryApplyDirectRolePatchToYDoc } from './patchWrite';
-import {
-  collectUngroupAcknowledgements,
-  findDraggedLayerRootExit,
-  retireLatentDeferredClaims
-} from './ungroupDiff';
+import { collectUngroupAcknowledgements, findDraggedLayerRootExit, retireLatentDeferredClaims } from './ungroupDiff';
 
 export { replaceYDocFromRole };
 
@@ -81,9 +54,13 @@ function syncGroupMembersMap(
     }
   }
   const added = targetKeys.length - previous.length;
-  const compactOrder: CompactOrder | undefined = !mayCompactMemberInsert ? undefined
-    : added === 1 ? 'bounded'
-      : !removed && added >= 2 && added <= MAX_DENSE_MEMBER_BATCH ? 'member-batch' : undefined;
+  const compactOrder: CompactOrder | undefined = !mayCompactMemberInsert
+    ? undefined
+    : added === 1
+      ? 'bounded'
+      : !removed && added >= 2 && added <= MAX_DENSE_MEMBER_BATCH
+        ? 'member-batch'
+        : undefined;
   const updates = localOrderUpdates(previous, targetKeys, currentKeys, compactOrder);
   updates.forEach((orderKey, key) => {
     membersMap.set(key, orderKey);
@@ -131,9 +108,7 @@ function applyDecorationStructureDiff(
   recordEntry: (kind: 'layers' | 'groups', id: string, entry?: Y.Map<unknown>) => void
 ): void {
   const { decoMap, staleLayer, write } = ctx;
-  const afterDecoById = beforeDecoById
-    ? new Map(after.decorations.map((item) => [item.id, item] as const))
-    : undefined;
+  const afterDecoById = beforeDecoById ? new Map(after.decorations.map(item => [item.id, item] as const)) : undefined;
 
   for (const id of beforeDecoById?.keys() ?? []) {
     if (!afterDecoById?.has(id)) recordEntry('layers', id);
@@ -157,7 +132,10 @@ function applyDecorationStructureDiff(
   const targetOrder = normalizeLayerOrder(after.layerOrder, after.decorations);
   const orderUpdates = localOrderUpdates(
     normalizeLayerOrder(before.layerOrder, before.decorations).filter(id => !staleLayer(id)),
-    targetOrder.filter(id => !staleLayer(id)), currentLayerKeys, compactSingleOrder, id => maintenance.add(id)
+    targetOrder.filter(id => !staleLayer(id)),
+    currentLayerKeys,
+    compactSingleOrder,
+    id => maintenance.add(id)
   );
 
   for (const [id, afterDeco] of afterDecoById ?? []) {
@@ -211,12 +189,18 @@ function applyGroupStructureDiff(
   const { groupMap, staleGroup, write, decoMap } = ctx;
   // Equal snapshot groups carry no local group intent. Remote group edits
   // remain intact; duplicate IDs retain the existing full writer semantics.
-  if (beforeGroupById.size === beforeGroups.length && beforeGroups.length === afterGroups.length &&
-      (beforeGroups === afterGroups || beforeGroups.every((group, i) => {
+  if (
+    beforeGroupById.size === beforeGroups.length &&
+    beforeGroups.length === afterGroups.length &&
+    (beforeGroups === afterGroups ||
+      beforeGroups.every((group, i) => {
         const next = afterGroups[i];
-        return group === next || (group.id === next.id && group.name === next.name &&
-          group.visible === next.visible && sameMembers(group.members, next.members));
-      }))) return;
+        return (
+          group === next || (group.id === next.id && group.name === next.name && group.visible === next.visible && sameMembers(group.members, next.members))
+        );
+      }))
+  )
+    return;
   for (const id of beforeGroupById.keys()) {
     if (!afterGroupById.has(id)) recordEntry('groups', id);
     if (!afterGroupById.has(id) && groupMap.has(id) && !staleGroup(id)) {
@@ -232,8 +216,8 @@ function applyGroupStructureDiff(
     }
   });
   const groupOrderUpdates = localOrderUpdates(
-    beforeGroups.map((g) => g.id).filter(id => !staleGroup(id)),
-    afterGroups.map((g) => g.id).filter(id => !staleGroup(id)),
+    beforeGroups.map(g => g.id).filter(id => !staleGroup(id)),
+    afterGroups.map(g => g.id).filter(id => !staleGroup(id)),
     currentGroupKeys
   );
 
@@ -277,13 +261,12 @@ function applyGroupStructureDiff(
         entry.set('members', membersMap);
         ctx.markMutated();
       }
-      if (entry.has(GROUP_LINEAGE)) for (const member of nextMembers) {
-        const key = memberKey(member);
-        if (member.type === 'layer' && suppressDeferredMember(entry, key, decoMap.get(member.id))) membersMap.delete(key);
-      }
-      if (syncGroupMembersMap(
-        membersMap as Y.Map<string>, previousMembers, nextMembers, !hasPlacementMode(doc)
-      )) ctx.markMutated();
+      if (entry.has(GROUP_LINEAGE))
+        for (const member of nextMembers) {
+          const key = memberKey(member);
+          if (member.type === 'layer' && suppressDeferredMember(entry, key, decoMap.get(member.id))) membersMap.delete(key);
+        }
+      if (syncGroupMembersMap(membersMap as Y.Map<string>, previousMembers, nextMembers, !hasPlacementMode(doc))) ctx.markMutated();
     }
   }
 
@@ -296,19 +279,13 @@ function applyGroupStructureDiff(
   });
 }
 
-export function applyRoleDiffToYDoc(
-  doc: Y.Doc,
-  before: RoleDocument,
-  after: RoleDocument,
-  origin: unknown = LOCAL_YJS_ORIGIN
-): boolean {
+export function applyRoleDiffToYDoc(doc: Y.Doc, before: RoleDocument, after: RoleDocument, origin: unknown = LOCAL_YJS_ORIGIN): boolean {
   const ctx = beginYDocWriteContext(doc, before, after, origin);
   if (!ctx.ready) return ctx.mutated;
   const { meta, decoMap, groupMap, source, staleLayer, staleGroup, write } = ctx;
   const explicitUngroup = explicitlyUngroupedId(after);
   const draggedLayer = explicitlyDraggedLayerId(after);
-  const explicitMembers = explicitUngroup === undefined ? undefined
-    : before.groups?.find(group => group.id === explicitUngroup)?.members;
+  const explicitMembers = explicitUngroup === undefined ? undefined : before.groups?.find(group => group.id === explicitUngroup)?.members;
   const directLayerUngroup = explicitMembers && explicitMembers.length >= 2 && explicitMembers.every(member => member.type === 'layer');
 
   const indices = changedDecorationIndices(before, after) ?? findSameOrderChangedDecorationIndices(before, after);
@@ -334,22 +311,23 @@ export function applyRoleDiffToYDoc(
   if (simpleResult !== null) return simpleResult;
 
   let acknowledgements: UngroupAck[] = [];
-  doc.transact((transaction) => {
+  doc.transact(transaction => {
     const transactionStart = Y.getState(doc.store, doc.clientID);
-    const explicitGroupEntry = directLayerUngroup && explicitUngroup !== undefined && !staleGroup(explicitUngroup)
-      ? groupMap.get(explicitUngroup) : undefined;
+    const explicitGroupEntry = directLayerUngroup && explicitUngroup !== undefined && !staleGroup(explicitUngroup) ? groupMap.get(explicitUngroup) : undefined;
     const target = explicitGroupEntry ? yTypeItem(explicitGroupEntry) : undefined;
     const generation = target ? groupGeneration(target) : undefined;
-    const ungroupedMembers = target && explicitMembers ? explicitMembers.flatMap(member => {
-      const entity = staleLayer(member.id) ? undefined : decoMap.get(member.id);
-      const item = entity ? yTypeItem(entity) : null;
-      return item ? [item.id] : [];
-    }) : [];
+    const ungroupedMembers =
+      target && explicitMembers
+        ? explicitMembers.flatMap(member => {
+            const entity = staleLayer(member.id) ? undefined : decoMap.get(member.id);
+            const item = entity ? yTypeItem(entity) : null;
+            return item ? [item.id] : [];
+          })
+        : [];
     const start = target ? Y.getState(doc.store, doc.clientID) : 0;
     const headMap = applyMetadataAndHeadDiff(ctx, before, after);
 
-    if (before.decorations === after.decorations && before.layerOrder === after.layerOrder &&
-        before.groups === after.groups) {
+    if (before.decorations === after.decorations && before.layerOrder === after.layerOrder && before.groups === after.groups) {
       ctx.commitUpdatedAt();
       return;
     }
@@ -358,8 +336,8 @@ export function applyRoleDiffToYDoc(
     const beforeGroups = before.groups ?? [];
     const afterGroups = after.groups ?? [];
     const sameGroupsRef = beforeGroups === afterGroups;
-    const beforeGroupById = new Map(beforeGroups.map((g) => [g.id, g] as const));
-    const afterGroupById = sameGroupsRef ? beforeGroupById : new Map(afterGroups.map((g) => [g.id, g] as const));
+    const beforeGroupById = new Map(beforeGroups.map(g => [g.id, g] as const));
+    const afterGroupById = sameGroupsRef ? beforeGroupById : new Map(afterGroups.map(g => [g.id, g] as const));
     // Resolve identity before this transaction deletes any local members.
     const staleMembers = new Set<string>();
     if (!sameGroupsRef || draggedLayer) {
@@ -372,19 +350,25 @@ export function applyRoleDiffToYDoc(
         }
       }
     }
-    const validMembers = (group: DecorationGroup) => staleMembers.size
-      ? group.members.filter(member => !staleMembers.has(memberKey(member))) : group.members;
+    const validMembers = (group: DecorationGroup) => (staleMembers.size ? group.members.filter(member => !staleMembers.has(memberKey(member))) : group.members);
 
     // Discard losing claims in the same undoable transaction as the edit.
     const deletedIds = unclaimedDeletionIds(doc, ctx, before, after);
-    const beforeDecoById = deletedIds === undefined && before.decorations !== after.decorations
-      ? new Map(before.decorations.map(item => [item.id, item] as const))
-      : undefined;
+    const beforeDecoById =
+      deletedIds === undefined && before.decorations !== after.decorations ? new Map(before.decorations.map(item => [item.id, item] as const)) : undefined;
     const rootExit = findDraggedLayerRootExit(doc, ctx, draggedLayer, beforeGroups, afterGroups, validMembers);
     retireLatentDeferredClaims(doc, ctx, beforeGroups, afterGroupById, before.groups !== after.groups, validMembers);
     const membership = prepareMembershipWrite(
-      doc, ctx, after, headMap, beforeDecoById,
-      beforeGroups, afterGroups, beforeGroupById, afterGroupById, validMembers
+      doc,
+      ctx,
+      after,
+      headMap,
+      beforeDecoById,
+      beforeGroups,
+      afterGroups,
+      beforeGroupById,
+      afterGroupById,
+      validMembers
     );
 
     if (membership.editingMembership && !membership.trackPlacements) {
@@ -395,11 +379,8 @@ export function applyRoleDiffToYDoc(
     // floor per author and Ungroup, instead of a marker on each later root drop.
     // Ungroup itself cannot replay an unseen older transfer. Skip its
     // acknowledgement; retain conservative tracking on a later root drop.
-    if (explicitUngroup === undefined && !membership.trackPlacements && membership.editingMembership &&
-        doc.share.has(UNGROUP_INTENTS)) {
-      acknowledgements = collectUngroupAcknowledgements(
-        doc, ctx, afterGroups, beforeGroupById, validMembers, transactionStart
-      );
+    if (explicitUngroup === undefined && !membership.trackPlacements && membership.editingMembership && doc.share.has(UNGROUP_INTENTS)) {
+      acknowledgements = collectUngroupAcknowledgements(doc, ctx, afterGroups, beforeGroupById, validMembers, transactionStart);
     }
     // Share the lookup tables across transforms, but keep structural changes
     // local to the new snapshot, including a deliberate delete then re-add.
@@ -420,22 +401,16 @@ export function applyRoleDiffToYDoc(
     } else if (before.decorations !== after.decorations || before.layerOrder !== after.layerOrder) {
       const delta = after.decorations.length - before.decorations.length;
       const compactSingleOrder: CompactOrder | undefined =
-        delta === 1 && before.groups === after.groups ? 'all'
-          : delta >= 2 && delta <= 16 && before.groups === after.groups ? 'edge-batch'
-          : delta === 0 && !membership.editingMembership ? 'move' : undefined;
+        delta === 1 && before.groups === after.groups
+          ? 'all'
+          : delta >= 2 && delta <= 16 && before.groups === after.groups
+            ? 'edge-batch'
+            : delta === 0 && !membership.editingMembership
+              ? 'move'
+              : undefined;
       applyDecorationStructureDiff(ctx, before, beforeDecoById, after, headMap, membership, compactSingleOrder, transaction, recordEntry);
     }
-    applyGroupStructureDiff(
-      ctx,
-      doc,
-      membership,
-      beforeGroups,
-      afterGroups,
-      beforeGroupById,
-      afterGroupById,
-      validMembers,
-      recordEntry
-    );
+    applyGroupStructureDiff(ctx, doc, membership, beforeGroups, afterGroups, beforeGroupById, afterGroupById, validMembers, recordEntry);
 
     const overlayEdited = membership.commitPlacements();
     rememberSource(doc, meta, after, nextSource, false);

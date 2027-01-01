@@ -9,12 +9,7 @@ export function formatOrderMaintenanceMarker(current: Y.Item, origin: Y.Item): s
   return `${current.id.client}:${current.id.clock}/${origin.id.client}:${origin.id.clock}`;
 }
 
-export function stampOrderMaintenance(
-  entry: Y.Map<unknown>,
-  oldItem: Y.Item,
-  nextItem: Y.Item,
-  transaction: Y.Transaction
-): void {
+export function stampOrderMaintenance(entry: Y.Map<unknown>, oldItem: Y.Item, nextItem: Y.Item, transaction: Y.Transaction): void {
   const basis = entry.get(ORDER_MAINTENANCE_FIELD);
   const oldId = `${oldItem.id.client}:${oldItem.id.clock}`;
   const start = typeof basis === 'string' && basis.startsWith(`${oldId}/`) ? basis.slice(oldId.length + 1) : oldId;

@@ -1,9 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react';
-import {
-  beginTransientSession,
-  commandSelectionIdsForRole,
-  selectionIdsForCommand
-} from '../lib/editor/editorRoleCommands';
+import { beginTransientSession, commandSelectionIdsForRole, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { applyTransformUpdate } from '../lib/editor/editorTransformUpdates';
 import { applyDecorationTransformTarget, captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
 import { createRoleTransactionDraft, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
@@ -11,9 +7,9 @@ import type { HistoryIdPool } from '../lib/editor/editorHistoryTypes';
 import type { RoleDocument } from '../types/role';
 import type { UseRoleHistoryControllerOptions } from './useRoleHistoryController';
 
-type TransientOptions = Pick<UseRoleHistoryControllerOptions,
-  'activeRoleTxRef' | 'collabBridge' | 'roleRef' | 'setRoleDirect' |
-  'stableSelectedIds' | 'selectedIdsRef' | 'restoreSelection'
+type TransientOptions = Pick<
+  UseRoleHistoryControllerOptions,
+  'activeRoleTxRef' | 'collabBridge' | 'roleRef' | 'setRoleDirect' | 'stableSelectedIds' | 'selectedIdsRef' | 'restoreSelection'
 > & {
   historyIdPoolRef: MutableRefObject<HistoryIdPool>;
   push: UseRoleHistoryControllerOptions['globalHistory']['push'];
@@ -30,54 +26,64 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
 }
 
 export function useRoleTransientTransaction({
-  activeRoleTxRef, collabBridge, roleRef, setRoleDirect, stableSelectedIds,
-  selectedIdsRef, restoreSelection, historyIdPoolRef, push, commitDraftResult, nextHistoryTxId
+  activeRoleTxRef,
+  collabBridge,
+  roleRef,
+  setRoleDirect,
+  stableSelectedIds,
+  selectedIdsRef,
+  restoreSelection,
+  historyIdPoolRef,
+  push,
+  commitDraftResult,
+  nextHistoryTxId
 }: TransientOptions) {
-  const flushActiveTransient = useCallback((shouldRestoreSelection = true) => {
-    const tx = activeRoleTxRef.current;
-    activeRoleTxRef.current = null;
-    if (!tx) return;
+  const flushActiveTransient = useCallback(
+    (shouldRestoreSelection = true) => {
+      const tx = activeRoleTxRef.current;
+      activeRoleTxRef.current = null;
+      if (!tx) return;
 
-    const collabActive = Boolean(collabBridge?.isActive());
-    if (tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
-      collabBridge?.finishTransformPreview?.(false);
-      return;
-    }
+      const collabActive = Boolean(collabBridge?.isActive());
+      if (tx.startedInCollab !== undefined && tx.startedInCollab !== collabActive) {
+        collabBridge?.finishTransformPreview?.(false);
+        return;
+      }
 
-    if (tx.preview && collabBridge?.finishTransformPreview) {
-      if (!collabActive) {
-        if (collabBridge.finishTransformPreview(false) !== undefined) {
-          return;
-        }
-      } else {
-        const txId = nextHistoryTxId();
-        const committedPreview = collabBridge.finishTransformPreview(true, txId);
-        if (committedPreview !== undefined) {
-          if (committedPreview) {
-            push({
-              domain: 'role-crdt',
-              txId,
-              selectionIds: tx.selectionBefore,
-              inverseSelectionIds: tx.selectionBefore
-            });
+      if (tx.preview && collabBridge?.finishTransformPreview) {
+        if (!collabActive) {
+          if (collabBridge.finishTransformPreview(false) !== undefined) {
+            return;
           }
-          if (shouldRestoreSelection) restoreSelection(tx.selectionBefore);
-          return;
+        } else {
+          const txId = nextHistoryTxId();
+          const committedPreview = collabBridge.finishTransformPreview(true, txId);
+          if (committedPreview !== undefined) {
+            if (committedPreview) {
+              push({
+                domain: 'role-crdt',
+                txId,
+                selectionIds: tx.selectionBefore,
+                inverseSelectionIds: tx.selectionBefore
+              });
+            }
+            if (shouldRestoreSelection) restoreSelection(tx.selectionBefore);
+            return;
+          }
         }
       }
-    }
 
-    const committed = tx.draft.finalize();
-    if (committed) {
-      const selectionAfter = tx.transformTargetsBefore
-        ? tx.selectionBefore
-        : selectionIdsForCommand(selectedIdsRef.current, tx.selectionBefore);
-      commitDraftResult(committed, tx.selectionBefore, selectionAfter);
-    }
-    if (shouldRestoreSelection) {
-      restoreSelection(selectionIdsForCommand(tx.selectionBefore, selectedIdsRef.current));
-    }
-  }, [activeRoleTxRef, collabBridge, commitDraftResult, nextHistoryTxId, push, restoreSelection, selectedIdsRef]);
+      const committed = tx.draft.finalize();
+      if (committed) {
+        const selectionAfter = tx.transformTargetsBefore ? tx.selectionBefore : selectionIdsForCommand(selectedIdsRef.current, tx.selectionBefore);
+        commitDraftResult(committed, tx.selectionBefore, selectionAfter);
+      }
+      if (shouldRestoreSelection) {
+        restoreSelection(selectionIdsForCommand(tx.selectionBefore, selectedIdsRef.current));
+      }
+    },
+    [activeRoleTxRef, collabBridge, commitDraftResult, nextHistoryTxId, push, restoreSelection, selectedIdsRef]
+  );
 
   const applySilentTransformUpdate = useCallback(
     (updater: (current: RoleDocument) => RoleDocument) => {
@@ -103,10 +109,7 @@ export function useRoleTransientTransaction({
         const nextRole = tx.draft.current;
         setRoleDirect(nextRole);
         if (tx.preview && tx.transformTargetsBefore) {
-          collabBridge?.previewTransform?.(
-            tx.transformTargetsBefore,
-            captureDecorationTransforms(nextRole, tx.selectionBefore)
-          );
+          collabBridge?.previewTransform?.(tx.transformTargetsBefore, captureDecorationTransforms(nextRole, tx.selectionBefore));
         }
         return;
       }

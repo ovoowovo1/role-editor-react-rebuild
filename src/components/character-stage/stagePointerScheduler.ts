@@ -6,10 +6,7 @@ export interface StagePointerSchedulerCallbacks {
   onApplyHover(position: StagePointerPosition): void;
 }
 
-export function createStagePointerScheduler(
-  refs: StageRuntimeRefs,
-  callbacks: StagePointerSchedulerCallbacks
-) {
+export function createStagePointerScheduler(refs: StageRuntimeRefs, callbacks: StagePointerSchedulerCallbacks) {
   let pendingDragCursor: CollabCursorPoint | null | undefined;
   let pendingMove: StagePointerPosition | null = null;
   let moveRafId = 0;

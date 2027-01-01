@@ -81,7 +81,7 @@ export function CharacterStage({
   const [sceneVersion, setSceneVersion] = useState(0);
   const [sceneRebuildNonce, setSceneRebuildNonce] = useState(0);
   const requestSceneRebuild = useCallback(() => {
-    setSceneRebuildNonce((version) => version + 1);
+    setSceneRebuildNonce(version => version + 1);
   }, []);
   const actorPartsKey = actorSceneKey(role);
   const sceneActorKeyRef = useRef(actorPartsKey);
@@ -107,11 +107,7 @@ export function CharacterStage({
     handlers
   });
   const runtimeRefs = stageRuntime.stageRuntimeRefs;
-  const { surfaceSize, viewportSize } = useStageSurfaceMetrics(
-    viewportRef,
-    runtimeRefs.sceneRef,
-    stageScale
-  );
+  const { surfaceSize, viewportSize } = useStageSurfaceMetrics(viewportRef, runtimeRefs.sceneRef, stageScale);
 
   usePixiApplicationLifecycle({
     hostRef,

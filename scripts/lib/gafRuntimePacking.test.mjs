@@ -9,8 +9,8 @@ describe('build-time GAF packing', () => {
     const third = { ...first, objectId: '4', colorTransform: [1, 1, 0.5, 1, 0, 0, 0] };
     const actorRuntime = {
       timelinesById: {
-        a: { frames: { '1': [first, second] } },
-        b: { frames: { '1': [third], '2': [] } }
+        a: { frames: { 1: [first, second] } },
+        b: { frames: { 1: [third], 2: [] } }
       }
     };
     const fallback = { schemaVersion: 2, source: 'fallback' };
@@ -18,8 +18,15 @@ describe('build-time GAF packing', () => {
     const packed = packGafRuntimeManifest(input);
     expect(packed.actorRuntime.matrixPool).toEqual([[1, 0.12345678912345678, -1.25, 2, 100, 50]]);
     expect(packed.actorRuntime.timelinesById).toEqual({
-      a: { packedFrames: { '1': [['7', 1, 0.25, 0], ['3', 0, 0.25, 0, 'mask']] } },
-      b: { packedFrames: { '1': [['4', 1, 0.25, 0, null, third.colorTransform]], '2': [] } }
+      a: {
+        packedFrames: {
+          1: [
+            ['7', 1, 0.25, 0],
+            ['3', 0, 0.25, 0, 'mask']
+          ]
+        }
+      },
+      b: { packedFrames: { 1: [['4', 1, 0.25, 0, null, third.colorTransform]], 2: [] } }
     });
     expect(input.actorRuntime.timelinesById.a.frames['1']).toEqual([first, second]);
     expect(packGafRuntimeManifest(fallback)).toEqual(fallback);
@@ -28,21 +35,22 @@ describe('build-time GAF packing', () => {
 
 it('splits unchanged weapon data, keeping only exact timeline eligibility keys at startup', () => {
   const assetsRuntime = {
-    timelinesById: { '10': { id: '10' }, '11': { id: '11' } },
-    timelinesByLinkage: { equipped: '10', '11': '11', blank: '', missing: null }
+    timelinesById: { 10: { id: '10' }, 11: { id: '11' } },
+    timelinesByLinkage: { equipped: '10', 11: '11', blank: '', missing: null }
   };
   const actorRuntime = { timelinesById: {} };
   const split = splitPackedWeaponRuntime({ assetsRuntime, actorRuntime, source: 'parsed' });
   expect(split.weaponRuntime).toBe(assetsRuntime);
   expect(split.startupRuntime).toEqual({
-    actorRuntime, source: 'parsed', weaponRuntimeTimelineKeys: ['10', '11', 'equipped']
+    actorRuntime,
+    source: 'parsed',
+    weaponRuntimeTimelineKeys: ['10', '11', 'equipped']
   });
   expect(splitPackedWeaponRuntime({ source: 'fallback' })).toEqual({
     startupRuntime: { source: 'fallback', weaponRuntimeTimelineKeys: [] },
     weaponRuntime: null
   });
 });
-
 
 describe('exact actor Float32 matrix encoding', () => {
   it('uses little-endian, preserves every value and canonicalizes signed zero, without changing other pools', () => {
@@ -70,7 +78,7 @@ describe('exact actor Float32 matrix encoding', () => {
     expect(encodeActorFloat32MatrixPool(sparseMatrices)).toBe(sparseMatrices);
   });
 
-  it.each([0.13, Infinity, NaN])('retains the original pool if any value %s is inexact or invalid', (value) => {
+  it.each([0.13, Infinity, NaN])('retains the original pool if any value %s is inexact or invalid', value => {
     const unencoded = { actorRuntime: { matrixPool: [[1, 0, 0, 1, value, 2]] } };
     expect(encodeActorFloat32MatrixPool(unencoded)).toBe(unencoded);
   });

@@ -4,23 +4,8 @@ export interface BlackFillWasmExports {
   wasm_dealloc(ptr: number, bytes: number): void;
   bf_engine_create(): number;
   bf_engine_destroy(ptr: number): void;
-  bf_register_sprite(
-    ptr: number,
-    width: number,
-    height: number,
-    originX: number,
-    originY: number,
-    rgbaPtr: number
-  ): number;
-  bf_register_sprite_geom(
-    ptr: number,
-    spriteId: number,
-    coreX: number,
-    coreY: number,
-    area: number,
-    hullPtr: number,
-    hullF64Len: number
-  ): void;
+  bf_register_sprite(ptr: number, width: number, height: number, originX: number, originY: number, rgbaPtr: number): number;
+  bf_register_sprite_geom(ptr: number, spriteId: number, coreX: number, coreY: number, area: number, hullPtr: number, hullF64Len: number): void;
   bf_register_grid(
     ptr: number,
     gx: number,
@@ -37,15 +22,7 @@ export interface BlackFillWasmExports {
     hasBg: number
   ): number;
   bf_release_grid(ptr: number, gridId: number): void;
-  bf_register_shape_geom(
-    ptr: number,
-    gridId: number,
-    range: number,
-    polyPtr: number,
-    polyF64Len: number,
-    edgesPtr: number,
-    edgesF64Len: number
-  ): void;
+  bf_register_shape_geom(ptr: number, gridId: number, range: number, polyPtr: number, polyF64Len: number, edgesPtr: number, edgesF64Len: number): void;
   bf_composite(ptr: number, gridId: number, posesPtr: number, poseCount: number, dstPtr: number): void;
   bf_build_sink_mask(zonePtr: number, maskPtr: number, width: number, height: number, outPtr: number): void;
   bf_find_sink_rects(
@@ -60,14 +37,7 @@ export interface BlackFillWasmExports {
     angle: number,
     outPtr: number
   ): number;
-  bf_split_connected_mask(
-    width: number,
-    height: number,
-    sinkPtr: number,
-    visitedPtr: number,
-    outIndicesPtr: number,
-    outOffsetsPtr: number
-  ): number;
+  bf_split_connected_mask(width: number, height: number, sinkPtr: number, visitedPtr: number, outIndicesPtr: number, outOffsetsPtr: number): number;
   bf_eval_block_under_cur(
     ptr: number,
     gridId: number,
@@ -128,15 +98,7 @@ export interface BlackFillWasmExports {
     outSoleSolidPtr: number,
     outSoleMaskPtr: number
   ): void;
-  bf_validate_stack(
-    ptr: number,
-    gridId: number,
-    threshold: number,
-    posesPtr: number,
-    poseCount: number,
-    outMaskPtr: number,
-    outMetricsPtr: number
-  ): number;
+  bf_validate_stack(ptr: number, gridId: number, threshold: number, posesPtr: number, poseCount: number, outMaskPtr: number, outMetricsPtr: number): number;
   bf_validate_white(
     ptr: number,
     gridId: number,
@@ -149,36 +111,9 @@ export interface BlackFillWasmExports {
     outMetricsPtr: number
   ): number;
   bf_opt_prepare_sweep(ptr: number, gridId: number, posesPtr: number, poseCount: number): void;
-  bf_opt_set_layer(
-    ptr: number,
-    gridId: number,
-    layerIdx: number,
-    threshold: number,
-    penalty: number,
-    mode: number
-  ): void;
-  bf_opt_eval_pose(
-    ptr: number,
-    gridId: number,
-    spriteId: number,
-    x: number,
-    y: number,
-    sx: number,
-    sy: number,
-    cos: number,
-    sin: number
-  ): number;
-  bf_opt_commit_layer(
-    ptr: number,
-    gridId: number,
-    spriteId: number,
-    x: number,
-    y: number,
-    sx: number,
-    sy: number,
-    cos: number,
-    sin: number
-  ): void;
+  bf_opt_set_layer(ptr: number, gridId: number, layerIdx: number, threshold: number, penalty: number, mode: number): void;
+  bf_opt_eval_pose(ptr: number, gridId: number, spriteId: number, x: number, y: number, sx: number, sy: number, cos: number, sin: number): number;
+  bf_opt_commit_layer(ptr: number, gridId: number, spriteId: number, x: number, y: number, sx: number, sy: number, cos: number, sin: number): void;
   bf_opt_search_layout_layer(
     ptr: number,
     gridId: number,
@@ -205,15 +140,7 @@ export interface BlackFillWasmExports {
     sin: number,
     outPosePtr: number
   ): number;
-  bf_opt_repack_find_worst(
-    ptr: number,
-    gridId: number,
-    posesPtr: number,
-    poseCount: number,
-    threshold: number,
-    penalty: number,
-    outCost: number
-  ): number;
+  bf_opt_repack_find_worst(ptr: number, gridId: number, posesPtr: number, poseCount: number, threshold: number, penalty: number, outCost: number): number;
   bf_opt_grow_stroke(
     ptr: number,
     gridId: number,
@@ -341,11 +268,7 @@ export class WasmScratchSlot {
  * Allocates temporary WASM buffers inside a guarded scope so an OOM throw on a
  * later allocation still releases every earlier buffer cleanly.
  */
-export function withTempBuffers<T>(
-  wasm: BlackFillWasmExports,
-  byteSizes: readonly number[],
-  fn: (ptrs: number[]) => T
-): T {
+export function withTempBuffers<T>(wasm: BlackFillWasmExports, byteSizes: readonly number[], fn: (ptrs: number[]) => T): T {
   const allocated: Array<{ ptr: number; bytes: number }> = [];
   const ptrs = new Array<number>(byteSizes.length).fill(0);
   try {

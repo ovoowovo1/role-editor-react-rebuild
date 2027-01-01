@@ -24,11 +24,7 @@ const conversionOptions: ImageToDecoConversionOptions = {
   minSourceOpaquePixels: 1
 };
 
-function referenceBrushConversion(
-  mask: BrushFillMask,
-  option: PartOption,
-  options: ImageToDecoConversionOptions
-): BrushFillConversionResult {
+function referenceBrushConversion(mask: BrushFillMask, option: PartOption, options: ImageToDecoConversionOptions): BrushFillConversionResult {
   const bounds = brushMaskBounds(mask);
   if (!bounds) throw new Error('Draw a range on the stage before filling.');
   const step = Math.max(0.5, options.gapFactor);
@@ -86,7 +82,7 @@ function referenceBrushConversion(
 function normalizeDecorationIds(result: BrushFillConversionResult): BrushFillConversionResult {
   return {
     ...result,
-    decorations: result.decorations.map((decoration) => ({ ...decoration, id: 'reference-id' }))
+    decorations: result.decorations.map(decoration => ({ ...decoration, id: 'reference-id' }))
   };
 }
 
@@ -147,13 +143,12 @@ describe('brush fill to deco helpers', () => {
 
   it('keeps wide circles exact without adding them to every grid bucket', () => {
     const mask: BrushFillMask = {
-      points: [
-        { x: 0, y: 0, radius: 100 },
-        ...Array.from({ length: 9 }, (_, index) => ({ x: 200 + index * 4, y: -10, radius: 1 }))
-      ]
+      points: [{ x: 0, y: 0, radius: 100 }, ...Array.from({ length: 9 }, (_, index) => ({ x: 200 + index * 4, y: -10, radius: 1 }))]
     };
     let comparisons = 0;
-    const indexedContainsPoint = createBrushMaskPointTester(mask, 1, () => { comparisons += 1; });
+    const indexedContainsPoint = createBrushMaskPointTester(mask, 1, () => {
+      comparisons += 1;
+    });
 
     expect(indexedContainsPoint(60, 80)).toBe(true);
     expect(indexedContainsPoint(101, 0)).toBe(false);
@@ -168,13 +163,15 @@ describe('brush fill to deco helpers', () => {
       radius: 1
     }));
     let comparisons = 0;
-    const indexedContainsPoint = createBrushMaskPointTester({ points }, 1, () => { comparisons += 1; });
+    const indexedContainsPoint = createBrushMaskPointTester({ points }, 1, () => {
+      comparisons += 1;
+    });
 
     for (const point of points) {
       expect(indexedContainsPoint(point.x, point.y)).toBe(true);
     }
 
-    expect(comparisons).toBeLessThan(points.length * points.length / 4);
+    expect(comparisons).toBeLessThan((points.length * points.length) / 4);
   });
 
   it('converts a deco brush source into bounded sampled decorations', async () => {
@@ -192,12 +189,7 @@ describe('brush fill to deco helpers', () => {
       }
     });
 
-    const result = await convertBrushFillToDecos(
-      { points: [{ x: 0, y: 0, radius: 1 }] },
-      { type: 'deco', assetId: 'asset' },
-      [option],
-      conversionOptions
-    );
+    const result = await convertBrushFillToDecos({ points: [{ x: 0, y: 0, radius: 1 }] }, { type: 'deco', assetId: 'asset' }, [option], conversionOptions);
 
     expect(result.sampledPixels).toBe(5);
     expect(result.generatedPixels).toBe(3);
@@ -220,24 +212,14 @@ describe('brush fill to deco helpers', () => {
 
   it('rejects an empty mask and still counts every sample after truncation', async () => {
     const option = makePartOption('asset');
-    await expect(convertBrushFillToDecos(
-      { points: [] },
-      { type: 'deco', assetId: option.id },
-      [option],
-      conversionOptions
-    )).rejects.toThrow('Draw a range');
+    await expect(convertBrushFillToDecos({ points: [] }, { type: 'deco', assetId: option.id }, [option], conversionOptions)).rejects.toThrow('Draw a range');
 
-    const result = await convertBrushFillToDecos(
-      { points: [{ x: 0, y: 0, radius: 2 }] },
-      { type: 'deco', assetId: option.id },
-      [option],
-      { ...conversionOptions, maxLayers: 0 }
-    );
+    const result = await convertBrushFillToDecos({ points: [{ x: 0, y: 0, radius: 2 }] }, { type: 'deco', assetId: option.id }, [option], {
+      ...conversionOptions,
+      maxLayers: 0
+    });
     expect(result).toMatchObject({ generatedPixels: 0, sampledPixels: 13, truncated: true });
-    expect(result.warnings).toEqual([
-      'Layer limit reached. Generated 0 of 13 brush samples.',
-      'Brush range is too small for the current gap setting.'
-    ]);
+    expect(result.warnings).toEqual(['Layer limit reached. Generated 0 of 13 brush samples.', 'Brush range is too small for the current gap setting.']);
   });
 
   it('matches the old full scan for deterministic random masks, including ordering and result metadata', async () => {
@@ -264,12 +246,7 @@ describe('brush fill to deco helpers', () => {
     });
     const options = { ...conversionOptions, gapFactor: 1.25, maxLayers: 73 };
 
-    const actual = await convertBrushFillToDecos(
-      mask,
-      { type: 'deco', assetId: option.id },
-      [option],
-      options
-    );
+    const actual = await convertBrushFillToDecos(mask, { type: 'deco', assetId: option.id }, [option], options);
     const reference = referenceBrushConversion(mask, option, options);
 
     expect(normalizeDecorationIds(actual)).toEqual(reference);
@@ -282,8 +259,8 @@ describe('brush fill to deco helpers', () => {
     const gaps = [0.41, 0.51, 0.6, 0.7, 1.1, 1.3333333333, 2.7];
     for (let run = 0; run < 56; run += 1) {
       const points = Array.from({ length: 2 + Math.floor(random() * 10) }, () => ({
-        x: (random() * 30) - 15,
-        y: (random() * 26) - 13,
+        x: random() * 30 - 15,
+        y: random() * 26 - 13,
         radius: random() * 2 + 0.01
       }));
       if (run % 7 === 0) points.push({ x: -18, y: 6, radius: 23 });
@@ -302,10 +279,12 @@ describe('brush fill to deco helpers', () => {
 
   it('preserves row-major output and exact counts across widely separated strokes', async () => {
     const option = makePartOption('asset');
-    const mask = { points: [
-      { x: -500, y: -500, radius: 10 },
-      { x: 500, y: 500, radius: 10 }
-    ] };
+    const mask = {
+      points: [
+        { x: -500, y: -500, radius: 10 },
+        { x: 500, y: 500, radius: 10 }
+      ]
+    };
     const options = { ...conversionOptions, gapFactor: 0.5, maxLayers: 1_258 };
     const actual = await convertBrushFillToDecos(mask, { type: 'deco', assetId: option.id }, [option], options);
     expect(actual.sampledPixels).toBe(2_514);
@@ -325,9 +304,9 @@ describe('brush fill to deco helpers', () => {
         { x: 90 + random() * 5, y: 85 + random() * 5, radius: 14 },
         { x: -0.4, y: 0.3, radius: run % 3 === 0 ? -12 : 12 },
         ...Array.from({ length: 12 }, () => ({
-          x: (random() * 155) - 77,
-          y: (random() * 166) - 83,
-          radius: (random() * 0.8) + 0.2
+          x: random() * 155 - 77,
+          y: random() * 166 - 83,
+          radius: random() * 0.8 + 0.2
         }))
       ];
       const mask = { points };
@@ -337,19 +316,14 @@ describe('brush fill to deco helpers', () => {
         maxLayers: [0, 5, 200, 5_000][run % 4]
       };
       const result = await convertBrushFillToDecos(mask, source, [option], options);
-      expect(normalizeDecorationIds(result), `sparse wide run ${run}`)
-        .toEqual(referenceBrushConversion(mask, option, options));
+      expect(normalizeDecorationIds(result), `sparse wide run ${run}`).toEqual(referenceBrushConversion(mask, option, options));
     }
   });
 
   it('keeps exact tangent samples from a wide circle across mixed row spans', async () => {
     const option = makePartOption('wide');
     const source = { type: 'deco', assetId: option.id } as const;
-    const points = [
-      { x: 0, y: 0, radius: 10 },
-      { x: 180, y: 180, radius: 10 },
-      ...Array.from({ length: 9 }, (_, i) => ({ x: i + 0.5, y: -2, radius: 0.25 }))
-    ];
+    const points = [{ x: 0, y: 0, radius: 10 }, { x: 180, y: 180, radius: 10 }, ...Array.from({ length: 9 }, (_, i) => ({ x: i + 0.5, y: -2, radius: 0.25 }))];
     const mask = { points };
     const options = { ...conversionOptions, gapFactor: 0.5, maxLayers: 10_000 };
     const result = await convertBrushFillToDecos(mask, source, [option], options);
@@ -373,8 +347,11 @@ describe('brush fill to deco helpers', () => {
       { points: [{ x: 1e18, y: 0, radius: 3 }] },
       { points: [{ x: 10, y: -Infinity, radius: 3 }] }
     ]) {
-      await expect(convertBrushFillToDecos(mask, source, [option], options))
-        .resolves.toMatchObject({ sampledPixels: 0, generatedPixels: 0, truncated: false });
+      await expect(convertBrushFillToDecos(mask, source, [option], options)).resolves.toMatchObject({
+        sampledPixels: 0,
+        generatedPixels: 0,
+        truncated: false
+      });
     }
   });
 });

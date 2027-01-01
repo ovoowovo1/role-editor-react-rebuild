@@ -8,7 +8,9 @@ it('shares pending probes, retries a failed atlas and caches the next success', 
   class ProbeImage {
     onload?: () => void;
     onerror?: () => void;
-    constructor() { images.push(this); }
+    constructor() {
+      images.push(this);
+    }
   }
   vi.stubGlobal('Image', ProbeImage);
   const url = '/fake-503-then-200.png';

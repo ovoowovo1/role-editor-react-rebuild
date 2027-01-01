@@ -1,16 +1,7 @@
-import {
-  isAutoCreateTwroleStoppedError
-} from '../lib/conversion/auto-create-twrole/contracts';
-import {
-  runAutoCreateTwrole,
-  runAutoCreateTwroleWithDiagnostics
-} from '../lib/conversion/auto-create-twrole/runner';
+import { isAutoCreateTwroleStoppedError } from '../lib/conversion/auto-create-twrole/contracts';
+import { runAutoCreateTwrole, runAutoCreateTwroleWithDiagnostics } from '../lib/conversion/auto-create-twrole/runner';
 import { AutoCreateDiagnosticsCollector } from '../lib/conversion/auto-create-twrole/diagnostics';
-import type {
-  WorkerRequestMessage,
-  WorkerResponseMessage,
-  WorkerSerializedError
-} from '../lib/conversion/auto-create-twrole/workerProtocol';
+import type { WorkerRequestMessage, WorkerResponseMessage, WorkerSerializedError } from '../lib/conversion/auto-create-twrole/workerProtocol';
 
 const scope = globalThis as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent<WorkerRequestMessage>) => void): void;
@@ -26,7 +17,7 @@ function serializeError(error: unknown): WorkerSerializedError {
   return { name: 'Error', message: String(error) };
 }
 
-scope.addEventListener('message', (event) => {
+scope.addEventListener('message', event => {
   const message = event.data;
   if (!message?.id) return;
 
@@ -47,7 +38,7 @@ scope.addEventListener('message', (event) => {
     settings: message.settings,
     resumeSnapshot: message.resumeSnapshot ?? null,
     signal: controller.signal,
-    onProgress: (progress) => {
+    onProgress: progress => {
       scope.postMessage({
         type: 'progress',
         id: message.id,
@@ -55,7 +46,7 @@ scope.addEventListener('message', (event) => {
         ...(diagnostics ? { diagnostics: diagnostics.snapshot() } : {})
       });
     },
-    onCheckpoint: (checkpoint) => {
+    onCheckpoint: checkpoint => {
       // A terminal stop is sent once by the `stopped` response below. Posting
       // the callback payload here as well structured-cloned the same large
       // snapshot/result twice and caused duplicate React state updates.
@@ -63,20 +54,29 @@ scope.addEventListener('message', (event) => {
       scope.postMessage({ type: 'checkpoint', id: message.id, checkpoint });
     }
   } satisfies Parameters<typeof runAutoCreateTwrole>[0];
-  const run = diagnostics
-    ? runAutoCreateTwroleWithDiagnostics(options, diagnostics)
-    : runAutoCreateTwrole(options);
+  const run = diagnostics ? runAutoCreateTwroleWithDiagnostics(options, diagnostics) : runAutoCreateTwrole(options);
 
   void run
-    .then((result) => {
+    .then(result => {
       scope.postMessage({ type: 'done', id: message.id, result, diagnostics: diagnostics?.snapshot() });
     })
-    .catch((error) => {
+    .catch(error => {
       if (isAutoCreateTwroleStoppedError(error)) {
-        scope.postMessage({ type: 'stopped', id: message.id, result: error.result, checkpoint: error.checkpoint, diagnostics: diagnostics?.snapshot() });
+        scope.postMessage({
+          type: 'stopped',
+          id: message.id,
+          result: error.result,
+          checkpoint: error.checkpoint,
+          diagnostics: diagnostics?.snapshot()
+        });
         return;
       }
-      scope.postMessage({ type: 'error', id: message.id, error: serializeError(error), diagnostics: diagnostics?.snapshot() });
+      scope.postMessage({
+        type: 'error',
+        id: message.id,
+        error: serializeError(error),
+        diagnostics: diagnostics?.snapshot()
+      });
     })
     .finally(() => {
       activeRuns.delete(message.id);

@@ -201,9 +201,7 @@ export function generateNKeysBetween(a: string | null, b: string | null, count: 
 export const MAX_DENSE_MEMBER_BATCH = 32;
 
 /** Reserve room after repeated edge additions, with a bounded key-size cost. */
-export function tryDenseLayerEdgeBatch(
-  left: string | null, right: string | null, count: number, ordinaryKeys?: readonly string[]
-): string[] | undefined {
+export function tryDenseLayerEdgeBatch(left: string | null, right: string | null, count: number, ordinaryKeys?: readonly string[]): string[] | undefined {
   if (count < 2 || count > MAX_DENSE_MEMBER_BATCH) return;
   const deepTail = right === null && left !== null && left.length >= 9 && /^[0-9A-Za-z]+$/.test(left);
   const deepFront = left === null && right !== null && right.length >= 9 && /^0{7,}[0-9A-Za-z]*[1-9A-Za-z]$/.test(right);

@@ -1,14 +1,5 @@
-import type {
-  AutoCreateTwroleCheckpoint,
-  AutoCreateTwroleProgress,
-  AutoCreateTwroleResult
-} from '../../lib/conversion/auto-create-twrole/contracts';
-import {
-  MAX_MSE_HISTORY_POINTS,
-  mseHistoryPoint,
-  shouldRecordMseProgress,
-  type MseHistoryPoint
-} from './AutoCreateMseChart';
+import type { AutoCreateTwroleCheckpoint, AutoCreateTwroleProgress, AutoCreateTwroleResult } from '../../lib/conversion/auto-create-twrole/contracts';
+import { MAX_MSE_HISTORY_POINTS, mseHistoryPoint, shouldRecordMseProgress, type MseHistoryPoint } from './AutoCreateMseChart';
 
 export interface AutoCreateRunState {
   result: AutoCreateTwroleResult | null;
@@ -51,21 +42,15 @@ export type AutoCreateRunAction =
   | { type: 'set-workspace-preview-url'; url: string }
   | { type: 'set-workspace-preview-warning'; warning: string };
 
-function appendMsePoint(
-  current: MseHistoryPoint[],
-  nextProgress: AutoCreateTwroleProgress
-): MseHistoryPoint[] {
+function appendMsePoint(current: MseHistoryPoint[], nextProgress: AutoCreateTwroleProgress): MseHistoryPoint[] {
   if (!shouldRecordMseProgress(nextProgress)) return current;
   const nextPoint = mseHistoryPoint(nextProgress);
-  if (current.some((point) => point.key === nextPoint.key)) return current;
+  if (current.some(point => point.key === nextPoint.key)) return current;
   const next = [...current, nextPoint];
   return next.length > MAX_MSE_HISTORY_POINTS ? next.slice(-MAX_MSE_HISTORY_POINTS) : next;
 }
 
-export function autoCreateRunReducer(
-  state: AutoCreateRunState,
-  action: AutoCreateRunAction
-): AutoCreateRunState {
+export function autoCreateRunReducer(state: AutoCreateRunState, action: AutoCreateRunAction): AutoCreateRunState {
   switch (action.type) {
     case 'reset-output':
       return {

@@ -24,21 +24,21 @@ function guardWeaponRuntimeBoundary(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
-        const weaponAsset = Object.values(bundle).find((entry) =>
-          entry.type === 'asset' && /(?:^|\/)gafWeaponRuntimeManifest-[\w-]+\.json$/.test(entry.fileName)
+        const weaponAsset = Object.values(bundle).find(
+          entry => entry.type === 'asset' && /(?:^|\/)gafWeaponRuntimeManifest-[\w-]+\.json$/.test(entry.fileName)
         );
         if (!weaponAsset) this.error('Expected a separate hashed GAF weapon JSON asset.');
         const assetBaseName = weaponAsset.fileName.split('/').pop()!;
         for (const entry of Object.values(bundle)) {
           if (entry.type !== 'chunk') continue;
-          const modules = Object.keys(entry.modules).map((id) => id.replace(/\\/g, '/'));
+          const modules = Object.keys(entry.modules).map(id => id.replace(/\\/g, '/'));
           for (const id of modules) {
             const [source, query = ''] = id.split('?');
             if (source.endsWith(`/generated/${dataName}`) && !new URLSearchParams(query).has('url')) {
               this.error(`Weapon runtime data is embedded in ${entry.fileName}; use the on-demand URL loader.`);
             }
           }
-          if (entry.code.includes(assetBaseName) && !modules.some((id) => id.endsWith('/weaponRuntimeManifest.ts'))) {
+          if (entry.code.includes(assetBaseName) && !modules.some(id => id.endsWith('/weaponRuntimeManifest.ts'))) {
             this.error(`Only the deferred weapon runtime loader may reference the JSON asset (${entry.fileName}).`);
           }
         }
@@ -60,16 +60,15 @@ function guardRoleImportClientBoundary(): Plugin {
           visited.add(fileName);
           const entry = bundle[fileName];
           if (!entry || entry.type !== 'chunk') return;
-          const ids = Object.keys(entry.modules).map((id) => id.replace(/\\/g, '/'));
-          if (ids.some((id) => id.endsWith('/roleSerializationImport.ts') ||
-                              id.endsWith('/rolePayloadDecoder.ts') ||
-                              id.includes('/node_modules/pako/'))) {
+          const ids = Object.keys(entry.modules).map(id => id.replace(/\\/g, '/'));
+          if (ids.some(id => id.endsWith('/roleSerializationImport.ts') || id.endsWith('/rolePayloadDecoder.ts') || id.includes('/node_modules/pako/'))) {
             this.error(`Worker import success must not statically load the main-thread role parser (${fileName}).`);
           }
           for (const dependency of entry.imports) visit(dependency);
         };
-        const client = Object.values(bundle).find((entry) => entry.type === 'chunk' &&
-          Object.keys(entry.modules).some((id) => id.replace(/\\/g, '/').endsWith('/roleImportClient.ts')));
+        const client = Object.values(bundle).find(
+          entry => entry.type === 'chunk' && Object.keys(entry.modules).some(id => id.replace(/\\/g, '/').endsWith('/roleImportClient.ts'))
+        );
         if (!client) this.error('Expected a role import Worker client chunk.');
         visit(client.fileName);
       }

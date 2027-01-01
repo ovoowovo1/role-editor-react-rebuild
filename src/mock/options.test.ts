@@ -29,7 +29,7 @@ const legacyBodyPartFrames: Record<BodyPartTab, Record<PlayerCamp, number[]>> = 
 };
 
 function framesFor(tab: BodyPartTab, camp: string): number[] {
-  return filterPartOptionsByCamp(tab, camp).map((option) => option.frame ?? Number(option.code));
+  return filterPartOptionsByCamp(tab, camp).map(option => option.frame ?? Number(option.code));
 }
 
 function decoGroup(code: string): string {
@@ -43,11 +43,11 @@ function decoGroup(code: string): string {
 describe('part option camp filtering', () => {
   it('groups civil deco options by camp and puts shared deco last', () => {
     const options = filterPartOptionsByCamp('deco', 'civil');
-    const groups = options.map((option) => decoGroup(option.code));
+    const groups = options.map(option => decoGroup(option.code));
     const groupOrder = groups.filter((group, index) => group !== groups[index - 1]);
 
     expect(options.length).toBeGreaterThan(0);
-    expect(groups.every((group) => group !== 'unknown')).toBe(true);
+    expect(groups.every(group => group !== 'unknown')).toBe(true);
     expect(groupOrder).toEqual(['skydow', 'royal', 'third', 'shared']);
   });
 
@@ -55,19 +55,19 @@ describe('part option camp filtering', () => {
     const options = filterPartOptionsByCamp('deco', 'civil');
 
     for (const group of [...playerCampOrder, 'shared']) {
-      const codes = options.filter((option) => decoGroup(option.code) === group).map((option) => option.code);
+      const codes = options.filter(option => decoGroup(option.code) === group).map(option => option.code);
       expect(codes).toEqual([...codes].sort((left, right) => naturalCodeCollator.compare(left, right)));
     }
   });
 
   it('keeps single-camp deco filtering sorted with shared deco after camp deco', () => {
     const options = filterPartOptionsByCamp('deco', 'royal');
-    const groups = options.map((option) => decoGroup(option.code));
+    const groups = options.map(option => decoGroup(option.code));
     const groupOrder = groups.filter((group, index) => group !== groups[index - 1]);
-    const royalCodes = options.filter((option) => decoGroup(option.code) === 'royal').map((option) => option.code);
+    const royalCodes = options.filter(option => decoGroup(option.code) === 'royal').map(option => option.code);
 
     expect(groupOrder).toEqual(['royal', 'shared']);
-    expect(groups.every((group) => group === 'royal' || group === 'shared')).toBe(true);
+    expect(groups.every(group => group === 'royal' || group === 'shared')).toBe(true);
     expect(royalCodes).toEqual([...royalCodes].sort((left, right) => naturalCodeCollator.compare(left, right)));
   });
 
@@ -81,7 +81,7 @@ describe('part option camp filtering', () => {
 
   it('keeps empty cape selectable for every player camp', () => {
     for (const camp of playerCampOrder) {
-      const emptyCape = filterPartOptionsByCamp('cape', camp).find((option) => option.isEmpty);
+      const emptyCape = filterPartOptionsByCamp('cape', camp).find(option => option.isEmpty);
 
       expect(emptyCape?.label).toBe('Empty (Cape)');
       expect(emptyCape?.frame).toBe(11);
@@ -90,7 +90,7 @@ describe('part option camp filtering', () => {
 
   it('does not filter body part frames for civil or legacy camp4', () => {
     for (const tab of Object.keys(legacyBodyPartFrames) as BodyPartTab[]) {
-      const allFrames = partOptions[tab].map((option) => option.frame ?? Number(option.code));
+      const allFrames = partOptions[tab].map(option => option.frame ?? Number(option.code));
 
       expect(framesFor(tab, 'civil')).toEqual(allFrames);
       expect(framesFor(tab, 'camp4')).toEqual(allFrames);

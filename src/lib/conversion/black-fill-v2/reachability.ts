@@ -17,11 +17,7 @@ export function resolveEffectiveMinScale(minDecoScale?: number, shapeExtent?: nu
   return req;
 }
 
-export function measureMaterialInset(
-  m: Material,
-  white: boolean,
-  threshold: number
-): { minSolidInset: number; minCaliperWidth: number } {
+export function measureMaterialInset(m: Material, white: boolean, threshold: number): { minSolidInset: number; minCaliperWidth: number } {
   const hull = m.hull;
   const hullLen = hull.length;
   let minSolidInset = Infinity;
@@ -91,13 +87,7 @@ export function measureMaterialInset(
   return { minSolidInset, minCaliperWidth };
 }
 
-export function computeBoundarySpec(
-  pool: readonly Material[],
-  white: boolean,
-  threshold: number,
-  minDecoScale?: number,
-  shapeExtent?: number
-): BoundarySpec {
+export function computeBoundarySpec(pool: readonly Material[], white: boolean, threshold: number, minDecoScale?: number, shapeExtent?: number): BoundarySpec {
   let minInset = Infinity;
   let minCaliper = Infinity;
   for (const m of pool) {
@@ -172,8 +162,7 @@ function hasOutsideWithin(grid: Grid, x: number, y: number, radius: number): boo
   if (x + 1 <= radius || width - x <= radius || y + 1 <= radius || height - y <= radius) return true;
   const row = y * width;
   // Most boundary cells see the outside along an axis, avoiding the full diamond.
-  if (zone[row + x - radius] === 0 || zone[row + x + radius] === 0 ||
-      zone[(y - radius) * width + x] === 0 || zone[(y + radius) * width + x] === 0) return true;
+  if (zone[row + x - radius] === 0 || zone[row + x + radius] === 0 || zone[(y - radius) * width + x] === 0 || zone[(y + radius) * width + x] === 0) return true;
   for (let dy = -radius; dy <= radius; dy++) {
     const half = radius - Math.abs(dy);
     const base = (y + dy) * width + x;
@@ -184,9 +173,19 @@ function hasOutsideWithin(grid: Grid, x: number, y: number, radius: number): boo
 
 function sparseEdgeMargin(grid: Grid, shape: Shape, margin: number, radius: number): number | null {
   const { width, height, zone, step, x: gx, y: gy } = grid;
-  if (!Number.isInteger(radius) || radius < 1 || radius > 16 || !(step > 0 && Number.isFinite(step)) ||
-      !Number.isFinite(margin) || !Number.isFinite(gx) || !Number.isFinite(gy) ||
-      !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || zone.length !== width * height) return null;
+  if (
+    !Number.isInteger(radius) ||
+    radius < 1 ||
+    radius > 16 ||
+    !(step > 0 && Number.isFinite(step)) ||
+    !Number.isFinite(margin) ||
+    !Number.isFinite(gx) ||
+    !Number.isFinite(gy) ||
+    !Number.isSafeInteger(width) ||
+    !Number.isSafeInteger(height) ||
+    zone.length !== width * height
+  )
+    return null;
   // Keep index conversion well within exact integer precision even for an
   // unusually translated or tiny-scale grid; otherwise use the prior path.
   const indexLimit = 2 ** 40;
@@ -197,13 +196,12 @@ function sparseEdgeMargin(grid: Grid, shape: Shape, margin: number, radius: numb
   let work = 0;
   const diamond = 1 + 2 * radius * (radius + 1);
   for (const edge of shape.edges) {
-    if (![edge.minX, edge.minY, edge.maxX, edge.maxY].every(value =>
-      Number.isFinite(value) && Math.abs(value / step) <= indexLimit)) return null;
+    if (![edge.minX, edge.minY, edge.maxX, edge.maxY].every(value => Number.isFinite(value) && Math.abs(value / step) <= indexLimit)) return null;
     const x0 = Math.max(0, Math.floor((edge.minX - margin - gx) / step - 0.5) - 2);
     const x1 = Math.min(width - 1, Math.ceil((edge.maxX + margin - gx) / step - 0.5) + 2);
     const y0 = Math.max(0, Math.floor((edge.minY - margin - gy) / step - 0.5) - 2);
     const y1 = Math.min(height - 1, Math.ceil((edge.maxY + margin - gy) / step - 0.5) + 2);
-    if (![x0,x1,y0,y1].every(Number.isSafeInteger)) return null;
+    if (![x0, x1, y0, y1].every(Number.isSafeInteger)) return null;
     work += Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1);
     // Dense polygons and wider searches retain the linear-time transform.
     if (work * diamond > zone.length * 1.5) return null;
@@ -214,7 +212,9 @@ function sparseEdgeMargin(grid: Grid, shape: Shape, margin: number, radius: numb
   let excluded = 0;
   for (let e = 0; e < boxes.length; e++) {
     const { x0, x1, y0, y1 } = boxes[e];
-    const eb = shape.edges[e], p0 = shape.polygon[e], p1 = shape.polygon[(e + 1) % boxes.length];
+    const eb = shape.edges[e],
+      p0 = shape.polygon[e],
+      p1 = shape.polygon[(e + 1) % boxes.length];
     for (let y = y0; y <= y1; y++) {
       const wy = gy + (y + 0.5) * step;
       if (wy + margin < eb.minY || wy - margin > eb.maxY) continue;
@@ -224,8 +224,7 @@ function sparseEdgeMargin(grid: Grid, shape: Shape, margin: number, radius: numb
         if (zone[i] !== 1) continue;
         const wx = gx + (x + 0.5) * step;
         if (wx + margin < eb.minX || wx - margin > eb.maxX) continue;
-        if (distancePointToSegmentSquared(wx, wy, p0.x, p0.y, p1.x, p1.y).distSq < marginSq &&
-            hasOutsideWithin(grid, x, y, radius)) {
+        if (distancePointToSegmentSquared(wx, wy, p0.x, p0.y, p1.x, p1.y).distSq < marginSq && hasOutsideWithin(grid, x, y, radius)) {
           zone[i] = 3;
           excluded++;
         }
@@ -325,8 +324,7 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
 
   const maxDist = Math.ceil((edgeDeadZone / step) * Math.SQRT2) + 1;
   const polygon = shape.polygon;
-  let excluded = sparseEdgeMargin(grid, shape, edgeDeadZone, maxDist) ??
-    denseEdgeMargin(grid, shape, edgeDeadZone, maxDist);
+  let excluded = sparseEdgeMargin(grid, shape, edgeDeadZone, maxDist) ?? denseEdgeMargin(grid, shape, edgeDeadZone, maxDist);
 
   // Acute convex corner dead-zones: a hull of minimum thickness tMin cannot squeeze all the way into a sharp wedge.
   const sides = mergeCollinearSides(polygon);
@@ -362,10 +360,7 @@ export function markUnreachableBoundary(grid: Grid, shape: Shape, spec: Boundary
       const tanTheta = Math.tan(theta);
       if (halfSin < 1e-6 || tanTheta < 1e-6) continue;
 
-      const cornerR = Math.min(
-        edgeDeadZone / halfSin + (tMin * 0.25) / tanTheta,
-        maxCornerR
-      );
+      const cornerR = Math.min(edgeDeadZone / halfSin + (tMin * 0.25) / tanTheta, maxCornerR);
       const cornerRSq = cornerR * cornerR;
       const combinedLimit = tMin * 0.5;
 

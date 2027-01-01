@@ -1,18 +1,7 @@
 import { clamp01 } from '../math';
-import type {
-  GafElementSerialized,
-  GafFrameInstanceSerialized,
-  GafMatrixSerialized,
-  GafRuntimeManifest,
-  GafTimeline
-} from '../../types/gafRuntime';
+import type { GafElementSerialized, GafFrameInstanceSerialized, GafMatrixSerialized, GafRuntimeManifest, GafTimeline } from '../../types/gafRuntime';
 import { gafFrameInstances } from './gafFrameInstances';
-import {
-  elementPivotMatrix,
-  finiteOr,
-  resolveGafTimeline,
-  timelineRenderOrder
-} from './gafTimelineUtils';
+import { elementPivotMatrix, finiteOr, resolveGafTimeline, timelineRenderOrder } from './gafTimelineUtils';
 
 const IDENTITY_MATRIX: GafMatrixSerialized = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 const TYPE_TEXTURE = 'texture';
@@ -133,10 +122,7 @@ export function resolveGafFrameOneDisplayList(
       if (animationObject.type === TYPE_TEXTURE) {
         const element = manifest.elements[animationObject.regionId];
         if (!element) continue;
-        const localMatrix = multiplyGafMatrices(
-          textureInstanceMatrix(instance, timelineScale),
-          elementPivotMatrix(element)
-        );
+        const localMatrix = multiplyGafMatrices(textureInstanceMatrix(instance, timelineScale), elementPivotMatrix(element));
         result.push({
           kind: 'texture',
           order: result.length,
@@ -159,14 +145,7 @@ export function resolveGafFrameOneDisplayList(
       if (animationObject.type === TYPE_TIMELINE) {
         const childTimeline = manifest.timelinesById[animationObject.regionId];
         if (!childTimeline) continue;
-        visit(
-          childTimeline,
-          multiplyGafMatrices(parentMatrix, copyMatrix(instance.matrix)),
-          alpha,
-          nextZIndexPath,
-          nextObjectIdPath,
-          depth + 1
-        );
+        visit(childTimeline, multiplyGafMatrices(parentMatrix, copyMatrix(instance.matrix)), alpha, nextZIndexPath, nextObjectIdPath, depth + 1);
       }
     }
 

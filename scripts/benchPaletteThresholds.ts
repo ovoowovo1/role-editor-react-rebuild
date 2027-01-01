@@ -1,10 +1,6 @@
 import { deepStrictEqual } from 'node:assert';
 import { performance } from 'node:perf_hooks';
-import {
-  averageOpaqueColorAtThreshold,
-  buildAlphaPaletteTotals,
-  minimumPaletteAlpha
-} from '../src/lib/conversion/alphaPaletteStats';
+import { averageOpaqueColorAtThreshold, buildAlphaPaletteTotals, minimumPaletteAlpha } from '../src/lib/conversion/alphaPaletteStats';
 
 const count = Number(process.argv[2] ?? 128);
 const warmups = 8;
@@ -15,7 +11,12 @@ if (!Number.isSafeInteger(count) || count < 1 || count > 512) {
 
 // Deterministic RGBA sprites with transparent margins, opaque interiors and
 // mixed-alpha edges/interiors. No browser APIs or injected pixel-read mocks.
-const dimensions = [[24, 24], [42, 58], [60, 75], [84, 134]] as const;
+const dimensions = [
+  [24, 24],
+  [42, 58],
+  [60, 75],
+  [84, 134]
+] as const;
 function spritePixels(index: number) {
   const [width, height] = dimensions[index % dimensions.length];
   const data = new Uint8ClampedArray(width * height * 4);
@@ -69,8 +70,7 @@ function scanAtMinimumAlpha(data: Uint8ClampedArray, minimumAlpha: number) {
   return count ? { r: r / count, g: g / count, b: b / count, count } : null;
 }
 
-const outputShape = (value: ReturnType<typeof scan>) =>
-  value && [value.r, value.g, value.b, value.count];
+const outputShape = (value: ReturnType<typeof scan>) => value && [value.r, value.g, value.b, value.count];
 
 for (const data of sprites) {
   const totals = buildAlphaPaletteTotals(data);
@@ -175,21 +175,27 @@ const fiveFromCold = measure(
   }
 );
 
-console.log(JSON.stringify({
-  node: process.version,
-  count,
-  dimensions,
-  rasterBytes,
-  thresholds: sequence,
-  samples,
-  warmups,
-  parity: 'identical first-scan/bucket RGB means and opaque sample counts across 12 thresholds on every sprite',
-  modeledAtlasReadbacks: {
-    firstThreshold: { previous: count, reused: count },
-    secondDistinctThreshold: { previous: count, reused: 0 },
-    threeNewThresholdsAfterBucketsBuilt: { previous: count * later.length, reused: 0 },
-    fiveDistinctThresholdsFromCold: { previous: count * sequence.length, reused: count }
-  },
-  cpuOnly: { firstThreshold, secondDistinctThreshold, laterThresholds, fiveFromCold },
-  checksum
-}, null, 2));
+console.log(
+  JSON.stringify(
+    {
+      node: process.version,
+      count,
+      dimensions,
+      rasterBytes,
+      thresholds: sequence,
+      samples,
+      warmups,
+      parity: 'identical first-scan/bucket RGB means and opaque sample counts across 12 thresholds on every sprite',
+      modeledAtlasReadbacks: {
+        firstThreshold: { previous: count, reused: count },
+        secondDistinctThreshold: { previous: count, reused: 0 },
+        threeNewThresholdsAfterBucketsBuilt: { previous: count * later.length, reused: 0 },
+        fiveDistinctThresholdsFromCold: { previous: count * sequence.length, reused: count }
+      },
+      cpuOnly: { firstThreshold, secondDistinctThreshold, laterThresholds, fiveFromCold },
+      checksum
+    },
+    null,
+    2
+  )
+);

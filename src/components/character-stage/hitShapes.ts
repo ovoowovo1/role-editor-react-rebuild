@@ -149,12 +149,7 @@ function resolveHeadLayerShapes(headLayerClip: Container): {
   localBounds: CachedHeadShapes['localBounds'];
 } {
   const cached = headShapesCache.get(headLayerClip);
-  if (
-    cached &&
-    matchesHeadTreeNodes(headLayerClip, cached.nodes) &&
-    !cached.hasUnextractedNodes &&
-    !cached.invalidBaseTextures.some((bt) => bt.valid)
-  ) {
+  if (cached && matchesHeadTreeNodes(headLayerClip, cached.nodes) && !cached.hasUnextractedNodes && !cached.invalidBaseTextures.some(bt => bt.valid)) {
     return { shapes: cached.shapes, localBounds: cached.localBounds };
   }
 
@@ -185,10 +180,7 @@ export function invalidateHeadShapesCache(headLayerClip: Container | null | unde
   }
 }
 
-export function createHeadOccluder(
-  headLayerClip: Container | null | undefined,
-  disguiseRoot: Container
-): StageHeadOccluder | null {
+export function createHeadOccluder(headLayerClip: Container | null | undefined, disguiseRoot: Container): StageHeadOccluder | null {
   if (!headLayerClip || headLayerClip.visible === false || headLayerClip.alpha * 255 < ALPHA_HIT_THRESHOLD) {
     return null;
   }
@@ -216,12 +208,7 @@ export function createHeadOccluder(
       const dy = y - ty;
       const localX = (d * dx - c * dy) / det;
       const localY = (-b * dx + a * dy) / det;
-      if (
-        localX < localMinX ||
-        localX > localMaxX ||
-        localY < localMinY ||
-        localY > localMaxY
-      ) {
+      if (localX < localMinX || localX > localMaxX || localY < localMinY || localY > localMaxY) {
         return false;
       }
       const alpha = sampleShapesAlphaAt(shapes, localX, localY, alphaSampler);
@@ -305,11 +292,7 @@ export function createDecorationHitEntry(
   };
 }
 
-export function entryContainsOrientedPoint(
-  entry: DecorationHitEntry,
-  x: number,
-  y: number
-): { localX: number; localY: number } | null {
+export function entryContainsOrientedPoint(entry: DecorationHitEntry, x: number, y: number): { localX: number; localY: number } | null {
   if (x < entry.minX || x > entry.maxX || y < entry.minY || y > entry.maxY) {
     return null;
   }
@@ -317,30 +300,15 @@ export function entryContainsOrientedPoint(
   const dy = y - entry.ty;
   const localX = (entry.d * dx - entry.c * dy) / entry.det;
   const localY = (-entry.b * dx + entry.a * dy) / entry.det;
-  if (
-    localX < entry.localMinX ||
-    localX > entry.localMaxX ||
-    localY < entry.localMinY ||
-    localY > entry.localMaxY
-  ) {
+  if (localX < entry.localMinX || localX > entry.localMaxX || localY < entry.localMinY || localY > entry.localMaxY) {
     return null;
   }
   return { localX, localY };
 }
 
-function entryContainsExpandedOrientedPoint(
-  entry: DecorationHitEntry,
-  x: number,
-  y: number,
-  padWorld: number
-): boolean {
+function entryContainsExpandedOrientedPoint(entry: DecorationHitEntry, x: number, y: number, padWorld: number): boolean {
   const pad = Number.isFinite(padWorld) && padWorld > 0 ? padWorld : 0;
-  if (
-    x < entry.minX - pad ||
-    x > entry.maxX + pad ||
-    y < entry.minY - pad ||
-    y > entry.maxY + pad
-  ) {
+  if (x < entry.minX - pad || x > entry.maxX + pad || y < entry.minY - pad || y > entry.maxY + pad) {
     return false;
   }
   const dx = x - entry.tx;
@@ -357,12 +325,7 @@ function entryContainsExpandedOrientedPoint(
   );
 }
 
-function isPointEnclosedInShapes(
-  entry: DecorationHitEntry,
-  localX: number,
-  localY: number,
-  alphaSampler?: AlphaSampler
-): boolean {
+function isPointEnclosedInShapes(entry: DecorationHitEntry, localX: number, localY: number, alphaSampler?: AlphaSampler): boolean {
   const shapes = entry.shapes;
   if (!shapes || shapes.length === 0) return true;
 
@@ -404,12 +367,7 @@ function isPointEnclosedInShapes(
   return false;
 }
 
-export function entryHitsPoint(
-  entry: DecorationHitEntry,
-  x: number,
-  y: number,
-  alphaSampler?: AlphaSampler
-): boolean {
+export function entryHitsPoint(entry: DecorationHitEntry, x: number, y: number, alphaSampler?: AlphaSampler): boolean {
   const local = entryContainsOrientedPoint(entry, x, y);
   if (!local) return false;
   if (!entry.shapes || entry.shapes.length === 0) return true;
@@ -417,13 +375,7 @@ export function entryHitsPoint(
   return alpha === null ? true : alpha >= ALPHA_HIT_THRESHOLD;
 }
 
-export function entryBlocksAsSelected(
-  entry: DecorationHitEntry,
-  x: number,
-  y: number,
-  padWorld: number,
-  alphaSampler?: AlphaSampler
-): boolean {
+export function entryBlocksAsSelected(entry: DecorationHitEntry, x: number, y: number, padWorld: number, alphaSampler?: AlphaSampler): boolean {
   if (!entryContainsExpandedOrientedPoint(entry, x, y, padWorld)) return false;
   if (!entry.shapes || entry.shapes.length === 0) return true;
   if (entryHitsPoint(entry, x, y, alphaSampler)) return true;

@@ -15,7 +15,7 @@ export const DEFAULT_ALLOWED_ORIGINS = [
 export function getAllowedOrigins(env: CorsEnv): string[] {
   return (env.ALLOWED_ORIGINS ?? DEFAULT_ALLOWED_ORIGINS.join(','))
     .split(',')
-    .map((origin) => origin.trim())
+    .map(origin => origin.trim())
     .filter(Boolean);
 }
 
@@ -31,11 +31,7 @@ export function getCorsHeaders(request: Request, env: CorsEnv): CorsHeaders | nu
   };
 }
 
-export function jsonResponseWithCors(
-  corsHeaders: CorsHeaders | null,
-  body: unknown,
-  init: ResponseInit = {}
-): Response {
+export function jsonResponseWithCors(corsHeaders: CorsHeaders | null, body: unknown, init: ResponseInit = {}): Response {
   return Response.json(body, {
     ...init,
     headers: {
@@ -53,14 +49,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export type ReadJsonObjectResult =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false; error: string };
+export type ReadJsonObjectResult = { ok: true; value: Record<string, unknown> } | { ok: false; error: string };
 
-export async function readJsonObject(
-  request: Request,
-  options: { allowEmpty?: boolean } = {}
-): Promise<ReadJsonObjectResult> {
+export async function readJsonObject(request: Request, options: { allowEmpty?: boolean } = {}): Promise<ReadJsonObjectResult> {
   try {
     let parsed: unknown;
     if (options.allowEmpty) {

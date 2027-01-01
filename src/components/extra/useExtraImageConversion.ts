@@ -9,12 +9,7 @@ import {
   type ImageToDecoProgress,
   type ImageToDecoQuality
 } from '../../lib/conversion/imageToDeco';
-import {
-  DEFAULT_IMAGE_OPTIONS,
-  DEFAULT_IMAGE_QUALITY,
-  imageGroupName,
-  imageResultStats
-} from './extraPanelModels';
+import { DEFAULT_IMAGE_OPTIONS, DEFAULT_IMAGE_QUALITY, imageGroupName, imageResultStats } from './extraPanelModels';
 import { isImageFile } from '../auto-create/autoCreatePanelUtils';
 
 export function useExtraImageConversion({
@@ -95,7 +90,7 @@ export function useExtraImageConversion({
   };
 
   const patchOptions = (patch: Partial<ImageToDecoConversionOptions>) => {
-    setOptions((current) => ({ ...current, ...patch }));
+    setOptions(current => ({ ...current, ...patch }));
     setQuality('custom');
     invalidateConversion();
     onOptionsChanged();
@@ -122,7 +117,7 @@ export function useExtraImageConversion({
     setProgress({ stage: 'palette', done: 0, total: decoOptions.length });
 
     try {
-      const converted = await convertImageFileToDecos(file, decoOptions, options, (next) => {
+      const converted = await convertImageFileToDecos(file, decoOptions, options, next => {
         if (!isStale()) setProgress(next);
       });
       if (isStale()) return;

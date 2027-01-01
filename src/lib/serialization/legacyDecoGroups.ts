@@ -23,9 +23,7 @@ interface LegacyDecoGroupInput {
   members?: unknown;
 }
 
-export type LegacyDecoGroupMember =
-  | { type: 'group'; id: string }
-  | { type: 'layer'; id: string; itemIndex?: number };
+export type LegacyDecoGroupMember = { type: 'group'; id: string } | { type: 'layer'; id: string; itemIndex?: number };
 
 function bottomToTopLayerIds(role: RoleDocument): string[] {
   return layerIdsForRole(role).reverse();
@@ -46,22 +44,20 @@ function normalizeItemIdsFromLegacyGroup(group: LegacyDecoGroupInput, lookup: Le
       if (id) seen.add(id);
     }
   } else if (Array.isArray(group.itemIds)) {
-    group.itemIds.forEach((value) => {
+    group.itemIds.forEach(value => {
       const id = asCoercedString(value);
       if (id && lookup.validIds.has(id)) seen.add(id);
     });
   } else if (Array.isArray(group.items)) {
-    const itemsAreIndexes = group.items.every((item) => typeof item === 'number' || /^\d+$/.test(asCoercedString(item)));
-    return normalizeItemIdsFromLegacyGroup(
-      itemsAreIndexes ? { itemIndexes: group.items } : { itemIds: group.items }, lookup
-    );
+    const itemsAreIndexes = group.items.every(item => typeof item === 'number' || /^\d+$/.test(asCoercedString(item)));
+    return normalizeItemIdsFromLegacyGroup(itemsAreIndexes ? { itemIndexes: group.items } : { itemIds: group.items }, lookup);
   }
   return [...seen];
 }
 
 function normalizeMembersFromLegacyGroup(group: LegacyDecoGroupInput, lookup: LegacyLayerLookup): DecorationGroupMember[] {
   if (!Array.isArray(group.members)) {
-    return normalizeItemIdsFromLegacyGroup(group, lookup).map((id) => ({ type: 'layer', id }));
+    return normalizeItemIdsFromLegacyGroup(group, lookup).map(id => ({ type: 'layer', id }));
   }
 
   const members: DecorationGroupMember[] = [];
@@ -135,15 +131,13 @@ function legacyMembersForExport(
   return members;
 }
 
-export function exportLegacyDecoGroups(
-  role: RoleDocument,
-  collapsedGroupIds?: ReadonlySet<string>,
-  projectedLayerIds?: readonly string[]
-): LegacyDecoGroup[] {
+export function exportLegacyDecoGroups(role: RoleDocument, collapsedGroupIds?: ReadonlySet<string>, projectedLayerIds?: readonly string[]): LegacyDecoGroup[] {
   const groups = role.groups ?? [];
   if (!groups.length) return [];
   const indexByLayerId = new Map<string, number>();
-  (projectedLayerIds ?? bottomToTopLayerIds(role)).forEach((id, index) => { indexByLayerId.set(id, index); });
+  (projectedLayerIds ?? bottomToTopLayerIds(role)).forEach((id, index) => {
+    indexByLayerId.set(id, index);
+  });
   const groupIndex = createGroupTreeIndex(groups);
   // Cache only singleton/empty results (or null for a retained group);
   // avoid storing a second full descendant list for large nested groups.
@@ -166,8 +160,9 @@ export function exportLegacyDecoGroups(
 
   return groups
     .map((group): LegacyDecoGroup | null => {
-      const itemIndexes = groupIndex.descendantLayerIds(group.id)
-        .map((id) => indexByLayerId.get(id))
+      const itemIndexes = groupIndex
+        .descendantLayerIds(group.id)
+        .map(id => indexByLayerId.get(id))
         .filter((index): index is number => typeof index === 'number')
         .sort((a, b) => a - b);
       if (itemIndexes.length < 2) return null;
@@ -176,17 +171,18 @@ export function exportLegacyDecoGroups(
         name: group.name,
         visible: group.visible !== false,
         collapsed: Boolean(collapsedGroupIds?.has(group.id)),
-        ...(group.members ? { members: legacyMembersForExport(group, indexByLayerId, projectedLayerIds ? projectedSingleton : undefined) } : {}),
+        ...(group.members
+          ? {
+              members: legacyMembersForExport(group, indexByLayerId, projectedLayerIds ? projectedSingleton : undefined)
+            }
+          : {}),
         itemIndexes
       };
     })
     .filter((group): group is LegacyDecoGroup => group !== null);
 }
 
-export function normalizeLegacyDecoGroupsWithCollapsed(
-  rawGroups: unknown,
-  role: RoleDocument
-): { groups: DecorationGroup[]; collapsedGroupIds: string[] } {
+export function normalizeLegacyDecoGroupsWithCollapsed(rawGroups: unknown, role: RoleDocument): { groups: DecorationGroup[]; collapsedGroupIds: string[] } {
   if (!Array.isArray(rawGroups) || rawGroups.length === 0) return { groups: [], collapsedGroupIds: [] };
   const byLegacyIndex = bottomToTopLayerIds(role);
   const lookup = { byLegacyIndex, validIds: new Set(byLegacyIndex) };
@@ -198,7 +194,7 @@ export function normalizeLegacyDecoGroupsWithCollapsed(
       if (!raw || typeof raw !== 'object') return null;
       const group = raw as LegacyDecoGroupInput;
       const members = normalizeMembersFromLegacyGroup(group, lookup);
-      const cleanMembers = members.filter((member) => {
+      const cleanMembers = members.filter(member => {
         if (member.type === 'group') return true;
         if (claimedIds.has(member.id)) return false;
         claimedIds.add(member.id);
@@ -216,9 +212,7 @@ export function normalizeLegacyDecoGroupsWithCollapsed(
     })
     .filter((group): group is DecorationGroup => group !== null);
   const normalizedGroups = normalizeGroupsForRole({ ...role, groups });
-  const collapsedGroupIds = normalizedGroups
-    .filter((group) => rawCollapsedIds.has(group.id))
-    .map((group) => group.id);
+  const collapsedGroupIds = normalizedGroups.filter(group => rawCollapsedIds.has(group.id)).map(group => group.id);
   return { groups: normalizedGroups, collapsedGroupIds };
 }
 

@@ -6,13 +6,26 @@ import { makeDecorationLayer } from '../../test/roleFixtures';
 import type { StageSceneState } from './types';
 
 const mocks = vi.hoisted(() => ({
-  applyDecorationDisplayTransform: vi.fn((wrapper: Container, deco: { x: number; y: number; rotation: number; scaleX: number; scaleY: number; opacity: number; visible: boolean }) => {
-    wrapper.position.set(deco.x, deco.y);
-    wrapper.rotation = (deco.rotation * Math.PI) / 180;
-    wrapper.scale.set(deco.scaleX, deco.scaleY);
-    wrapper.alpha = deco.opacity;
-    wrapper.visible = deco.visible !== false;
-  }),
+  applyDecorationDisplayTransform: vi.fn(
+    (
+      wrapper: Container,
+      deco: {
+        x: number;
+        y: number;
+        rotation: number;
+        scaleX: number;
+        scaleY: number;
+        opacity: number;
+        visible: boolean;
+      }
+    ) => {
+      wrapper.position.set(deco.x, deco.y);
+      wrapper.rotation = (deco.rotation * Math.PI) / 180;
+      wrapper.scale.set(deco.scaleX, deco.scaleY);
+      wrapper.alpha = deco.opacity;
+      wrapper.visible = deco.visible !== false;
+    }
+  ),
   createDecorationVisual: vi.fn(() => new Container()),
   getCachedControllerGlowFilter: vi.fn(() => ({ kind: 'controller-selection-filter' })),
   getCachedHoverGlowFilter: vi.fn(() => ({ kind: 'hover-highlight-filter' }))
@@ -65,9 +78,7 @@ describe('selection controller visuals', () => {
   });
 
   function makeLargeSelection() {
-    return Array.from({ length: PRECISE_SELECTION_BOUNDS_LIMIT + 1 }, (_, i) =>
-      makeDecorationLayer(`layer-${i}`, { x: i, y: -2 * i })
-    );
+    return Array.from({ length: PRECISE_SELECTION_BOUNDS_LIMIT + 1 }, (_, i) => makeDecorationLayer(`layer-${i}`, { x: i, y: -2 * i }));
   }
 
   it('keeps selectionDragController visual-only and skips unchanged large overlays', () => {
@@ -150,10 +161,15 @@ describe('selection controller visuals', () => {
     const firstDestroy = vi.spyOn(firstVisual, 'destroy');
     const secondDestroy = vi.spyOn(secondVisual, 'destroy');
 
-    syncSelectionDragControllerVisuals(scene, [
-      { ...first, x: 20, y: -5, rotation: 90, scaleX: 2, scaleY: -3, opacity: 0.25 },
-      { ...second, visible: false }
-    ], 10, 10);
+    syncSelectionDragControllerVisuals(
+      scene,
+      [
+        { ...first, x: 20, y: -5, rotation: 90, scaleX: 2, scaleY: -3, opacity: 0.25 },
+        { ...second, visible: false }
+      ],
+      10,
+      10
+    );
 
     expect(mocks.createDecorationVisual).toHaveBeenCalledTimes(2);
     expect(firstDestroy).not.toHaveBeenCalled();
@@ -177,12 +193,7 @@ describe('selection controller visuals', () => {
     const oldFirstDestroy = vi.spyOn(oldFirst, 'destroy');
     const retainedDestroy = vi.spyOn(retainedSecond, 'destroy');
 
-    syncSelectionDragControllerVisuals(
-      scene,
-      [{ ...first, assetId: 'asset-a-next' }, second],
-      0,
-      0
-    );
+    syncSelectionDragControllerVisuals(scene, [{ ...first, assetId: 'asset-a-next' }, second], 0, 0);
 
     expect(mocks.createDecorationVisual).toHaveBeenCalledTimes(3);
     expect(oldFirstDestroy).toHaveBeenCalledOnce();

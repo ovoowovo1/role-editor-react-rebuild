@@ -22,5 +22,5 @@ export const colorBlockPresets = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
-  (table) => [index('color_block_presets_camp_idx').on(table.camp)]
+  table => [index('color_block_presets_camp_idx').on(table.camp)]
 );

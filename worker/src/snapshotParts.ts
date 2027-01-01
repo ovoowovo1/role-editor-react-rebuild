@@ -7,10 +7,7 @@ import { equalBytes } from '../../src/lib/collab/byteEquality';
 // existing readers replay the first part as snapshot and the rest as journal.
 export const SNAPSHOT_PART_BYTES = 1024 * 1024;
 
-export function splitSnapshotParts(
-  snapshot: Uint8Array,
-  maxBytes = SNAPSHOT_PART_BYTES
-): Uint8Array[] | null {
+export function splitSnapshotParts(snapshot: Uint8Array, maxBytes = SNAPSHOT_PART_BYTES): Uint8Array[] | null {
   if (snapshot.byteLength <= maxBytes) return null;
   const { structs, ds } = Y.decodeUpdate(snapshot);
   const parts: Uint8Array[] = [];
@@ -47,7 +44,7 @@ export function splitSnapshotParts(
     const split = start + Math.floor((end - start) / 2);
     return appendRange(start, split) && appendRange(split, end);
   };
-  const stride = Math.max(1, Math.floor(structs.length * maxBytes / snapshot.byteLength));
+  const stride = Math.max(1, Math.floor((structs.length * maxBytes) / snapshot.byteLength));
   for (let start = 0; start < structs.length; start += stride) {
     if (!appendRange(start, Math.min(structs.length, start + stride))) return null;
   }

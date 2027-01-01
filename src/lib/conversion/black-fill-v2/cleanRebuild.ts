@@ -7,14 +7,7 @@ import { optimizeLayout, repack } from './layoutOptimizer';
 import { boxDistance, poseBounds } from './poseBounds';
 import { improves, type Checked, type RedundancyReport, type Rejection } from './precision';
 import { noExtraArtifacts, visibleCount } from './qualityValidator';
-import {
-  buildFineOptShape,
-  evalOnGrid,
-  filterValidPoses,
-  healOnFineGrid,
-  makeYieldTick,
-  optimizeSubsetLayers
-} from './cleanRebuildFineShape';
+import { buildFineOptShape, evalOnGrid, filterValidPoses, healOnFineGrid, makeYieldTick, optimizeSubsetLayers } from './cleanRebuildFineShape';
 import type { Grid, Material, Pose, Shape } from './types';
 
 export { buildFineOptShape };
@@ -29,8 +22,13 @@ interface VerifierLike {
 
 export function preferRoyalCompactAffinity(best: Pick<Checked, 'stack' | 'result'>, maxDropRatio: number): boolean {
   const { stack, result } = best;
-  return maxDropRatio === 0 && stack.length >= 80 && result.coveredRatio >= 0.9 && result.coveredRatio < 0.97 &&
-    stack.every(pose => pose.m.part.code.startsWith('royal_'));
+  return (
+    maxDropRatio === 0 &&
+    stack.length >= 80 &&
+    result.coveredRatio >= 0.9 &&
+    result.coveredRatio < 0.97 &&
+    stack.every(pose => pose.m.part.code.startsWith('royal_'))
+  );
 }
 
 export interface ShrinkOptimizeHealParams {
@@ -85,7 +83,7 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
   if (report) {
     victimOrder = stack
       .map((_, i) => i)
-      .filter((i) => (report.soleSolid[i] ?? 0) <= 2500)
+      .filter(i => (report.soleSolid[i] ?? 0) <= 2500)
       .sort((a, b) => {
         const sa = (report.soleSolid[a] ?? 0) + (report.soleMask[a] ?? 0) * 2;
         const sb = (report.soleSolid[b] ?? 0) + (report.soleMask[b] ?? 0) * 2;
@@ -107,8 +105,12 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
     if (!pass || shouldAbort?.()) return null;
     const checked = await verifier.check(candidate, best, true, compactFloor.cells);
     if (typeof checked === 'string' || !improves(checked.result, best.result, 1, true, maxLeakRatio, 0, compactFloor.ratio)) return null;
-    if ((refitted || useAffinity) && compactMaxDropRatio === 0 &&
-      (!noExtraArtifacts(best.result, checked.result) || visibleCount(checked.result) > visibleCount(best.result))) return null;
+    if (
+      (refitted || useAffinity) &&
+      compactMaxDropRatio === 0 &&
+      (!noExtraArtifacts(best.result, checked.result) || visibleCount(checked.result) > visibleCount(best.result))
+    )
+      return null;
     return checked;
   };
 
@@ -133,18 +135,17 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
     if (useAffinity) {
       const affinity = (index: number) => {
         const box = boxes[index];
-        const overlap = Math.max(0, Math.min(vBox.right, box.right) - Math.max(vBox.left, box.left)) *
+        const overlap =
+          Math.max(0, Math.min(vBox.right, box.right) - Math.max(vBox.left, box.left)) *
           Math.max(0, Math.min(vBox.bottom, box.bottom) - Math.max(vBox.top, box.top));
-        const centerDist = Math.hypot(vBox.cx - box.cx, vBox.cy - box.cy) /
-          Math.max(0.1, Math.sqrt(vBox.area) + Math.sqrt(box.area));
-        const victim = stack[vIdx], host = stack[index];
-        const alignment = Math.abs(Math.cos((victim.deg - host.deg) * Math.PI / 180));
-        return overlap / Math.max(0.01, Math.min(vBox.area, box.area)) -
-          centerDist + 0.2 * alignment + (victim.m === host.m ? 0.2 : 0);
+        const centerDist = Math.hypot(vBox.cx - box.cx, vBox.cy - box.cy) / Math.max(0.1, Math.sqrt(vBox.area) + Math.sqrt(box.area));
+        const victim = stack[vIdx],
+          host = stack[index];
+        const alignment = Math.abs(Math.cos(((victim.deg - host.deg) * Math.PI) / 180));
+        return overlap / Math.max(0.01, Math.min(vBox.area, box.area)) - centerDist + 0.2 * alignment + (victim.m === host.m ? 0.2 : 0);
       };
       const affinities = new Map(neighborPairs.map(n => [n.idx, affinity(n.idx)]));
-      neighborPairs.sort((a, b) => a.dist - b.dist ||
-        (affinities.get(b.idx) ?? 0) - (affinities.get(a.idx) ?? 0) || boxes[b.idx].area - boxes[a.idx].area);
+      neighborPairs.sort((a, b) => a.dist - b.dist || (affinities.get(b.idx) ?? 0) - (affinities.get(a.idx) ?? 0) || boxes[b.idx].area - boxes[a.idx].area);
     } else {
       neighborPairs.sort((a, b) => a.dist - b.dist || boxes[b.idx].area - boxes[a.idx].area);
     }
@@ -155,7 +156,7 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
     if (trial % 4 === 3 && stack.length > 6 && neighborPairs.length >= 2 && neighborPairs[0].dist <= 0.25) {
       // Strategy C: Drop 2 adjacent layers + WASM refit of 2..3 surrounding neighbors (-2 layers in one shot).
       const dropSet = new Set<number>([vIdx, neighborPairs[0].idx]);
-      const chosenNeighbors = neighborPairs.slice(1, 4).map((n) => n.idx);
+      const chosenNeighbors = neighborPairs.slice(1, 4).map(n => n.idx);
       const chosenSet = new Set(chosenNeighbors);
       const nextStack: Pose[] = [];
       const nextMut = new Set<number>();
@@ -170,7 +171,10 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
       }
     } else if (trial % 3 !== 2) {
       // Strategy A: Drop 1 victim + continuous WASM refit of 1..3 nearest neighbors.
-      const chosenNeighbors = neighborPairs.filter((n) => n.dist <= 0.45).slice(0, 3).map((n) => n.idx);
+      const chosenNeighbors = neighborPairs
+        .filter(n => n.dist <= 0.45)
+        .slice(0, 3)
+        .map(n => n.idx);
       const nextStack: Pose[] = [];
       const nextMut = new Set<number>();
       const chosenSet = new Set(chosenNeighbors);
@@ -185,14 +189,17 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
       }
     } else {
       // Strategy B: True 2-for-1 (or 3-for-1) material-upgrade + continuous WASM refit.
-      const closeNeighbors = neighborPairs.filter((n) => n.dist <= 0.25);
+      const closeNeighbors = neighborPairs.filter(n => n.dist <= 0.25);
       if (closeNeighbors.length >= 1) {
         const dropCount = trial % 6 === 5 && closeNeighbors.length >= 2 && stack.length > 4 ? 2 : 1;
-        const nIndices = closeNeighbors.slice(0, dropCount).map((n) => n.idx);
+        const nIndices = closeNeighbors.slice(0, dropCount).map(n => n.idx);
         const dropSet = new Set<number>([vIdx, ...nIndices]);
         const primary = stack[nIndices[0]];
 
-        let left = vBox.left, right = vBox.right, top = vBox.top, bottom = vBox.bottom;
+        let left = vBox.left,
+          right = vBox.right,
+          top = vBox.top,
+          bottom = vBox.bottom;
         for (const ni of nIndices) {
           left = Math.min(left, boxes[ni].left);
           right = Math.max(right, boxes[ni].right);
@@ -231,7 +238,7 @@ export async function runShrinkOptimizeHeal(params: ShrinkOptimizeHealParams): P
           const nextStack: Pose[] = [];
           const nextMut = new Set<number>();
           let insertedIdx = -1;
-          const extraNeighbor = neighborPairs.find((n) => !dropSet.has(n.idx))?.idx;
+          const extraNeighbor = neighborPairs.find(n => !dropSet.has(n.idx))?.idx;
           for (let i = 0; i < stack.length; i++) {
             if (i === insertAt) {
               insertedIdx = nextStack.length;
@@ -331,21 +338,7 @@ function selectDiverseMaterials(pool: Material[], white: boolean, threshold: num
  * Returns a result ONLY if it strictly beats best.stack.length with >= floor coverage and 0 spill.
  */
 export async function runCleanResynthesis(params: CleanResynthesisParams): Promise<Checked | null> {
-  const {
-    best,
-    fineShape,
-    shape,
-    pool,
-    verifier,
-    white,
-    threshold,
-    minScale,
-    maxLeakRatio,
-    compactFloor,
-    round,
-    shouldAbort,
-    maxMs = 12_000
-  } = params;
+  const { best, fineShape, shape, pool, verifier, white, threshold, minScale, maxLeakRatio, compactFloor, round, shouldAbort, maxMs = 12_000 } = params;
 
   if (white || !pool.length || best.stack.length <= 12 || shouldAbort?.()) return null;
 

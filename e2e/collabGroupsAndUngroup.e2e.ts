@@ -1,27 +1,9 @@
 import { HEAD_LAYER_ID } from '../src/constants/layers';
 import { expect, test, type Page } from '@playwright/test';
-import {
-  createWsRoom,
-  isCollabSocketUrl,
-  observeStage,
-  pointerDrag,
-  restoreRoomOnline,
-  takeRoomOffline,
-  type Probe
-} from './collab.helpers';
-import {
-  firstGroupId,
-  importRoleFile,
-  makeEditorSmokeRole,
-  visibleLayerIds,
-  watchPageErrors,
-  writeRoleFixture
-} from './editorSmoke.helpers';
+import { createWsRoom, isCollabSocketUrl, observeStage, pointerDrag, restoreRoomOnline, takeRoomOffline, type Probe } from './collab.helpers';
+import { firstGroupId, importRoleFile, makeEditorSmokeRole, visibleLayerIds, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
-test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictly local', async ({
-  page,
-  context
-}, testInfo) => {
+test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictly local', async ({ page, context }, testInfo) => {
   const monitorA = watchPageErrors(page);
   const fixture = await writeRoleFixture(testInfo, 'collab-groups-source', makeEditorSmokeRole(3));
   await importRoleFile(page, fixture, 3);
@@ -35,7 +17,10 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
 
   // Page A groups e2e-deco-1 + e2e-deco-2
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
 
   await expect(page.locator('[data-testid^="group-row-"]')).toHaveCount(1);
@@ -59,11 +44,10 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
   await expect(pageB.locator('[data-testid^="group-row-"]')).toHaveCount(0);
   await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
 
-  const isExpectedWsOutage = (msg: string) =>
-    msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter((msg) => !isExpectedWsOutage(msg))).toEqual([]);
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
   // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter((msg) => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
 });
 
 test('offline drop into a concurrently removed group keeps every layer through reconnect and reload', async ({ page, context }, info) => {
@@ -91,8 +75,7 @@ test('offline drop into a concurrently removed group keeps every layer through r
   const assertLayers = async (p: Page) => {
     await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
     await expect(p.locator('[data-testid^="group-row-"]')).toHaveCount(0);
-    await expect.poll(async () => [...await visibleLayerIds(p)].sort())
-      .toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
+    await expect.poll(async () => [...(await visibleLayerIds(p))].sort()).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
   };
   await Promise.all(peers.map(assertLayers));
   const mergedOrder = await visibleLayerIds(guest);
@@ -111,12 +94,18 @@ test('offline overlapping groups keep one parent through ungroup, undo, redo and
   await guest.goto(url);
   await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/, { timeout: 15_000 });
   await expect.poll(() => visibleLayerIds(guest), { timeout: 15_000 }).toHaveLength(6);
-  const owners = (p: Page) => p.evaluate(() => (window as Probe).engine?.committedRole().groups
-    .filter(group => group.members.some(member => member.id === 'e2e-deco-5'))
-    .map(group => group.id));
+  const owners = (p: Page) =>
+    p.evaluate(() =>
+      (window as Probe).engine
+        ?.committedRole()
+        .groups.filter(group => group.members.some(member => member.id === 'e2e-deco-5'))
+        .map(group => group.id)
+    );
   const createGroup = async (p: Page, ids: number[]) => {
     for (const [i, id] of ids.entries()) {
-      await p.getByTestId('layer-row-e2e-deco-' + id).locator('.layer-badge')
+      await p
+        .getByTestId('layer-row-e2e-deco-' + id)
+        .locator('.layer-badge')
         .click({ modifiers: i ? ['ControlOrMeta'] : [] });
     }
     await p.getByTestId('group-selected-button').click();
@@ -144,9 +133,15 @@ test('offline overlapping groups keep one parent through ungroup, undo, redo and
 });
 
 for (const [dissolved, recreate, dropDestination] of [
-  [false, false, false], [true, false, false], [false, true, false], [false, true, true]
+  [false, false, false],
+  [true, false, false],
+  [false, true, false],
+  [false, true, true]
 ]) {
-  test(`undoing an older group move does not take a layer back from a peer (source dissolved: ${dissolved}, recreated: ${recreate}, destination deleted: ${dropDestination})`, async ({ page, context }, info) => {
+  test(`undoing an older group move does not take a layer back from a peer (source dissolved: ${dissolved}, recreated: ${recreate}, destination deleted: ${dropDestination})`, async ({
+    page,
+    context
+  }, info) => {
     test.setTimeout(90_000);
     const role = makeEditorSmokeRole(7);
     const id = 'e2e-deco-1';
@@ -170,11 +165,19 @@ for (const [dissolved, recreate, dropDestination] of [
     const room = await createWsRoom(page);
     for (const p of pages.slice(1)) await p.goto(room);
     const expectOwner = async (p: Page, owner: string | null, online = true) => {
-      await expect(p.getByTestId('collab-status-chip')).toHaveClass(
-        online ? /collab-status-connected/ : /reconnecting/, { timeout: 15_000 });
-      await expect.poll(() => p.evaluate(id => (window as Probe).engine?.committedRole().groups
-        .filter(group => group.members.some(member => member.type === 'layer' && member.id === id))
-        .map(group => group.id), id)).toEqual(owner ? [owner] : []);
+      await expect(p.getByTestId('collab-status-chip')).toHaveClass(online ? /collab-status-connected/ : /reconnecting/, { timeout: 15_000 });
+      await expect
+        .poll(() =>
+          p.evaluate(
+            id =>
+              (window as Probe).engine
+                ?.committedRole()
+                .groups.filter(group => group.members.some(member => member.type === 'layer' && member.id === id))
+                .map(group => group.id),
+            id
+          )
+        )
+        .toEqual(owner ? [owner] : []);
       await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
     };
     for (const p of pages) await expectOwner(p, 'a');
@@ -189,27 +192,30 @@ for (const [dissolved, recreate, dropDestination] of [
     if (recreate) {
       // Reuse an imported ID through the production editor session, while
       // both browsers still have independent offline histories.
-      expect(await peer.evaluate(layerId => {
-        const { engine } = window as Probe;
-        if (!engine) throw new Error('Missing collaboration engine');
-        const before = engine.committedRole();
-        const groups = before.groups.map(group => ({
-          ...group, members: group.members.filter(member => member.type !== 'layer' || member.id !== layerId)
-        }));
-        engine.applyLocalDiff(before, {
-          ...before, groups,
-          decorations: before.decorations.filter(layer => layer.id !== layerId),
-          layerOrder: before.layerOrder.filter(current => current !== layerId)
-        });
-        const removed = engine.committedRole();
-        engine.applyLocalDiff(removed, {
-          ...before,
-          decorations: before.decorations.map(layer => layer.id === layerId ? { ...layer, x: 99 } : layer),
-          groups: groups.map(group => group.id === 'c'
-            ? { ...group, members: [...group.members, { type: 'layer', id: layerId }] } : group)
-        });
-        return engine.committedRole().decorations.find(layer => layer.id === layerId)?.x;
-      }, id)).toBe(99);
+      expect(
+        await peer.evaluate(layerId => {
+          const { engine } = window as Probe;
+          if (!engine) throw new Error('Missing collaboration engine');
+          const before = engine.committedRole();
+          const groups = before.groups.map(group => ({
+            ...group,
+            members: group.members.filter(member => member.type !== 'layer' || member.id !== layerId)
+          }));
+          engine.applyLocalDiff(before, {
+            ...before,
+            groups,
+            decorations: before.decorations.filter(layer => layer.id !== layerId),
+            layerOrder: before.layerOrder.filter(current => current !== layerId)
+          });
+          const removed = engine.committedRole();
+          engine.applyLocalDiff(removed, {
+            ...before,
+            decorations: before.decorations.map(layer => (layer.id === layerId ? { ...layer, x: 99 } : layer)),
+            groups: groups.map(group => (group.id === 'c' ? { ...group, members: [...group.members, { type: 'layer', id: layerId }] } : group))
+          });
+          return engine.committedRole().decorations.find(layer => layer.id === layerId)?.x;
+        }, id)
+      ).toBe(99);
     } else {
       await pointerDrag(peer, peer.getByTestId('layer-drag-' + id), peer.getByTestId('group-row-c'), 0.5);
     }
@@ -235,8 +241,9 @@ for (const [dissolved, recreate, dropDestination] of [
       await expectOwner(fresh, finalOwner);
       if (recreate) {
         for (const p of [...pages, fresh]) {
-          await expect.poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole()
-            .decorations.find(layer => layer.id === layerId)?.x, id)).toBe(99);
+          await expect
+            .poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole().decorations.find(layer => layer.id === layerId)?.x, id))
+            .toBe(99);
           if (dropDestination) await expect(p.getByTestId('group-row-c')).toHaveCount(0);
         }
       }
@@ -252,12 +259,24 @@ for (const startsHidden of [false, true]) {
     const role = makeEditorSmokeRole(3);
     role.headLayer.visible = !startsHidden;
     role.groups = [
-      { id: 'head-parent', name: 'Head parent', visible: true, members: [
-        { type: 'group', id: 'head-child' }, { type: 'layer', id: 'e2e-deco-2' }
-      ] },
-      { id: 'head-child', name: 'Head child', visible: true, members: [
-        { type: 'layer', id: HEAD_LAYER_ID }, { type: 'layer', id: 'e2e-deco-1' }
-      ] }
+      {
+        id: 'head-parent',
+        name: 'Head parent',
+        visible: true,
+        members: [
+          { type: 'group', id: 'head-child' },
+          { type: 'layer', id: 'e2e-deco-2' }
+        ]
+      },
+      {
+        id: 'head-child',
+        name: 'Head child',
+        visible: true,
+        members: [
+          { type: 'layer', id: HEAD_LAYER_ID },
+          { type: 'layer', id: 'e2e-deco-1' }
+        ]
+      }
     ];
     await importRoleFile(page, await writeRoleFixture(info, 'nested-head-ungroup', role), 3);
     const room = await createWsRoom(page);
@@ -276,9 +295,7 @@ for (const startsHidden of [false, true]) {
       await expect(head).toHaveClass(/group-child/);
       if (hidden) await expect(head).toHaveClass(/muted/);
       else await expect(head).not.toHaveClass(/muted/);
-      await expect.poll(async () => [...await visibleLayerIds(p)].sort()).toEqual([
-        'e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head'
-      ]);
+      await expect.poll(async () => [...(await visibleLayerIds(p))].sort()).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
     };
     for (const p of peers) {
       await connected(p);
@@ -330,9 +347,18 @@ test('offline layer transfer can redo after a peer dissolves the source subgroup
   await guest.goto(room);
 
   const expectOwner = async (p: Page, owner: string) => {
-    await expect.poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole().groups
-      .filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
-      .map(group => group.id), id)).toEqual([owner]);
+    await expect
+      .poll(() =>
+        p.evaluate(
+          layerId =>
+            (window as Probe).engine
+              ?.committedRole()
+              .groups.filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
+              .map(group => group.id),
+          id
+        )
+      )
+      .toEqual([owner]);
     await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
   };
   for (const p of peers) {
@@ -382,9 +408,18 @@ for (const nested of [false, true]) {
     const guest = await context.newPage();
     const peers = [page, guest];
     const expectOwner = async (p: Page, owner: string | null) => {
-      await expect.poll(() => p.evaluate(layerId => (window as Probe).engine?.committedRole().groups
-        .filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
-        .map(group => group.id), id)).toEqual(owner ? [owner] : []);
+      await expect
+        .poll(() =>
+          p.evaluate(
+            layerId =>
+              (window as Probe).engine
+                ?.committedRole()
+                .groups.filter(group => group.members.some(member => member.type === 'layer' && member.id === layerId))
+                .map(group => group.id),
+            id
+          )
+        )
+        .toEqual(owner ? [owner] : []);
       await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
     };
     for (const p of peers) {
@@ -438,109 +473,141 @@ for (const nested of [false, true]) {
   });
 }
 
-for (const nested of [false, true]) for (const peerMovesRoot of [false, true]) {
-  test(`older transfer after a three-member Ungroup (nested: ${nested}, explicit root: ${peerMovesRoot})`, async ({ page, context }, info) => {
-    const id = 'e2e-deco-1';
-    const layer = (n: number) => ({ type: 'layer' as const, id: 'e2e-deco-' + n });
-    const group = (id: string) => ({ type: 'group' as const, id });
-    const role = makeEditorSmokeRole(7);
-    role.groups = [
-      ...(nested ? [{ id: 'parent', name: 'Parent', visible: true, members: [group('source'), group('destination'), layer(7)] }] : []),
-      { id: 'source', name: 'Source', visible: true, members: [layer(1), layer(2), layer(3)] },
-      { id: 'destination', name: 'Destination', visible: true, members: [layer(4), layer(5)] }
-    ];
-    const guest = await context.newPage();
-    for (const p of [page, guest]) {
-      await p.setViewportSize({ width: 1280, height: 1120 });
-      await observeStage(p);
-    }
-    type Frame = string | Buffer;
-    const outbound: Frame[] = [];
-    const inbound: Frame[] = [];
-    let sendToPeer: (data: Frame) => void = () => { throw new Error('Room socket not attached'); };
-    let sendToPage: (data: Frame) => void = () => { throw new Error('Room socket not attached'); };
-    let buffered = false;
-    const isSync = (data: Frame) => typeof data !== 'string' && data[0] === 0;
-    await page.routeWebSocket(isCollabSocketUrl, (local) => {
-      const relay = local.connectToServer();
-      sendToPeer = data => relay.send(data);
-      sendToPage = data => local.send(data);
-      local.onMessage(data => {
-        if (buffered && isSync(data)) outbound.push(data);
-        else relay.send(data);
+for (const nested of [false, true])
+  for (const peerMovesRoot of [false, true]) {
+    test(`older transfer after a three-member Ungroup (nested: ${nested}, explicit root: ${peerMovesRoot})`, async ({ page, context }, info) => {
+      const id = 'e2e-deco-1';
+      const layer = (n: number) => ({ type: 'layer' as const, id: 'e2e-deco-' + n });
+      const group = (id: string) => ({ type: 'group' as const, id });
+      const role = makeEditorSmokeRole(7);
+      role.groups = [
+        ...(nested
+          ? [
+              {
+                id: 'parent',
+                name: 'Parent',
+                visible: true,
+                members: [group('source'), group('destination'), layer(7)]
+              }
+            ]
+          : []),
+        { id: 'source', name: 'Source', visible: true, members: [layer(1), layer(2), layer(3)] },
+        { id: 'destination', name: 'Destination', visible: true, members: [layer(4), layer(5)] }
+      ];
+      const guest = await context.newPage();
+      for (const p of [page, guest]) {
+        await p.setViewportSize({ width: 1280, height: 1120 });
+        await observeStage(p);
+      }
+      type Frame = string | Buffer;
+      const outbound: Frame[] = [];
+      const inbound: Frame[] = [];
+      let sendToPeer: (data: Frame) => void = () => {
+        throw new Error('Room socket not attached');
+      };
+      let sendToPage: (data: Frame) => void = () => {
+        throw new Error('Room socket not attached');
+      };
+      let buffered = false;
+      const isSync = (data: Frame) => typeof data !== 'string' && data[0] === 0;
+      await page.routeWebSocket(isCollabSocketUrl, local => {
+        const relay = local.connectToServer();
+        sendToPeer = data => relay.send(data);
+        sendToPage = data => local.send(data);
+        local.onMessage(data => {
+          if (buffered && isSync(data)) outbound.push(data);
+          else relay.send(data);
+        });
+        relay.onMessage(data => {
+          if (buffered && isSync(data)) inbound.push(data);
+          else local.send(data);
+        });
       });
-      relay.onMessage(data => {
-        if (buffered && isSync(data)) inbound.push(data);
-        else local.send(data);
-      });
-    });
-    await importRoleFile(page, await writeRoleFixture(info, 'three-member-ungroup-root', role), 7);
-    const room = await createWsRoom(page);
-    await guest.goto(room);
-    const expectOwner = async (p: Page, expected: string | null) => {
-      await expect.poll(() => p.evaluate(layer => (window as Probe).engine?.committedRole().groups
-        .filter(g => g.members.some(m => m.type === 'layer' && m.id === layer))
-        .map(g => g.id), id)).toEqual(expected ? [expected] : []);
-      await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
-    };
-    for (const p of [page, guest]) {
-      await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-      await expectOwner(p, 'source');
-    }
-    buffered = true;
-    await page.bringToFront();
-    await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-destination'), 0.5);
-    await expectOwner(page, 'destination');
-    await expect.poll(() => outbound.length).toBe(1);
-    await page.getByTestId('undo-button').click();
-    await expectOwner(page, 'source');
-    await expect.poll(() => outbound.length).toBe(2);
-
-    await guest.bringToFront();
-    await guest.getByTestId('group-ungroup-source').click();
-    const fallback = nested ? 'parent' : null;
-    await expectOwner(guest, fallback);
-    // The peer receives the original move, not the queued Undo.
-    sendToPeer(outbound.shift()!);
-    await expectOwner(guest, 'destination');
-    if (peerMovesRoot) {
-      await pointerDrag(guest, guest.getByTestId('layer-drag-' + id), guest.getByTestId('layer-row-e2e-deco-6'), 0.15);
-      await expectOwner(guest, null);
-    }
-
-    buffered = false;
-    for (const data of inbound) sendToPage(data);
-    for (const data of outbound) sendToPeer(data);
-    const beforeRedo = peerMovesRoot ? null : fallback;
-    for (const p of [page, guest]) {
-      await expect(p.getByTestId('group-row-source')).toHaveCount(0);
-      await expectOwner(p, beforeRedo);
-    }
-    await page.getByTestId('redo-button').click();
-    for (const p of [page, guest]) await expectOwner(p, peerMovesRoot ? null : 'destination');
-    if (!peerMovesRoot) {
+      await importRoleFile(page, await writeRoleFixture(info, 'three-member-ungroup-root', role), 7);
+      const room = await createWsRoom(page);
+      await guest.goto(room);
+      const expectOwner = async (p: Page, expected: string | null) => {
+        await expect
+          .poll(() =>
+            p.evaluate(
+              layer =>
+                (window as Probe).engine
+                  ?.committedRole()
+                  .groups.filter(g => g.members.some(m => m.type === 'layer' && m.id === layer))
+                  .map(g => g.id),
+              id
+            )
+          )
+          .toEqual(expected ? [expected] : []);
+        await expect(p.getByTestId('layer-row-' + id)).toHaveCount(1);
+      };
+      for (const p of [page, guest]) {
+        await expect(p.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+        await expectOwner(p, 'source');
+      }
+      buffered = true;
+      await page.bringToFront();
+      await pointerDrag(page, page.getByTestId('layer-drag-' + id), page.getByTestId('group-row-destination'), 0.5);
+      await expectOwner(page, 'destination');
+      await expect.poll(() => outbound.length).toBe(1);
       await page.getByTestId('undo-button').click();
-      for (const p of [page, guest]) await expectOwner(p, fallback);
-    }
-    await guest.reload();
-    await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
-    await expect(guest.getByTestId('group-row-source')).toHaveCount(0);
-    await expectOwner(guest, beforeRedo);
-  });
-}
+      await expectOwner(page, 'source');
+      await expect.poll(() => outbound.length).toBe(2);
+
+      await guest.bringToFront();
+      await guest.getByTestId('group-ungroup-source').click();
+      const fallback = nested ? 'parent' : null;
+      await expectOwner(guest, fallback);
+      // The peer receives the original move, not the queued Undo.
+      sendToPeer(outbound.shift()!);
+      await expectOwner(guest, 'destination');
+      if (peerMovesRoot) {
+        await pointerDrag(guest, guest.getByTestId('layer-drag-' + id), guest.getByTestId('layer-row-e2e-deco-6'), 0.15);
+        await expectOwner(guest, null);
+      }
+
+      buffered = false;
+      for (const data of inbound) sendToPage(data);
+      for (const data of outbound) sendToPeer(data);
+      const beforeRedo = peerMovesRoot ? null : fallback;
+      for (const p of [page, guest]) {
+        await expect(p.getByTestId('group-row-source')).toHaveCount(0);
+        await expectOwner(p, beforeRedo);
+      }
+      await page.getByTestId('redo-button').click();
+      for (const p of [page, guest]) await expectOwner(p, peerMovesRoot ? null : 'destination');
+      if (!peerMovesRoot) {
+        await page.getByTestId('undo-button').click();
+        for (const p of [page, guest]) await expectOwner(p, fallback);
+      }
+      await guest.reload();
+      await expect(guest.getByTestId('collab-status-chip')).toHaveClass(/collab-status-connected/);
+      await expect(guest.getByTestId('group-row-source')).toHaveCount(0);
+      await expectOwner(guest, beforeRedo);
+    });
+  }
 
 for (const { nested, hidden } of [
-  { nested: false, hidden: false }, { nested: true, hidden: false }, { nested: true, hidden: true }
+  { nested: false, hidden: false },
+  { nested: true, hidden: false },
+  { nested: true, hidden: true }
 ]) {
   test(`two offline restores coalesce after double Ungroup (nested: ${nested}, hidden: ${hidden})`, async ({ page, context }, info) => {
     test.setTimeout(120_000);
     const role = makeEditorSmokeRole(4);
-    if (hidden) role.decorations = role.decorations.map((item, index) => index === 0 ? { ...item, visible: false } : item);
+    if (hidden) role.decorations = role.decorations.map((item, index) => (index === 0 ? { ...item, visible: false } : item));
     const layer = (id: number) => ({ type: 'layer' as const, id: `e2e-deco-${id}` });
     role.groups = [
-      ...(nested ? [{
-        id: 'parent', name: 'Parent', visible: true, members: [{ type: 'group' as const, id: 'source' }, layer(4)]
-      }] : []),
+      ...(nested
+        ? [
+            {
+              id: 'parent',
+              name: 'Parent',
+              visible: true,
+              members: [{ type: 'group' as const, id: 'source' }, layer(4)]
+            }
+          ]
+        : []),
       { id: 'source', name: 'Source', visible: true, members: [layer(1), layer(2), layer(3)] }
     ];
 
@@ -548,16 +615,19 @@ for (const { nested, hidden } of [
     const peers = [page, guest];
     const panel = (p: Page) => p.getByTestId('collab-status-chip');
     const expectConnection = (state: RegExp) => Promise.all(peers.map(p => expect(panel(p)).toHaveClass(state, { timeout: 30_000 })));
-    const expectSource = (count: number) =>
-      Promise.all(peers.map(p => expect(p.getByTestId('group-row-source')).toHaveCount(count, { timeout: 20_000 })));
+    const expectSource = (count: number) => Promise.all(peers.map(p => expect(p.getByTestId('group-row-source')).toHaveCount(count, { timeout: 20_000 })));
     const goOffline = async () => {
       await takeRoomOffline(room);
       await expectConnection(/reconnecting/);
     };
     const expectVisibility = async (visible: boolean) => {
       if (!hidden) return;
-      for (const p of peers) await expect.poll(() => p.evaluate(() =>
-        (window as Probe).engine?.committedRole().decorations.find(item => item.id === 'e2e-deco-1')?.visible), { timeout: 20_000 }).toBe(visible);
+      for (const p of peers)
+        await expect
+          .poll(() => p.evaluate(() => (window as Probe).engine?.committedRole().decorations.find(item => item.id === 'e2e-deco-1')?.visible), {
+            timeout: 20_000
+          })
+          .toBe(visible);
     };
     const reconnect = async () => {
       await restoreRoomOnline(room);

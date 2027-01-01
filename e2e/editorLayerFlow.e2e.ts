@@ -28,7 +28,10 @@ test('groups, ungroups, undoes, and redoes selected layers', async ({ page }, te
 
   await importRoleFile(page, fixture, 2);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
 
   await expect(page.getByTestId('group-selected-button')).toBeEnabled();
   await page.getByTestId('group-selected-button').click();
@@ -58,7 +61,10 @@ test('pointer-drops an ungrouped deco into a group and restores membership throu
 
   await importRoleFile(page, fixture, 3);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
   const groupId = await firstGroupId(page);
   const groupRow = page.getByTestId(`group-row-${groupId}`);
@@ -85,17 +91,23 @@ test('pointer-drops a group into another group and restores the nested group thr
 
   await importRoleFile(page, fixture, 4);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
   const parentGroupId = await firstGroupId(page);
 
   await page.getByTestId('layer-row-e2e-deco-3').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-4').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-4')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
-  const groupIds = await page.locator('[data-group-id]').evaluateAll((nodes) =>
-    nodes.map((node) => node.getAttribute('data-group-id')).filter((id): id is string => Boolean(id))
-  );
-  const childGroupId = groupIds.find((id) => id !== parentGroupId);
+  const groupIds = await page
+    .locator('[data-group-id]')
+    .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-group-id')).filter((id): id is string => Boolean(id)));
+  const childGroupId = groupIds.find(id => id !== parentGroupId);
   if (!childGroupId) throw new Error('Expected a second group to be created.');
 
   const parentGroup = page.getByTestId(`group-row-${parentGroupId}`);
@@ -153,7 +165,10 @@ test('clears redo history when a new edit follows an undone group operation', as
 
   await importRoleFile(page, fixture, 2);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
   await expect(page.locator('[data-testid^="group-row-"]')).toHaveCount(1);
 
@@ -255,7 +270,7 @@ test('reorders a layer, exports JSON, and keeps order after import back', async 
   const reorderedJsonPath = await downloadJsonExport(page, testInfo, 'reordered-export.json');
   const reorderedPayload = await readLegacyPayload(reorderedJsonPath);
   const reorderedCodes = nonHeadDecoCodes(reorderedPayload);
-  expect(reorderedCodes).not.toEqual(sourceRole.decorations.map((deco) => deco.code).reverse());
+  expect(reorderedCodes).not.toEqual(sourceRole.decorations.map(deco => deco.code).reverse());
 
   const roundTripPage = await context.newPage();
   const roundTripMonitor = watchPageErrors(roundTripPage);
@@ -277,7 +292,7 @@ test('undoes and redoes a deco reorder without removing a previously added deco'
   await page.locator('.choice-block').first().click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(initialLayerIds.length + 1);
   const idsAfterInsert = await visibleLayerIds(page);
-  const addedLayerId = idsAfterInsert.find((id) => !initialLayerIds.includes(id));
+  const addedLayerId = idsAfterInsert.find(id => !initialLayerIds.includes(id));
   if (!addedLayerId) throw new Error('Expected choosing a palette option to add a deco layer.');
   const addedRow = page.getByTestId(`layer-row-${addedLayerId}`);
   await expect(addedRow).toHaveClass(/selected/);
@@ -309,7 +324,7 @@ test('restores the recorded selection when undoing and redoing an inserted deco'
 
   await page.locator('.choice-block').first().click();
   await expect.poll(() => visibleLayerIds(page)).toHaveLength(3);
-  const insertedLayerId = (await visibleLayerIds(page)).find((id) => id !== 'e2e-deco-1' && id !== 'head');
+  const insertedLayerId = (await visibleLayerIds(page)).find(id => id !== 'e2e-deco-1' && id !== 'head');
   if (!insertedLayerId) throw new Error('Expected choosing a palette option to add a deco layer.');
   const insertedRow = page.getByTestId(`layer-row-${insertedLayerId}`);
   await expect(insertedRow).toHaveClass(/selected/);
@@ -411,7 +426,10 @@ test('renames, collapses, toggles visibility, and preserves group metadata', asy
 
   await importRoleFile(page, fixture, 2);
   await page.getByTestId('layer-row-e2e-deco-1').locator('.layer-badge').click();
-  await page.getByTestId('layer-row-e2e-deco-2').locator('.layer-badge').click({ modifiers: ['ControlOrMeta'] });
+  await page
+    .getByTestId('layer-row-e2e-deco-2')
+    .locator('.layer-badge')
+    .click({ modifiers: ['ControlOrMeta'] });
   await page.getByTestId('group-selected-button').click();
 
   const groupId = await firstGroupId(page);
@@ -464,11 +482,10 @@ test('toggles the always-on head green outline without requiring a layer selecti
 test('merges a file into a collapsed outer group and preserves selected members', async ({ page }, testInfo) => {
   const monitor = watchPageErrors(page);
   const baseFixture = await writeRoleFixture(testInfo, 'merge-group-base', makeEditorSmokeRole(1));
-  const incomingFixture = await writeRoleFixture(
-    testInfo,
-    'merge-group-incoming',
-    { ...makeEditorSmokeRole(3), name: 'Merged Outfit' }
-  );
+  const incomingFixture = await writeRoleFixture(testInfo, 'merge-group-incoming', {
+    ...makeEditorSmokeRole(3),
+    name: 'Merged Outfit'
+  });
 
   await importRoleFile(page, baseFixture, 1);
   await page.getByTestId('merge-file-input').setInputFiles(incomingFixture);
@@ -500,9 +517,7 @@ test('imports, collapses and exports 3,500 nested groups without a call stack ov
     id: id(i),
     name: `Deep Group ${i + 1}`,
     visible: true,
-    members: i + 1 < depth
-      ? [{ type: 'group' as const, id: id(i + 1) }]
-      : role.decorations.map(deco => ({ type: 'layer' as const, id: deco.id }))
+    members: i + 1 < depth ? [{ type: 'group' as const, id: id(i + 1) }] : role.decorations.map(deco => ({ type: 'layer' as const, id: deco.id }))
   }));
   const fixture = await writeRoleFixture(testInfo, 'deep-group-stack', role);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -523,12 +538,14 @@ test('imports, collapses and exports 3,500 nested groups without a call stack ov
 test('reference image remains below a group after collapsing and expanding it', async ({ page }, testInfo) => {
   const monitor = watchPageErrors(page);
   const role = makeEditorSmokeRole(4);
-  role.groups = [{
-    id: 'reference-order-group',
-    name: 'Reference Order Group',
-    visible: true,
-    members: role.decorations.slice(1, 3).map(deco => ({ type: 'layer', id: deco.id }))
-  }];
+  role.groups = [
+    {
+      id: 'reference-order-group',
+      name: 'Reference Order Group',
+      visible: true,
+      members: role.decorations.slice(1, 3).map(deco => ({ type: 'layer', id: deco.id }))
+    }
+  ];
   const fixture = await writeRoleFixture(testInfo, 'reference-order-collapse', role);
   await importRoleFile(page, fixture, 4);
   await page.locator('[data-tab-mode="extra"]').click();
@@ -543,16 +560,19 @@ test('reference image remains below a group after collapsing and expanding it', 
   const group = page.getByTestId('group-row-reference-order-group');
   const ref = page.locator('[data-testid^="reference-image-row-"]');
   await expect(ref).toHaveCount(1);
-  const topRowOrder = () => page.locator('.layer-row:not(.group-child), [data-testid^="group-row-"]').evaluateAll(nodes =>
-    nodes.map(node => node.getAttribute('data-testid')).filter(Boolean)
-  );
+  const topRowOrder = () =>
+    page
+      .locator('.layer-row:not(.group-child), [data-testid^="group-row-"]')
+      .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')).filter(Boolean));
   const refId = await ref.getAttribute('data-testid');
   await pointerDrag(page, page.locator('[data-testid^="reference-image-drag-"]'), group, 0.85);
   await page.mouse.up();
-  await expect.poll(async () => {
-    const order = await topRowOrder();
-    return order.indexOf(refId) - order.indexOf('group-row-reference-order-group');
-  }).toBe(1);
+  await expect
+    .poll(async () => {
+      const order = await topRowOrder();
+      return order.indexOf(refId) - order.indexOf('group-row-reference-order-group');
+    })
+    .toBe(1);
   const expected = await topRowOrder();
   await group.getByTestId('group-toggle-reference-order-group').click();
   await expect.poll(topRowOrder).toEqual(expected);

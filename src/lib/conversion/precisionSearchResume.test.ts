@@ -9,11 +9,13 @@ it.each([
   ['mode', 0.95, false, 2],
   ['pause', 0.95, true, 3],
   ['mode', 0.95, true, 3],
-  ['pause', 1, true, 2],
+  ['pause', 1, true, 2]
 ] as const)('restores search after %s with coverage %s and white=%s', (action, coveredRatio, white, count) => {
   const workers: FillWorker[] = [];
   class FillWorker {
-    constructor() { workers.push(this); }
+    constructor() {
+      workers.push(this);
+    }
     postMessage = vi.fn();
     terminate = vi.fn();
     onmessage = vi.fn();

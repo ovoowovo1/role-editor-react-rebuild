@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { t } from '../../i18n';
 import { Modal } from '../ui/Modal';
-import {
-  InvalidLayerNumberError,
-  InvalidLayerRangeError,
-  LayerNumberOutOfRangeError,
-  parseLayerNumberInput
-} from './layerListVirtualization';
+import { InvalidLayerNumberError, InvalidLayerRangeError, LayerNumberOutOfRangeError, parseLayerNumberInput } from './layerListVirtualization';
 
 interface SelectableLayerNumber {
   number: number;
@@ -20,12 +15,7 @@ interface SelectLayerDialogProps {
   onClose(): void;
 }
 
-export function SelectLayerDialog({
-  open,
-  selectableLayerNumbers,
-  onConfirm,
-  onClose
-}: SelectLayerDialogProps) {
+export function SelectLayerDialog({ open, selectableLayerNumbers, onConfirm, onClose }: SelectLayerDialogProps) {
   const [inputValue, setInputValue] = useState('');
   const [inputError, setInputError] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -59,7 +49,7 @@ export function SelectLayerDialog({
       return;
     }
 
-    const missing = numbers.filter((number) => !idByNumber.has(number));
+    const missing = numbers.filter(number => !idByNumber.has(number));
     if (!numbers.length) {
       setInputError(t('layers.enterOne'));
       return;
@@ -69,7 +59,7 @@ export function SelectLayerDialog({
       return;
     }
 
-    const ids = numbers.map((number) => idByNumber.get(number)).filter((id): id is string => Boolean(id));
+    const ids = numbers.map(number => idByNumber.get(number)).filter((id): id is string => Boolean(id));
     onConfirm(ids);
     onClose();
   };
@@ -90,7 +80,7 @@ export function SelectLayerDialog({
       titleId="select-items-title"
       initialFocusRef={inputRef}
       showCloseButton={false}
-      footer={(
+      footer={
         <>
           <button type="button" className="button button--secondary" onClick={onClose}>
             {t('layers.cancel')}
@@ -99,7 +89,7 @@ export function SelectLayerDialog({
             {t('layers.selectButton')}
           </button>
         </>
-      )}
+      }
     >
       <div className="dialog-form">
         <label className="dialog-field">
@@ -110,7 +100,7 @@ export function SelectLayerDialog({
             value={inputValue}
             aria-invalid={Boolean(inputError)}
             aria-describedby="select-layer-help select-layer-error"
-            onChange={(event) => {
+            onChange={event => {
               setInputValue(event.target.value);
               setInputError('');
             }}

@@ -1,6 +1,9 @@
 import {
-  COMPACT_PLACEMENT_PROTOCOL, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE,
-  placementRoomId, supportsPlacementRoom
+  COMPACT_PLACEMENT_PROTOCOL,
+  isPlacementRoomId,
+  PLACEMENT_UPGRADE_MESSAGE,
+  placementRoomId,
+  supportsPlacementRoom
 } from '../src/lib/collab/placementRoomProtocol';
 import { isCompactTransformFlags, LIVE_MOTION_LIMIT } from '../src/lib/collab/compactTransformProtocol';
 import { compactRelay } from '../src/lib/collab/compactTransformRelay';
@@ -23,13 +26,7 @@ import {
   MSG_LIVE,
   MSG_SYNC
 } from '../src/lib/collab/collabFrameProtocol';
-import {
-  generateRoomId,
-  generateSaltHex,
-  generateSecureToken,
-  hashRoomPassword,
-  verifyRoomPassword
-} from '../worker/src/collabProtocol';
+import { generateRoomId, generateSaltHex, generateSecureToken, hashRoomPassword, verifyRoomPassword } from '../worker/src/collabProtocol';
 
 interface PeerState {
   ws: WsSocket;
@@ -61,7 +58,7 @@ export interface CollabTestServerHandle {
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    req.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
     req.on('end', () => {
       const text = Buffer.concat(chunks).toString('utf8').trim();
       if (!text) return resolve({});
@@ -138,9 +135,11 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
     let relay = motionRelays.get(room);
     if (!relay) {
       relay = createLiveMotionRelay(
-        () => [...room.peers].filter(peer => peer.authed && peer.ws.readyState === WsSocket.OPEN)
-          .map(peer => ({ socket: peer, batch: peer.liveBatch === true })),
-        (peer, frame) => { if (peer.ws.readyState === WsSocket.OPEN) peer.ws.send(frame); },
+        () =>
+          [...room.peers].filter(peer => peer.authed && peer.ws.readyState === WsSocket.OPEN).map(peer => ({ socket: peer, batch: peer.liveBatch === true })),
+        (peer, frame) => {
+          if (peer.ws.readyState === WsSocket.OPEN) peer.ws.send(frame);
+        },
         () => room.peers.size
       );
       motionRelays.set(room, relay);
@@ -235,8 +234,12 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
         const authToken = generateSecureToken();
         room.tokens.add(authToken);
-        writeJson(res, 201, { roomId, hasPassword: Boolean(room.passwordHash), authToken,
-          placementProtocol: COMPACT_PLACEMENT_PROTOCOL });
+        writeJson(res, 201, {
+          roomId,
+          hasPassword: Boolean(room.passwordHash),
+          authToken,
+          placementProtocol: COMPACT_PLACEMENT_PROTOCOL
+        });
       } catch {
         writeJson(res, 400, { error: 'Invalid JSON body' });
       }
@@ -256,7 +259,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       }
       const room = rooms.get(roomId);
       if (action === 'info' && req.method === 'GET') {
-        const peerCount = room ? Array.from(room.peers).filter((p) => p.authed).length : 0;
+        const peerCount = room ? Array.from(room.peers).filter(p => p.authed).length : 0;
         writeJson(res, 200, { exists: Boolean(room), hasPassword: Boolean(room?.passwordHash), peerCount });
         return;
       }
@@ -267,9 +270,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         }
         const body = await readJsonBody(req).catch((): Record<string, unknown> => ({}));
         const password = typeof body.password === 'string' ? body.password.trim() : '';
-        const ok = !room.passwordHash || !room.passwordSalt
-          ? true
-          : await verifyRoomPassword(password, room.passwordSalt, room.passwordHash);
+        const ok = !room.passwordHash || !room.passwordSalt ? true : await verifyRoomPassword(password, room.passwordSalt, room.passwordHash);
         if (!ok) {
           writeJson(res, 401, { error: 'Invalid room password' });
           return;
@@ -300,7 +301,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       return;
     }
     const capability = { compactTransform: true, placementProtocol: COMPACT_PLACEMENT_PROTOCOL } as const;
-    wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.handleUpgrade(req, socket, head, ws => {
       const room = getOrCreateRoom(roomId);
       const hasPassword = Boolean(room.passwordHash);
       const peer: PeerState = { ws, authed: !hasPassword, clientClocks: new Map() };
@@ -313,12 +314,13 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
         sendSyncStep1(room, peer);
       }
 
-      ws.on('message', async (raw) => {
-        const bytes = raw instanceof Buffer
-          ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
-          : raw instanceof ArrayBuffer
-            ? new Uint8Array(raw)
-            : new Uint8Array(Buffer.concat(raw as Buffer[]));
+      ws.on('message', async raw => {
+        const bytes =
+          raw instanceof Buffer
+            ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+            : raw instanceof ArrayBuffer
+              ? new Uint8Array(raw)
+              : new Uint8Array(Buffer.concat(raw as Buffer[]));
         if (bytes.length < 1) return;
         const frameType = bytes[0];
         const payload = bytes.subarray(1);
@@ -345,7 +347,15 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
             return;
           }
           peer.authed = true;
-          ws.send(encodeControlFrame({ type: 'auth-ok', live: 1, liveBatch: true, hasPassword: Boolean(room.passwordHash), ...capability }));
+          ws.send(
+            encodeControlFrame({
+              type: 'auth-ok',
+              live: 1,
+              liveBatch: true,
+              hasPassword: Boolean(room.passwordHash),
+              ...capability
+            })
+          );
           sendSyncStep1(room, peer);
           return;
         }
@@ -382,7 +392,9 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
               roomRelay(room).discard(peer);
               broadcastToOthers(room, peer, bytes);
             }
-          } catch { /* Ignore malformed presence frames. */ }
+          } catch {
+            /* Ignore malformed presence frames. */
+          }
           return;
         }
         if (frameType === MSG_SYNC) {
@@ -473,7 +485,7 @@ export async function startCollabTestServer(port = 8787): Promise<CollabTestServ
       }
       rooms.clear();
       wss.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>(resolve => server.close(() => resolve()));
     }
   };
 }
