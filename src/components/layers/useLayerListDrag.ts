@@ -1,20 +1,18 @@
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import {
-  useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject
 } from 'react';
-import type { DecorationGroup } from '../../types/role';
+import { useStableController } from '../../hooks/useStableController';
 import type { LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
-import type { DraggableTarget, LayerDragState, VirtualLayerRow } from './layerListVirtualization';
+import type { DecorationGroup } from '../../types/role';
 import { insertionIndicatorTopForDrag, joinTargetGroupIdForDrag } from './layerListDragHelpers';
-import { useLayerListPointerDrag } from './useLayerListPointerDrag';
+import type { DraggableTarget, LayerDragState, VirtualLayerRow } from './layerListVirtualization';
 import { useLayerListDragKeyboard } from './useLayerListDragKeyboard';
+import { useLayerListPointerDrag } from './useLayerListPointerDrag';
 
 interface UseLayerListDragOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -30,55 +28,42 @@ interface UseLayerListDragOptions {
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }
 
-export function useLayerListDrag({
-  scrollRef,
-  virtualRows,
-  offsets,
-  heights,
-  rowIndexById,
-  draggableTargets,
-  groups,
-  collapsedGroupIds,
-  lockedGroupIds,
-  isRowLocked,
-  onReorder
-}: UseLayerListDragOptions) {
+export function useLayerListDrag(options: UseLayerListDragOptions) {
+  const { scrollRef, virtualRows, offsets, heights, rowIndexById, draggableTargets, groups, collapsedGroupIds, lockedGroupIds, isRowLocked, onReorder } =
+    options;
   const [dragState, setDragStateRaw] = useState<LayerDragState | null>(null);
   const dragStateRef = useRef<LayerDragState | null>(null);
-  const setDragState = useCallback((next: LayerDragState | null | ((current: LayerDragState | null) => LayerDragState | null)) => {
-    if (typeof next === 'function') {
-      setDragStateRaw(current => {
-        const resolved = next(current);
-        dragStateRef.current = resolved;
-        return resolved;
-      });
-    } else {
-      dragStateRef.current = next;
-      setDragStateRaw(next);
-    }
-  }, []);
 
-  const scrollRowIntoView = useCallback(
-    (rowId: string) => {
-      const scrollEl = scrollRef.current;
-      if (!scrollEl) return;
-      const index = rowIndexById.get(rowId) ?? -1;
-      if (index < 0) return;
-      const top = offsets[index];
-      const bottom = top + heights[index];
-      if (top < scrollEl.scrollTop) {
-        scrollEl.scrollTop = top;
-      } else if (bottom > scrollEl.scrollTop + scrollEl.clientHeight) {
-        scrollEl.scrollTop = bottom - scrollEl.clientHeight;
+  const core = useStableController({ scrollRef, rowIndexById, offsets, heights }, get => ({
+    setDragState(next: LayerDragState | null | ((current: LayerDragState | null) => LayerDragState | null)) {
+      if (typeof next === 'function') {
+        setDragStateRaw(current => {
+          const resolved = next(current);
+          dragStateRef.current = resolved;
+          return resolved;
+        });
+      } else {
+        dragStateRef.current = next;
+        setDragStateRaw(next);
       }
     },
-    [heights, offsets, rowIndexById, scrollRef]
-  );
+    scrollRowIntoView(rowId: string) {
+      const { scrollRef: sRef, rowIndexById: idxMap, offsets: offs, heights: hts } = get();
+      const scrollEl = sRef.current;
+      if (!scrollEl) return;
+      const index = idxMap.get(rowId) ?? -1;
+      if (index < 0) return;
+      const top = offs[index];
+      const bottom = top + hts[index];
+      if (top < scrollEl.scrollTop) scrollEl.scrollTop = top;
+      else if (bottom > scrollEl.scrollTop + scrollEl.clientHeight) scrollEl.scrollTop = bottom - scrollEl.clientHeight;
+    }
+  }));
 
-  const { startPointerDrag, cancelPointerDrag, stopPointerDragEffects } = useLayerListPointerDrag({
+  const pointerDrag = useLayerListPointerDrag({
     scrollRef,
     dragStateRef,
-    setDragState,
+    setDragState: core.setDragState,
     draggableTargets,
     groups,
     collapsedGroupIds,
@@ -86,85 +71,71 @@ export function useLayerListDrag({
     onReorder
   });
 
-  const { startKeyboardDrag, cancelKeyboardDrag, commitKeyboardDrag, moveKeyboardTarget } = useLayerListDragKeyboard({
+  const keyboardDrag = useLayerListDragKeyboard({
     dragStateRef,
-    setDragState,
+    setDragState: core.setDragState,
     virtualRows,
     rowIndexById,
-    scrollRowIntoView,
+    scrollRowIntoView: core.scrollRowIntoView,
     onReorder
   });
 
-  const dragActionsRef = useCommittedRef({
-    isRowLocked,
-    startPointerDrag,
-    startKeyboardDrag,
-    cancelPointerDrag,
-    cancelKeyboardDrag,
-    commitKeyboardDrag,
-    moveKeyboardTarget
-  });
-
-  const handleDragPointerDown = useCallback((rowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
-    const actions = dragActionsRef.current;
-    if (actions.isRowLocked?.(rowId)) return;
-    actions.startPointerDrag(rowId, event);
-  }, []);
-
-  const handleDragKeyDown = useCallback((rowId: string, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const actions = dragActionsRef.current;
-    if (event.defaultPrevented || actions.isRowLocked?.(rowId)) return;
-    const currentDrag = dragStateRef.current;
-    if (!currentDrag) {
-      if (event.key === ' ' || event.key === 'Enter') {
+  const handlers = useStableController({ isRowLocked, pointerDrag, keyboardDrag }, get => ({
+    handleDragPointerDown(rowId: string, event: ReactPointerEvent<HTMLButtonElement>) {
+      const { isRowLocked: lockedFn, pointerDrag: pd } = get();
+      if (lockedFn?.(rowId)) return;
+      pd.startPointerDrag(rowId, event);
+    },
+    handleDragKeyDown(rowId: string, event: ReactKeyboardEvent<HTMLButtonElement>) {
+      const { isRowLocked: lockedFn, pointerDrag: pd, keyboardDrag: kd } = get();
+      if (event.defaultPrevented || lockedFn?.(rowId)) return;
+      const currentDrag = dragStateRef.current;
+      if (!currentDrag) {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          kd.startKeyboardDrag(rowId);
+        }
+        return;
+      }
+      if (currentDrag.mode === 'pointer') {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          pd.cancelPointerDrag();
+        }
+        return;
+      }
+      if (currentDrag.activeRowId !== rowId) return;
+      if (event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopPropagation();
-        actions.startKeyboardDrag(rowId);
-      }
-      return;
-    }
-
-    if (currentDrag.mode === 'pointer') {
-      if (event.key === 'Escape') {
+        kd.moveKeyboardTarget(-1);
+      } else if (event.key === 'ArrowDown') {
         event.preventDefault();
         event.stopPropagation();
-        actions.cancelPointerDrag();
+        kd.moveKeyboardTarget(1);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        kd.commitKeyboardDrag();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        kd.cancelKeyboardDrag();
       }
-      return;
     }
+  }));
 
-    if (currentDrag.activeRowId !== rowId) return;
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.moveKeyboardTarget(-1);
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.moveKeyboardTarget(1);
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.commitKeyboardDrag();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      actions.cancelKeyboardDrag();
-    }
-  }, []);
-
-  const insertionIndicatorTop = useMemo(() => {
-    return insertionIndicatorTopForDrag({ dragState, rowIndexById, offsets, heights });
-  }, [dragState, heights, offsets, rowIndexById]);
-
+  const insertionIndicatorTop = insertionIndicatorTopForDrag({ dragState, rowIndexById, offsets, heights });
   const joinTargetGroupId = joinTargetGroupIdForDrag(dragState);
 
   useEffect(() => {
     if (!dragState) return;
     if (!isRowLocked?.(dragState.activeRowId) && rowIndexById.has(dragState.activeRowId)) return;
-    if (dragState.mode === 'pointer') cancelPointerDrag();
-    else cancelKeyboardDrag();
-  }, [cancelKeyboardDrag, cancelPointerDrag, dragState, isRowLocked, rowIndexById]);
+    if (dragState.mode === 'pointer') pointerDrag.cancelPointerDrag();
+    else keyboardDrag.cancelKeyboardDrag();
+  }, [dragState, isRowLocked, keyboardDrag, pointerDrag, rowIndexById]);
 
   useEffect(() => {
     if (dragState?.mode !== 'keyboard') return;
@@ -173,24 +144,22 @@ export function useLayerListDrag({
       if (event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopPropagation();
-        moveKeyboardTarget(-1);
+        keyboardDrag.moveKeyboardTarget(-1);
       } else if (event.key === 'ArrowDown') {
         event.preventDefault();
         event.stopPropagation();
-        moveKeyboardTarget(1);
+        keyboardDrag.moveKeyboardTarget(1);
       } else if (event.key === 'Enter') {
         event.preventDefault();
         event.stopPropagation();
-        commitKeyboardDrag();
+        keyboardDrag.commitKeyboardDrag();
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        cancelKeyboardDrag();
+        keyboardDrag.cancelKeyboardDrag();
       }
     };
-    const handleCancelExternal = () => {
-      cancelKeyboardDrag();
-    };
+    const handleCancelExternal = () => keyboardDrag.cancelKeyboardDrag();
     window.addEventListener('keydown', handleWindowKeyDown, true);
     window.addEventListener('blur', handleCancelExternal);
     window.addEventListener('pointerdown', handleCancelExternal, true);
@@ -199,17 +168,17 @@ export function useLayerListDrag({
       window.removeEventListener('blur', handleCancelExternal);
       window.removeEventListener('pointerdown', handleCancelExternal, true);
     };
-  }, [cancelKeyboardDrag, commitKeyboardDrag, dragState?.mode, moveKeyboardTarget]);
+  }, [dragState?.mode, keyboardDrag]);
 
   useEffect(() => {
-    return () => stopPointerDragEffects();
-  }, [stopPointerDragEffects]);
+    return () => pointerDrag.stopPointerDragEffects();
+  }, [pointerDrag]);
 
   return {
     dragState,
     insertionIndicatorTop,
     joinTargetGroupId,
-    handleDragPointerDown,
-    handleDragKeyDown
+    handleDragPointerDown: handlers.handleDragPointerDown,
+    handleDragKeyDown: handlers.handleDragKeyDown
   };
 }

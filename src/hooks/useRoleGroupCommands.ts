@@ -1,10 +1,10 @@
-import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';
-import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
-import type { RoleDocument } from '../types/role';
 import { roleWithUngrouped, type GroupRoleUpdate } from '../lib/editor/editorGroupMutations';
-import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
 import { createGroupFromLayerSelection, groupContainsHeadLayer, setGroupVisibilityIncludingHead, ungroupIncludingHead } from '../lib/editor/headLayerMutations';
+import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
+import { rememberExplicitUngroup } from '../lib/editor/ungroupCommandIntent';
+import type { RoleDocument } from '../types/role';
+import { useStableController } from './useStableController';
 
 interface UseRoleGroupCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
@@ -17,37 +17,29 @@ interface UseRoleGroupCommandsOptions {
   lockedGroupIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
-export function useRoleGroupCommands({
-  roleRef,
-  selectedLayerIds,
-  commitRole,
-  commitRolePreservingSelection,
-  updateGroupRole,
-  toggleGroupCollapsed,
-  lockedLayerIdsRef,
-  lockedGroupIdsRef
-}: UseRoleGroupCommandsOptions) {
-  const groupSelected = useCallback((): boolean => {
-    const lockedLayers = lockedLayerIdsRef?.current;
-    if (lockedLayers?.size && selectedLayerIds.some(id => lockedLayers.has(id))) {
-      return false;
-    }
-    const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
-    if (!nextRole) return false;
-    commitRole(nextRole);
-    return true;
-  }, [commitRole, lockedLayerIdsRef, roleRef, selectedLayerIds]);
-
-  const renameGroup = useCallback(
-    (groupId: string, name: string): boolean => {
+export function useRoleGroupCommands(options: UseRoleGroupCommandsOptions) {
+  return useStableController(options, get => ({
+    groupSelected(): boolean {
+      const { lockedLayerIdsRef, selectedLayerIds, roleRef, commitRole } = get();
+      const lockedLayers = lockedLayerIdsRef?.current;
+      if (lockedLayers?.size && selectedLayerIds.some(id => lockedLayers.has(id))) {
+        return false;
+      }
+      const nextRole = createGroupFromLayerSelection(roleRef.current, selectedLayerIds);
+      if (!nextRole) return false;
+      commitRole(nextRole);
+      return true;
+    },
+    toggleGroupCollapsed(groupId: string) {
+      get().toggleGroupCollapsed(groupId);
+    },
+    renameGroup(groupId: string, name: string): boolean {
+      const { lockedGroupIdsRef, updateGroupRole } = get();
       if (lockedGroupIdsRef?.current.has(groupId)) return false;
       return updateGroupRole({ type: 'rename', groupId, name });
     },
-    [lockedGroupIdsRef, updateGroupRole]
-  );
-
-  const toggleGroupVisibility = useCallback(
-    (groupId: string) => {
+    toggleGroupVisibility(groupId: string) {
+      const { roleRef, commitRole, updateGroupRole } = get();
       const current = roleRef.current;
       const group = current.groups?.find(item => item.id === groupId);
       if (!group) return;
@@ -57,11 +49,8 @@ export function useRoleGroupCommands({
       }
       updateGroupRole({ type: 'set-visibility', groupId, visible: group.visible === false });
     },
-    [commitRole, roleRef, updateGroupRole]
-  );
-
-  const ungroup = useCallback(
-    (groupId: string): boolean => {
+    ungroup(groupId: string): boolean {
+      const { roleRef, lockedGroupIdsRef, lockedLayerIdsRef, commitRole, commitRolePreservingSelection } = get();
       const current = roleRef.current;
       if (lockedGroupIdsRef?.current.has(groupId)) return false;
       if (groupContainsLockedDescendant(current.groups, groupId, lockedLayerIdsRef?.current, lockedGroupIdsRef?.current)) {
@@ -75,18 +64,6 @@ export function useRoleGroupCommands({
       }
       commitRolePreservingSelection(rememberExplicitUngroup(roleWithUngrouped(current, groupId), groupId));
       return true;
-    },
-    [commitRole, commitRolePreservingSelection, lockedGroupIdsRef, lockedLayerIdsRef, roleRef]
-  );
-
-  return useMemo(
-    () => ({
-      groupSelected,
-      toggleGroupCollapsed,
-      renameGroup,
-      toggleGroupVisibility,
-      ungroup
-    }),
-    [groupSelected, renameGroup, toggleGroupCollapsed, toggleGroupVisibility, ungroup]
-  );
+    }
+  }));
 }

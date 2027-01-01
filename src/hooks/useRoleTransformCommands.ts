@@ -1,30 +1,17 @@
-import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
-import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
+import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { getFirstSelected } from '../lib/editor/editorRoleUtils';
 import { transformValuesFromSingleDeco } from '../lib/editor/editorTransformUtils';
-import { selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
+import type { DecorationLayer, RoleDocument, TransformValues } from '../types/role';
 import { useEditorGroupTransform } from './useEditorGroupTransform';
 import { useStableArray } from './useStableArray';
+import { useStableController } from './useStableController';
 
 type SilentRoleUpdater = (updater: (current: RoleDocument) => RoleDocument) => void;
 
-export function useRoleTransformCommands({
-  role,
-  roleRef,
-  activeRoleTxRef,
-  selectedDecorationIds,
-  stableSelectedIds,
-  baseSelectedDecorations,
-  selectedIdsRef,
-  commitDirectDecorationPatch,
-  applySilentTransformUpdate,
-  withTransformHistory,
-  lockedLayerIds,
-  lockedLayerIdsRef
-}: {
+export function useRoleTransformCommands(options: {
   role: RoleDocument;
   roleRef: MutableRefObject<RoleDocument>;
   activeRoleTxRef: { readonly current: ActiveRoleTransaction | null };
@@ -38,38 +25,17 @@ export function useRoleTransformCommands({
   lockedLayerIds?: ReadonlySet<string>;
   lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }) {
+  const { role, roleRef, activeRoleTxRef, selectedDecorationIds, stableSelectedIds, baseSelectedDecorations, applySilentTransformUpdate, lockedLayerIds } =
+    options;
+
   const editableSelectedDecorationIds = useStableArray(
-    useMemo(
-      () => (lockedLayerIds?.size ? selectedDecorationIds.filter(id => !lockedLayerIds.has(id)) : selectedDecorationIds),
-      [lockedLayerIds, selectedDecorationIds]
-    )
+    lockedLayerIds?.size ? selectedDecorationIds.filter(id => !lockedLayerIds.has(id)) : selectedDecorationIds
   );
   const editableBaseSelectedDecorations = useStableArray(
-    useMemo(
-      () => (lockedLayerIds?.size ? baseSelectedDecorations.filter(deco => !lockedLayerIds.has(deco.id)) : baseSelectedDecorations),
-      [baseSelectedDecorations, lockedLayerIds]
-    )
+    lockedLayerIds?.size ? baseSelectedDecorations.filter(deco => !lockedLayerIds.has(deco.id)) : baseSelectedDecorations
   );
-  const hasUnlockedSelection = useCallback(() => {
-    const locked = lockedLayerIdsRef?.current;
-    const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-    return ids.some(id => id !== HEAD_LAYER_ID && !locked?.has(id));
-  }, [lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
 
-  const {
-    editValues: editValuesRaw,
-    selectionScaleMin,
-    selectionScaleMax,
-    selectionRatioMin,
-    selectionRatioMax,
-    updateSelectedTransform: updateSelectedTransformRaw,
-    nudgeSelected: nudgeSelectedRaw,
-    rotateSelectedBy: rotateSelectedByRaw,
-    scaleSelectedBy: scaleSelectedByRaw,
-    ratioSelectedBy: ratioSelectedByRaw,
-    flipSelected: flipSelectedRaw,
-    flipSelectedVertical: flipSelectedVerticalRaw
-  } = useEditorGroupTransform({
+  const groupTransform = useEditorGroupTransform({
     role,
     roleRef,
     activeRoleTxRef,
@@ -78,111 +44,77 @@ export function useRoleTransformCommands({
     updateRole: applySilentTransformUpdate
   });
 
-  const editValues = useMemo<TransformValues>(() => {
-    const decoIds = stableSelectedIds.filter(id => id !== HEAD_LAYER_ID);
-    if (decoIds.length === 1) {
-      const deco = getFirstSelected(role, decoIds);
-      if (deco) return transformValuesFromSingleDeco(deco);
-    }
-    if (editableBaseSelectedDecorations.length === 0 && baseSelectedDecorations.length > 0) {
-      return transformValuesFromSingleDeco(baseSelectedDecorations[0]);
-    }
-    return editValuesRaw;
-  }, [baseSelectedDecorations, editValuesRaw, editableBaseSelectedDecorations.length, role, stableSelectedIds]);
+  const decoIds = stableSelectedIds.filter(id => id !== HEAD_LAYER_ID);
+  const singleDeco = decoIds.length === 1 ? getFirstSelected(role, decoIds) : null;
+  const editValues: TransformValues = singleDeco
+    ? transformValuesFromSingleDeco(singleDeco)
+    : editableBaseSelectedDecorations.length === 0 && baseSelectedDecorations.length > 0
+      ? transformValuesFromSingleDeco(baseSelectedDecorations[0])
+      : groupTransform.editValues;
 
-  const updateDecoration = useCallback(
-    (id: string, patch: Partial<DecorationLayer>, commit?: boolean) => {
+  const actions = useStableController({ ...options, groupTransform }, get => {
+    const hasUnlockedSelection = () => {
+      const { lockedLayerIdsRef, stableSelectedIds: stableIds, selectedIdsRef } = get();
       const locked = lockedLayerIdsRef?.current;
-      if (locked?.has(id)) return;
-      const selectedIds = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-      const unlockedSelectedIds = locked?.size ? selectedIds.filter(selectedId => !locked.has(selectedId)) : selectedIds;
-      commitDirectDecorationPatch(id, patch, unlockedSelectedIds, Boolean(commit));
-    },
-    [commitDirectDecorationPatch, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]
-  );
+      const ids = selectionIdsForCommand(stableIds, selectedIdsRef.current);
+      return ids.some(id => id !== HEAD_LAYER_ID && !locked?.has(id));
+    };
 
-  const updateSelectedTransform = useCallback(
-    (patch: Partial<TransformValues>, commit?: boolean) => {
-      if (!hasUnlockedSelection()) return;
-      const selectionBefore = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-      if (commit) withTransformHistory(() => updateSelectedTransformRaw(patch, false), selectionBefore);
-      else updateSelectedTransformRaw(patch, commit);
-    },
-    [hasUnlockedSelection, selectedIdsRef, stableSelectedIds, updateSelectedTransformRaw, withTransformHistory]
-  );
+    return {
+      updateDecoration(id: string, patch: Partial<DecorationLayer>, commit?: boolean) {
+        const { lockedLayerIdsRef, stableSelectedIds: stableIds, selectedIdsRef, commitDirectDecorationPatch } = get();
+        const locked = lockedLayerIdsRef?.current;
+        if (locked?.has(id)) return;
+        const selectedIds = selectionIdsForCommand(stableIds, selectedIdsRef.current);
+        const unlockedSelectedIds = locked?.size ? selectedIds.filter(selectedId => !locked.has(selectedId)) : selectedIds;
+        commitDirectDecorationPatch(id, patch, unlockedSelectedIds, Boolean(commit));
+      },
+      updateSelectedTransform(patch: Partial<TransformValues>, commit?: boolean) {
+        if (!hasUnlockedSelection()) return;
+        const { stableSelectedIds: stableIds, selectedIdsRef, withTransformHistory, groupTransform: gt } = get();
+        const selectionBefore = selectionIdsForCommand(stableIds, selectedIdsRef.current);
+        if (commit) withTransformHistory(() => gt.updateSelectedTransform(patch, false), selectionBefore);
+        else gt.updateSelectedTransform(patch, commit);
+      },
+      nudgeSelected(dx: number, dy: number) {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.nudgeSelected(dx, dy, false));
+      },
+      rotateSelectedBy(degrees: number) {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.rotateSelectedBy(degrees, false));
+      },
+      scaleSelectedBy(amount: number) {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.scaleSelectedBy(amount, false));
+      },
+      ratioSelectedBy(amount: number) {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.ratioSelectedBy(amount, false));
+      },
+      flipSelected() {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.flipSelected(false));
+      },
+      flipSelectedVertical() {
+        if (!hasUnlockedSelection()) return;
+        const { withTransformHistory, groupTransform: gt } = get();
+        withTransformHistory(() => gt.flipSelectedVertical(false));
+      }
+    };
+  });
 
-  const nudgeSelected = useCallback(
-    (dx: number, dy: number) => {
-      if (!hasUnlockedSelection()) return;
-      withTransformHistory(() => nudgeSelectedRaw(dx, dy, false));
-    },
-    [hasUnlockedSelection, nudgeSelectedRaw, withTransformHistory]
-  );
-
-  const rotateSelectedBy = useCallback(
-    (degrees: number) => {
-      if (!hasUnlockedSelection()) return;
-      withTransformHistory(() => rotateSelectedByRaw(degrees, false));
-    },
-    [hasUnlockedSelection, rotateSelectedByRaw, withTransformHistory]
-  );
-
-  const scaleSelectedBy = useCallback(
-    (amount: number) => {
-      if (!hasUnlockedSelection()) return;
-      withTransformHistory(() => scaleSelectedByRaw(amount, false));
-    },
-    [hasUnlockedSelection, scaleSelectedByRaw, withTransformHistory]
-  );
-
-  const ratioSelectedBy = useCallback(
-    (amount: number) => {
-      if (!hasUnlockedSelection()) return;
-      withTransformHistory(() => ratioSelectedByRaw(amount, false));
-    },
-    [hasUnlockedSelection, ratioSelectedByRaw, withTransformHistory]
-  );
-
-  const flipSelected = useCallback(() => {
-    if (!hasUnlockedSelection()) return;
-    withTransformHistory(() => flipSelectedRaw(false));
-  }, [flipSelectedRaw, hasUnlockedSelection, withTransformHistory]);
-
-  const flipSelectedVertical = useCallback(() => {
-    if (!hasUnlockedSelection()) return;
-    withTransformHistory(() => flipSelectedVerticalRaw(false));
-  }, [flipSelectedVerticalRaw, hasUnlockedSelection, withTransformHistory]);
-
-  return useMemo(
-    () => ({
-      editValues,
-      selectionScaleMin,
-      selectionScaleMax,
-      selectionRatioMin,
-      selectionRatioMax,
-      updateDecoration,
-      updateSelectedTransform,
-      nudgeSelected,
-      rotateSelectedBy,
-      scaleSelectedBy,
-      ratioSelectedBy,
-      flipSelected,
-      flipSelectedVertical
-    }),
-    [
-      editValues,
-      flipSelected,
-      flipSelectedVertical,
-      nudgeSelected,
-      ratioSelectedBy,
-      rotateSelectedBy,
-      scaleSelectedBy,
-      selectionRatioMax,
-      selectionRatioMin,
-      selectionScaleMax,
-      selectionScaleMin,
-      updateDecoration,
-      updateSelectedTransform
-    ]
-  );
+  return {
+    editValues,
+    selectionScaleMin: groupTransform.selectionScaleMin,
+    selectionScaleMax: groupTransform.selectionScaleMax,
+    selectionRatioMin: groupTransform.selectionRatioMin,
+    selectionRatioMax: groupTransform.selectionRatioMax,
+    ...actions
+  };
 }

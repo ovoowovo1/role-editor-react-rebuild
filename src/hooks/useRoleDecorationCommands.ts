@@ -1,16 +1,16 @@
-import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
 import { findOptionByCode, optionById, partOptions } from '../data/options';
-import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
 import { roleWithDeletedDecoration } from '../lib/editor/editorDecorationMutations';
-import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
-import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import { makeCenteredDecoration } from '../lib/editor/editorImportMerge';
+import { insertDecorations, settingsForScope, type InsertDraftSettings } from '../lib/editor/editorInsertSettings';
 import { type BaseRoleAppearanceUpdate, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
+import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
 import type { ActiveRoleTransaction } from '../lib/editor/roleTransactionDraft';
+import type { BodyPartTab, DecorationLayer, PartOption, PartTab, RoleDocument } from '../types/role';
 import { useRoleDragCommands } from './useRoleDragCommands';
 import { useRoleTransformCommands } from './useRoleTransformCommands';
+import { useStableController } from './useStableController';
 
 interface UseRoleDecorationCommandsOptions {
   role: RoleDocument;
@@ -34,119 +34,80 @@ interface UseRoleDecorationCommandsOptions {
   lockedLayerIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
-export function useRoleDecorationCommands({
-  role,
-  roleRef,
-  activeRoleTxRef,
-  insertDraftSettings,
-  selectedDecorationIds,
-  stableSelectedIds,
-  baseSelectedDecorations,
-  selectedIdsRef,
-  commitRole,
-  commitSelectedDeletion,
-  commitDirectTranslate,
-  commitDirectDecorationPatch,
-  commitDirectVisibility,
-  commitDirectToggleVisibility,
-  applySilentTransformUpdate,
-  updateBaseRoleAppearance,
-  withTransformHistory,
-  lockedLayerIds,
-  lockedLayerIdsRef
-}: UseRoleDecorationCommandsOptions) {
+export function useRoleDecorationCommands(options: UseRoleDecorationCommandsOptions) {
   const transformCommands = useRoleTransformCommands({
-    role,
-    roleRef,
-    activeRoleTxRef,
-    selectedDecorationIds,
-    stableSelectedIds,
-    baseSelectedDecorations,
-    selectedIdsRef,
-    commitDirectDecorationPatch,
-    applySilentTransformUpdate,
-    withTransformHistory,
-    lockedLayerIds,
-    lockedLayerIdsRef
+    role: options.role,
+    roleRef: options.roleRef,
+    activeRoleTxRef: options.activeRoleTxRef,
+    selectedDecorationIds: options.selectedDecorationIds,
+    stableSelectedIds: options.stableSelectedIds,
+    baseSelectedDecorations: options.baseSelectedDecorations,
+    selectedIdsRef: options.selectedIdsRef,
+    commitDirectDecorationPatch: options.commitDirectDecorationPatch,
+    applySilentTransformUpdate: options.applySilentTransformUpdate,
+    withTransformHistory: options.withTransformHistory,
+    lockedLayerIds: options.lockedLayerIds,
+    lockedLayerIdsRef: options.lockedLayerIdsRef
   });
   const dragCommands = useRoleDragCommands({
-    roleRef,
-    stableSelectedIds,
-    selectedIdsRef,
-    commitDirectTranslate,
-    lockedLayerIdsRef
+    roleRef: options.roleRef,
+    stableSelectedIds: options.stableSelectedIds,
+    selectedIdsRef: options.selectedIdsRef,
+    commitDirectTranslate: options.commitDirectTranslate,
+    lockedLayerIdsRef: options.lockedLayerIdsRef
   });
 
-  const choosePart = useCallback(
-    (tab: PartTab, option: PartOption) => {
+  const actions = useStableController(options, get => {
+    const choosePart = (tab: PartTab, option: PartOption) => {
+      const { insertDraftSettings, roleRef, commitRole, lockedLayerIdsRef, updateBaseRoleAppearance } = get();
       if (tab === 'deco') {
         const deco = makeCenteredDecoration(option);
         const settings = settingsForScope(insertDraftSettings, insertDraftSettings.scopes.palette);
-        const nextRole = insertDecorations(roleRef.current, [deco], settings);
-        commitRole(nextRole, [deco.id]);
+        commitRole(insertDecorations(roleRef.current, [deco], settings), [deco.id]);
         return;
       }
       if (tab === 'head' && lockedLayerIdsRef?.current.has(HEAD_LAYER_ID)) return;
       updateBaseRoleAppearance({ type: 'part', tab, option });
-    },
-    [commitRole, insertDraftSettings, lockedLayerIdsRef, roleRef, updateBaseRoleAppearance]
-  );
+    };
 
-  const updatePartById = useCallback(
-    (tab: BodyPartTab, optionId: string) => {
-      const option = optionById[optionId] ?? findOptionByCode(tab, optionId) ?? partOptions[tab][0];
-      choosePart(tab, option);
-    },
-    [choosePart]
-  );
-
-  const setSelectedVisible = useCallback(
-    (visible: boolean) => {
-      commitDirectVisibility(selectedDecorationIds, visible);
-    },
-    [commitDirectVisibility, selectedDecorationIds]
-  );
-
-  const toggleDecorationVisibility = useCallback(
-    (id: string) => {
-      commitDirectToggleVisibility(id);
-    },
-    [commitDirectToggleVisibility]
-  );
-
-  const deleteDecoration = useCallback(
-    (id: string) => {
-      if (lockedLayerIdsRef?.current.has(id)) return;
-      const current = roleRef.current;
-      const nextRole = roleWithDeletedDecoration(current, id);
-      if (nextRole === current) return;
-      commitRole(
-        syncGroups(touch(nextRole)),
-        selectedIdsRef.current.filter(item => item !== id)
-      );
-    },
-    [commitRole, lockedLayerIdsRef, roleRef, selectedIdsRef]
-  );
-
-  const deleteSelected = useCallback(() => {
-    const locked = lockedLayerIdsRef?.current;
-    const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
-    const unlockedIds = locked?.size ? ids.filter(id => !locked.has(id)) : ids;
-    if (!unlockedIds.length) return;
-    commitSelectedDeletion(unlockedIds);
-  }, [commitSelectedDeletion, lockedLayerIdsRef, selectedIdsRef, stableSelectedIds]);
-
-  return useMemo(
-    () => ({
-      ...transformCommands,
-      ...dragCommands,
+    return {
       choosePart,
-      updatePartById,
-      setSelectedVisible,
-      toggleDecorationVisibility,
-      deleteDecoration,
-      deleteSelected
-    }),
-    [choosePart, deleteDecoration, deleteSelected, dragCommands, setSelectedVisible, toggleDecorationVisibility, transformCommands, updatePartById]
-  );
+      updatePartById(tab: BodyPartTab, optionId: string) {
+        const option = optionById[optionId] ?? findOptionByCode(tab, optionId) ?? partOptions[tab][0];
+        choosePart(tab, option);
+      },
+      setSelectedVisible(visible: boolean) {
+        const { commitDirectVisibility, selectedDecorationIds } = get();
+        commitDirectVisibility(selectedDecorationIds, visible);
+      },
+      toggleDecorationVisibility(id: string) {
+        get().commitDirectToggleVisibility(id);
+      },
+      deleteDecoration(id: string) {
+        const { lockedLayerIdsRef, roleRef, commitRole, selectedIdsRef } = get();
+        if (lockedLayerIdsRef?.current.has(id)) return;
+        const current = roleRef.current;
+        const nextRole = roleWithDeletedDecoration(current, id);
+        if (nextRole === current) return;
+        commitRole(
+          syncGroups(touch(nextRole)),
+          selectedIdsRef.current.filter(item => item !== id)
+        );
+      },
+      deleteSelected() {
+        const { lockedLayerIdsRef, stableSelectedIds, selectedIdsRef, commitSelectedDeletion } = get();
+        const locked = lockedLayerIdsRef?.current;
+        const ids = selectionIdsForCommand(stableSelectedIds, selectedIdsRef.current);
+        const unlockedIds = locked?.size ? ids.filter(id => !locked.has(id)) : ids;
+        if (!unlockedIds.length) return;
+        commitSelectedDeletion(unlockedIds);
+      }
+    };
+  });
+
+  return {
+    ...transformCommands,
+    ...dragCommands,
+    ...actions
+  };
 }

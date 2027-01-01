@@ -144,7 +144,7 @@ function LayerSelectableRowLayout({
               : undefined
           }
         >
-          ?
+          ×
         </button>
       </div>
     </div>

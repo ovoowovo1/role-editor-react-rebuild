@@ -1,16 +1,16 @@
-import { useCallback, useMemo } from 'react';
 import type { MutableRefObject } from 'react';
 import { HEAD_LAYER_ID } from '../constants/layers';
-import type { RoleDocument } from '../types/role';
 import { roleWithMovedSelectedToBoundary } from '../lib/editor/editorDecorationMutations';
-import { rememberDraggedLayer } from '../lib/editor/ungroupCommandIntent';
-import { parseLayerDragTarget } from '../lib/editor/layerOrdering';
-import { groupForLayer } from '../lib/editor/groupTree';
-import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
-import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
-import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
 import { reorderGroupWithoutUngrouping } from '../lib/editor/editorGroupReorder';
+import { reorderBaseEditorLayersImmutable, type LayerReorderOptions } from '../lib/editor/editorLayerDrag';
+import { syncGroups, touch } from '../lib/editor/editorRoleUtils';
+import { groupForLayer } from '../lib/editor/groupTree';
 import { reorderIncludingHead } from '../lib/editor/headLayerMutations';
+import { parseLayerDragTarget } from '../lib/editor/layerOrdering';
+import { groupContainsLockedDescendant } from '../lib/editor/layerViewState';
+import { rememberDraggedLayer } from '../lib/editor/ungroupCommandIntent';
+import type { RoleDocument } from '../types/role';
+import { useStableController } from './useStableController';
 
 interface UseRoleLayerCommandsOptions {
   roleRef: MutableRefObject<RoleDocument>;
@@ -23,19 +23,11 @@ interface UseRoleLayerCommandsOptions {
   lockedGroupIdsRef?: MutableRefObject<ReadonlySet<string>>;
 }
 
-export function useRoleLayerCommands({
-  roleRef,
-  collapsedGroupIdsRef,
-  selectedDecorationIds,
-  selectedLayerIds,
-  commitRole,
-  commitRolePreservingSelection,
-  lockedLayerIdsRef,
-  lockedGroupIdsRef
-}: UseRoleLayerCommandsOptions) {
-  const reorderDecorations = useCallback(
-    (activeRowId: string, overRowId: string, options: LayerReorderOptions = {}) => {
+export function useRoleLayerCommands(options: UseRoleLayerCommandsOptions) {
+  return useStableController(options, get => ({
+    reorderDecorations(activeRowId: string, overRowId: string, reorderOptions: LayerReorderOptions = {}) {
       if (activeRowId === overRowId) return;
+      const { roleRef, collapsedGroupIdsRef, selectedDecorationIds, selectedLayerIds, commitRole, lockedLayerIdsRef, lockedGroupIdsRef } = get();
       const lockedLayers = lockedLayerIdsRef?.current;
       const lockedGroups = lockedGroupIdsRef?.current;
       const active = parseLayerDragTarget(activeRowId);
@@ -46,8 +38,8 @@ export function useRoleLayerCommands({
         if (groupContainsLockedDescendant(roleRef.current.groups, active.id, lockedLayers, lockedGroups)) return;
       }
 
-      if (options.intent === 'join-group' && lockedGroups?.size) {
-        if (options.parentGroupId && lockedGroups.has(options.parentGroupId)) return;
+      if (reorderOptions.intent === 'join-group' && lockedGroups?.size) {
+        if (reorderOptions.parentGroupId && lockedGroups.has(reorderOptions.parentGroupId)) return;
         const over = parseLayerDragTarget(overRowId);
         if (over.kind === 'group' && lockedGroups.has(over.id)) return;
         if (over.kind === 'item' || over.kind === 'head') {
@@ -62,8 +54,8 @@ export function useRoleLayerCommands({
 
       const commitDrag = (next: RoleDocument) => commitRole(active.kind === 'item' ? rememberDraggedLayer(next, active.id) : next);
       const resolvedOptions: LayerReorderOptions = {
-        ...options,
-        collapsedGroupIds: options.collapsedGroupIds ?? collapsedGroupIdsRef.current
+        ...reorderOptions,
+        collapsedGroupIds: reorderOptions.collapsedGroupIds ?? collapsedGroupIdsRef.current
       };
 
       const nextRole = reorderGroupWithoutUngrouping(roleRef.current, activeRowId, overRowId, resolvedOptions);
@@ -81,26 +73,14 @@ export function useRoleLayerCommands({
       const baseNextRole = reorderBaseEditorLayersImmutable(roleRef.current, activeRowId, overRowId, unlockedSelectedDecorationIds, resolvedOptions);
       if (baseNextRole) commitDrag(baseNextRole);
     },
-    [collapsedGroupIdsRef, commitRole, lockedGroupIdsRef, lockedLayerIdsRef, roleRef, selectedDecorationIds, selectedLayerIds]
-  );
-
-  const moveSelectedToBoundary = useCallback(
-    (boundary: 'top' | 'bottom') => {
+    moveSelectedToBoundary(boundary: 'top' | 'bottom') {
+      const { lockedLayerIdsRef, selectedDecorationIds, roleRef, commitRolePreservingSelection } = get();
       const locked = lockedLayerIdsRef?.current;
       const unlockedIds = locked?.size ? selectedDecorationIds.filter(id => !locked.has(id)) : selectedDecorationIds;
       if (!unlockedIds.length) return;
       const moved = roleWithMovedSelectedToBoundary(roleRef.current, unlockedIds, boundary);
       if (moved === roleRef.current) return;
       commitRolePreservingSelection(syncGroups(touch(moved)));
-    },
-    [commitRolePreservingSelection, lockedLayerIdsRef, roleRef, selectedDecorationIds]
-  );
-
-  return useMemo(
-    () => ({
-      reorderDecorations,
-      moveSelectedToBoundary
-    }),
-    [moveSelectedToBoundary, reorderDecorations]
-  );
+    }
+  }));
 }

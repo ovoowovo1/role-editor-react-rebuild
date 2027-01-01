@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { t, toggleLocale, useLocale } from '../i18n';
 import { LayerList, type LayerListActions, type LayerListHandle } from './layers/LayerList';
 import { useEditorStore } from '../store/editorStore';
+import { useStableController } from '../hooks/useStableController';
 import { TabBar } from './TabBar';
 import { TopMenu } from './TopMenu';
 import { useGlobalHistory } from '../hooks/useGlobalHistory';
@@ -31,26 +32,23 @@ export function EditorShell() {
   const locale = useLocale();
   const history = useGlobalHistory();
   const collabBridgeRef = useRef<RoleCollabBridge | null>(null);
-  const collabBridge = useMemo<RoleCollabBridge>(
-    () => ({
-      isActive: () => collabBridgeRef.current?.isActive() ?? false,
-      commitPatch: (before, after, patch, txId) => collabBridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
-      commitDiff: (before, after, txId) => collabBridgeRef.current?.commitDiff(before, after, txId) ?? false,
-      previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
-      finishTransformPreview: (commit, txId) => collabBridgeRef.current?.finishTransformPreview?.(commit, txId),
-      committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
-      committedRole: () => collabBridgeRef.current?.committedRole?.(),
-      replaceDocument: (role, txId) => {
-        collabBridgeRef.current?.replaceDocument(role, txId);
-      },
-      undo: txId => collabBridgeRef.current?.undo(txId) ?? 'empty',
-      redo: txId => collabBridgeRef.current?.redo(txId) ?? 'empty',
-      syncHistoryState: (action, liveRoleCrdtTxIds) => {
-        collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
-      }
-    }),
-    []
-  );
+  const [collabBridge] = useState<RoleCollabBridge>(() => ({
+    isActive: () => collabBridgeRef.current?.isActive() ?? false,
+    commitPatch: (before, after, patch, txId) => collabBridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
+    commitDiff: (before, after, txId) => collabBridgeRef.current?.commitDiff(before, after, txId) ?? false,
+    previewTransform: (before, after) => collabBridgeRef.current?.previewTransform?.(before, after),
+    finishTransformPreview: (commit, txId) => collabBridgeRef.current?.finishTransformPreview?.(commit, txId),
+    committedTransformRole: () => collabBridgeRef.current?.committedTransformRole?.(),
+    committedRole: () => collabBridgeRef.current?.committedRole?.(),
+    replaceDocument: (role, txId) => {
+      collabBridgeRef.current?.replaceDocument(role, txId);
+    },
+    undo: txId => collabBridgeRef.current?.undo(txId) ?? 'empty',
+    redo: txId => collabBridgeRef.current?.redo(txId) ?? 'empty',
+    syncHistoryState: (action, liveRoleCrdtTxIds) => {
+      collabBridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
+    }
+  }));
   const layerViewStore = useLayerViewStateStore(history);
   const editor = useRoleEditor({ history, collabBridge, layerViewState: layerViewStore.state });
   const status = useEditorStore(state => state.status);
@@ -134,34 +132,100 @@ export function EditorShell() {
     setStatus
   });
 
-  const selectedOptionId = useMemo(() => {
-    if (shell.topBarMode === 'colorBlock' || shell.topBarMode === 'extra') return undefined;
-    if (editor.selectedTab === 'deco') return editor.selectedDecorations[0]?.assetId;
-    return editor.role.parts[editor.selectedTab as keyof typeof editor.role.parts];
-  }, [editor.role.parts, editor.selectedDecorations, editor.selectedTab, shell.topBarMode]);
+  const selectedOptionId =
+    shell.topBarMode === 'colorBlock' || shell.topBarMode === 'extra'
+      ? undefined
+      : editor.selectedTab === 'deco'
+        ? editor.selectedDecorations[0]?.assetId
+        : editor.role.parts[editor.selectedTab as keyof typeof editor.role.parts];
 
   const layerListRef = useRef<LayerListHandle | null>(null);
-  const scrollToSelectedLayer = useCallback(() => {
-    layerListRef.current?.scrollToSelected();
-  }, []);
 
-  const handleDeletePinShortcut = useCallback(() => {
-    if (shell.blackAreaFillMode !== 'off') {
-      if (shell.blackAreaFillActiveZoneDraft.pins.length === 0) return false;
-      shell.deleteSelectedBlackAreaFillPin();
-      return true;
-    }
-    if (shell.pinOutlineMode === 'off' || shell.pinOutlineDraft.pins.length === 0) return false;
-    shell.deleteSelectedPin();
-    return true;
-  }, [
-    shell.blackAreaFillActiveZoneDraft.pins.length,
-    shell.blackAreaFillMode,
-    shell.deleteSelectedBlackAreaFillPin,
-    shell.deleteSelectedPin,
-    shell.pinOutlineDraft.pins.length,
-    shell.pinOutlineMode
-  ]);
+  const shellHandlers = useStableController(
+    { editor, shell, reference, layerView, layerViewStore, reorderLayer, selectRole, selectManyRole, selectGroup, selectReferenceImage, clearSelection, exportRolePng, setStatus, setExportPngOpen },
+    get => ({
+      scrollToSelectedLayer: () => {
+        layerListRef.current?.scrollToSelected();
+      },
+      handleDeletePinShortcut: () => {
+        const { shell: sh } = get();
+        if (sh.blackAreaFillMode !== 'off') {
+          if (sh.blackAreaFillActiveZoneDraft.pins.length === 0) return false;
+          sh.deleteSelectedBlackAreaFillPin();
+          return true;
+        }
+        if (sh.pinOutlineMode === 'off' || sh.pinOutlineDraft.pins.length === 0) return false;
+        sh.deleteSelectedPin();
+        return true;
+      },
+      openShortcuts: () => get().shell.setShortcutsOpen(true),
+      closeShortcuts: () => get().shell.setShortcutsOpen(false),
+      openInsertSettings: () => get().shell.setInsertSettingsOpen(true),
+      closeInsertSettings: () => get().shell.setInsertSettingsOpen(false),
+      closeWeaponAnimation: () => get().shell.setWeaponAnimationOpen(false),
+      handleWeaponAnimationChange: (label: string) => {
+        const { shell: sh, setStatus: setSt } = get();
+        sh.setBodyAnimationLabel(label);
+        sh.setBodyAnimationRestartKey(key => key + 1);
+        sh.setBodyAnimationPlaying(true);
+        setSt(t('status.previewWeapon', { label }));
+      },
+      handleExportPng: async (options: PngExportRequestOptions) => {
+        const { exportRolePng: exp, setExportPngOpen: setOpen } = get();
+        await exp(options, () => setOpen(false));
+      },
+      layerViewActions: {
+        toggleSoloLayer: (id: string) => get().layerViewStore.toggleSoloLayer(id),
+        toggleSoloGroup: (id: string) => get().layerViewStore.toggleSoloGroup(id),
+        clearAllSolo: () => get().layerViewStore.clearAllSolo(),
+        toggleLockLayer: (id: string) => get().layerViewStore.toggleLockLayer(id),
+        toggleLockGroup: (id: string) => get().layerViewStore.toggleLockGroup(id),
+        toggleLockReferenceImage: (id: string) => get().layerViewStore.toggleLockReferenceImage(id),
+        unlockAllLayers: () => get().layerViewStore.unlockAllLayers()
+      },
+      layerListActions: {
+        onSelect: (id, additive) => get().selectRole(id, additive),
+        onSelectMany: ids => get().selectManyRole(ids),
+        onSelectGroup: (groupId, additive) => get().selectGroup(groupId, additive),
+        onGroupSelected: () => {
+          if (get().editor.groupSelected()) get().setStatus(t('status.createdGroup'));
+        },
+        onToggleGroupCollapsed: groupId => get().editor.toggleGroupCollapsed(groupId),
+        onToggleGroupVisibility: groupId => get().editor.toggleGroupVisibility(groupId),
+        onRenameGroup: (groupId, name) => {
+          if (get().editor.renameGroup(groupId, name)) get().setStatus(t('status.renamedGroup', { name: name.trim() }));
+        },
+        onUngroup: groupId => {
+          if (get().editor.ungroup(groupId)) get().setStatus(t('status.ungrouped'));
+        },
+        onReorder: (activeId, overId, opts) => get().reorderLayer(activeId, overId, opts),
+        onToggleVisibility: id => get().editor.toggleDecorationVisibility(id),
+        onDelete: id => get().editor.deleteDecoration(id),
+        onSelectReferenceImage: id => get().selectReferenceImage(id),
+        onToggleReferenceImageVisibility: id => get().reference.toggleImageVisibility(id),
+        onDeleteReferenceImage: id => {
+          const { layerView: lv, reference: ref } = get();
+          if (lv.activeLockedReferenceImageIds.has(id)) return;
+          ref.removeImage(id);
+        },
+        onClearSelection: () => get().clearSelection()
+      } satisfies LayerListActions
+    })
+  );
+
+  const {
+    scrollToSelectedLayer,
+    handleDeletePinShortcut,
+    openShortcuts,
+    closeShortcuts,
+    openInsertSettings,
+    closeInsertSettings,
+    closeWeaponAnimation,
+    handleWeaponAnimationChange,
+    handleExportPng,
+    layerViewActions,
+    layerListActions
+  } = shellHandlers;
 
   const canDeletePin =
     (shell.blackAreaFillMode !== 'off' && shell.blackAreaFillActiveZoneDraft.pins.length > 0) ||
@@ -179,107 +243,6 @@ export function EditorShell() {
     canDeletePin
   );
 
-  const openShortcuts = useCallback(() => shell.setShortcutsOpen(true), [shell.setShortcutsOpen]);
-  const closeShortcuts = useCallback(() => shell.setShortcutsOpen(false), [shell.setShortcutsOpen]);
-  const openInsertSettings = useCallback(() => shell.setInsertSettingsOpen(true), [shell.setInsertSettingsOpen]);
-  const closeInsertSettings = useCallback(() => shell.setInsertSettingsOpen(false), [shell.setInsertSettingsOpen]);
-  const closeWeaponAnimation = useCallback(() => shell.setWeaponAnimationOpen(false), [shell.setWeaponAnimationOpen]);
-  const handleWeaponAnimationChange = useCallback(
-    (label: string) => {
-      shell.setBodyAnimationLabel(label);
-      shell.setBodyAnimationRestartKey(key => key + 1);
-      shell.setBodyAnimationPlaying(true);
-      setStatus(t('status.previewWeapon', { label }));
-    },
-    [shell.setBodyAnimationLabel, shell.setBodyAnimationPlaying, shell.setBodyAnimationRestartKey]
-  );
-  const handleGroupSelected = useCallback(() => {
-    if (editor.groupSelected()) {
-      setStatus(t('status.createdGroup'));
-    }
-  }, [editor.groupSelected]);
-  const handleRenameGroup = useCallback(
-    (groupId: string, name: string) => {
-      if (editor.renameGroup(groupId, name)) {
-        setStatus(t('status.renamedGroup', { name: name.trim() }));
-      }
-    },
-    [editor.renameGroup]
-  );
-  const handleUngroup = useCallback(
-    (groupId: string) => {
-      if (editor.ungroup(groupId)) {
-        setStatus(t('status.ungrouped'));
-      }
-    },
-    [editor.ungroup]
-  );
-  const handleDeleteReferenceImage = useCallback(
-    (id: string) => {
-      if (layerView.activeLockedReferenceImageIds.has(id)) return;
-      reference.removeImage(id);
-    },
-    [layerView.activeLockedReferenceImageIds, reference.removeImage]
-  );
-
-  const layerViewActions = useMemo(
-    () => ({
-      toggleSoloLayer: layerViewStore.toggleSoloLayer,
-      toggleSoloGroup: layerViewStore.toggleSoloGroup,
-      clearAllSolo: layerViewStore.clearAllSolo,
-      toggleLockLayer: layerViewStore.toggleLockLayer,
-      toggleLockGroup: layerViewStore.toggleLockGroup,
-      toggleLockReferenceImage: layerViewStore.toggleLockReferenceImage,
-      unlockAllLayers: layerViewStore.unlockAllLayers
-    }),
-    [
-      layerViewStore.clearAllSolo,
-      layerViewStore.toggleLockGroup,
-      layerViewStore.toggleLockLayer,
-      layerViewStore.toggleLockReferenceImage,
-      layerViewStore.toggleSoloGroup,
-      layerViewStore.toggleSoloLayer,
-      layerViewStore.unlockAllLayers
-    ]
-  );
-
-  const layerListActions = useMemo<LayerListActions>(
-    () => ({
-      onSelect: selectRole,
-      onSelectMany: selectManyRole,
-      onSelectGroup: selectGroup,
-      onGroupSelected: handleGroupSelected,
-      onToggleGroupCollapsed: editor.toggleGroupCollapsed,
-      onToggleGroupVisibility: editor.toggleGroupVisibility,
-      onRenameGroup: handleRenameGroup,
-      onUngroup: handleUngroup,
-      onReorder: reorderLayer,
-      onToggleVisibility: editor.toggleDecorationVisibility,
-      onDelete: editor.deleteDecoration,
-      onSelectReferenceImage: selectReferenceImage,
-      onToggleReferenceImageVisibility: reference.toggleImageVisibility,
-      onDeleteReferenceImage: handleDeleteReferenceImage,
-      onClearSelection: clearSelection
-    }),
-    [
-      clearSelection,
-      editor.deleteDecoration,
-      editor.toggleDecorationVisibility,
-      editor.toggleGroupCollapsed,
-      editor.toggleGroupVisibility,
-      handleDeleteReferenceImage,
-      handleGroupSelected,
-      handleRenameGroup,
-      handleUngroup,
-      reference.toggleImageVisibility,
-      reorderLayer,
-      selectGroup,
-      selectManyRole,
-      selectReferenceImage,
-      selectRole
-    ]
-  );
-
   const openCollabDialog = () => setCollabDialogOpen(true);
   const closeCollabDialog = () => setCollabDialogOpen(false);
   const openExportPng = () => setExportPngOpen(true);
@@ -291,26 +254,17 @@ export function EditorShell() {
     toggleLocale();
     setStatus(current => (current === prevReady ? t('status.ready') : current));
   };
-  const handleExportPng = useCallback(
-    async (options: PngExportRequestOptions) => {
-      await exportRolePng(options, () => setExportPngOpen(false));
-    },
-    [exportRolePng, setExportPngOpen]
-  );
   const isCollabDialogVisible = collabDialogOpen || collab.state.status === 'auth-required';
-  const collabSlot = useMemo(
-    () => (
-      <CollabToolbar
-        state={collab.state}
-        remotePeers={collab.remotePeers}
-        onOpenDialog={openCollabDialog}
-        onRecovery={openRecovery}
-        onCopyLink={collab.copyShareLink}
-        onLeaveRoom={collab.leaveRoom}
-        onUpdateProfile={collab.updateProfile}
-      />
-    ),
-    [collab.copyShareLink, collab.leaveRoom, collab.remotePeers, collab.state, collab.updateProfile, openCollabDialog, openRecovery]
+  const collabSlot = (
+    <CollabToolbar
+      state={collab.state}
+      remotePeers={collab.remotePeers}
+      onOpenDialog={openCollabDialog}
+      onRecovery={openRecovery}
+      onCopyLink={collab.copyShareLink}
+      onLeaveRoom={collab.leaveRoom}
+      onUpdateProfile={collab.updateProfile}
+    />
   );
 
   return (

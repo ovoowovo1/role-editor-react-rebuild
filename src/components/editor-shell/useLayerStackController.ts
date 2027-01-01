@@ -153,7 +153,7 @@ export function useLayerStackController({ editor, reference, lockedReferenceImag
 
   useEffect(() => {
     reference.syncRoleLayerOrder(roleLayerOrder);
-  }, [reference.syncRoleLayerOrder, roleLayerOrder]);
+  }, [reference.images.length, reference.syncRoleLayerOrder, roleLayerOrder]);
 
   const reorderLayer = useCallback(
     (activeRowId: string, overRowId: string, options?: LayerReorderOptions) => {

@@ -10,7 +10,7 @@ export function makeActorPartClip(library: string, failedTextures: Set<string>, 
 
 /**
  * ActorPart matches the old TWLibLib wrapper: it owns a MovieClip and exposes
- * setFrame(frame, scale). It is intentionally NOT a PIXI Container ??only its
+ * setFrame(frame, scale). It is intentionally NOT a PIXI Container — only its
  * `.clip` (and `.container` for head/cape) gets parented into the scene graph,
  * which mirrors how ActorClip uses ActorHead / ActorCape in TWLibLib.
  */

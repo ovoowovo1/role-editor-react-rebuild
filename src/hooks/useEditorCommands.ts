@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { camps, createDefaultRole } from '../data/options';
+import { useStableController } from './useStableController';
 import type { RoleCollabBridge } from '../types/collab';
 import type { GenderCode, PartTab, RoleDocument } from '../types/role';
 import type { InsertDraftSettings } from '../lib/editor/editorInsertSettings';
@@ -162,79 +163,43 @@ export function useEditorCommands({
     addCollapsedGroupIds
   });
 
-  const changeCamp = useCallback((camp: string) => updateBaseRoleAppearance({ type: 'camp', camp }), [updateBaseRoleAppearance]);
+  const topActions = useStableController({ updateBaseRoleAppearance, importRole, setSelectedTab }, get => ({
+    changeCamp: (camp: string) => get().updateBaseRoleAppearance({ type: 'camp', camp }),
+    changeGender: (gender: GenderCode) => get().updateBaseRoleAppearance({ type: 'gender', gender }),
+    newDesign: () => {
+      get().importRole(createDefaultRole(camps[0].code, 'male'));
+      get().setSelectedTab('deco');
+    }
+  }));
 
-  const changeGender = useCallback((gender: GenderCode) => updateBaseRoleAppearance({ type: 'gender', gender }), [updateBaseRoleAppearance]);
-
-  const newDesign = useCallback(() => {
-    importRole(createDefaultRole(camps[0].code, 'male'));
-    setSelectedTab('deco');
-  }, [importRole, setSelectedTab]);
-
-  return useMemo(
-    () => ({
-      selectedLayerIds,
-      rawSelectedDecorationIds: selectedDecorationIds,
-      stableSelectedIds,
-      stableSelectedDecorations,
-      canUndo,
-      canRedo,
-      beginTransient,
-      commitRecovery: commitRolePreservingSelection,
-      commitTransient,
-      cancelTransient,
-      applyUndoEntry,
-      applyRedoEntry,
-      restoreHistorySelection,
-      undo,
-      redo,
-      clearRedo,
-      importRole,
-      selectDecoration,
-      clearSelection,
-      selectMultipleDecorations,
-      selectAllDecorations,
-      selectGroup,
-      changeCamp,
-      changeGender,
-      newDesign,
-      ...decorationCommands,
-      ...clipboardCommands,
-      ...groupCommands,
-      ...layerCommands,
-      ...mergeCommands
-    }),
-    [
-      selectedLayerIds,
-      selectedDecorationIds,
-      stableSelectedIds,
-      stableSelectedDecorations,
-      canUndo,
-      canRedo,
-      beginTransient,
-      commitRolePreservingSelection,
-      commitTransient,
-      cancelTransient,
-      applyUndoEntry,
-      applyRedoEntry,
-      restoreHistorySelection,
-      undo,
-      redo,
-      clearRedo,
-      importRole,
-      selectDecoration,
-      clearSelection,
-      selectMultipleDecorations,
-      selectAllDecorations,
-      selectGroup,
-      changeCamp,
-      changeGender,
-      newDesign,
-      decorationCommands,
-      clipboardCommands,
-      groupCommands,
-      layerCommands,
-      mergeCommands
-    ]
-  );
+  return {
+    selectedLayerIds,
+    rawSelectedDecorationIds: selectedDecorationIds,
+    stableSelectedIds,
+    stableSelectedDecorations,
+    canUndo,
+    canRedo,
+    beginTransient,
+    commitRecovery: commitRolePreservingSelection,
+    commitTransient,
+    cancelTransient,
+    applyUndoEntry,
+    applyRedoEntry,
+    restoreHistorySelection,
+    undo,
+    redo,
+    clearRedo,
+    importRole,
+    selectDecoration,
+    clearSelection,
+    selectMultipleDecorations,
+    selectAllDecorations,
+    selectGroup,
+    ...topActions,
+    ...decorationCommands,
+    ...clipboardCommands,
+    ...groupCommands,
+    ...layerCommands,
+    ...mergeCommands
+  };
 }

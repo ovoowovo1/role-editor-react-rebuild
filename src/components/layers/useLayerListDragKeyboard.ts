@@ -1,16 +1,10 @@
-import { useCallback, type MutableRefObject } from 'react';
+import type { MutableRefObject } from 'react';
+import { useStableController } from '../../hooks/useStableController';
 import type { LayerDropPlacement, LayerReorderOptions } from '../../lib/editor/editorLayerDrag';
-import { nextDraggableRowId, isReferenceImageRowId, type LayerDragState, type VirtualLayerRow } from './layerListVirtualization';
 import { reorderOptionsForDragState } from './layerListDragHelpers';
+import { isReferenceImageRowId, nextDraggableRowId, type LayerDragState, type VirtualLayerRow } from './layerListVirtualization';
 
-export function useLayerListDragKeyboard({
-  dragStateRef,
-  setDragState,
-  virtualRows,
-  rowIndexById,
-  scrollRowIntoView,
-  onReorder
-}: {
+export function useLayerListDragKeyboard(options: {
   dragStateRef: MutableRefObject<LayerDragState | null>;
   setDragState(next: LayerDragState | null): void;
   virtualRows: VirtualLayerRow[];
@@ -18,32 +12,30 @@ export function useLayerListDragKeyboard({
   scrollRowIntoView(rowId: string): void;
   onReorder(activeId: string, overId: string, options?: LayerReorderOptions): void;
 }) {
-  const startKeyboardDrag = useCallback(
-    (rowId: string) => {
+  return useStableController(options, get => ({
+    startKeyboardDrag(rowId: string) {
+      const { dragStateRef, setDragState, scrollRowIntoView } = get();
       const next = { activeRowId: rowId, overRowId: rowId, mode: 'keyboard' as const, intent: 'sort' as const };
       dragStateRef.current = next;
       setDragState(next);
       scrollRowIntoView(rowId);
     },
-    [dragStateRef, scrollRowIntoView, setDragState]
-  );
-
-  const cancelKeyboardDrag = useCallback(() => {
-    dragStateRef.current = null;
-    setDragState(null);
-  }, [dragStateRef, setDragState]);
-
-  const commitKeyboardDrag = useCallback(() => {
-    const current = dragStateRef.current;
-    dragStateRef.current = null;
-    setDragState(null);
-    if (current && current.activeRowId !== current.overRowId) {
-      onReorder(current.activeRowId, current.overRowId, reorderOptionsForDragState(current));
-    }
-  }, [dragStateRef, onReorder, setDragState]);
-
-  const moveKeyboardTarget = useCallback(
-    (direction: 1 | -1) => {
+    cancelKeyboardDrag() {
+      const { dragStateRef, setDragState } = get();
+      dragStateRef.current = null;
+      setDragState(null);
+    },
+    commitKeyboardDrag() {
+      const { dragStateRef, setDragState, onReorder } = get();
+      const current = dragStateRef.current;
+      dragStateRef.current = null;
+      setDragState(null);
+      if (current && current.activeRowId !== current.overRowId) {
+        onReorder(current.activeRowId, current.overRowId, reorderOptionsForDragState(current));
+      }
+    },
+    moveKeyboardTarget(direction: 1 | -1) {
+      const { dragStateRef, rowIndexById, virtualRows, setDragState, scrollRowIntoView } = get();
       const current = dragStateRef.current;
       if (!current) return;
       const currentIndex = rowIndexById.get(current.overRowId) ?? -1;
@@ -61,14 +53,6 @@ export function useLayerListDragKeyboard({
       dragStateRef.current = next;
       setDragState(next);
       scrollRowIntoView(nextRowId);
-    },
-    [dragStateRef, rowIndexById, scrollRowIntoView, setDragState, virtualRows]
-  );
-
-  return {
-    startKeyboardDrag,
-    cancelKeyboardDrag,
-    commitKeyboardDrag,
-    moveKeyboardTarget
-  };
+    }
+  }));
 }

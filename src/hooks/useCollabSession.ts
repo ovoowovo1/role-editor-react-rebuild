@@ -1,19 +1,16 @@
-import { useCommittedRef } from './useCommittedRef';
-import { useCollabHistoryBridge } from './useCollabHistoryBridge';
-import { useCollabPageLifecycle } from './useCollabPageLifecycle';
-import type { PeerMotionSource } from '../types/collab';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { t } from '../i18n';
-import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
+import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
 import type {
   CollabCursorPoint,
-  DragPreview,
   CollabPeerProfile,
   CollabRoomState,
   CollabTransportMode,
   CreateRoomOptions,
+  DragPreview,
   JoinRoomOptions,
+  PeerMotionSource,
   RemotePeerPresence,
   RoleCollabBridge
 } from '../types/collab';
@@ -27,6 +24,9 @@ import {
   saveStoredProfile,
   syncRoomQueryUrl
 } from './collabProfileStorage';
+import { useCollabHistoryBridge } from './useCollabHistoryBridge';
+import { useCollabPageLifecycle } from './useCollabPageLifecycle';
+import { useStableController } from './useStableController';
 
 export { COLLAB_PEER_COLORS, buildCollabShareUrl, parseRoomInput };
 
@@ -39,7 +39,8 @@ export interface UseCollabSessionOptions {
   bridgeRef: MutableRefObject<RoleCollabBridge | null>;
 }
 
-export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHistory, setStatus, bridgeRef }: UseCollabSessionOptions) {
+export function useCollabSession(options: UseCollabSessionOptions) {
+  const { setRoleDirect, selectedIds, bridgeRef } = options;
   const [state, setState] = useState<CollabRoomState>(() => ({
     status: 'disconnected',
     roomId: null,
@@ -48,11 +49,12 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
     errorMessage: null,
     profile: loadStoredProfile()
   }));
-  const motion = useMemo<PeerMotionSource>(() => ({ current: [] }), []);
+  const [motion] = useState<PeerMotionSource>(() => ({ current: [] }));
   const [layerPeers, setLayerPeers] = useState<RemotePeerPresence[]>([]);
   const [remotePeers, setRemotePeers] = useState<RemotePeerPresence[]>([]);
   const [departure, setDeparture] = useState<string[]>([]);
   const previousPeers = useRef<RemotePeerPresence[]>([]);
+
   useEffect(() => {
     if (state.status !== 'connected') {
       previousPeers.current = [];
@@ -81,51 +83,31 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
     selectedIdsRef.current = selectedIds;
   }, [state.profile, selectedIds]);
 
-  const { hasActiveTransform, resetTransformPreview, clearTransformPreviewPacket, rebaseTransformPreview, finishTransformPreview } = useCollabHistoryBridge(
-    bridgeRef,
-    engineRef,
-    motion,
-    setRoleDirect
-  );
+  const bridge = useCollabHistoryBridge(bridgeRef, engineRef, motion, setRoleDirect);
 
-  // Sync local selection to Awareness
   useEffect(() => {
     engineRef.current?.setLocalSelection(selectedIds);
   }, [selectedIds]);
 
-  // A late create reply or lazy import must not override a newer room choice.
   const roomAttempt = useRef(0);
   const mounted = useRef(true);
-  const isCurrentAttempt = useCallback((attempt: number) => mounted.current && attempt === roomAttempt.current, []);
 
-  // A file can take time to read and parse. Keep it bound to the room
-  // attempt and editor access that existed when the user chose the file.
-  const captureFileScope = useCallback(() => {
-    const attempt = roomAttempt.current;
-    const engine = engineRef.current;
-    const editable = engine?.canEdit();
-    return () => isCurrentAttempt(attempt) && engineRef.current === engine && engine?.canEdit() === editable;
-  }, [isCurrentAttempt]);
+  const actions = useStableController({ ...options, state, bridge }, get => {
+    const isCurrentAttempt = (attempt: number) => mounted.current && attempt === roomAttempt.current;
 
-  const canRecover = useCallback(() => {
-    const engine = engineRef.current;
-    return !!engine && engine.canEdit() && engine.isSynced() && !hasActiveTransform();
-  }, [hasActiveTransform]);
+    const teardownEngine = () => {
+      get().bridge.finishTransformPreview(false);
+      if (engineRef.current) {
+        engineRef.current.destroy();
+        engineRef.current = null;
+      }
+      motion.current = [];
+      setLayerPeers([]);
+      setRemotePeers([]);
+    };
 
-  const teardownEngine = useCallback(() => {
-    finishTransformPreview(false);
-    if (engineRef.current) {
-      engineRef.current.destroy();
-      engineRef.current = null;
-    }
-    motion.current = [];
-    setLayerPeers([]);
-    setRemotePeers([]);
-  }, [finishTransformPreview, motion]);
-
-  const connectEngine = useCallback(
-    async (
-      options: {
+    const connectEngine = async (
+      connectOptions: {
         roomId: string;
         transportMode: CollabTransportMode;
         authToken?: string;
@@ -136,43 +118,41 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
       attempt = ++roomAttempt.current
     ) => {
       teardownEngine();
+      const { roleRef, clearHistory, setStatus } = get();
       previousRole.current = roleRef.current;
       clearHistory();
       setState(prev => ({
         ...prev,
         status: 'connecting',
-        roomId: options.roomId,
-        transportMode: options.transportMode,
-        hasPassword: Boolean(options.hasPassword),
+        roomId: connectOptions.roomId,
+        transportMode: connectOptions.transportMode,
+        hasPassword: Boolean(connectOptions.hasPassword),
         errorMessage: null
       }));
-      syncRoomQueryUrl(options.roomId, options.transportMode);
+      syncRoomQueryUrl(connectOptions.roomId, connectOptions.transportMode);
 
-      let CollabSessionEngine: Awaited<ReturnType<typeof loadCollabRuntime>>['CollabSessionEngine'];
+      let CollabSessionEngineCtor: Awaited<ReturnType<typeof loadCollabRuntime>>['CollabSessionEngine'];
       try {
-        ({ CollabSessionEngine } = await loadCollabRuntime());
+        ({ CollabSessionEngine: CollabSessionEngineCtor } = await loadCollabRuntime());
       } catch (error) {
         if (!isCurrentAttempt(attempt)) return false;
         const message = error instanceof Error && error.message ? error.message : t('collab.errorRuntimeLoadFailed');
-        setState(prev => ({
-          ...prev,
-          status: 'error',
-          errorMessage: message
-        }));
+        setState(prev => ({ ...prev, status: 'error', errorMessage: message }));
         setStatus(message);
         return false;
       }
       if (!isCurrentAttempt(attempt)) return false;
-      const engine = new CollabSessionEngine({
-        roomId: options.roomId,
-        transportMode: options.transportMode,
+      const engine = new CollabSessionEngineCtor({
+        roomId: connectOptions.roomId,
+        transportMode: connectOptions.transportMode,
         profile: profileRef.current,
-        authToken: options.authToken,
-        password: options.password,
-        fallbackRole: options.fallbackRole,
+        authToken: connectOptions.authToken,
+        password: connectOptions.password,
+        fallbackRole: connectOptions.fallbackRole,
         callbacks: {
-          onRecoveryFailure: () => setStatus(t('collab.recoveryFailed')),
+          onRecoveryFailure: () => get().setStatus(t('collab.recoveryFailed')),
           onStatusChange: (status, errorMessage = null, hasPassword) => {
+            const latest = get();
             setState(prev => ({
               ...prev,
               status,
@@ -180,22 +160,22 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
               ...(hasPassword !== undefined ? { hasPassword } : {})
             }));
             if (status === 'auth-required' && previousRole.current) {
-              resetTransformPreview();
-              setRoleDirect(previousRole.current);
-              clearHistory();
+              latest.bridge.resetTransformPreview();
+              latest.setRoleDirect(previousRole.current);
+              latest.clearHistory();
             }
             if (status === 'connected') {
-              setStatus(t('collab.statusConnected', { roomId: options.roomId }));
+              latest.setStatus(t('collab.statusConnected', { roomId: connectOptions.roomId }));
             } else if (status === 'reconnecting') {
-              clearTransformPreviewPacket();
-              setStatus(t('collab.statusReconnecting'));
+              latest.bridge.clearTransformPreviewPacket();
+              latest.setStatus(t('collab.statusReconnecting'));
             } else if (status === 'auth-required') {
-              setStatus(t('collab.statusPasswordRequired'));
+              latest.setStatus(t('collab.statusPasswordRequired'));
             } else if (status === 'error' && errorMessage) {
-              setStatus(errorMessage);
+              latest.setStatus(errorMessage);
             }
           },
-          onRemoteRoleChange: rebaseTransformPreview,
+          onRemoteRoleChange: (nextRole, replaced) => get().bridge.rebaseTransformPreview(nextRole, replaced),
           onMotion(peers, dragging) {
             motion.current = peers;
             motion.draw?.(dragging);
@@ -219,155 +199,138 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
       engineRef.current = engine;
       engine.setLocalSelection(selectedIdsRef.current);
       return true;
-    },
-    [
-      clearHistory,
-      clearTransformPreviewPacket,
-      isCurrentAttempt,
-      motion,
-      rebaseTransformPreview,
-      resetTransformPreview,
-      roleRef,
-      setRoleDirect,
-      setStatus,
-      teardownEngine
-    ]
-  );
-
-  const createRoom = useCallback(
-    async (options: CreateRoomOptions = {}) => {
-      const attempt = ++roomAttempt.current;
-      const transportMode: CollabTransportMode = options.transportMode ?? 'websocket';
-      teardownEngine();
-      setState(prev => ({
-        ...prev,
-        status: 'connecting',
-        roomId: null,
-        hasPassword: false,
-        errorMessage: null
-      }));
-      try {
-        const { createCollabRoomOnServer } = await loadCollabRuntime();
-        if (!isCurrentAttempt(attempt)) return null;
-        const created = await createCollabRoomOnServer(roleRef.current, {
-          password: options.password,
-          transportMode
-        });
-        if (!isCurrentAttempt(attempt)) return null;
-        const connected = await connectEngine(
-          {
-            roomId: created.roomId,
-            transportMode,
-            authToken: created.authToken,
-            password: transportMode === 'local' ? options.password : undefined,
-            hasPassword: created.hasPassword,
-            fallbackRole: roleRef.current
-          },
-          attempt
-        );
-        return connected ? created.roomId : null;
-      } catch (error) {
-        if (!isCurrentAttempt(attempt)) return null;
-        const message = error instanceof Error ? error.message : String(error);
-        setState(prev => ({ ...prev, status: 'error', errorMessage: message }));
-        setStatus(message);
-        return null;
-      }
-    },
-    [connectEngine, isCurrentAttempt, roleRef, setStatus, teardownEngine]
-  );
-
-  const joinRoom = useCallback(
-    async (options: JoinRoomOptions) => {
-      const parsed = parseRoomInput(options.roomId);
-      if (!parsed.roomId) return;
-      const transportMode = options.transportMode ?? parsed.transportMode ?? 'websocket';
-      await connectEngine({
-        roomId: parsed.roomId,
-        transportMode,
-        password: options.password
-      });
-    },
-    [connectEngine]
-  );
-
-  const submitPassword = useCallback(async (password: string): Promise<boolean> => {
-    const engine = engineRef.current;
-    if (!engine) return false;
-    return engine.submitPassword(password);
-  }, []);
-
-  const leaveRoom = useCallback(() => {
-    roomAttempt.current += 1;
-    teardownEngine();
-    if (state.hasPassword && previousRole.current) setRoleDirect(previousRole.current);
-    previousRole.current = null;
-    clearHistory();
-    syncRoomQueryUrl(null, 'websocket');
-    setState(prev => ({
-      ...prev,
-      status: 'disconnected',
-      roomId: null,
-      hasPassword: false,
-      errorMessage: null
-    }));
-    setStatus(t('collab.statusLeft'));
-  }, [clearHistory, setRoleDirect, setStatus, state.hasPassword, teardownEngine]);
-
-  const updateProfile = useCallback((next: Partial<CollabPeerProfile>) => {
-    const prev = profileRef.current;
-    const merged: CollabPeerProfile = {
-      name: (next.name ?? prev.name).trim().slice(0, 24) || prev.name,
-      color: next.color ?? prev.color
     };
-    profileRef.current = merged;
-    saveStoredProfile(merged);
-    engineRef.current?.setLocalProfile(merged);
-    setState(current => ({ ...current, profile: merged }));
-  }, []);
 
-  const updateDragPreview = useCallback(
-    (preview: DragPreview | null, cursor?: CollabCursorPoint | null) => {
-      engineRef.current?.setLocalDragPreview(preview, cursor);
-      // Pointer release relinquishes the local canvas override even if a
-      // no-op/cancel produced no role update. Still-active remote previews
-      // must be redrawn without waiting for their owners to move again.
-      if (!preview && motion.current.some(peer => peer.dragPreview)) motion.draw?.(true);
-    },
-    [motion]
-  );
+    return {
+      isCurrentAttempt,
+      teardownEngine,
+      connectEngine,
+      captureFileScope() {
+        const attempt = roomAttempt.current;
+        const engine = engineRef.current;
+        const editable = engine?.canEdit();
+        return () => isCurrentAttempt(attempt) && engineRef.current === engine && engine?.canEdit() === editable;
+      },
+      canRecover() {
+        const engine = engineRef.current;
+        return !!engine && engine.canEdit() && engine.isSynced() && !get().bridge.hasActiveTransform();
+      },
+      async createRoom(createOptions: CreateRoomOptions = {}) {
+        const attempt = ++roomAttempt.current;
+        const transportMode: CollabTransportMode = createOptions.transportMode ?? 'websocket';
+        teardownEngine();
+        setState(prev => ({
+          ...prev,
+          status: 'connecting',
+          roomId: null,
+          hasPassword: false,
+          errorMessage: null
+        }));
+        try {
+          const { createCollabRoomOnServer } = await loadCollabRuntime();
+          if (!isCurrentAttempt(attempt)) return null;
+          const created = await createCollabRoomOnServer(get().roleRef.current, {
+            password: createOptions.password,
+            transportMode
+          });
+          if (!isCurrentAttempt(attempt)) return null;
+          const connected = await connectEngine(
+            {
+              roomId: created.roomId,
+              transportMode,
+              authToken: created.authToken,
+              password: transportMode === 'local' ? createOptions.password : undefined,
+              hasPassword: created.hasPassword,
+              fallbackRole: get().roleRef.current
+            },
+            attempt
+          );
+          return connected ? created.roomId : null;
+        } catch (error) {
+          if (!isCurrentAttempt(attempt)) return null;
+          const message = error instanceof Error ? error.message : String(error);
+          setState(prev => ({ ...prev, status: 'error', errorMessage: message }));
+          get().setStatus(message);
+          return null;
+        }
+      },
+      async joinRoom(joinOptions: JoinRoomOptions) {
+        const parsed = parseRoomInput(joinOptions.roomId);
+        if (!parsed.roomId) return;
+        const transportMode = joinOptions.transportMode ?? parsed.transportMode ?? 'websocket';
+        await connectEngine({
+          roomId: parsed.roomId,
+          transportMode,
+          password: joinOptions.password
+        });
+      },
+      async submitPassword(password: string): Promise<boolean> {
+        const engine = engineRef.current;
+        if (!engine) return false;
+        return engine.submitPassword(password);
+      },
+      leaveRoom() {
+        roomAttempt.current += 1;
+        teardownEngine();
+        const { state: st, setRoleDirect: setRole, clearHistory, setStatus } = get();
+        if (st.hasPassword && previousRole.current) setRole(previousRole.current);
+        previousRole.current = null;
+        clearHistory();
+        syncRoomQueryUrl(null, 'websocket');
+        setState(prev => ({
+          ...prev,
+          status: 'disconnected',
+          roomId: null,
+          hasPassword: false,
+          errorMessage: null
+        }));
+        setStatus(t('collab.statusLeft'));
+      },
+      updateProfile(next: Partial<CollabPeerProfile>) {
+        const prev = profileRef.current;
+        const merged: CollabPeerProfile = {
+          name: (next.name ?? prev.name).trim().slice(0, 24) || prev.name,
+          color: next.color ?? prev.color
+        };
+        profileRef.current = merged;
+        saveStoredProfile(merged);
+        engineRef.current?.setLocalProfile(merged);
+        setState(current => ({ ...current, profile: merged }));
+      },
+      updateDragPreview(preview: DragPreview | null, cursor?: CollabCursorPoint | null) {
+        engineRef.current?.setLocalDragPreview(preview, cursor);
+        if (!preview && motion.current.some(peer => peer.dragPreview)) motion.draw?.(true);
+      },
+      updateCursor(point: CollabCursorPoint | null) {
+        engineRef.current?.setLocalCursor(point);
+      },
+      async copyShareLink(): Promise<boolean> {
+        const { state: st, setStatus } = get();
+        if (!st.roomId) return false;
+        const url = buildCollabShareUrl(st.roomId, st.transportMode);
+        try {
+          await navigator.clipboard.writeText(url);
+          setStatus(t('collab.statusCopiedLink'));
+          return true;
+        } catch {
+          setStatus(url);
+          return false;
+        }
+      }
+    };
+  });
 
-  const updateCursor = useCallback((point: CollabCursorPoint | null) => {
-    engineRef.current?.setLocalCursor(point);
-  }, []);
+  useCollabPageLifecycle(engineRef, roomAttempt, mounted, actions.teardownEngine);
 
-  const copyShareLink = useCallback(async (): Promise<boolean> => {
-    if (!state.roomId) return false;
-    const url = buildCollabShareUrl(state.roomId, state.transportMode);
-    try {
-      await navigator.clipboard.writeText(url);
-      setStatus(t('collab.statusCopiedLink'));
-      return true;
-    } catch {
-      setStatus(url);
-      return false;
-    }
-  }, [setStatus, state.roomId, state.transportMode]);
-
-  useCollabPageLifecycle(engineRef, roomAttempt, mounted, teardownEngine);
-
-  // Only the initial URL should trigger a join, never a callback identity change.
-  const connectRef = useCommittedRef(connectEngine);
   useEffect(() => {
     const initial = readInitialRoomParams();
     if (!initial) return;
-    // Wait until Strict Mode has finished its mount/cleanup probe.
     const attempt = roomAttempt.current;
     queueMicrotask(() => {
-      if (!isCurrentAttempt(attempt)) return;
-      void connectRef.current({ roomId: initial.roomId, transportMode: initial.transportMode });
+      if (!actions.isCurrentAttempt(attempt)) return;
+      void actions.connectEngine({ roomId: initial.roomId, transportMode: initial.transportMode });
     });
-  }, [connectRef, isCurrentAttempt]);
+  }, [actions]);
 
   const remotePeersByLayerId = useMemo(() => {
     const map = new Map<string, RemotePeerPresence[]>();
@@ -386,16 +349,16 @@ export function useCollabSession({ roleRef, setRoleDirect, selectedIds, clearHis
     state,
     remotePeers,
     remotePeersByLayerId,
-    departureNotice: departure.length ? t('collab.peerLeft', { name: departure.join(', ') }) : '',
-    captureFileScope,
-    canRecover,
-    createRoom,
-    joinRoom,
-    submitPassword,
-    leaveRoom,
-    updateProfile,
-    updateCursor,
-    updateDragPreview,
-    copyShareLink
+    departureNotice: departure.map(name => t('collab.peerLeft', { name })).join(' · '),
+    canRecover: actions.canRecover,
+    captureFileScope: actions.captureFileScope,
+    createRoom: actions.createRoom,
+    joinRoom: actions.joinRoom,
+    submitPassword: actions.submitPassword,
+    leaveRoom: actions.leaveRoom,
+    updateProfile: actions.updateProfile,
+    updateDragPreview: actions.updateDragPreview,
+    updateCursor: actions.updateCursor,
+    copyShareLink: actions.copyShareLink
   };
 }

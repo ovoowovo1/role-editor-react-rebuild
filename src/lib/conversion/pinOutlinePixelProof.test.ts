@@ -484,7 +484,7 @@ describe('pinOutline real-pixel proof (decorations.png 100% flush <=0.75 black e
   for (const camp of CAMPS) {
     for (const profile of PROFILES) {
       for (const shape of SHAPES) {
-        it(`${camp} ? ${profile.label} ? ${shape.name}: 100% flush black edge & 0 outside pixels`, () => {
+        it(`${camp} × ${profile.label} × ${shape.name}: 100% flush black edge & 0 outside pixels`, () => {
           const options = filterPartOptionsByCamp('deco', camp);
           const resolved = resolvePinOutlineMaterial(camp, null, options);
           expect(resolved).not.toBeNull();
@@ -500,16 +500,16 @@ describe('pinOutline real-pixel proof (decorations.png 100% flush <=0.75 black e
 
           expect(
             metrics.outsideOpaqueCount,
-            `${camp} ? ${profile.label} ? ${shape.name} overflowed ${metrics.outsideOpaqueCount} opaque pixels outside boundary`
+            `${camp} × ${profile.label} × ${shape.name} overflowed ${metrics.outsideOpaqueCount} opaque pixels outside boundary`
           ).toBe(0);
           expect(
             metrics.boundaryBlackCoverage,
-            `${camp} ? ${profile.label} ? ${shape.name} coverage=${(metrics.boundaryBlackCoverage * 100).toFixed(2)}% (${metrics.coveredSamples}/${metrics.boundarySamples}), maxGap=${metrics.maxContiguousGap}, layers=${metrics.layerCount}`
+            `${camp} × ${profile.label} × ${shape.name} coverage=${(metrics.boundaryBlackCoverage * 100).toFixed(2)}% (${metrics.coveredSamples}/${metrics.boundarySamples}), maxGap=${metrics.maxContiguousGap}, layers=${metrics.layerCount}`
           ).toBe(1);
           expect(metrics.coveredSamples).toBe(metrics.boundarySamples);
           expect(
             metrics.maxContiguousGap,
-            `${camp} ? ${profile.label} ? ${shape.name} maxContiguousGap=${metrics.maxContiguousGap} (layers=${metrics.layerCount})`
+            `${camp} × ${profile.label} × ${shape.name} maxContiguousGap=${metrics.maxContiguousGap} (layers=${metrics.layerCount})`
           ).toBe(0);
           expect(metrics.layerCount).toBeLessThanOrEqual(shape.maxLayers);
         });

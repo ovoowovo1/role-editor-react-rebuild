@@ -1,17 +1,17 @@
-import { useCommittedRef } from '../../hooks/useCommittedRef';
-import { useCallback, useEffect } from 'react';
-import { t } from '../../i18n';
+import { useEffect } from 'react';
 import type { GlobalHistoryController } from '../../hooks/useGlobalHistory';
-import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
 import { useReferenceImageLayers } from '../../hooks/useReferenceImageLayers';
-import type { EditorApi } from './types';
+import { useStableController } from '../../hooks/useStableController';
+import { t } from '../../i18n';
 import { layerIndex } from '../../lib/editor/decorationEdits';
+import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
 import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo, type HistoryDispatchHandlers } from '../../lib/editor/historyDispatcher';
-import type { RoleCollabBridge } from '../../types/collab';
-import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
-import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { LayerViewState } from '../../lib/editor/layerViewState';
+import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
+import type { RoleCollabBridge } from '../../types/collab';
+import type { PinOutlineDraft } from '../../types/pinOutline';
 import type { SerializedLayerViewState } from '../../types/role';
+import type { EditorApi } from './types';
 
 export interface ShellDraftHistoryTarget {
   applyPinOutlineDraft(draft: PinOutlineDraft): void;
@@ -36,17 +36,8 @@ function hasRoleHistoryDomain(entry: GlobalHistoryEntry): boolean {
   return false;
 }
 
-export function useEditorSessionController({
-  editor,
-  shell,
-  history,
-  collabBridge,
-  lockedReferenceImageIds,
-  onRestoreLayerView,
-  onApplyLayerViewState,
-  onSuppressNextAutoSolo,
-  setStatus
-}: UseEditorSessionControllerOptions) {
+export function useEditorSessionController(options: UseEditorSessionControllerOptions) {
+  const { editor, history, collabBridge } = options;
   const reference = useReferenceImageLayers({
     positionRange: editor.role.positionRange,
     history
@@ -61,157 +52,110 @@ export function useEditorSessionController({
     [collabBridge, subscribeSync]
   );
 
-  const clearSelection = useCallback(() => {
-    editor.clearSelection();
-    reference.selectImage(null);
-  }, [editor.clearSelection, reference.selectImage]);
+  const actions = useStableController({ ...options, reference }, get => {
+    const clearSelection = () => {
+      const { editor: ed, reference: ref } = get();
+      ed.clearSelection();
+      ref.selectImage(null);
+    };
 
-  const selectRole = useCallback(
-    (id: string, additive: boolean) => {
-      reference.selectImage(null);
-      editor.selectDecoration(id, additive);
-    },
-    [editor.selectDecoration, reference.selectImage]
-  );
+    const buildHandlers = (): HistoryDispatchHandlers => {
+      const { editor: ed, shell: sh, collabBridge: bridge, reference: ref, onApplyLayerViewState } = get();
+      return {
+        role: { applyUndo: ed.applyUndoEntry, applyRedo: ed.applyRedoEntry },
+        roleCrdt: {
+          bridge,
+          getCurrentRole: () => ed.roleRef?.current ?? ed.role,
+          restoreSelection: ids => ed.restoreHistorySelection?.(ids)
+        },
+        referenceImage: { applySnapshot: ref.applySnapshot },
+        pinOutline: { applyDraft: sh.applyPinOutlineDraft },
+        blackAreaFill: { applyDraft: sh.applyBlackAreaFillDraft },
+        layerView: onApplyLayerViewState ? { applyState: onApplyLayerViewState } : undefined
+      };
+    };
 
-  const selectManyRole = useCallback(
-    (ids: string[]) => {
-      reference.selectImage(null);
-      editor.selectMultipleDecorations(ids);
-    },
-    [editor.selectMultipleDecorations, reference.selectImage]
-  );
-
-  const selectGroup = useCallback(
-    (id: string, additive: boolean) => {
-      reference.selectImage(null);
-      editor.selectGroup(id, additive);
-    },
-    [editor.selectGroup, reference.selectImage]
-  );
-
-  const selectReferenceImage = useCallback(
-    (id: string) => {
-      editor.clearSelection();
-      reference.selectImage(id);
-    },
-    [editor.clearSelection, reference.selectImage]
-  );
-
-  const commitReferenceImageDrag = useCallback(
-    (id: string, dx: number, dy: number) => {
-      if (lockedReferenceImageIds?.has(id)) return;
-      const image = reference.images.find(entry => entry.id === id);
-      if (!image) return;
-      reference.updateImage(id, { x: image.x + dx, y: image.y + dy });
-    },
-    [lockedReferenceImageIds, reference.images, reference.updateImage]
-  );
-
-  const latestRoleRef = useCommittedRef(editor.role);
-
-  const buildHandlers = useCallback(
-    (): HistoryDispatchHandlers => ({
-      role: {
-        applyUndo: editor.applyUndoEntry,
-        applyRedo: editor.applyRedoEntry
-      },
-      roleCrdt: {
-        bridge: collabBridge,
-        getCurrentRole: () => editor.roleRef?.current ?? latestRoleRef.current,
-        restoreSelection: ids => editor.restoreHistorySelection?.(ids)
-      },
-      referenceImage: {
-        applySnapshot: reference.applySnapshot
-      },
-      pinOutline: {
-        applyDraft: shell.applyPinOutlineDraft
-      },
-      blackAreaFill: {
-        applyDraft: shell.applyBlackAreaFillDraft
-      },
-      layerView: onApplyLayerViewState ? { applyState: onApplyLayerViewState } : undefined
-    }),
-    [
-      collabBridge,
-      editor.applyRedoEntry,
-      editor.applyUndoEntry,
-      editor.restoreHistorySelection,
-      editor.roleRef,
-      onApplyLayerViewState,
-      reference.applySnapshot,
-      shell.applyBlackAreaFillDraft,
-      shell.applyPinOutlineDraft
-    ]
-  );
-
-  const runHistoryStep = useCallback(
-    (direction: 'undo' | 'redo') => {
-      editor.commitTransient?.();
-      reference.commitTransform();
+    const runHistoryStep = (direction: 'undo' | 'redo') => {
+      const { editor: ed, reference: ref, history: hist, onSuppressNextAutoSolo } = get();
+      ed.commitTransient?.();
+      ref.commitTransform();
       const handlers = buildHandlers();
-      const execute = direction === 'undo' ? history.undo : history.redo;
+      const execute = direction === 'undo' ? hist.undo : hist.redo;
       const dispatch = direction === 'undo' ? dispatchGlobalHistoryUndo : dispatchGlobalHistoryRedo;
       execute(entry => {
         const roleEntry = hasRoleHistoryDomain(entry);
-        const beforeDecoIndex = roleEntry && editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
+        const beforeDecoIndex = roleEntry && ed.roleRef ? layerIndex(ed.roleRef.current.decorations) : null;
         const inverse = dispatch(entry, handlers);
         if (roleEntry) {
-          const afterDecoIndex = editor.roleRef ? layerIndex(editor.roleRef.current.decorations) : null;
-          if (!editor.roleRef || beforeDecoIndex !== afterDecoIndex) {
+          const afterDecoIndex = ed.roleRef ? layerIndex(ed.roleRef.current.decorations) : null;
+          if (!ed.roleRef || beforeDecoIndex !== afterDecoIndex) {
             onSuppressNextAutoSolo?.();
           }
         }
         return inverse;
       });
-    },
-    [buildHandlers, editor.commitTransient, editor.roleRef, history.redo, history.undo, onSuppressNextAutoSolo, reference.commitTransform]
-  );
+    };
 
-  const undo = useCallback(() => runHistoryStep('undo'), [runHistoryStep]);
-  const redo = useCallback(() => runHistoryStep('redo'), [runHistoryStep]);
-
-  const importRole = useCallback(
-    (
-      nextRole: Parameters<EditorApi['importRole']>[0],
-      collapsedGroupIds?: Parameters<EditorApi['importRole']>[1],
-      layerViewState?: SerializedLayerViewState
-    ) => {
-      reference.clear();
-      onRestoreLayerView?.(layerViewState);
-      editor.importRole(nextRole, collapsedGroupIds);
-    },
-    [editor.importRole, onRestoreLayerView, reference.clear]
-  );
-
-  const addReferenceImage = useCallback(
-    async (file: File) => {
-      try {
-        clearSelection();
-        const imageId = await reference.addImageFile(file);
-        if (imageId) setStatus(t('status.referenceImageAdded', { name: file.name }));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setStatus(message);
-        throw error instanceof Error ? error : new Error(message);
+    return {
+      clearSelection,
+      selectRole(id: string, additive: boolean) {
+        const { editor: ed, reference: ref } = get();
+        ref.selectImage(null);
+        ed.selectDecoration(id, additive);
+      },
+      selectManyRole(ids: string[]) {
+        const { editor: ed, reference: ref } = get();
+        ref.selectImage(null);
+        ed.selectMultipleDecorations(ids);
+      },
+      selectGroup(id: string, additive: boolean) {
+        const { editor: ed, reference: ref } = get();
+        ref.selectImage(null);
+        ed.selectGroup(id, additive);
+      },
+      selectReferenceImage(id: string) {
+        const { editor: ed, reference: ref } = get();
+        ed.clearSelection();
+        ref.selectImage(id);
+      },
+      commitReferenceImageDrag(id: string, dx: number, dy: number) {
+        const { lockedReferenceImageIds, reference: ref } = get();
+        if (lockedReferenceImageIds?.has(id)) return;
+        const image = ref.images.find(entry => entry.id === id);
+        if (!image) return;
+        ref.updateImage(id, { x: image.x + dx, y: image.y + dy });
+      },
+      undo: () => runHistoryStep('undo'),
+      redo: () => runHistoryStep('redo'),
+      importRole(
+        nextRole: Parameters<EditorApi['importRole']>[0],
+        collapsedGroupIds?: Parameters<EditorApi['importRole']>[1],
+        layerViewState?: SerializedLayerViewState
+      ) {
+        const { editor: ed, reference: ref, onRestoreLayerView } = get();
+        ref.clear();
+        onRestoreLayerView?.(layerViewState);
+        ed.importRole(nextRole, collapsedGroupIds);
+      },
+      async addReferenceImage(file: File) {
+        const { reference: ref, setStatus } = get();
+        try {
+          clearSelection();
+          const imageId = await ref.addImageFile(file);
+          if (imageId) setStatus(t('status.referenceImageAdded', { name: file.name }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setStatus(message);
+          throw error instanceof Error ? error : new Error(message);
+        }
       }
-    },
-    [clearSelection, reference.addImageFile, setStatus]
-  );
+    };
+  });
 
   return {
     reference,
-    clearSelection,
-    selectRole,
-    selectManyRole,
-    selectGroup,
-    selectReferenceImage,
-    commitReferenceImageDrag,
-    importRole,
-    addReferenceImage,
+    ...actions,
     canUndo: history.canUndo,
-    canRedo: history.canRedo,
-    undo,
-    redo
+    canRedo: history.canRedo
   };
 }
