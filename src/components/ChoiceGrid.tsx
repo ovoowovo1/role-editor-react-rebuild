@@ -19,7 +19,7 @@ interface VirtualRow {
 }
 
 export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptionId, onPick }: ChoiceGridProps) {
-  const locale = useLocale();
+  useLocale();
   const parentRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState(initialChoiceGridViewport);
   const { columns, firstRow: startIndex, lastRowExclusive } = viewport;
@@ -65,10 +65,8 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
     [endIndex, startIndex, tab]
   );
 
-  const visibleSummary = useMemo(() => {
-    const hasGaf = options.some(option => option.source === 'gaf');
-    return hasGaf ? t('choices.assetCountGaf', { count: options.length }) : t('choices.assetCountMock', { count: options.length });
-  }, [locale, options]);
+  const hasGaf = useMemo(() => options.some(option => option.source === 'gaf'), [options]);
+  const visibleSummary = hasGaf ? t('choices.assetCountGaf', { count: options.length }) : t('choices.assetCountMock', { count: options.length });
 
   return (
     <section

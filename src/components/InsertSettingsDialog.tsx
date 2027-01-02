@@ -18,9 +18,11 @@ function isValidAfterIndex(value: string): boolean {
 export function InsertSettingsDialog({ open, settings, onChange, onClose }: InsertSettingsDialogProps) {
   const [draft, setDraft] = useState(settings);
   const firstInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) setDraft(settings);
+    if (open && !wasOpenRef.current) setDraft(settings);
+    wasOpenRef.current = open;
   }, [open, settings]);
 
   const validIndex = draft.placement !== 'after_index' || isValidAfterIndex(draft.index);

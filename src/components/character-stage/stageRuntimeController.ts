@@ -27,7 +27,34 @@ import type {
 } from './types';
 
 const EMPTY_LOCKED_IDS: ReadonlySet<string> = new Set();
-const EMPTY_BRUSH_FILL_MASK: BrushFillMask = { points: [] };
+export const EMPTY_BRUSH_FILL_MASK: BrushFillMask = { points: [] };
+
+export type CompleteStageRuntimeRefs = StageRuntimeRefs &
+  Required<Pick<StageRuntimeRefs, 'headGlowAlwaysOnRef' | 'layerOrderRef' | 'pinOutlineRef' | 'pinOutlineDragRef'>>;
+
+export function normalizeStageConfig(config: {
+  options?: StageInteractionOptions;
+  locks?: StageLocksConfig;
+  brushFill?: StageBrushFillConfig;
+  pinOutline?: StagePinOutlineConfig;
+}) {
+  return {
+    headGlowAlwaysOn: config.options?.headGlowAlwaysOn ?? false,
+    stageDecoClickSelect: config.options?.stageDecoClickSelect ?? true,
+    lockedLayerIds: config.locks?.lockedLayerIds ?? EMPTY_LOCKED_IDS,
+    lockedReferenceImageIds: config.locks?.lockedReferenceImageIds ?? EMPTY_LOCKED_IDS,
+    brushFillActive: config.brushFill?.active ?? false,
+    brushFillBrushSize: config.brushFill?.brushSize ?? 18,
+    brushFillMask: config.brushFill?.mask ?? EMPTY_BRUSH_FILL_MASK,
+    pinOutlineMode: config.pinOutline?.mode ?? 'off',
+    pinOutlineDraft: config.pinOutline?.draft ?? EMPTY_PIN_OUTLINE_DRAFT,
+    pinOutlineTheme: config.pinOutline?.theme ?? 'outline',
+    pinOutlineSecondaryOverlay: config.pinOutline?.secondaryOverlay ?? null,
+    pinOutlineConstrainPolygon: config.pinOutline?.constrainPolygon ?? null,
+    pinOutlineOutOfBoundsPinIds: config.pinOutline?.outOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds: config.pinOutline?.outOfBoundsEdgePinIds
+  };
+}
 
 export interface StageRuntimeControllerOptions {
   role: RoleDocument;
@@ -63,20 +90,22 @@ export function useStageRuntimeController({
   handlers
 }: StageRuntimeControllerOptions) {
   const bodyAnimationLabel = playback.bodyAnimationLabel;
-  const headGlowAlwaysOn = options?.headGlowAlwaysOn ?? false;
-  const stageDecoClickSelect = options?.stageDecoClickSelect ?? true;
-  const lockedLayerIds = locks?.lockedLayerIds ?? EMPTY_LOCKED_IDS;
-  const lockedReferenceImageIds = locks?.lockedReferenceImageIds ?? EMPTY_LOCKED_IDS;
-  const brushFillActive = brushFill?.active ?? false;
-  const brushFillBrushSize = brushFill?.brushSize ?? 18;
-  const brushFillMask = brushFill?.mask ?? EMPTY_BRUSH_FILL_MASK;
-  const pinOutlineMode = pinOutline?.mode ?? 'off';
-  const pinOutlineDraft = pinOutline?.draft ?? EMPTY_PIN_OUTLINE_DRAFT;
-  const pinOutlineTheme = pinOutline?.theme ?? 'outline';
-  const pinOutlineSecondaryOverlay = pinOutline?.secondaryOverlay ?? null;
-  const pinOutlineConstrainPolygon = pinOutline?.constrainPolygon ?? null;
-  const pinOutlineOutOfBoundsPinIds = pinOutline?.outOfBoundsPinIds;
-  const pinOutlineOutOfBoundsEdgePinIds = pinOutline?.outOfBoundsEdgePinIds;
+  const {
+    headGlowAlwaysOn,
+    stageDecoClickSelect,
+    lockedLayerIds,
+    lockedReferenceImageIds,
+    brushFillActive,
+    brushFillBrushSize,
+    brushFillMask,
+    pinOutlineMode,
+    pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds
+  } = normalizeStageConfig({ options, locks, brushFill, pinOutline });
   const onCommitDrag = handlers.onCommitDrag;
   const onCommitReferenceImageDrag = handlers.onCommitReferenceImageDrag;
   const onSelectDecoration = handlers.onSelectDecoration;
@@ -237,7 +266,7 @@ export function useStageRuntimeController({
     }
   }, [lockedLayerIds]);
 
-  const stageRuntimeRefs = useMemo<StageRuntimeRefs>(
+  const stageRuntimeRefs = useMemo<CompleteStageRuntimeRefs>(
     () => ({
       roleRef,
       selectedIdsRef,

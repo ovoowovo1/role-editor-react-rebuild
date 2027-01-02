@@ -190,46 +190,18 @@ function drawPolyline(graphic: Graphics, points: readonly Vec2[]): void {
   }
 }
 
-export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinOutlineStageState, stageScale = 1, facingQuarterTurns = 0): void {
-  const overlay = scene.pinOutlineOverlay;
-  const graphic = scene.pinOutlineGraphic;
-  if (!overlay || !graphic) return;
+interface PinOverlayMetrics {
+  invScale: number;
+  strokeW: number;
+  selectedStrokeW: number;
+  pinRadius: number;
+  hoverRingRadius: number;
+  crossHalf: number;
+  handleRadius: number;
+}
 
-  graphic.clear();
-  const pins = state.draft.pins;
-  const secondary = state.secondaryOverlay;
-  const secondaryList = secondary ? [secondary, ...(secondary.extraOverlays ?? [])].filter(item => item.draft.pins.length > 0) : [];
-  const hasSecondary = secondaryList.length > 0;
-  const interactive = state.mode !== 'off';
-  if (!interactive && pins.length === 0 && !hasSecondary) {
-    overlay.visible = false;
-    overlay.eventMode = 'none';
-    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
-    return;
-  }
-
-  overlay.visible = pins.length > 0 || hasSecondary;
-  overlay.eventMode = 'none';
-
-  const invScale = 1 / Math.max(1, Number.isFinite(stageScale) ? stageScale : 1);
-  const strokeW = Math.max(0.22, 1.6 * invScale);
-  const selectedStrokeW = Math.max(0.32, 2.6 * invScale);
-  const pinRadius = Math.max(0.85, 5.2 * invScale);
-  const hoverRingRadius = Math.max(1.4, 9 * invScale);
-  const crossHalf = Math.max(1.0, 6.2 * invScale);
-  const handleRadius = Math.max(0.75, 4.6 * invScale);
-
-  const colors = pinThemeColors(state.activeTheme);
-  const hovered = state.hoveredTarget;
-  const sampled = pins.length > 0 ? samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale)) : null;
-
-  // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
-  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some(item => item.theme === 'blackDump');
-  if (drawActiveFillFirst && sampled && sampled.isClosed) {
-    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
-  }
-
-  // Draw inactive secondary zones (outer target and/or other dump zones).
+function drawSecondaryOverlays(graphic: Graphics, secondaryList: NonNullable<PinOutlineStageState['secondaryOverlay']>[], metrics: PinOverlayMetrics): void {
+  const { invScale, strokeW, selectedStrokeW, pinRadius } = metrics;
   for (const sec of secondaryList) {
     const secColors = pinThemeColors(sec.theme);
     const secSampled = samplePinOutlineBoundary(sec.draft, Math.max(0.5, 1.0 * invScale));
@@ -254,19 +226,19 @@ export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinO
       graphic.endFill();
     }
   }
+}
 
-  if (!pins.length || !sampled) {
-    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
-    return;
-  }
-
-  // Semi-transparent interior tint when closed (if not already drawn first).
-  if (!drawActiveFillFirst && sampled.isClosed) {
-    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
-  }
-
-  // Draw each edge polyline with selection / hover / error / out-of-bounds styling.
-  for (const edge of sampled.edges) {
+function drawActivePinEdges(
+  graphic: Graphics,
+  edges: ReturnType<typeof samplePinOutlineBoundary>['edges'],
+  state: PinOutlineStageState,
+  colors: ReturnType<typeof pinThemeColors>,
+  interactive: boolean,
+  metrics: PinOverlayMetrics
+): void {
+  const { strokeW, selectedStrokeW } = metrics;
+  const hovered = state.hoveredTarget;
+  for (const edge of edges) {
     if (edge.points.length < 2) continue;
     const isError = Boolean(edge.error) || Boolean(state.outOfBoundsEdgePinIds?.has(edge.pinId));
     const isSelected = state.draft.selectedEdgePinId === edge.pinId;
@@ -276,44 +248,57 @@ export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinO
     graphic.lineStyle({ width, color, alpha: interactive ? 0.96 : 0.55 });
     drawPolyline(graphic, edge.points);
   }
+}
 
-  // Draw Bezier curve control handles when interactive.
-  if (interactive && pins.length >= 2) {
-    const edgeCount = pins.length >= 3 ? pins.length : 1;
-    for (let i = 0; i < edgeCount; i += 1) {
-      const a = pins[i];
-      const b = pins[(i + 1) % pins.length];
-      const ctrl = resolveCurveControlPoint(state.draft, a, b);
-      if (!ctrl) continue;
-      const cx = ctrl.x;
-      const cy = ctrl.y;
-      const isSelected = state.draft.selectedEdgePinId === a.id;
-      const isHovered = hovered?.kind === 'control' && hovered.pinId === a.id;
+function drawBezierControlHandles(graphic: Graphics, state: PinOutlineStageState, metrics: PinOverlayMetrics): void {
+  const pins = state.draft.pins;
+  if (pins.length < 2) return;
+  const { invScale, strokeW, hoverRingRadius, handleRadius } = metrics;
+  const hovered = state.hoveredTarget;
+  const edgeCount = pins.length >= 3 ? pins.length : 1;
+  for (let i = 0; i < edgeCount; i += 1) {
+    const a = pins[i];
+    const b = pins[(i + 1) % pins.length];
+    const ctrl = resolveCurveControlPoint(state.draft, a, b);
+    if (!ctrl) continue;
+    const cx = ctrl.x;
+    const cy = ctrl.y;
+    const isSelected = state.draft.selectedEdgePinId === a.id;
+    const isHovered = hovered?.kind === 'control' && hovered.pinId === a.id;
 
-      graphic.lineStyle({ width: Math.max(0.18, 1.1 * invScale), color: 0xfde047, alpha: 0.65 });
-      graphic.moveTo(a.x, a.y);
-      graphic.lineTo(cx, cy);
-      graphic.lineTo(b.x, b.y);
+    graphic.lineStyle({ width: Math.max(0.18, 1.1 * invScale), color: 0xfde047, alpha: 0.65 });
+    graphic.moveTo(a.x, a.y);
+    graphic.lineTo(cx, cy);
+    graphic.lineTo(b.x, b.y);
 
-      if (isHovered) {
-        graphic.lineStyle({ width: strokeW, color: 0xfef08a, alpha: 0.85 });
-        graphic.beginFill(0xfacc15, 0.22);
-        graphic.drawCircle(cx, cy, hoverRingRadius);
-        graphic.endFill();
-      }
-
-      graphic.lineStyle({ width: strokeW, color: 0x0f172a, alpha: 0.95 });
-      graphic.beginFill(isSelected || isHovered ? 0xfacc15 : 0xfef08a, 0.95);
-      graphic.moveTo(cx, cy - handleRadius);
-      graphic.lineTo(cx + handleRadius, cy);
-      graphic.lineTo(cx, cy + handleRadius);
-      graphic.lineTo(cx - handleRadius, cy);
-      graphic.closePath();
+    if (isHovered) {
+      graphic.lineStyle({ width: strokeW, color: 0xfef08a, alpha: 0.85 });
+      graphic.beginFill(0xfacc15, 0.22);
+      graphic.drawCircle(cx, cy, hoverRingRadius);
       graphic.endFill();
     }
-  }
 
-  // Draw pin markers + hover / out-of-bounds ring.
+    graphic.lineStyle({ width: strokeW, color: 0x0f172a, alpha: 0.95 });
+    graphic.beginFill(isSelected || isHovered ? 0xfacc15 : 0xfef08a, 0.95);
+    graphic.moveTo(cx, cy - handleRadius);
+    graphic.lineTo(cx + handleRadius, cy);
+    graphic.lineTo(cx, cy + handleRadius);
+    graphic.lineTo(cx - handleRadius, cy);
+    graphic.closePath();
+    graphic.endFill();
+  }
+}
+
+function drawPinMarkers(
+  graphic: Graphics,
+  state: PinOutlineStageState,
+  colors: ReturnType<typeof pinThemeColors>,
+  interactive: boolean,
+  metrics: PinOverlayMetrics
+): void {
+  const { invScale, strokeW, pinRadius, hoverRingRadius, crossHalf } = metrics;
+  const hovered = state.hoveredTarget;
+  const pins = state.draft.pins;
   for (let i = 0; i < pins.length; i += 1) {
     const pin = pins[i];
     const isOutOfBounds = Boolean(state.outOfBoundsPinIds?.has(pin.id));
@@ -344,7 +329,65 @@ export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinO
     graphic.moveTo(pin.x + crossHalf, pin.y - crossHalf);
     graphic.lineTo(pin.x - crossHalf, pin.y + crossHalf);
   }
+}
 
+export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinOutlineStageState, stageScale = 1, facingQuarterTurns = 0): void {
+  const overlay = scene.pinOutlineOverlay;
+  const graphic = scene.pinOutlineGraphic;
+  if (!overlay || !graphic) return;
+
+  graphic.clear();
+  const pins = state.draft.pins;
+  const secondary = state.secondaryOverlay;
+  const secondaryList = secondary ? [secondary, ...(secondary.extraOverlays ?? [])].filter(item => item.draft.pins.length > 0) : [];
+  const hasSecondary = secondaryList.length > 0;
+  const interactive = state.mode !== 'off';
+  if (!interactive && pins.length === 0 && !hasSecondary) {
+    overlay.visible = false;
+    overlay.eventMode = 'none';
+    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
+    return;
+  }
+
+  overlay.visible = pins.length > 0 || hasSecondary;
+  overlay.eventMode = 'none';
+
+  const invScale = 1 / Math.max(1, Number.isFinite(stageScale) ? stageScale : 1);
+  const metrics: PinOverlayMetrics = {
+    invScale,
+    strokeW: Math.max(0.22, 1.6 * invScale),
+    selectedStrokeW: Math.max(0.32, 2.6 * invScale),
+    pinRadius: Math.max(0.85, 5.2 * invScale),
+    hoverRingRadius: Math.max(1.4, 9 * invScale),
+    crossHalf: Math.max(1.0, 6.2 * invScale),
+    handleRadius: Math.max(0.75, 4.6 * invScale)
+  };
+
+  const colors = pinThemeColors(state.activeTheme);
+  const sampled = pins.length > 0 ? samplePinOutlineBoundary(state.draft, Math.max(0.5, 1.0 * invScale)) : null;
+
+  // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
+  const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some(item => item.theme === 'blackDump');
+  if (drawActiveFillFirst && sampled && sampled.isClosed) {
+    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
+  }
+
+  drawSecondaryOverlays(graphic, secondaryList, metrics);
+
+  if (!pins.length || !sampled) {
+    syncPinNumberLabels(scene, [], 1, facingQuarterTurns, false);
+    return;
+  }
+
+  if (!drawActiveFillFirst && sampled.isClosed) {
+    drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
+  }
+
+  drawActivePinEdges(graphic, sampled.edges, state, colors, interactive, metrics);
+  if (interactive) {
+    drawBezierControlHandles(graphic, state, metrics);
+  }
+  drawPinMarkers(graphic, state, colors, interactive, metrics);
   syncPinNumberLabels(scene, pins, invScale, facingQuarterTurns, interactive);
 }
 

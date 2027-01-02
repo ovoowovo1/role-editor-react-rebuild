@@ -1,13 +1,17 @@
 import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { StoreApi } from 'zustand/vanilla';
 import type { TopBarMode } from '../../constants/tabs';
-import { type GlobalHistoryController, useGlobalHistory } from '../../hooks/useGlobalHistory';
-import { createShellUiStore } from '../../store/shellUiStore';
+import { type GlobalHistoryController, useOptionalGlobalHistory } from '../../hooks/useGlobalHistory';
+import { createShellUiStore, type ShellUiStoreState } from '../../store/shellUiStore';
 import type { PartTab } from '../../types/role';
 
-export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabChange: (tab: PartTab) => void, history?: GlobalHistoryController) {
-  const fallbackHistory = useGlobalHistory();
-  const globalHistory = history ?? fallbackHistory;
+export function useShellUiStore(
+  initialTopBarMode: TopBarMode,
+  onPartTabChange: (tab: PartTab) => void,
+  history?: GlobalHistoryController
+): StoreApi<ShellUiStoreState> {
+  const globalHistory = useOptionalGlobalHistory(history);
   const onPartTabChangeRef = useRef(onPartTabChange);
   onPartTabChangeRef.current = onPartTabChange;
   const historyRef = useRef(globalHistory);
@@ -20,5 +24,10 @@ export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabCh
       () => historyRef.current
     )
   );
+  return store;
+}
+
+export function useEditorShellUiState(initialTopBarMode: TopBarMode, onPartTabChange: (tab: PartTab) => void, history?: GlobalHistoryController) {
+  const store = useShellUiStore(initialTopBarMode, onPartTabChange, history);
   return useStore(store);
 }

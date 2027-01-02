@@ -5,7 +5,12 @@ import { useStableController } from '../../hooks/useStableController';
 import { t } from '../../i18n';
 import { layerIndex } from '../../lib/editor/decorationEdits';
 import type { GlobalHistoryEntry } from '../../lib/editor/editorHistoryTypes';
-import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo, type HistoryDispatchHandlers } from '../../lib/editor/historyDispatcher';
+import {
+  createRoleHistoryDispatchHandlers,
+  dispatchGlobalHistoryRedo,
+  dispatchGlobalHistoryUndo,
+  type HistoryDispatchHandlers
+} from '../../lib/editor/historyDispatcher';
 import type { LayerViewState } from '../../lib/editor/layerViewState';
 import type { BlackAreaFillDraft } from '../../types/blackAreaFill';
 import type { RoleCollabBridge } from '../../types/collab';
@@ -62,12 +67,13 @@ export function useEditorSessionController(options: UseEditorSessionControllerOp
     const buildHandlers = (): HistoryDispatchHandlers => {
       const { editor: ed, shell: sh, collabBridge: bridge, reference: ref, onApplyLayerViewState } = get();
       return {
-        role: { applyUndo: ed.applyUndoEntry, applyRedo: ed.applyRedoEntry },
-        roleCrdt: {
+        ...createRoleHistoryDispatchHandlers({
+          applyUndo: ed.applyUndoEntry,
+          applyRedo: ed.applyRedoEntry,
           bridge,
           getCurrentRole: () => ed.roleRef?.current ?? ed.role,
           restoreSelection: ids => ed.restoreHistorySelection?.(ids)
-        },
+        }),
         referenceImage: { applySnapshot: ref.applySnapshot },
         pinOutline: { applyDraft: sh.applyPinOutlineDraft },
         blackAreaFill: { applyDraft: sh.applyBlackAreaFillDraft },

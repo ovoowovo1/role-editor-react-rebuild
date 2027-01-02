@@ -1,5 +1,16 @@
 import { expect, type Page, test } from '@playwright/test';
-import { createWsRoom, ONE_PIXEL_PNG, observeStage, type Probe, pair, pointerDrag, restoreRoomOnline, takeRoomOffline, xAt } from './collab.helpers';
+import {
+  createWsRoom,
+  expectNoUnexpectedCollabErrors,
+  ONE_PIXEL_PNG,
+  observeStage,
+  type Probe,
+  pair,
+  pointerDrag,
+  restoreRoomOnline,
+  takeRoomOffline,
+  xAt
+} from './collab.helpers';
 import {
   downloadJsonExport,
   expectNoPageErrors,
@@ -72,10 +83,8 @@ test('5. per-user Undo & Redo isolation interleaved with local Reference Image h
   await expect(page.locator('[data-testid^="reference-image-row-"]')).toHaveCount(1);
   await expect(pageB.locator('[data-testid^="reference-image-row-"]')).toHaveCount(0);
 
-  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
-  // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expectNoUnexpectedCollabErrors(monitorA, { allowWsOutage: true });
+  expectNoUnexpectedCollabErrors(monitorB, { allowWsOutage: true });
 });
 
 test('a losing offline edit can be recovered after reload without replacing another field', async ({ page }, info) => {

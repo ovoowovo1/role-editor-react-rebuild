@@ -32,6 +32,23 @@ export interface HistoryDispatchHandlers {
   };
 }
 
+export function createRoleHistoryDispatchHandlers(options: {
+  applyUndo(entry: RoleHistoryEntry): RoleHistoryEntry;
+  applyRedo(entry: RoleHistoryEntry): RoleHistoryEntry;
+  bridge?: RoleCollabBridge;
+  getCurrentRole(): RoleDocument;
+  restoreSelection(ids: string[]): void;
+}): Pick<HistoryDispatchHandlers, 'role' | 'roleCrdt'> {
+  return {
+    role: { applyUndo: options.applyUndo, applyRedo: options.applyRedo },
+    roleCrdt: {
+      bridge: options.bridge,
+      getCurrentRole: options.getCurrentRole,
+      restoreSelection: options.restoreSelection
+    }
+  };
+}
+
 type LeafResolveResult = { status: 'applied'; inverse: GlobalHistoryLeafEntry } | { status: 'skip' } | { status: 'abort' };
 
 function swapCrdtSelection(entry: Extract<GlobalHistoryLeafEntry, { domain: 'role-crdt' }>): GlobalHistoryLeafEntry {

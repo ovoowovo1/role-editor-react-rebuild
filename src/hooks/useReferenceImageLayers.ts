@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { DEFAULT_POSITION_RANGE } from '../constants/editor';
 import { createReferenceImageStore } from '../store/referenceImageStore';
-import { type GlobalHistoryController, useGlobalHistory } from './useGlobalHistory';
+import { type GlobalHistoryController, useOptionalGlobalHistory } from './useGlobalHistory';
 
 interface UseReferenceImageLayersOptions {
   positionRange?: number;
@@ -10,8 +10,7 @@ interface UseReferenceImageLayersOptions {
 }
 
 export function useReferenceImageLayers({ positionRange = DEFAULT_POSITION_RANGE, history }: UseReferenceImageLayersOptions = {}) {
-  const fallbackHistory = useGlobalHistory();
-  const globalHistory = history ?? fallbackHistory;
+  const globalHistory = useOptionalGlobalHistory(history);
   const positionRangeRef = useRef(positionRange);
   positionRangeRef.current = positionRange;
   const historyRef = useRef(globalHistory);

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useRef } from 'react';
 import { t } from '../i18n';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL, getActorBodyAnimationOptions } from '../lib/runtime/actorBodyAnimation';
 import { Modal } from './ui/Modal';
@@ -16,10 +16,30 @@ function formatFrameRange(startFrame: number, endFrame: number): string {
 
 export function WeaponAnimationModal({ open, value, onChange, onClose }: WeaponAnimationModalProps) {
   const options = useMemo(() => getActorBodyAnimationOptions(), []);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const selectValue = (nextValue: string) => {
     onChange(nextValue);
     onClose();
+  };
+
+  const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!options.length) return;
+    const currentIndex = optionRefs.current.findIndex(el => el === document.activeElement);
+    let nextIndex = -1;
+    if (event.key === 'ArrowDown') {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
+    } else if (event.key === 'ArrowUp') {
+      nextIndex = currentIndex < 0 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = options.length - 1;
+    }
+    if (nextIndex >= 0) {
+      event.preventDefault();
+      optionRefs.current[nextIndex]?.focus();
+    }
   };
 
   return (
@@ -39,12 +59,15 @@ export function WeaponAnimationModal({ open, value, onChange, onClose }: WeaponA
         </button>
       }
     >
-      <div className="weapon-animation-list" role="listbox" aria-label={t('weapon.sequences')}>
-        {options.map(option => {
+      <div className="weapon-animation-list" role="listbox" aria-label={t('weapon.sequences')} onKeyDown={handleListKeyDown}>
+        {options.map((option, index) => {
           const selected = option.label === value;
           return (
             <button
               key={option.label}
+              ref={el => {
+                optionRefs.current[index] = el;
+              }}
               type="button"
               role="option"
               aria-selected={selected}

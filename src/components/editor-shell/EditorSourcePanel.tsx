@@ -3,6 +3,7 @@ import { PART_TAB_I18N_KEYS } from '../../constants/tabs';
 import { colorBlockToRole } from '../../data/colorBlocks';
 import { useColorBlockPresets } from '../../hooks/useColorBlockPresets';
 import { t, useLocale } from '../../i18n';
+import { useOptionalShellUiState } from '../../store/editorStoresContext';
 import type { PartOption } from '../../types/role';
 import { ChoiceGrid } from '../ChoiceGrid';
 import { ColorBlockGrid } from '../ColorBlockGrid';
@@ -13,13 +14,18 @@ const ExtraPanel = lazy(() => import('../extra/ExtraPanel').then(({ ExtraPanel }
 
 interface EditorSourcePanelProps {
   editor: EditorApi;
-  shell: ShellState;
+  shell?: ShellState;
   setStatus(message: string): void;
   onAddReferenceImage(file: File): Promise<void>;
 }
 
-export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell, setStatus, onAddReferenceImage }: EditorSourcePanelProps) {
+export const EditorToolsPanel = memo(function EditorToolsPanel({ editor, shell: shellProp, setStatus, onAddReferenceImage }: EditorSourcePanelProps) {
   useLocale();
+  const contextShell = useOptionalShellUiState();
+  const shell = shellProp ?? contextShell;
+  if (!shell) {
+    throw new Error('EditorToolsPanel requires either a shell prop or EditorStoresProvider');
+  }
   if (shell.topBarMode === 'extra') {
     return (
       <ErrorBoundary scope="panel">

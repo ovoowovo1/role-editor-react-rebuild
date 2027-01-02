@@ -1,6 +1,15 @@
 import { expect, type Page, test } from '@playwright/test';
 import { HEAD_LAYER_ID } from '../src/constants/layers';
-import { createWsRoom, isCollabSocketUrl, observeStage, type Probe, pointerDrag, restoreRoomOnline, takeRoomOffline } from './collab.helpers';
+import {
+  createWsRoom,
+  expectNoUnexpectedCollabErrors,
+  isCollabSocketUrl,
+  observeStage,
+  type Probe,
+  pointerDrag,
+  restoreRoomOnline,
+  takeRoomOffline
+} from './collab.helpers';
 import { firstGroupId, importRoleFile, makeEditorSmokeRole, visibleLayerIds, watchPageErrors, writeRoleFixture } from './editorSmoke.helpers';
 
 test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictly local', async ({ page, context }, testInfo) => {
@@ -44,10 +53,8 @@ test('3. groups create/rename/ungroup sync while collapsedGroupIds stays strictl
   await expect(pageB.locator('[data-testid^="group-row-"]')).toHaveCount(0);
   await expect.poll(() => visibleLayerIds(page)).toEqual(['e2e-deco-1', 'e2e-deco-2', 'e2e-deco-3', 'head']);
 
-  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
-  expect(monitorA.errors.filter(msg => !isExpectedWsOutage(msg))).toEqual([]);
-  // Page B intentionally triggered one 401 when testing wrong password rejection.
-  expect(monitorB.errors.filter(msg => !msg.includes('401') && !isExpectedWsOutage(msg))).toEqual([]);
+  expectNoUnexpectedCollabErrors(monitorA, { allowWsOutage: true });
+  expectNoUnexpectedCollabErrors(monitorB, { allowWsOutage: true });
 });
 
 test('offline drop into a concurrently removed group keeps every layer through reconnect and reload', async ({ page, context }, info) => {

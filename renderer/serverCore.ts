@@ -290,7 +290,11 @@ export function createRendererApp(options: CreateRendererAppOptions): express.Ex
     });
   };
 
-  app.get('/health', (_request, response) => {
+  app.get('/health', (request, response) => {
+    if (authToken && !verifyBearerToken(request.header('authorization'), authToken)) {
+      response.status(200).json({ ok: true, commit });
+      return;
+    }
     void handleJson(response, queue, () => healthPayload(renderer, commit));
   });
 

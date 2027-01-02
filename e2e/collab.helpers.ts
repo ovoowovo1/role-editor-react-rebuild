@@ -252,3 +252,14 @@ export async function pair(p: Page, info: TestInfo, large = false, legacy = fals
   await expect(b.getByTestId('layer-peer-badge-' + id)).toBeVisible();
   return { b, url };
 }
+
+export function expectNoUnexpectedCollabErrors(monitor: { errors: readonly string[] }, options: { allowWsOutage?: boolean; allow401?: boolean } = {}): void {
+  const { allowWsOutage = false, allow401 = false } = options;
+  const isExpectedWsOutage = (msg: string) => msg.includes('Unexpected response code: 503') && msg.includes('/api/collab/rooms/');
+  const unexpected = monitor.errors.filter(msg => {
+    if (allowWsOutage && isExpectedWsOutage(msg)) return false;
+    if (allow401 && msg.includes('401')) return false;
+    return true;
+  });
+  expect(unexpected).toEqual([]);
+}

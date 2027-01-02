@@ -1,5 +1,5 @@
 import type { MutableRefObject } from 'react';
-import type { HistoryIdPool } from '../lib/editor/editorHistoryTypes';
+import { type HistoryIdPool, sameStringArray } from '../lib/editor/editorHistoryTypes';
 import { beginTransientSession, commandSelectionIdsForRole, selectionIdsForCommand } from '../lib/editor/editorRoleCommands';
 import { applyTransformUpdate } from '../lib/editor/editorTransformUpdates';
 import { applyDecorationTransformTarget, captureDecorationTransforms } from '../lib/editor/editorTransformUtils';
@@ -17,14 +17,6 @@ type TransientOptions = Pick<
   commitDraftResult(commit: RoleDraftCommit, before?: string[], after?: string[]): boolean;
   nextHistoryTxId(): string;
 };
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
 
 export function useRoleTransientTransaction(options: TransientOptions) {
   return useStableController(options, get => {

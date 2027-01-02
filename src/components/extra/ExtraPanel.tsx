@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { t } from '../../i18n';
 import { EMPTY_BLACK_AREA_FILL_DRAFT } from '../../types/blackAreaFill';
 import { EMPTY_PIN_OUTLINE_DRAFT } from '../../types/pinOutline';
@@ -101,35 +101,34 @@ export function ExtraPanel({
     [onBlackAreaFillModeChange, onPinOutlineModeChange]
   );
 
-  const enterPinOutline = useCallback(() => {
+  const enterPinOutline = () => {
     setEntry('pinOutline');
     onPinOutlineModeChange?.('add');
-  }, [onPinOutlineModeChange]);
+  };
 
-  const enterBlackAreaFill = useCallback(() => {
+  const enterBlackAreaFill = () => {
     setEntry('blackAreaFill');
     onBlackAreaFillModeChange?.('add');
-  }, [onBlackAreaFillModeChange]);
+  };
 
-  const leaveToChooser = useCallback(() => {
+  const leaveToChooser = () => {
     onPinOutlineModeChange?.('off');
     onBlackAreaFillModeChange?.('off');
     onBrushFillActiveChange(false);
     setEntry('chooser');
-  }, [onBlackAreaFillModeChange, onBrushFillActiveChange, onPinOutlineModeChange]);
+  };
 
-  const changeToolTab = useCallback(
-    (nextToolTab: ExtraPanelToolTab) => {
-      setToolTab(nextToolTab);
-      if (nextToolTab === 'autoCreate') {
-        preloadAutoCreateMseChartCanvas();
-      }
-      if (nextToolTab !== 'standard') {
-        onBrushFillActiveChange(false);
-      }
-    },
-    [onBrushFillActiveChange]
-  );
+  const changeToolTab = (nextToolTab: ExtraPanelToolTab) => {
+    setToolTab(nextToolTab);
+    if (nextToolTab === 'autoCreate') {
+      preloadAutoCreateMseChartCanvas();
+    }
+    if (nextToolTab !== 'standard') {
+      onBrushFillActiveChange(false);
+    }
+  };
+
+  const replaceGroupBatch = onReplaceGroupBatch ?? ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }));
 
   return (
     <section className="choice-list extra-panel" aria-label={t('extra.title')}>
@@ -192,7 +191,7 @@ export function ExtraPanel({
               onDeleteSelectedPin={() => onPinOutlineDeleteSelected?.()}
               onClearDraft={() => onPinOutlineClear?.()}
               onLastGroupIdChange={id => onPinOutlineLastGroupIdChange?.(id)}
-              onReplaceGroupBatch={onReplaceGroupBatch ?? ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))}
+              onReplaceGroupBatch={replaceGroupBatch}
               onStatus={onStatus}
             />
           </div>
@@ -216,7 +215,7 @@ export function ExtraPanel({
               onClearAll={() => onBlackAreaFillClearAll?.()}
               onLastGroupIdChange={id => onBlackAreaFillLastGroupIdChange?.(id)}
               onPreviewChange={preview => onBlackAreaFillPreviewChange?.(preview)}
-              onReplaceGroupBatch={onReplaceGroupBatch ?? ((_replaceId, decorations, name) => ({ count: onInsert(decorations, name), groupId: null }))}
+              onReplaceGroupBatch={replaceGroupBatch}
               onStatus={onStatus}
             />
           </div>

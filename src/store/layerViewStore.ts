@@ -15,16 +15,20 @@ import {
 import type { SerializedLayerViewState } from '../types/role';
 import type { GlobalHistoryController } from './historyStore';
 
-export interface LayerViewStateStore {
-  state: LayerViewState;
+export interface LayerViewActions {
   toggleSoloLayer(id: string): void;
   toggleSoloGroup(groupId: string): void;
-  addSoloLayers(ids: readonly string[]): void;
   clearAllSolo(): void;
   toggleLockLayer(id: string): void;
   toggleLockGroup(groupId: string): void;
   toggleLockReferenceImage(imageId: string): void;
   unlockAllLayers(): void;
+}
+
+export interface LayerViewStateStore extends LayerViewActions {
+  state: LayerViewState;
+  actions: LayerViewActions;
+  addSoloLayers(ids: readonly string[]): void;
   resetViewState(): void;
   replaceViewState(next?: SerializedLayerViewState): void;
   applyHistoryState(next: LayerViewState): void;
@@ -51,19 +55,24 @@ export function createLayerViewStore(getHistory: () => GlobalHistoryController |
       set({ state: after });
     };
 
-    return {
-      state: createEmptyLayerViewState(),
+    const actions: LayerViewActions = {
       toggleSoloLayer: id => commitTransition(current => toggleSoloLayerState(current, id)),
       toggleSoloGroup: groupId => commitTransition(current => toggleSoloGroupState(current, groupId)),
-      addSoloLayers: ids => {
-        if (!ids.length) return;
-        setStateSilent(current => addSoloLayersToState(current, ids));
-      },
       clearAllSolo: () => commitTransition(current => clearAllSoloState(current)),
       toggleLockLayer: id => commitTransition(current => toggleLockLayerState(current, id)),
       toggleLockGroup: groupId => commitTransition(current => toggleLockGroupState(current, groupId)),
       toggleLockReferenceImage: imageId => commitTransition(current => toggleLockReferenceImageState(current, imageId)),
-      unlockAllLayers: () => commitTransition(current => unlockAllLayersState(current)),
+      unlockAllLayers: () => commitTransition(current => unlockAllLayersState(current))
+    };
+
+    return {
+      state: createEmptyLayerViewState(),
+      actions,
+      ...actions,
+      addSoloLayers: ids => {
+        if (!ids.length) return;
+        setStateSilent(current => addSoloLayersToState(current, ids));
+      },
       resetViewState: () => {
         suppressNextAutoSoloFlag = true;
         set({ state: createEmptyLayerViewState() });

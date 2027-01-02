@@ -1,7 +1,7 @@
 /**
  * Build-time generator: parses public/assets/gaf/*.gaf into lightweight metadata
  * and a separately loaded runtime manifest under src/generated/.
- * Falls back to scripts/gafManifest.fallback.json when binaries are missing.
+ * Falls back to scripts/archive/gafManifest.fallback.json when binaries are missing.
  */
 
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
 const GAFDIR = path.join(root, 'public', 'assets', 'gaf');
-const FALLBACK = path.join(root, 'scripts', 'gafManifest.fallback.json');
+const FALLBACK = path.join(root, 'scripts', 'archive', 'gafManifest.fallback.json');
 const METADATA_OUT = path.join(root, 'src', 'generated', 'gafManifest.json');
 const RUNTIME_OUT = path.join(root, 'src', 'generated', 'gafRuntimeManifest.json');
 const WEAPON_RUNTIME_OUT = path.join(root, 'src', 'generated', 'gafWeaponRuntimeManifest.json');
@@ -42,7 +42,7 @@ const ASSETS_PNG = path.join(GAFDIR, 'twassests.png');
 
 function copyFallback(reason) {
   if (!fs.existsSync(FALLBACK)) {
-    throw new Error(`[generate:gaf] ${reason} and ${path.relative(root, FALLBACK)} is missing — run node scripts/extractFallbackFromLegacyTs.mjs`);
+    throw new Error(`[generate:gaf] ${reason} and ${path.relative(root, FALLBACK)} is missing — run node scripts/archive/extractFallbackFromLegacyTs.mjs`);
   }
   writeGeneratedManifests(JSON.parse(fs.readFileSync(FALLBACK, 'utf8')));
   console.warn(`[generate:gaf] ${reason}`);

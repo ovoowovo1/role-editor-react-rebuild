@@ -1,5 +1,5 @@
 import { HEAD_LAYER_ID } from '../../constants/layers';
-import type { DecorationLayer, EditorClipboardItem, RoleDocument } from '../../types/role';
+import type { EditorClipboardItem, RoleDocument } from '../../types/role';
 import { createId } from '../math';
 import { editDecorationArrayByPredicate } from './decorationEdits';
 import { membersForGroup, withGroupMembers } from './groupTree';
@@ -61,10 +61,6 @@ export function roleWithDeletedDecoration(role: RoleDocument, id: string): RoleD
     layerOrder,
     groups
   };
-}
-
-export function copiedClipboardItems(selectedDecorations: DecorationLayer[]): EditorClipboardItem[] {
-  return selectedDecorations.map(({ id: _id, ...rest }) => rest);
 }
 
 export function roleWithMovedSelectedToBoundary(role: RoleDocument, selectedIds: string[], boundary: 'top' | 'bottom'): RoleDocument {

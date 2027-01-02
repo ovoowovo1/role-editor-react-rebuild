@@ -88,17 +88,26 @@
       },
       "correctness": {
         "useExhaustiveDependencies": "warn"
+      },
+      "suspicious": {
+        "noFocusedTests": "off"
       }
     }
   },
   "overrides": [
     {
-      "includes": ["**/*.test.ts", "**/*.test.tsx"],
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.e2e.ts", "**/*.bench.ts"],
       "linter": {
         "rules": {
           "correctness": {
             "usePlaywrightValidDescribeCallback": "off",
             "noComponentHookFactories": "off"
+          },
+          "style": {
+            "noNonNullAssertion": "off"
+          },
+          "suspicious": {
+            "noFocusedTests": "warn"
           }
         }
       }

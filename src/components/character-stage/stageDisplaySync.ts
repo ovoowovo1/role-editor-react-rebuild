@@ -28,16 +28,8 @@ import { ensureRenderWhenTexturesLoad, requestStageRender } from './stageApplica
 import { failedStageAtlasImage } from './stageAtlasResources';
 import { useStageOverlaySync } from './stageOverlaySync';
 import { useStagePresenceSync } from './stagePresenceSync';
-import type {
-  BrushDrawState,
-  DragState,
-  PinOutlineDragState,
-  PinOutlineSecondaryOverlay,
-  PinOutlineStageState,
-  PinOutlineVisualTheme,
-  ReferenceImageOptions,
-  StageSceneState
-} from './types';
+import type { CompleteStageRuntimeRefs } from './stageRuntimeController';
+import type { DragState, PinOutlineSecondaryOverlay, PinOutlineVisualTheme, ReferenceImageOptions, StageSceneState } from './types';
 
 interface StageDisplaySyncOptions {
   role: RoleDocument;
@@ -64,15 +56,7 @@ interface StageDisplaySyncOptions {
   referenceImageOptions: ReferenceImageOptions;
   sceneVersion: number;
   appRef: MutableRefObject<Application | null>;
-  roleRef: MutableRefObject<RoleDocument>;
-  selectedIdsRef: MutableRefObject<string[]>;
-  layerOrderRef: MutableRefObject<string[]>;
-  headGlowAlwaysOnRef: MutableRefObject<boolean>;
-  sceneRef: MutableRefObject<StageSceneState | null>;
-  dragRef: MutableRefObject<DragState | null>;
-  brushDrawRef: MutableRefObject<BrushDrawState | null>;
-  pinOutlineRef: MutableRefObject<PinOutlineStageState>;
-  pinOutlineDragRef: MutableRefObject<PinOutlineDragState | null>;
+  runtimeRefs: CompleteStageRuntimeRefs;
   scheduleDeferredStageSync(run: () => void): void;
   cancelDeferredStageSync(): void;
 }
@@ -106,18 +90,11 @@ export function useStageDisplaySync({
   referenceImageOptions,
   sceneVersion,
   appRef,
-  roleRef,
-  selectedIdsRef,
-  layerOrderRef,
-  headGlowAlwaysOnRef,
-  sceneRef,
-  dragRef,
-  brushDrawRef,
-  pinOutlineRef,
-  pinOutlineDragRef,
+  runtimeRefs,
   scheduleDeferredStageSync,
   cancelDeferredStageSync
 }: StageDisplaySyncOptions): void {
+  const { roleRef, selectedIdsRef, layerOrderRef, headGlowAlwaysOnRef, sceneRef, dragRef, brushDrawRef, pinOutlineRef, pinOutlineDragRef } = runtimeRefs;
   // Interaction is independent from role and selection updates. Running this
   // first also means displays created in the same commit inherit the right mode.
   useEffect(() => {
@@ -311,7 +288,7 @@ export function useStageDisplaySync({
     if (!scene) return;
     syncDisguiseChildOrder(scene, role, layerOrder);
     requestStageRender(appRef.current);
-  }, [appRef, dragRef, layerOrder, referenceImages, role.decorations, role.layerOrder, sceneRef, sceneVersion]);
+  }, [appRef, layerOrder, referenceImages, role, sceneRef, sceneVersion]);
 
   useStagePresenceSync({
     appRef,

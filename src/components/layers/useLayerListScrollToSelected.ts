@@ -56,10 +56,10 @@ export function useLayerListScrollToSelected({
   useLayoutEffect(() => {
     const pendingRowId = pendingScrollRowIdRef.current;
     if (!pendingRowId) return;
-    if (scrollRowToCenter(pendingRowId)) {
+    if (scrollRowToCenter(pendingRowId) || !rowIndexById.has(pendingRowId)) {
       pendingScrollRowIdRef.current = null;
     }
-  }, [scrollRowToCenter]);
+  }, [rowIndexById, scrollRowToCenter]);
 
   return useCallback(() => {
     const targets = orderedSelectionTargetsForScroll({

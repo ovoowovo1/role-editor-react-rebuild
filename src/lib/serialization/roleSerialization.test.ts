@@ -249,16 +249,12 @@ describe('role serialization', () => {
     expect(arrayBuffer).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back with the retained bytes when the worker reports a parse error', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-02T03:04:05.000Z'));
+  it('propagates worker parse-role-error without falling back to main-thread parsing', async () => {
     const bytes = new TextEncoder().encode(JSON.stringify(role({ name: 'response-fallback' })));
     const { file, arrayBuffer } = mockFile(bytes);
     installWorker('response-error');
 
-    const result = await parseRoleFileWithWorkerFallback(file);
-
-    expect(result).toEqual(parseRoleBytes(bytes));
+    await expect(parseRoleFileWithWorkerFallback(file)).rejects.toThrow('worker parse failed');
     expect(arrayBuffer).toHaveBeenCalledTimes(1);
   });
 

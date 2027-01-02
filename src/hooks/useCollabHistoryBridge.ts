@@ -16,6 +16,26 @@ interface ActiveCollabTransform {
   draft: TransformDraft;
 }
 
+export function createLazyCollabBridge(bridgeRef: MutableRefObject<RoleCollabBridge | null>): RoleCollabBridge {
+  return {
+    isActive: () => bridgeRef.current?.isActive() ?? false,
+    commitPatch: (before, after, patch, txId) => bridgeRef.current?.commitPatch?.(before, after, patch, txId) ?? false,
+    commitDiff: (before, after, txId) => bridgeRef.current?.commitDiff(before, after, txId) ?? false,
+    previewTransform: (before, after) => bridgeRef.current?.previewTransform?.(before, after),
+    finishTransformPreview: (commit, txId) => bridgeRef.current?.finishTransformPreview?.(commit, txId),
+    committedTransformRole: () => bridgeRef.current?.committedTransformRole?.(),
+    committedRole: () => bridgeRef.current?.committedRole?.(),
+    replaceDocument: (role, txId) => {
+      bridgeRef.current?.replaceDocument(role, txId);
+    },
+    undo: txId => bridgeRef.current?.undo(txId) ?? 'empty',
+    redo: txId => bridgeRef.current?.redo(txId) ?? 'empty',
+    syncHistoryState: (action, liveRoleCrdtTxIds) => {
+      bridgeRef.current?.syncHistoryState?.(action, liveRoleCrdtTxIds);
+    }
+  };
+}
+
 export function useCollabHistoryBridge(
   bridgeRef: MutableRefObject<RoleCollabBridge | null>,
   engineRef: MutableRefObject<CollabSessionEngine | null>,

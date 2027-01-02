@@ -23,7 +23,8 @@ const repoRoot = path.resolve(__dirname, '..');
 const distDir = path.join(repoRoot, 'dist');
 
 const HOST = process.env.RENDERER_HOST ?? '127.0.0.1';
-const PORT = Number(process.env.RENDERER_PORT ?? process.env.PORT ?? 9321);
+const rawPort = Number(process.env.RENDERER_PORT ?? process.env.PORT ?? 9321);
+const PORT = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 9321;
 const BODY_LIMIT = process.env.RENDERER_BODY_LIMIT ?? DEFAULT_BODY_LIMIT;
 const AUTH_TOKEN = process.env.RENDERER_AUTH_TOKEN?.trim() || undefined;
 const MAX_QUEUE_DEPTH = Math.max(1, Number(process.env.RENDERER_MAX_QUEUE_DEPTH ?? DEFAULT_MAX_QUEUE_DEPTH) || DEFAULT_MAX_QUEUE_DEPTH);
@@ -45,7 +46,8 @@ function getCommit(): string {
 
 function defaultAppUrl(): string {
   const appHost = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
-  return process.env.RENDERER_APP_URL ?? `http://${appHost}:${PORT}/batch-render`;
+  const formattedHost = appHost.includes(':') && !appHost.startsWith('[') ? `[${appHost}]` : appHost;
+  return process.env.RENDERER_APP_URL ?? `http://${formattedHost}:${PORT}/batch-render`;
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {

@@ -97,25 +97,6 @@ export function useLayerListDrag(options: UseLayerListDragOptions) {
           event.stopPropagation();
           pd.cancelPointerDrag();
         }
-        return;
-      }
-      if (currentDrag.activeRowId !== rowId) return;
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        event.stopPropagation();
-        kd.moveKeyboardTarget(-1);
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        event.stopPropagation();
-        kd.moveKeyboardTarget(1);
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        event.stopPropagation();
-        kd.commitKeyboardDrag();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        kd.cancelKeyboardDrag();
       }
     }
   }));
@@ -142,7 +123,7 @@ export function useLayerListDrag(options: UseLayerListDragOptions) {
         event.preventDefault();
         event.stopPropagation();
         keyboardDrag.moveKeyboardTarget(1);
-      } else if (event.key === 'Enter') {
+      } else if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         event.stopPropagation();
         keyboardDrag.commitKeyboardDrag();
@@ -150,6 +131,8 @@ export function useLayerListDrag(options: UseLayerListDragOptions) {
         event.preventDefault();
         event.stopPropagation();
         keyboardDrag.cancelKeyboardDrag();
+      } else if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.stopPropagation();
       }
     };
     const handleCancelExternal = () => keyboardDrag.cancelKeyboardDrag();

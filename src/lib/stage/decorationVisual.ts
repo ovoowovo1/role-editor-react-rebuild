@@ -8,8 +8,6 @@ import { decorationRuntimeManifest } from '../runtime/gafRuntimeManifest';
 import { isMissingDecoAssetId } from '../serialization/roleSerializationLegacy';
 import { displayTransformPatchForDecoration } from './characterStageHelpers';
 
-const ALPHA_MASK_DECO_CODES: Set<string> = new Set();
-
 class OwnedSubTextureContainer extends Container {
   override destroy(options?: boolean | IDestroyOptions): void {
     super.destroy(resolveOwnedSubTextureDestroyOptions(options));
@@ -66,6 +64,13 @@ export function applyDecorationVisualTransform(wrapper: Container, deco: Decorat
   wrapper.visible = patch.visible;
 }
 
+function createDecorationWrapper(deco: DecorationLayer, ownedSubTextures = false): Container {
+  const wrapper = ownedSubTextures ? new OwnedSubTextureContainer() : new Container();
+  applyDecorationVisualTransform(wrapper, deco);
+  wrapper.eventMode = 'none';
+  return wrapper;
+}
+
 export function createDecorationVisual(deco: DecorationLayer, failedTextures: Set<string>): Container | null {
   const option = optionById[deco.assetId];
   const missing = !option || isMissingDecoAssetId(deco.assetId);
@@ -76,9 +81,7 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
     if (timelineId && (decorationRuntimeManifest.timelinesById[timelineId]?.framesCount ?? 0) > 0) {
       // Decorations hold frame one; the already-positioned wrapper owns
       // the sprites and their per-sprite sub-textures directly.
-      const wrapper = new OwnedSubTextureContainer();
-      applyDecorationVisualTransform(wrapper, deco);
-      wrapper.eventMode = 'none';
+      const wrapper = createDecorationWrapper(deco, true);
       drawGafFrameOne(
         wrapper,
         failedTextures,
@@ -86,16 +89,14 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
         timelineId,
         decorationRuntimeManifest.timelineScale ?? 1,
         gafSources.decorationsTexture,
-        ALPHA_MASK_DECO_CODES.has(linkage)
+        false
       );
       return wrapper;
     }
-    const wrapper = new Container();
-    applyDecorationVisualTransform(wrapper, deco);
-    wrapper.eventMode = 'none';
+    const wrapper = createDecorationWrapper(deco);
     const fallback = option.atlas ? [option.atlas] : decorationAtlasFrames[linkage] ? [decorationAtlasFrames[linkage]] : [];
     const clip = createGafClip(failedTextures, linkage, decorationRuntimeManifest, gafSources.decorationsTexture, fallback, {
-      alphaMask: ALPHA_MASK_DECO_CODES.has(linkage),
+      alphaMask: false,
       frameOneDisplayList: true,
       timelineScale: decorationRuntimeManifest.timelineScale
     });
@@ -103,9 +104,7 @@ export function createDecorationVisual(deco: DecorationLayer, failedTextures: Se
     return wrapper;
   }
 
-  const wrapper = new Container();
-  applyDecorationVisualTransform(wrapper, deco);
-  wrapper.eventMode = 'none';
+  const wrapper = createDecorationWrapper(deco);
 
   if (missing) {
     wrapper.addChild(makeMissingDecoGraphic(28));

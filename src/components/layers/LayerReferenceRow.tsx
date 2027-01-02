@@ -32,11 +32,21 @@ export const ReferenceImageRow = memo(function ReferenceImageRow({
   return (
     <div
       className={`layer-row reference-image-row ${row.selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${!image.visible ? 'muted' : ''} ${isLocked ? 'locked' : ''}`}
+      role="option"
+      aria-selected={row.selected}
+      tabIndex={0}
       data-layer-id={row.rowId}
       data-reference-image-id={image.id}
       data-testid={`reference-image-row-${image.id}`}
       data-locked={isLocked ? 'true' : undefined}
       onClick={() => onSelect(image.id)}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect(image.id);
+        }
+      }}
     >
       <LayerDragHandle
         className="drag-handle"

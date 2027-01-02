@@ -3,11 +3,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+function resolveArtifactPath(crateDir, wasmFileName) {
+  const targetDir = process.env.CARGO_TARGET_DIR?.trim() || path.join(crateDir, 'target');
+  return path.join(targetDir, 'wasm32-unknown-unknown', 'release', wasmFileName);
+}
+
 const TARGETS = {
   'auto-create': {
     manifest: 'crates/auto-create-wasm/Cargo.toml',
     cargoConfig: null,
-    artifact: 'crates/auto-create-wasm/target/wasm32-unknown-unknown/release/auto_create_wasm.wasm',
+    artifact: resolveArtifactPath('crates/auto-create-wasm', 'auto_create_wasm.wasm'),
     outDir: 'src/lib/conversion/auto-create-twrole/wasm',
     outFile: 'auto_create_wasm.wasm',
     hashInputs: ['crates/auto-create-wasm', 'crates/wasm-ffi-common']
@@ -15,7 +20,7 @@ const TARGETS = {
   'black-fill': {
     manifest: 'crates/black-fill-wasm/Cargo.toml',
     cargoConfig: 'crates/black-fill-wasm/.cargo/config.toml',
-    artifact: 'crates/black-fill-wasm/target/wasm32-unknown-unknown/release/black_fill_wasm.wasm',
+    artifact: resolveArtifactPath('crates/black-fill-wasm', 'black_fill_wasm.wasm'),
     outDir: 'src/lib/conversion/black-fill-v2/wasm',
     outFile: 'black_fill_wasm.wasm',
     hashInputs: ['crates/black-fill-wasm', 'crates/wasm-ffi-common']

@@ -10,7 +10,7 @@ import {
 import { validateCreateRoomPassword } from './collabProtocol';
 import { CollabRoomDurableObject } from './collabRoom';
 import { listColorBlockPresets } from './colorBlockPresets';
-import { type CorsHeaders, getCorsHeaders, jsonResponseWithCors, readJsonObject } from './http';
+import { type CorsHeaders, getClientIpKey, getCorsHeaders, jsonResponseWithCors, readJsonObject } from './http';
 
 export { CollabRoomDurableObject };
 
@@ -29,14 +29,6 @@ export interface Env {
 export const MAX_INITIAL_STATE_BYTES = 4 * 1024 * 1024;
 const MAX_INITIAL_STATE_BASE64_LENGTH = Math.ceil((MAX_INITIAL_STATE_BYTES * 4) / 3) + 4;
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
-
-function getClientIpKey(request: Request): string {
-  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
-  if (cfIp) return cfIp;
-  const xff = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
-  if (xff) return xff;
-  return 'unknown';
-}
 
 function decodeInitialStateBase64(value: string): Uint8Array | null {
   if (value.length > MAX_INITIAL_STATE_BASE64_LENGTH) return null;

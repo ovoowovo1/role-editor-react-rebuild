@@ -5,14 +5,9 @@ import { buildLayerOrder } from '../editor/layerOrdering';
 import { BODY_PART_TABS } from '../runtime/twlibPartRuntime';
 import { normalizeLegacyDecoGroups } from './legacyDecoGroups';
 import { asArray, asRecord, readProperty } from './rawInput';
-import { normalizeDecoration, normalizeGender, readHeadLayer, resolvePart } from './roleSchemaV1';
+import { normalizeDecoration, normalizeGender, type PartSelection, readHeadLayer, resolvePart } from './roleSchemaV1';
 import { defaultHeadLayer, isHeadDecoCode, normalizeHeadLayerIndex } from './roleSerializationLegacy';
 
-interface PartSelection {
-  id: string;
-  frame: number;
-  scale: number;
-}
 interface DecorationImportResult {
   decorations: DecorationLayer[];
   originalIndexToId: Array<string | null>;

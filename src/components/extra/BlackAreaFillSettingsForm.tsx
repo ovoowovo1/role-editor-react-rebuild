@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { t } from '../../i18n';
 import { clamp } from '../../lib/math';
 import type { useBlackAreaFillSession } from './useBlackAreaFillSession';
@@ -66,9 +67,10 @@ export function BlackAreaFillSettingsForm({ idPrefix, whiteCamp, running, settin
         <strong>{t(whiteCamp ? 'extra.whiteFill.settingsTitle' : 'extra.blackAreaFill.settingsTitle')}</strong>
       </div>
 
-      <div className="pin-outline-slider">
-        <div className="pin-outline-row">
-          <label htmlFor={`${idPrefix}-threshold`}>{t(whiteCamp ? 'extra.whiteFill.blackThreshold' : 'extra.blackAreaFill.blackThreshold')}</label>
+      <RangeSliderField
+        id={`${idPrefix}-threshold`}
+        label={t(whiteCamp ? 'extra.whiteFill.blackThreshold' : 'extra.blackAreaFill.blackThreshold')}
+        valueDisplay={
           <strong className="black-fill-threshold-value">
             {blackThreshold}
             <span
@@ -77,74 +79,55 @@ export function BlackAreaFillSettingsForm({ idPrefix, whiteCamp, running, settin
               style={{ backgroundColor: `rgb(${swatchLevel}, ${swatchLevel}, ${swatchLevel})` }}
             />
           </strong>
-        </div>
-        <input
-          id={`${idPrefix}-threshold`}
-          type="range"
-          min={4}
-          max={64}
-          step={1}
-          disabled={running}
-          value={blackThreshold}
-          onChange={e => setBlackThreshold(clamp(Number(e.target.value), 4, 64))}
-        />
-      </div>
+        }
+        min={4}
+        max={64}
+        step={1}
+        disabled={running}
+        value={blackThreshold}
+        onChange={value => setBlackThreshold(clamp(value, 4, 64))}
+      />
 
-      <div className="pin-outline-slider">
-        <div className="pin-outline-row">
-          <label htmlFor={`${idPrefix}-target-coverage`}>{t('extra.blackAreaFill.targetCoverage')}</label>
-          <strong>{targetCoveragePercent}%</strong>
-        </div>
-        <input
-          id={`${idPrefix}-target-coverage`}
-          data-testid="black-fill-target-coverage"
-          type="range"
-          min={90}
-          max={100}
-          step={1}
-          disabled={running}
-          value={targetCoveragePercent}
-          onChange={e => setTargetCoveragePercent(clamp(Number(e.target.value), 90, 100))}
-        />
-      </div>
+      <RangeSliderField
+        id={`${idPrefix}-target-coverage`}
+        testId="black-fill-target-coverage"
+        label={t('extra.blackAreaFill.targetCoverage')}
+        valueDisplay={<strong>{targetCoveragePercent}%</strong>}
+        min={90}
+        max={100}
+        step={1}
+        disabled={running}
+        value={targetCoveragePercent}
+        onChange={value => setTargetCoveragePercent(clamp(value, 90, 100))}
+      />
 
-      <div className="pin-outline-slider">
-        <div className="pin-outline-row">
-          <label htmlFor={`${idPrefix}-min-scale`}>{t('extra.blackAreaFill.minDecoScale')}</label>
-          <strong>{minDecoScale.toFixed(3)}</strong>
-        </div>
-        <input
-          id={`${idPrefix}-min-scale`}
-          data-testid="black-fill-min-scale"
-          type="range"
-          min={0.001}
-          max={0.2}
-          step={0.001}
-          disabled={running}
-          value={minDecoScale}
-          onChange={e => setMinDecoScale(clamp(Number(e.target.value), 0.001, 0.2))}
-        />
-        <p className="pin-outline-hint">{t('extra.blackAreaFill.minDecoScaleHint')}</p>
-      </div>
+      <RangeSliderField
+        id={`${idPrefix}-min-scale`}
+        testId="black-fill-min-scale"
+        label={t('extra.blackAreaFill.minDecoScale')}
+        valueDisplay={<strong>{minDecoScale.toFixed(3)}</strong>}
+        min={0.001}
+        max={0.2}
+        step={0.001}
+        disabled={running}
+        value={minDecoScale}
+        onChange={value => setMinDecoScale(clamp(value, 0.001, 0.2))}
+        hint={t('extra.blackAreaFill.minDecoScaleHint')}
+      />
 
-      <div className="pin-outline-slider">
-        <div className="pin-outline-row">
-          <label htmlFor={`${idPrefix}-max-leak`}>{t('extra.blackAreaFill.maxLeakPercent')}</label>
-          <strong>{maxLeakPercent.toFixed(2)}%</strong>
-        </div>
-        <input
-          id={`${idPrefix}-max-leak`}
-          data-testid="black-fill-max-leak"
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          disabled={running}
-          value={maxLeakPercent}
-          onChange={e => setMaxLeakPercent(clamp(Number(e.target.value), 0, 1))}
-        />
-        <p className="pin-outline-hint">{t('extra.blackAreaFill.maxLeakPercentHint')}</p>
-      </div>
+      <RangeSliderField
+        id={`${idPrefix}-max-leak`}
+        testId="black-fill-max-leak"
+        label={t('extra.blackAreaFill.maxLeakPercent')}
+        valueDisplay={<strong>{maxLeakPercent.toFixed(2)}%</strong>}
+        min={0}
+        max={1}
+        step={0.01}
+        disabled={running}
+        value={maxLeakPercent}
+        onChange={value => setMaxLeakPercent(clamp(value, 0, 1))}
+        hint={t('extra.blackAreaFill.maxLeakPercentHint')}
+      />
 
       {!whiteCamp && (
         <>
@@ -420,6 +403,53 @@ function AdvancedNumberField({
         {t(`extra.blackAreaFill.${field}Hint`)}
         {value > max ? t(`extra.blackAreaFill.${field}Warn`) : ''}
       </p>
+    </div>
+  );
+}
+
+function RangeSliderField({
+  id,
+  testId,
+  label,
+  valueDisplay,
+  min,
+  max,
+  step,
+  disabled,
+  value,
+  onChange,
+  hint
+}: {
+  id: string;
+  testId?: string;
+  label: string;
+  valueDisplay: ReactNode;
+  min: number;
+  max: number;
+  step: number;
+  disabled: boolean;
+  value: number;
+  onChange(value: number): void;
+  hint?: string;
+}) {
+  return (
+    <div className="pin-outline-slider">
+      <div className="pin-outline-row">
+        <label htmlFor={id}>{label}</label>
+        {valueDisplay}
+      </div>
+      <input
+        id={id}
+        data-testid={testId}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        value={value}
+        onChange={e => onChange(Number(e.target.value))}
+      />
+      {hint ? <p className="pin-outline-hint">{hint}</p> : null}
     </div>
   );
 }

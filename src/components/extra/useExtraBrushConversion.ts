@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useAsyncRunGuard } from '../../hooks/useAsyncRunGuard';
 import { t, useLocale } from '../../i18n';
 import { type BrushFillConversionResult, type BrushFillMask, type BrushFillSource, convertBrushFillToDecos } from '../../lib/conversion/brushFillToDeco';
 import type { ImageToDecoConversionOptions } from '../../lib/conversion/imageToDeco';
@@ -22,7 +23,7 @@ export function useExtraBrushConversion({
   onStatus(message: string): void;
   onError(message: string | null): void;
 }) {
-  const locale = useLocale();
+  useLocale();
   const [brushResult, setBrushResult] = useState<BrushFillConversionResult | null>(null);
   const [brushSourceMode, setBrushSourceMode] = useState<BrushFillSourceMode>('color');
   const [brushColor, setBrushColor] = useState('#35d0ff');
@@ -36,34 +37,23 @@ export function useExtraBrushConversion({
 
   const hasBrushRange = brushFillMask.points.length > 0;
   const canBrushFill = Boolean(hasBrushRange && !brushFilling && decoOptions.length && (brushSourceMode === 'color' || brushDecoId));
-  const brushSummary = useMemo(() => {
-    void locale;
-    return brushResultStats(brushResult, brushFillMask.points.length, t);
-  }, [brushFillMask.points.length, brushResult, locale]);
+  const brushSummary = brushResultStats(brushResult, brushFillMask.points.length, t);
 
-  const mountedRef = useRef(true);
-  const convertSeqRef = useRef(0);
-  useLayoutEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      convertSeqRef.current++;
-    };
-  }, []);
+  const runGuard = useAsyncRunGuard();
 
   const clearBrushResult = useCallback(() => {
-    convertSeqRef.current++;
+    runGuard.cancel();
     setBrushFilling(false);
     setBrushResult(null);
-  }, []);
+  }, [runGuard]);
 
   useLayoutEffect(() => {
     if (!hasBrushRange) clearBrushResult();
   }, [clearBrushResult, hasBrushRange]);
 
   const fillBrushRange = async () => {
-    const seq = ++convertSeqRef.current;
-    const isStale = () => !mountedRef.current || seq !== convertSeqRef.current;
+    const seq = runGuard.begin();
+    const isStale = () => !runGuard.isCurrent(seq);
     setBrushFilling(true);
     onError(null);
     setBrushResult(null);

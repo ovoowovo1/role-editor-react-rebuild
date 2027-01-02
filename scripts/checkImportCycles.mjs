@@ -15,11 +15,15 @@ function walk(dir) {
 
 for (const root of roots) walk(root);
 
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+}
+
 const adj = new Map();
 for (const file of files) {
-  const src = fs.readFileSync(file, 'utf8');
+  const src = stripComments(fs.readFileSync(file, 'utf8'));
   const deps = [];
-  for (const match of src.matchAll(/(?:import|export)\s+(?:[^'"`]*?\s+from\s+)?['"`]([^'"`]+)['"`]/g)) {
+  for (const match of src.matchAll(/(?:^|[;\n])\s*(?:import|export)\s+(?:[^;'"`]*?\s+from\s+)?['"`]([^'"`]+)['"`]/g)) {
     const spec = match[1];
     if (!spec.startsWith('.')) continue;
     const cleaned = spec.replace(/\.js$/, '');

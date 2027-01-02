@@ -62,12 +62,14 @@ export class GafBytesReader {
 
   readUTF() {
     const len = this.readUint16();
+    this.ensure(len);
     const str = this.buf.toString('utf8', this.pos, this.pos + len);
     this.pos += len;
     return str;
   }
 
   skip(n) {
+    this.ensure(n);
     this.pos += n;
   }
 

@@ -6,7 +6,7 @@ import { type BaseRoleAppearanceUpdate, selectionIdsToRestoreForRole } from '../
 import { createHistoryIdPool, createRoleHistoryPatch, isDirectYjsPatch } from '../lib/editor/editorRoleHistoryPatch';
 import { patchDecorationForSelectionDrag } from '../lib/editor/editorSelectionCommands';
 import { removeSelectedDecos } from '../lib/editor/editorTransformUtils';
-import { dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from '../lib/editor/historyDispatcher';
+import { createRoleHistoryDispatchHandlers, dispatchGlobalHistoryRedo, dispatchGlobalHistoryUndo } from '../lib/editor/historyDispatcher';
 import { createRoleTransactionDraft, type RoleDraftCommit } from '../lib/editor/roleTransactionDraft';
 import type { DecorationLayer, RoleDocument } from '../types/role';
 import type { UseRoleHistoryControllerOptions } from './roleHistoryControllerTypes';
@@ -15,14 +15,9 @@ import { useStableController } from './useStableController';
 
 export type { UseRoleHistoryControllerOptions };
 
-let globalTxCounter = 0;
-function nextHistoryTxId(): string {
-  globalTxCounter += 1;
-  return `role-tx-${globalTxCounter}`;
-}
-
 export function useRoleHistoryController(options: UseRoleHistoryControllerOptions) {
   const historyIdPoolRef = useRef<HistoryIdPool>(createHistoryIdPool());
+  const txCounterRef = useRef(0);
   const { activeRoleTxRef, globalHistory } = options;
 
   // Release interned layer/group IDs and discard stale transient transactions
@@ -39,6 +34,11 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
   );
 
   const core = useStableController(options, get => {
+    const nextHistoryTxId = (): string => {
+      txCounterRef.current += 1;
+      return `role-tx-${txCounterRef.current}`;
+    };
+
     const restoreHistorySelection = (ids: string[] | undefined) => {
       if (ids === undefined) return;
       const { selectedIdsRef, setSelectedLayerIds, restoreSelection } = get();
@@ -97,7 +97,7 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
       return true;
     };
 
-    return { restoreHistorySelection, commitCollabResult, commitDraftResult };
+    return { nextHistoryTxId, restoreHistorySelection, commitCollabResult, commitDraftResult };
   });
 
   const transient = useRoleTransientTransaction({
@@ -111,7 +111,7 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
     historyIdPoolRef,
     push: options.globalHistory.push,
     commitDraftResult: core.commitDraftResult,
-    nextHistoryTxId
+    nextHistoryTxId: core.nextHistoryTxId
   });
 
   const actions = useStableController(options, get => {
@@ -126,8 +126,8 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
       }
     };
 
-    const commitNextRole = (nextRole: RoleDocument, selectionAfter?: string[]) => {
-      transient.flushActiveTransient(false);
+    const commitNextRole = (nextRole: RoleDocument, selectionAfter?: string[], skipFlush = false) => {
+      if (!skipFlush) transient.flushActiveTransient(false);
       const { roleRef, selectedIdsRef } = get();
       const before = roleRef.current;
       const patch = createRoleHistoryPatch(before, nextRole, historyIdPoolRef.current);
@@ -171,21 +171,16 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
       return true;
     };
 
-    const applyUndoEntry = (entry: RoleHistoryEntry): RoleHistoryEntry => {
+    const applyHistoryEntry = (entry: RoleHistoryEntry, direction: 'undo' | 'redo'): RoleHistoryEntry => {
       const { roleRef, setRoleDirect } = get();
-      const result = resolveRoleHistoryUndo(roleRef.current, entry);
+      const result = direction === 'undo' ? resolveRoleHistoryUndo(roleRef.current, entry) : resolveRoleHistoryRedo(roleRef.current, entry);
       setRoleDirect(result.nextRole);
       core.restoreHistorySelection(result.restoreSelectionIds);
       return result.inverseEntry;
     };
 
-    const applyRedoEntry = (entry: RoleHistoryEntry): RoleHistoryEntry => {
-      const { roleRef, setRoleDirect } = get();
-      const result = resolveRoleHistoryRedo(roleRef.current, entry);
-      setRoleDirect(result.nextRole);
-      core.restoreHistorySelection(result.restoreSelectionIds);
-      return result.inverseEntry;
-    };
+    const applyUndoEntry = (entry: RoleHistoryEntry): RoleHistoryEntry => applyHistoryEntry(entry, 'undo');
+    const applyRedoEntry = (entry: RoleHistoryEntry): RoleHistoryEntry => applyHistoryEntry(entry, 'redo');
 
     const commitTransient = () => {
       transient.flushActiveTransient(true);
@@ -194,14 +189,13 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
     const navigateHistory = (direction: 'undo' | 'redo') => {
       commitTransient();
       const { collabBridge, roleRef, globalHistory: gh } = get();
-      const handlers = {
-        role: { applyUndo: applyUndoEntry, applyRedo: applyRedoEntry },
-        roleCrdt: {
-          bridge: collabBridge,
-          getCurrentRole: () => roleRef.current,
-          restoreSelection: core.restoreHistorySelection
-        }
-      };
+      const handlers = createRoleHistoryDispatchHandlers({
+        applyUndo: applyUndoEntry,
+        applyRedo: applyRedoEntry,
+        bridge: collabBridge,
+        getCurrentRole: () => roleRef.current,
+        restoreSelection: core.restoreHistorySelection
+      });
       if (direction === 'undo') gh.undo(entry => dispatchGlobalHistoryUndo(entry, handlers));
       else gh.redo(entry => dispatchGlobalHistoryRedo(entry, handlers));
     };
@@ -220,7 +214,7 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
         const after = removeSelectedDecos(before, ids);
         if (!after) return;
         if (!collabBridge?.isActive()) {
-          commitNextRole(after, []);
+          commitNextRole(after, [], true);
           return;
         }
         if (core.commitCollabResult(before, after, selectedIdsRef.current, [])) publishRoleCommit(after, []);
@@ -291,7 +285,7 @@ export function useRoleHistoryController(options: UseRoleHistoryControllerOption
         setSelectedLayerIds([]);
         replaceCollapsedGroupIds(collapsedGroupIds);
         if (collabBridge?.isActive()) {
-          const txId = nextHistoryTxId();
+          const txId = core.nextHistoryTxId();
           collabBridge.replaceDocument(nextRole, txId);
           gh.push({ domain: 'role-crdt', txId });
           setRoleDirect(nextRole);

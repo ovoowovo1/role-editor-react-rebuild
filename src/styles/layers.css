@@ -76,15 +76,6 @@
     box-sizing: border-box;
   }
 
-  .layer-list-virtual-row .layer-row,
-  .layer-list-virtual-row .layer-group,
-  .layer-list-virtual-row .layer-spacer {
-    height: 100%;
-    margin: 0;
-    min-height: 0;
-    box-sizing: border-box;
-  }
-
   .layer-list-drop-indicator {
     position: absolute;
     left: 0.5rem;
@@ -95,6 +86,15 @@
     box-shadow: 0 0 12px rgba(64, 220, 243, 0.9);
     pointer-events: none;
     z-index: 3;
+  }
+
+  .layer-row,
+  .layer-group {
+    transition:
+      border-color 140ms ease,
+      background-color 140ms ease,
+      opacity 140ms ease,
+      transform 140ms ease;
   }
 
   .layer-row {
@@ -197,14 +197,6 @@
     background: rgba(251, 191, 36, 0.28);
     color: var(--warning-soft);
     box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.7);
-  }
-
-  .drag-handle:disabled,
-  .group-drag-handle:disabled,
-  .layer-delete:disabled,
-  .group-ungroup:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
   }
 
   .layer-view-banner {
@@ -528,18 +520,26 @@
     letter-spacing: 0.01em;
   }
 
-  .layer-row,
-  .layer-group {
-    transition:
-      border-color 140ms ease,
-      background-color 140ms ease,
-      opacity 140ms ease,
-      transform 140ms ease;
-  }
-
   .layer-row:hover,
   .layer-group:hover {
     transform: translateY(-1px);
+  }
+
+  .layer-list-virtual-row .layer-row,
+  .layer-list-virtual-row .layer-group,
+  .layer-list-virtual-row .layer-spacer {
+    height: 100%;
+    margin: 0;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+
+  .drag-handle:disabled,
+  .group-drag-handle:disabled,
+  .layer-delete:disabled,
+  .group-ungroup:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   .layer-peer-badges {

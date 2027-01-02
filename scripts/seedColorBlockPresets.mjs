@@ -11,7 +11,7 @@ if (!databaseUrl) {
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const seedPath = path.join(__dirname, 'colorBlockPresets.seed.json');
+const seedPath = path.join(__dirname, 'archive', 'colorBlockPresets.seed.json');
 const presets = JSON.parse(await fs.readFile(seedPath, 'utf8'));
 
 if (!Array.isArray(presets)) {

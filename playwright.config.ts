@@ -12,7 +12,11 @@ const systemChromePath =
         `${process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'}\\Google\\Chrome\\Application\\chrome.exe`,
         `${process.env.LOCALAPPDATA ?? ''}\\Google\\Chrome\\Application\\chrome.exe`
       ].find(candidate => candidate && fs.existsSync(candidate))
-    : undefined;
+    : process.env.PLAYWRIGHT_USE_SYSTEM_CHROME === '1'
+      ? ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find(candidate =>
+          fs.existsSync(candidate)
+        )
+      : undefined;
 
 export default defineConfig({
   testDir: './e2e',
@@ -27,10 +31,9 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:5174',
     trace: process.env.CI ? 'on-first-retry' : 'off',
     screenshot: 'only-on-failure',
-    // The managed Windows runner blocks Playwright's ffmpeg child process,
-    // which otherwise surfaces as `browserContext.close: spawn EPERM` after a
-    // test has completed. CI keeps video artefacts for failed retries.
-    video: process.env.CI ? 'on-first-retry' : 'off'
+    // Avoid Playwright's bundled ffmpeg when running against system Chrome
+    // (managed Windows blocks ffmpeg spawn; Linux CI skips ms-playwright downloads).
+    video: process.env.CI && !systemChromePath ? 'on-first-retry' : 'off'
   },
   projects: [
     {

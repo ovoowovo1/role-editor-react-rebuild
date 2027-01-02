@@ -1,10 +1,10 @@
 import { useId } from 'react';
 import { t, useLocale } from '../../i18n';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
+import { updateActiveZoneDraft } from '../../lib/editor/pinDraftGeometry';
 import type { BlackAreaFillDraft, BlackAreaFillStagePreview, BlackAreaFillZone } from '../../types/blackAreaFill';
 import type { PinOutlineDraft, PinOutlineDraftChangeOptions, PinOutlineInteractionMode } from '../../types/pinOutline';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
-import { updateActiveZoneDraft } from '../editor-shell/pinDraftGeometry';
 import { BlackAreaFillPreview, FillStats } from './BlackAreaFillPreviewGrid';
 import { BlackAreaFillSettingsForm } from './BlackAreaFillSettingsForm';
 import { BlackAreaFillZoneEditor } from './BlackAreaFillZoneEditor';

@@ -281,8 +281,7 @@
     padding: 0.625rem 0.75rem 0.75rem;
     margin-top: 0.625rem;
     border-radius: 12px;
-    border: 1px solid var(--surface-glass-md);
-    border-color: var(--border-muted);
+    border: 1px solid var(--border-muted);
     background: rgba(2, 17, 25, 0.72);
     box-shadow: var(--shadow-panel);
   }
@@ -324,6 +323,12 @@
     box-shadow: none;
   }
 
+  .tool-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    filter: none;
+  }
+
   .tool-icon-btn:not(:disabled):hover {
     background: var(--surface-glass-md);
   }
@@ -334,12 +339,6 @@
     box-shadow:
       0 0 0 1px rgba(153, 255, 153, 0.4),
       0 0 10px rgba(153, 255, 153, 0.3);
-  }
-
-  .tool-icon-btn:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-    filter: none;
   }
 
   .tool-icon-btn .material-icons {

@@ -228,8 +228,8 @@
     font-size: var(--text-sm);
   }
 
-  .extra-controls label span,
-  .extra-group-name span {
+  .extra-group-name span,
+  .extra-controls label span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -304,15 +304,15 @@
     margin-top: 0.875rem;
   }
 
-  .extra-stats div {
+  .extra-stats > div {
     min-width: 0;
     padding: 0.5625rem 0.625rem;
     border-left: 3px solid rgba(156, 255, 178, 0.72);
     background: rgba(255, 255, 255, 0.07);
   }
 
-  .extra-stats span,
-  .extra-stats strong {
+  .extra-stats > div > span,
+  .extra-stats > div > strong {
     display: block;
     min-width: 0;
     overflow: hidden;
@@ -320,12 +320,12 @@
     white-space: nowrap;
   }
 
-  .extra-stats span {
+  .extra-stats > div > span {
     color: #a6dce8;
     font-size: var(--text-xs);
   }
 
-  .extra-stats strong {
+  .extra-stats > div > strong {
     margin-top: 0.125rem;
     color: var(--text-white);
     font-size: 0.9375rem;

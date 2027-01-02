@@ -1,8 +1,14 @@
-import { bytesToBase64Url, generateRoomId, MAX_ROOM_PASSWORD_LENGTH, MIN_ROOM_PASSWORD_LENGTH } from '../../src/lib/collab/collabFrameProtocol';
+import {
+  bytesToBase64Url,
+  bytesToHex,
+  generateRoomId,
+  MAX_ROOM_PASSWORD_LENGTH,
+  MIN_ROOM_PASSWORD_LENGTH,
+  sha256Hex
+} from '../../src/lib/collab/collabFrameProtocol';
 
-export { generateRoomId };
+export { bytesToHex, generateRoomId, sha256Hex };
 
-const ROOM_ID_PATTERN = /^[a-zA-Z0-9_-]{6,32}$/;
 const PBKDF2_ITERATIONS = 100_000;
 const encoder = new TextEncoder();
 
@@ -26,15 +32,6 @@ export function validateCreateRoomPassword(raw: unknown): RoomPasswordValidation
   return { ok: true, value: trimmed };
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
-  return bytesToHex(new Uint8Array(digest));
-}
-
-export function isValidRoomId(roomId: string): boolean {
-  return ROOM_ID_PATTERN.test(roomId);
-}
-
 export function generateSecureToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -45,14 +42,6 @@ export function generateSaltHex(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return bytesToHex(bytes);
-}
-
-export function bytesToHex(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    out += bytes[i].toString(16).padStart(2, '0');
-  }
-  return out;
 }
 
 export function hexToBytes(hex: string): Uint8Array {

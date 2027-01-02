@@ -43,7 +43,7 @@ export function useResolvedLayerViewState(
   const decoIndex = layerIndex(role.decorations);
   const resolved = useMemo(
     () => resolveLayerViewState(role, store.state, referenceImages, precomputedLocks),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
+    // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
     [decoIndex, precomputedLocks, referenceImages, role.groups, store.state]
   );
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { t } from '../../i18n';
 import {
@@ -47,7 +47,7 @@ export function useAutoCreateController({ decoOptions, role, insertDraftSettings
   const [targetPreviewUrl, setTargetPreviewUrl] = useState<string | null>(null);
   const [runState, dispatchRun] = useReducer(autoCreateRunReducer, INITIAL_AUTO_CREATE_RUN_STATE);
   const { result, progress, mseHistory, checkpoint, running, stopping, inserted, error, workspacePreviewUrl, workspacePreviewWarning } = runState;
-  const workerAvailable = useMemo(() => canRunAutoCreateTwroleWorker(), []);
+  const [workerAvailable] = useState(() => canRunAutoCreateTwroleWorker());
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const roleRef = useCommittedRef(role);
@@ -76,25 +76,22 @@ export function useAutoCreateController({ decoOptions, role, insertDraftSettings
     dispatchRun
   });
 
-  const resetGeneratedOutput = useCallback(() => {
+  const resetGeneratedOutput = () => {
     dispatchRun({ type: 'reset-output' });
-  }, []);
+  };
 
   const sourceFilter = useAutoCreateSourceFilter(decoOptions, resetGeneratedOutput);
   const { filteredDecoOptions } = sourceFilter;
 
-  const progressPercent = useMemo(() => {
-    if (!progress || progress.total <= 0) return 0;
-    return Math.max(0, Math.min(100, (progress.step / progress.total) * 100));
-  }, [progress]);
+  const progressPercent = !progress || progress.total <= 0 ? 0 : Math.max(0, Math.min(100, (progress.step / progress.total) * 100));
 
   const stageLabel = progress ? t(`autoCreate.progress.${progress.stage}`) : t('autoCreate.progressIdle');
   const savePreviewDuringProcess = settings.exportEvery > 0;
 
-  const recordProgress = useCallback((nextProgress: AutoCreateTwroleProgress) => {
+  const recordProgress = (nextProgress: AutoCreateTwroleProgress) => {
     preloadChartIfNeeded(nextProgress);
     dispatchRun({ type: 'record-progress', progress: nextProgress });
-  }, []);
+  };
 
   const acceptFile = (incoming: File | null | undefined) => {
     if (!incoming) return;

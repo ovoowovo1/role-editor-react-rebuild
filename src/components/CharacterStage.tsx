@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
 import { actorSceneKey } from '../lib/stage/characterStageHelpers';
-import { EMPTY_PIN_OUTLINE_DRAFT } from '../types/pinOutline';
 import type { ReferenceImageLayer } from '../types/referenceImage';
 import type { RoleDocument } from '../types/role';
 import { StageViewport } from './character-stage/StageViewport';
@@ -13,7 +11,7 @@ import {
   useStageSurfaceMetrics,
   useStageTransform
 } from './character-stage/stageEffects';
-import { useStageRuntimeController } from './character-stage/stageRuntimeController';
+import { normalizeStageConfig, useStageRuntimeController } from './character-stage/stageRuntimeController';
 import { useStageSceneLifecycle } from './character-stage/stageSceneLifecycle';
 import type {
   StageBrushFillConfig,
@@ -42,8 +40,6 @@ export interface CharacterStageProps {
   handlers: StageSelectionHandlers;
 }
 
-const EMPTY_BRUSH_FILL_MASK: BrushFillMask = { points: [] };
-
 export function CharacterStage({
   role,
   selectedIds,
@@ -61,17 +57,19 @@ export function CharacterStage({
   handlers
 }: CharacterStageProps) {
   const { bodyAnimationLabel, bodyAnimationPlaying, bodyAnimationRestartKey } = playback;
-  const headGlowAlwaysOn = options?.headGlowAlwaysOn ?? false;
+  const {
+    headGlowAlwaysOn,
+    brushFillActive,
+    brushFillMask,
+    pinOutlineMode,
+    pinOutlineDraft,
+    pinOutlineTheme,
+    pinOutlineSecondaryOverlay,
+    pinOutlineConstrainPolygon,
+    pinOutlineOutOfBoundsPinIds,
+    pinOutlineOutOfBoundsEdgePinIds
+  } = normalizeStageConfig({ options, locks, brushFill, pinOutline });
   const lockedReferenceImageIds = locks?.lockedReferenceImageIds;
-  const brushFillActive = brushFill?.active ?? false;
-  const brushFillMask = brushFill?.mask ?? EMPTY_BRUSH_FILL_MASK;
-  const pinOutlineMode = pinOutline?.mode ?? 'off';
-  const pinOutlineDraft = pinOutline?.draft ?? EMPTY_PIN_OUTLINE_DRAFT;
-  const pinOutlineTheme = pinOutline?.theme ?? 'outline';
-  const pinOutlineSecondaryOverlay = pinOutline?.secondaryOverlay ?? null;
-  const pinOutlineConstrainPolygon = pinOutline?.constrainPolygon ?? null;
-  const pinOutlineOutOfBoundsPinIds = pinOutline?.outOfBoundsPinIds;
-  const pinOutlineOutOfBoundsEdgePinIds = pinOutline?.outOfBoundsEdgePinIds;
   const motion = collab?.motion;
   const remotePeers = collab?.remotePeers;
 
@@ -124,7 +122,7 @@ export function CharacterStage({
     appRef: stageRuntime.appRef,
     roleRef: runtimeRefs.roleRef,
     selectedIdsRef: runtimeRefs.selectedIdsRef,
-    headGlowAlwaysOnRef: runtimeRefs.headGlowAlwaysOnRef!,
+    headGlowAlwaysOnRef: runtimeRefs.headGlowAlwaysOnRef,
     brushFillRef: runtimeRefs.brushFillRef,
     dragRef: runtimeRefs.dragRef,
     sceneRef: runtimeRefs.sceneRef,
@@ -158,15 +156,7 @@ export function CharacterStage({
     facingQuarterTurns,
     sceneVersion,
     appRef: stageRuntime.appRef,
-    roleRef: runtimeRefs.roleRef,
-    selectedIdsRef: runtimeRefs.selectedIdsRef,
-    layerOrderRef: runtimeRefs.layerOrderRef!,
-    headGlowAlwaysOnRef: runtimeRefs.headGlowAlwaysOnRef!,
-    sceneRef: runtimeRefs.sceneRef,
-    dragRef: runtimeRefs.dragRef,
-    brushDrawRef: runtimeRefs.brushDrawRef,
-    pinOutlineRef: runtimeRefs.pinOutlineRef!,
-    pinOutlineDragRef: runtimeRefs.pinOutlineDragRef!,
+    runtimeRefs,
     headGlowAlwaysOn,
     referenceImages,
     lockedReferenceImageIds,

@@ -1,4 +1,5 @@
-import { index, integer, jsonb, pgTable, text, timestamp, varchar } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, jsonb, pgTable, text, timestamp, varchar } from 'drizzle-orm/pg-core';
 
 export interface ColorBlockDecoTemplate {
   c: string;
@@ -22,5 +23,5 @@ export const colorBlockPresets = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
   },
-  table => [index('color_block_presets_camp_idx').on(table.camp)]
+  table => [index('color_block_presets_camp_idx').on(table.camp), check('color_block_presets_camp_check', sql`${table.camp} IN ('skydow', 'royal', 'third')`)]
 );

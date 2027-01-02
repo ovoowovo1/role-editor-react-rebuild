@@ -99,7 +99,7 @@ export function SelectLayerDialog({ open, selectableLayerNumbers, onConfirm, onC
             className="form-input"
             value={inputValue}
             aria-invalid={Boolean(inputError)}
-            aria-describedby="select-layer-help select-layer-error"
+            aria-describedby={inputError ? 'select-layer-help select-layer-error' : 'select-layer-help'}
             onChange={event => {
               setInputValue(event.target.value);
               setInputError('');

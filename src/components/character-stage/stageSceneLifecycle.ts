@@ -161,55 +161,17 @@ export function useStageSceneLifecycle({
       window.addEventListener('pointercancel', pointerHandlers.handleNativeCancel, true);
 
       stageTeardownRef.current = () => {
-        canvasView?.removeEventListener('contextmenu', handleContextMenu);
-        canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
-        window.removeEventListener('pointercancel', pointerHandlers.handleNativeCancel, true);
-        cleanupTextureListeners();
-        pointerHandlers.dispose();
-        releaseDragBatch(scene);
-        scene.peerCursors?.destroy();
-        clearPeerGlows(scene);
-        hideHoverHighlight(scene);
-        const activeDrag = dragRef.current;
-        dragRef.current = null;
-        if (activeDrag?.visual.kind === 'preview' && !activeDrag.visual.container.destroyed) {
-          activeDrag.visual.container.destroy({ children: true });
-        }
-        if (scene.dragPreviewContainer && !scene.dragPreviewContainer.destroyed) {
-          scene.dragPreviewContainer.destroy({ children: true });
-        }
-        scene.dragPreviewContainer = null;
-        scene.pinOutlineLabelPool = [];
-        stageRuntimeRefs.brushDrawRef.current = null;
-        if (stageRuntimeRefs.pinOutlineDragRef) {
-          stageRuntimeRefs.pinOutlineDragRef.current = null;
-        }
-        for (const record of scene.referenceImageDisplays.values()) {
-          destroyReferenceImageDisplay(record);
-        }
-        scene.referenceImageDisplays.clear();
-        scene.referenceImagesById.clear();
-        if (!stage.destroyed) {
-          stage.off('pointerdown', pointerHandlers.handlePointerDown);
-          stage.off('pointermove', pointerHandlers.handleMove);
-          stage.off('pointerup', pointerHandlers.handleUp);
-          stage.off('pointerupoutside', pointerHandlers.handleUpOutside);
-          stage.off('pointercancel', pointerHandlers.handleCancel);
-          for (const child of stage.removeChildren()) {
-            if (!child.destroyed) child.destroy({ children: true });
-          }
-        }
-        scene.decoDisplays.clear();
-        scene.decorationsById.clear();
-        scene.selectionDragVisualsById.clear();
-        scene.selectionDragVisualDisplayKeysById.clear();
-        if (scene.marqueeSelectionGraphic && !scene.marqueeSelectionGraphic.destroyed) {
-          scene.marqueeSelectionGraphic.destroy({ children: true });
-        }
-        scene.lastDisguiseChildOrder = [];
-        if (sceneRef.current === scene) {
-          sceneRef.current = null;
-        }
+        destroyStageScene({
+          canvasView,
+          handleContextMenu,
+          pointerHandlers,
+          cleanupTextureListeners,
+          scene,
+          stage,
+          dragRef,
+          sceneRef,
+          stageRuntimeRefs
+        });
       };
     });
 
@@ -238,4 +200,76 @@ export function useStageSceneLifecycle({
     hostRef,
     stageBgRef
   ]);
+}
+
+function destroyStageScene({
+  canvasView,
+  handleContextMenu,
+  pointerHandlers,
+  cleanupTextureListeners,
+  scene,
+  stage,
+  dragRef,
+  sceneRef,
+  stageRuntimeRefs
+}: {
+  canvasView: HTMLCanvasElement | undefined;
+  handleContextMenu: (event: MouseEvent) => void;
+  pointerHandlers: ReturnType<typeof createStagePointerHandlers>;
+  cleanupTextureListeners: () => void;
+  scene: StageSceneState;
+  stage: Application['stage'];
+  dragRef: MutableRefObject<DragState | null>;
+  sceneRef: MutableRefObject<StageSceneState | null>;
+  stageRuntimeRefs: StageRuntimeRefs;
+}): void {
+  canvasView?.removeEventListener('contextmenu', handleContextMenu);
+  canvasView?.removeEventListener('pointerleave', pointerHandlers.handlePointerLeave);
+  window.removeEventListener('pointercancel', pointerHandlers.handleNativeCancel, true);
+  cleanupTextureListeners();
+  pointerHandlers.dispose();
+  releaseDragBatch(scene);
+  scene.peerCursors?.destroy();
+  clearPeerGlows(scene);
+  hideHoverHighlight(scene);
+  const activeDrag = dragRef.current;
+  dragRef.current = null;
+  if (activeDrag?.visual.kind === 'preview' && !activeDrag.visual.container.destroyed) {
+    activeDrag.visual.container.destroy({ children: true });
+  }
+  if (scene.dragPreviewContainer && !scene.dragPreviewContainer.destroyed) {
+    scene.dragPreviewContainer.destroy({ children: true });
+  }
+  scene.dragPreviewContainer = null;
+  scene.pinOutlineLabelPool = [];
+  stageRuntimeRefs.brushDrawRef.current = null;
+  if (stageRuntimeRefs.pinOutlineDragRef) {
+    stageRuntimeRefs.pinOutlineDragRef.current = null;
+  }
+  for (const record of scene.referenceImageDisplays.values()) {
+    destroyReferenceImageDisplay(record);
+  }
+  scene.referenceImageDisplays.clear();
+  scene.referenceImagesById.clear();
+  if (!stage.destroyed) {
+    stage.off('pointerdown', pointerHandlers.handlePointerDown);
+    stage.off('pointermove', pointerHandlers.handleMove);
+    stage.off('pointerup', pointerHandlers.handleUp);
+    stage.off('pointerupoutside', pointerHandlers.handleUpOutside);
+    stage.off('pointercancel', pointerHandlers.handleCancel);
+    for (const child of stage.removeChildren()) {
+      if (!child.destroyed) child.destroy({ children: true });
+    }
+  }
+  scene.decoDisplays.clear();
+  scene.decorationsById.clear();
+  scene.selectionDragVisualsById.clear();
+  scene.selectionDragVisualDisplayKeysById.clear();
+  if (scene.marqueeSelectionGraphic && !scene.marqueeSelectionGraphic.destroyed) {
+    scene.marqueeSelectionGraphic.destroy({ children: true });
+  }
+  scene.lastDisguiseChildOrder = [];
+  if (sceneRef.current === scene) {
+    sceneRef.current = null;
+  }
 }

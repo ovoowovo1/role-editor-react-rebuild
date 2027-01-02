@@ -91,7 +91,17 @@ function LayerSelectableRowLayout({
     <div
       className={`layer-row ${extraClassName} ${grouped ? 'group-child' : ''} ${selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${!visible ? 'muted' : ''} ${isSoloDimmed ? 'solo-dimmed' : ''} ${isLocked ? 'locked' : ''}`}
       style={{ '--layer-depth': depth, ...(peerAccent ? { boxShadow: `inset 3px 0 0 ${peerAccent}` } : {}) } as CSSProperties}
+      role="option"
+      aria-selected={selected}
+      tabIndex={0}
       onClick={(event: ReactMouseEvent<HTMLDivElement>) => onSelect(event.ctrlKey || event.metaKey)}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect(event.ctrlKey || event.metaKey);
+        }
+      }}
       data-layer-id={dataLayerId}
       data-testid={rowTestId}
       data-locked={isLocked ? 'true' : undefined}

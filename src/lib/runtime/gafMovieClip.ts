@@ -334,6 +334,106 @@ export class GafMovieClip extends Container {
     this._sprite = sprite;
   }
 
+  private _takeReusableChild(previousReusable: Map<string, Container[]>, key: string): Container | undefined {
+    const bucket = previousReusable.get(key);
+    if (!bucket || bucket.length === 0) return undefined;
+    while (bucket.length > 0) {
+      const candidate = bucket.shift();
+      if (candidate && !candidate.destroyed) return candidate;
+    }
+    return undefined;
+  }
+
+  private _recordReusableChild(nextReusable: Map<string, Container[]>, key: string, child: Container): void {
+    const bucket = nextReusable.get(key);
+    if (bucket) bucket.push(child);
+    else nextReusable.set(key, [child]);
+  }
+
+  private _renderTextureInstance(
+    manifest: GafRuntimeManifest,
+    inst: ReturnType<typeof gafFrameInstances>[number],
+    regionId: string,
+    previousReusable: Map<string, Container[]>,
+    nextReusable: Map<string, Container[]>
+  ): void {
+    if (this._hideUnnamedTextureInstances && this._isUnnamedTextureInstance(inst.objectId)) return;
+    const el = manifest.elements[regionId];
+    if (!el || this._failedTextures.has(this._textureUrl)) return;
+
+    const reuseKey = `${inst.objectId}\0${TYPE_TEXTURE}\0${regionId}`;
+    const existing = this._takeReusableChild(previousReusable, reuseKey);
+    const sprite = existing instanceof Sprite ? existing : makeTextureSprite(this._textureUrl, el);
+    if (!sprite) return;
+    sprite.alpha = clamp01(inst.alpha, 1);
+    if (this._alphaMask) {
+      sprite.filters = [getAlphaMaskColorFilter()];
+    }
+
+    writeInstanceMatrix(scratchInstMatrix, inst.matrix);
+    if (this._timelineScale !== 1) {
+      scratchInstMatrix.tx *= this._timelineScale;
+      scratchInstMatrix.ty *= this._timelineScale;
+    }
+    writeElementPivotMatrix(scratchPivotMatrix, el);
+    composeWorldMatrixInto(scratchWorldMatrix, scratchInstMatrix, scratchPivotMatrix);
+    applyMatrixToDisplayObject(sprite, scratchWorldMatrix);
+    this.addChild(sprite);
+    this._assignNamedChild(inst.objectId, sprite);
+    this._recordReusableChild(nextReusable, reuseKey, sprite);
+  }
+
+  private _renderNestedTimelineInstance(
+    manifest: GafRuntimeManifest,
+    inst: ReturnType<typeof gafFrameInstances>[number],
+    nestedId: string,
+    nestedFrame: number,
+    previousReusable: Map<string, Container[]>,
+    nextReusable: Map<string, Container[]>
+  ): void {
+    if (!manifest.timelinesById[nestedId]) return;
+
+    const reuseKey = `${inst.objectId}\0${TYPE_TIMELINE}\0${nestedId}`;
+    const existing = this._takeReusableChild(previousReusable, reuseKey);
+    let nested: GafMovieClip;
+    if (existing instanceof GafMovieClip) {
+      nested = existing;
+      nested.gotoAndStop(nestedFrame);
+    } else {
+      nested = new GafMovieClip(this._failedTextures, {
+        kind: 'timeline',
+        manifest,
+        timelineId: nestedId,
+        textureUrl: this._textureUrl,
+        alphaMask: this._alphaMask,
+        hiddenNamedParts: this._hiddenNamedParts.size ? [...this._hiddenNamedParts] : undefined,
+        hideUnnamedTextureInstances: this._hideUnnamedTextureInstances,
+        dedupeNamedParts: this._dedupeNamedParts,
+        nestedTimelineFrame: this._nestedTimelineFrame,
+        timelineScale: this._timelineScale,
+        initialFrame: nestedFrame
+      });
+    }
+    nested.alpha = clamp01(inst.alpha, 1);
+    applyMatrixToDisplayObject(nested, writeInstanceMatrix(scratchInstMatrix, inst.matrix));
+    this.addChild(nested);
+    this._assignNamedChild(inst.objectId, nested);
+    this._recordReusableChild(nextReusable, reuseKey, nested);
+  }
+
+  private _destroyStaleReusableChildren(previousReusable: Map<string, Container[]>): void {
+    for (const bucket of previousReusable.values()) {
+      for (const stale of bucket) {
+        if (stale.parent === this) {
+          this.removeChild(stale);
+        }
+        if (!stale.destroyed) {
+          stale.destroy({ children: true, texture: true, baseTexture: false });
+        }
+      }
+    }
+  }
+
   private _renderTimelineFrame(): void {
     const tl = this._timeline;
     const manifest = this._manifest;
@@ -358,22 +458,6 @@ export class GafMovieClip extends Container {
       this._reusableTimelineChildren = nextReusable;
     }
 
-    const takeReusable = (key: string): Container | undefined => {
-      const bucket = previousReusable.get(key);
-      if (!bucket || bucket.length === 0) return undefined;
-      while (bucket.length > 0) {
-        const candidate = bucket.shift()!;
-        if (!candidate.destroyed) return candidate;
-      }
-      return undefined;
-    };
-
-    const recordReusable = (key: string, child: Container): void => {
-      const bucket = nextReusable.get(key);
-      if (bucket) bucket.push(child);
-      else nextReusable.set(key, [child]);
-    };
-
     const key = String(this._currentFrame);
     const insts = timelineRenderOrder(gafFrameInstances(manifest, tl, key));
     const renderedNamedParts = this._dedupeNamedParts ? new Set<string>() : null;
@@ -381,8 +465,7 @@ export class GafMovieClip extends Container {
 
     for (const inst of insts) {
       const ao = tl.animationObjects[inst.objectId];
-      if (!ao || ao.mask) continue;
-      if (this._isHiddenNamedPart(inst.objectId)) continue;
+      if (!ao || ao.mask || this._isHiddenNamedPart(inst.objectId)) continue;
       const namedPartName = renderedNamedParts ? this._namedPartName(inst.objectId) : null;
       if (renderedNamedParts && namedPartName) {
         if (renderedNamedParts.has(namedPartName)) continue;
@@ -390,77 +473,13 @@ export class GafMovieClip extends Container {
       }
 
       if (ao.type === TYPE_TEXTURE) {
-        if (this._hideUnnamedTextureInstances && this._isUnnamedTextureInstance(inst.objectId)) continue;
-        const el = manifest.elements[ao.regionId];
-        if (!el) continue;
-        if (this._failedTextures.has(this._textureUrl)) continue;
-
-        const reuseKey = `${inst.objectId}\0${TYPE_TEXTURE}\0${ao.regionId}`;
-        const existing = takeReusable(reuseKey);
-        const sprite = existing instanceof Sprite ? existing : makeTextureSprite(this._textureUrl, el);
-        if (!sprite) continue;
-        sprite.alpha = clamp01(inst.alpha, 1);
-        if (this._alphaMask) {
-          sprite.filters = [getAlphaMaskColorFilter()];
-        }
-
-        writeInstanceMatrix(scratchInstMatrix, inst.matrix);
-        if (this._timelineScale !== 1) {
-          scratchInstMatrix.tx *= this._timelineScale;
-          scratchInstMatrix.ty *= this._timelineScale;
-        }
-        writeElementPivotMatrix(scratchPivotMatrix, el);
-        composeWorldMatrixInto(scratchWorldMatrix, scratchInstMatrix, scratchPivotMatrix);
-        applyMatrixToDisplayObject(sprite, scratchWorldMatrix);
-        this.addChild(sprite);
-        this._assignNamedChild(inst.objectId, sprite);
-        recordReusable(reuseKey, sprite);
-        continue;
-      }
-
-      if (ao.type === TYPE_TIMELINE) {
-        const nestedId = ao.regionId;
-        if (!manifest.timelinesById[nestedId]) continue;
-
-        const reuseKey = `${inst.objectId}\0${TYPE_TIMELINE}\0${nestedId}`;
-        const existing = takeReusable(reuseKey);
-        let nested: GafMovieClip;
-        if (existing instanceof GafMovieClip) {
-          nested = existing;
-          nested.gotoAndStop(nestedFrame);
-        } else {
-          nested = new GafMovieClip(this._failedTextures, {
-            kind: 'timeline',
-            manifest,
-            timelineId: nestedId,
-            textureUrl: this._textureUrl,
-            alphaMask: this._alphaMask,
-            hiddenNamedParts: this._hiddenNamedParts.size ? [...this._hiddenNamedParts] : undefined,
-            hideUnnamedTextureInstances: this._hideUnnamedTextureInstances,
-            dedupeNamedParts: this._dedupeNamedParts,
-            nestedTimelineFrame: this._nestedTimelineFrame,
-            timelineScale: this._timelineScale,
-            initialFrame: nestedFrame
-          });
-        }
-        nested.alpha = clamp01(inst.alpha, 1);
-        applyMatrixToDisplayObject(nested, writeInstanceMatrix(scratchInstMatrix, inst.matrix));
-        this.addChild(nested);
-        this._assignNamedChild(inst.objectId, nested);
-        recordReusable(reuseKey, nested);
+        this._renderTextureInstance(manifest, inst, ao.regionId, previousReusable, nextReusable);
+      } else if (ao.type === TYPE_TIMELINE) {
+        this._renderNestedTimelineInstance(manifest, inst, ao.regionId, nestedFrame, previousReusable, nextReusable);
       }
     }
 
-    for (const bucket of previousReusable.values()) {
-      for (const stale of bucket) {
-        if (stale.parent === this) {
-          this.removeChild(stale);
-        }
-        if (!stale.destroyed) {
-          stale.destroy({ children: true, texture: true, baseTexture: false });
-        }
-      }
-    }
+    this._destroyStaleReusableChildren(previousReusable);
   }
 
   private _renderResolvedFrameOne(manifest: GafRuntimeManifest, timelineId: string): void {

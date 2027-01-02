@@ -82,6 +82,7 @@ export class CollabRoomStorage {
   private pendingUpdateBytes = 0;
   private snapshotBytes = 0;
   private _durablePending: Uint8Array | null = null;
+  private pendingStoredInRow = false;
   private compactionScheduled = false;
   private compactionRetryAfter = -Infinity;
   private retrySplitOnClose = false;
@@ -97,7 +98,7 @@ export class CollabRoomStorage {
   }
 
   get totalTrackedBytes(): number {
-    return this.snapshotBytes + this.pendingUpdateBytes + (this._durablePending?.byteLength ?? 0);
+    return this.snapshotBytes + this.pendingUpdateBytes + (this.pendingStoredInRow ? (this._durablePending?.byteLength ?? 0) : 0);
   }
 
   assertStorageQuota(incomingBytes: number): void {
@@ -129,6 +130,7 @@ export class CollabRoomStorage {
     const pending = this.ctx.storage.sql.exec<UpdateRow>('SELECT payload FROM y_pending WHERE id = 1').toArray()[0];
     if (pending) Y.applyUpdateV2(doc, asUint8Array(pending.payload), 'storage');
     this._durablePending = encodePendingStoreUpdate(doc.store);
+    this.pendingStoredInRow = Boolean(pending);
     this.doc = doc;
     return doc;
   }
@@ -189,7 +191,11 @@ export class CollabRoomStorage {
         }
       }
       this.commitWithSnapshot(Y.encodeStateAsUpdate(doc), Date.now(), write => write());
+      this.pendingStoredInRow = false;
+      this._durablePending = pending;
+      return;
     }
+    if (pendingChanged) this.pendingStoredInRow = Boolean(pending);
     this._durablePending = pending;
   }
 
@@ -316,7 +322,8 @@ export class CollabRoomStorage {
       this.appendUpdateRow(part, now, index - tail.length);
     });
     // The snapshot already includes unresolved structs and deletions.
-    if (this._durablePending) this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
+    this.ctx.storage.sql.exec('DELETE FROM y_pending WHERE id = 1');
+    this.pendingStoredInRow = false;
     this.ctx.storage.sql.exec('UPDATE room_meta SET updated_at = ? WHERE id = 1', now);
   }
 

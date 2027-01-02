@@ -1,63 +1,71 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PartOption } from '../../types/role';
-import { buildSourceTitleItems, optionTitle, sortTitles } from './autoCreatePanelUtils';
+import { buildSourceTitleItems, optionTitle } from './autoCreatePanelUtils';
+
+const EMPTY_TITLE_SET: ReadonlySet<string> = new Set();
 
 export function useAutoCreateSourceFilter(decoOptions: PartOption[], onSelectionChange: () => void) {
   const [sourceTitleSearch, setSourceTitleSearch] = useState('');
-  const [excludedSourceTitles, setExcludedSourceTitles] = useState<string[]>([]);
+  const [excludedTitleSet, setExcludedTitleSet] = useState<ReadonlySet<string>>(EMPTY_TITLE_SET);
 
   const sourceTitleItems = useMemo(() => buildSourceTitleItems(decoOptions), [decoOptions]);
-  const availableTitleSet = useMemo(() => new Set(sourceTitleItems.map(item => item.title)), [sourceTitleItems]);
 
   useEffect(() => {
-    setExcludedSourceTitles(current => {
-      const next = current.filter(title => availableTitleSet.has(title));
-      return next.length === current.length ? current : next;
+    const available = new Set(sourceTitleItems.map(item => item.title));
+    setExcludedTitleSet(current => {
+      if (current.size === 0) return current;
+      let changed = false;
+      const next = new Set<string>();
+      for (const title of current) {
+        if (available.has(title)) next.add(title);
+        else changed = true;
+      }
+      return changed ? next : current;
     });
-  }, [availableTitleSet]);
-
-  const excludedTitleSet = useMemo(() => new Set(excludedSourceTitles), [excludedSourceTitles]);
+  }, [sourceTitleItems]);
 
   const filteredDecoOptions = useMemo(() => {
     if (excludedTitleSet.size === 0) return decoOptions;
     return decoOptions.filter(option => !excludedTitleSet.has(optionTitle(option)));
   }, [decoOptions, excludedTitleSet]);
 
-  const visibleSourceTitleItems = useMemo(() => {
-    const query = sourceTitleSearch.trim().toLocaleLowerCase();
-    if (!query) return sourceTitleItems;
-    return sourceTitleItems.filter(item => item.title.toLocaleLowerCase().includes(query));
-  }, [sourceTitleItems, sourceTitleSearch]);
-
+  const query = sourceTitleSearch.trim().toLocaleLowerCase();
+  const visibleSourceTitleItems = query ? sourceTitleItems.filter(item => item.title.toLocaleLowerCase().includes(query)) : sourceTitleItems;
   const usedTitleCount = Math.max(0, sourceTitleItems.length - excludedTitleSet.size);
 
   const toggleSourceTitle = (title: string, useTitle: boolean) => {
-    setExcludedSourceTitles(current => {
+    setExcludedTitleSet(current => {
       const next = new Set(current);
       if (useTitle) next.delete(title);
       else next.add(title);
-      return Array.from(next).sort(sortTitles);
+      return next;
     });
     onSelectionChange();
   };
 
   const includeAllSourceTitles = () => {
-    setExcludedSourceTitles([]);
+    setExcludedTitleSet(EMPTY_TITLE_SET);
     onSelectionChange();
   };
 
   const includeVisibleSourceTitles = () => {
     const visible = new Set(visibleSourceTitleItems.map(item => item.title));
-    setExcludedSourceTitles(current => current.filter(title => !visible.has(title)));
+    setExcludedTitleSet(current => {
+      const next = new Set<string>();
+      for (const title of current) {
+        if (!visible.has(title)) next.add(title);
+      }
+      return next;
+    });
     onSelectionChange();
   };
 
   const excludeVisibleSourceTitles = () => {
     if (visibleSourceTitleItems.length === 0) return;
-    setExcludedSourceTitles(current => {
+    setExcludedTitleSet(current => {
       const next = new Set(current);
       for (const item of visibleSourceTitleItems) next.add(item.title);
-      return Array.from(next).sort(sortTitles);
+      return next;
     });
     onSelectionChange();
   };

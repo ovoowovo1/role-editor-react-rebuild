@@ -4,10 +4,12 @@ import { DEFAULT_LEGACY_DR } from '../../constants/legacy';
 import type { DecorationLayer, HeadLayerTransform, RoleDocument } from '../../types/role';
 import { layerIdsForRole } from '../editor/layerOrdering';
 import type { LayerViewState } from '../editor/layerViewState';
+import { normalizeDegrees } from '../math';
 import type { RoleThumbnailCapture } from '../stage/fullRoleRenderer';
 import { exportLegacyDecoGroups, type LegacyDecoGroup } from './legacyDecoGroups';
+import { LEGACY_DR_BY_CAMP } from './legacyImportMetadata';
 import { md5Hex } from './md5';
-import { asFiniteNumberOrNull } from './rawInput';
+import { asNumber } from './rawInput';
 import { type LegacyCompactDecoEntry, type LegacyCompactRoleConfig, TWROLE_HEADER } from './roleSerializationLegacy';
 
 export interface LegacyTwroleThumb {
@@ -38,70 +40,42 @@ interface LegacyTwrolePayload {
   editorView?: LegacyEditorView;
 }
 
-const LEGACY_DR_BY_CAMP: Record<string, number> = {
-  skydow: 0,
-  camp1: 0,
-  天影十字軍: 0,
-  royal: 4,
-  camp2: 4,
-  皇家騎士團: 4,
-  third: 8,
-  camp3: 8,
-  第三勢力: 8,
-  civil: 13,
-  camp4: 13,
-  無關陣營: 13
-};
-
-function asFiniteNumber(value: unknown, fallback: number): number {
-  return asFiniteNumberOrNull(value) ?? fallback;
-}
-
 function getLegacyDr(role: RoleDocument): number {
   const campKey = String(role.camp ?? '').trim();
   const baseDr = Object.hasOwn(LEGACY_DR_BY_CAMP, campKey) ? LEGACY_DR_BY_CAMP[campKey] : DEFAULT_LEGACY_DR;
   return baseDr + (role.gender === 'female' ? 1 : 0);
 }
 
-function normalizeDegrees(value: unknown): number {
-  const numeric = asFiniteNumber(value, 0);
-  return ((numeric % 360) + 360) % 360;
-}
-
 function degreesToRadians(value: unknown): number {
-  return (normalizeDegrees(value) * Math.PI) / 180;
+  return (normalizeDegrees(asNumber(value, 0)) * Math.PI) / 180;
 }
 
 function getPartFrame(role: RoleDocument, part: 'head' | 'cape' | 'hand' | 'foot'): number {
-  return Math.round(asFiniteNumber(role.partFrames?.[part], 0));
+  return Math.round(asNumber(role.partFrames?.[part], 0));
 }
 
 function getPartScale(role: RoleDocument, part: 'head' | 'cape' | 'hand' | 'foot'): number {
-  return asFiniteNumber(role.partScales?.[part], 1);
+  return asNumber(role.partScales?.[part], 1);
+}
+
+function exportLayerObject(code: string, layer: HeadLayerTransform): LegacyCompactDecoEntry | null {
+  if (layer.visible === false) return null;
+  return {
+    c: code,
+    x: asNumber(layer.x, 0),
+    y: asNumber(layer.y, 0),
+    sx: asNumber(layer.scaleX, 1),
+    sy: asNumber(layer.scaleY, 1),
+    r: degreesToRadians(layer.rotation)
+  };
 }
 
 function exportDeco(layer: DecorationLayer): LegacyCompactDecoEntry | null {
-  if (layer.visible === false) return null;
-  return {
-    c: layer.code,
-    x: asFiniteNumber(layer.x, 0),
-    y: asFiniteNumber(layer.y, 0),
-    sx: asFiniteNumber(layer.scaleX, 1),
-    sy: asFiniteNumber(layer.scaleY, 1),
-    r: degreesToRadians(layer.rotation)
-  };
+  return exportLayerObject(layer.code, layer);
 }
 
 function exportHead(layer: HeadLayerTransform): LegacyCompactDecoEntry | null {
-  if (layer.visible === false) return null;
-  return {
-    c: 'head',
-    x: asFiniteNumber(layer.x, 0),
-    y: asFiniteNumber(layer.y, 0),
-    sx: asFiniteNumber(layer.scaleX, 1),
-    sy: asFiniteNumber(layer.scaleY, 1),
-    r: degreesToRadians(layer.rotation)
-  };
+  return exportLayerObject('head', layer);
 }
 
 function exportLegacyDecos(role: RoleDocument): {

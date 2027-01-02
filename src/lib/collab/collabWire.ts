@@ -1,15 +1,13 @@
 import * as Y from 'yjs';
 import type { CollabTransportMode } from '../../types/collab';
 import type { RoleDocument } from '../../types/role';
-import { bytesToBase64, generateRoomId } from './collabFrameProtocol';
+import { bytesToBase64, generateRoomId, sha256Hex } from './collabFrameProtocol';
 import { reportCollabError } from './collabTelemetry';
 import { deleteCollabRoomState, saveCollabRoomState } from './indexedDbStore';
 import { COMPACT_PLACEMENT_PROTOCOL, collabRoomPath, isPlacementRoomId, PLACEMENT_UPGRADE_MESSAGE, type PlacementProtocol } from './placementRoomProtocol';
 import { replaceYDocFromRole } from './roleYjsSchema';
 
 const LOCAL_ROOM_META_PREFIX = 'tw-collab-local-meta:';
-
-const textEncoder = new TextEncoder();
 
 export function getCollabApiBase(): string {
   const configured = import.meta.env.VITE_COLLAB_API_BASE || import.meta.env.VITE_COLOR_BLOCK_API_BASE;
@@ -28,11 +26,6 @@ export interface CreateRemoteRoomResult {
   hasPassword: boolean;
   authToken?: string;
   placementProtocol?: PlacementProtocol;
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(text));
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 export async function createCollabRoomOnServer(

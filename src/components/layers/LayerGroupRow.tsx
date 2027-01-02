@@ -102,7 +102,17 @@ export const GroupHeaderRow = memo(function GroupHeaderRow({
     <div
       className={`layer-group ${row.selected ? 'selected' : ''} ${isDragging ? 'dragging' : ''} ${isJoinTarget ? 'join-target' : ''} ${group.visible === false ? 'muted' : ''} ${isSoloDimmed ? 'solo-dimmed' : ''} ${isLocked ? 'locked' : ''}`}
       style={{ '--layer-depth': row.depth } as CSSProperties}
+      role="option"
+      aria-selected={row.selected}
+      tabIndex={0}
       onClick={(event: ReactMouseEvent<HTMLDivElement>) => onSelectGroup(group.id, event.ctrlKey || event.metaKey)}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelectGroup(group.id, event.ctrlKey || event.metaKey);
+        }
+      }}
       data-group-id={group.id}
       data-testid={`group-row-${group.id}`}
       data-depth={Math.min(row.depth, 4)}

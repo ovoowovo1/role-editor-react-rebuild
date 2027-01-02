@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
-import { removeSelectedPinFromDraft, sameBlackAreaFillGeometry, samePinGeometry, updateActiveZoneDraft } from '../components/editor-shell/pinDraftGeometry';
 import type { TopBarMode } from '../constants/tabs';
 import type { BrushFillMask } from '../lib/conversion/brushFillToDeco';
+import { removeSelectedPinFromDraft, sameBlackAreaFillGeometry, samePinGeometry, updateActiveZoneDraft } from '../lib/editor/pinDraftGeometry';
 import { DEFAULT_ACTOR_BODY_ANIMATION_LABEL } from '../lib/runtime/actorBodyAnimation';
 import {
   type BlackAreaFillDraft,
@@ -48,6 +48,12 @@ export interface ShellUiStoreState {
   setInsertSettingsOpen(open: boolean): void;
   weaponAnimationOpen: boolean;
   setWeaponAnimationOpen(open: boolean): void;
+  collabDialogOpen: boolean;
+  setCollabDialogOpen(open: boolean): void;
+  recoveryOpen: boolean;
+  setRecoveryOpen(open: boolean): void;
+  exportPngOpen: boolean;
+  setExportPngOpen(open: boolean): void;
 
   bodyAnimationLabel: string;
   setBodyAnimationLabel(label: string): void;
@@ -138,6 +144,12 @@ export function createShellUiStore(initialTopBarMode: TopBarMode, getOnPartTabCh
       setInsertSettingsOpen: open => set({ insertSettingsOpen: open }),
       weaponAnimationOpen: false,
       setWeaponAnimationOpen: open => set({ weaponAnimationOpen: open }),
+      collabDialogOpen: false,
+      setCollabDialogOpen: open => set({ collabDialogOpen: open }),
+      recoveryOpen: false,
+      setRecoveryOpen: open => set({ recoveryOpen: open }),
+      exportPngOpen: false,
+      setExportPngOpen: open => set({ exportPngOpen: open }),
 
       bodyAnimationLabel: DEFAULT_ACTOR_BODY_ANIMATION_LABEL,
       setBodyAnimationLabel: label => set({ bodyAnimationLabel: label }),
@@ -255,20 +267,30 @@ export function createShellUiStore(initialTopBarMode: TopBarMode, getOnPartTabCh
 
       topBarMode: initialTopBarMode,
       brushFillActive: false,
-      setBrushFillActive: active => set(active ? { brushFillActive: true, pinOutlineMode: 'off', blackAreaFillMode: 'off' } : { brushFillActive: false }),
+      setBrushFillActive: active =>
+        set(active ? { brushFillActive: true, pinOutlineMode: 'off', blackAreaFillMode: 'off', blackAreaFillPreview: null } : { brushFillActive: false }),
       brushFillBrushSize: 18,
       setBrushFillBrushSize: size => set({ brushFillBrushSize: size }),
       brushFillMask: { points: [] },
       setBrushFillMask: mask => set({ brushFillMask: mask }),
       pinOutlineMode: 'off',
-      setPinOutlineMode: mode => set(mode !== 'off' ? { pinOutlineMode: mode, brushFillActive: false, blackAreaFillMode: 'off' } : { pinOutlineMode: 'off' }),
+      setPinOutlineMode: mode =>
+        set(
+          mode !== 'off' ? { pinOutlineMode: mode, brushFillActive: false, blackAreaFillMode: 'off', blackAreaFillPreview: null } : { pinOutlineMode: 'off' }
+        ),
       blackAreaFillMode: 'off',
       setBlackAreaFillMode,
       handleTopBarChange: mode => {
-        set({ topBarMode: mode });
         if (mode !== 'extra') {
-          set({ brushFillActive: false, pinOutlineMode: 'off' });
-          setBlackAreaFillMode('off');
+          set({
+            topBarMode: mode,
+            brushFillActive: false,
+            pinOutlineMode: 'off',
+            blackAreaFillMode: 'off',
+            blackAreaFillPreview: null
+          });
+        } else {
+          set({ topBarMode: mode });
         }
         if (mode !== 'colorBlock' && mode !== 'extra') {
           getOnPartTabChange()(mode);

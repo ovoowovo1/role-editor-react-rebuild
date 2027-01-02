@@ -1,7 +1,17 @@
 import type { FormEvent, RefObject } from 'react';
-import { buildCollabShareUrl, COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
+import { buildCollabShareUrl } from '../../hooks/useCollabSession';
 import { t } from '../../i18n';
 import type { CollabRoomState, CollabTransportMode } from '../../types/collab';
+import { CollabColorSwatches } from './CollabColorSwatches';
+
+function CollabErrorMessage({ errorMessage }: { errorMessage: string | null }) {
+  if (!errorMessage) return null;
+  return (
+    <p className="collab-error" data-testid="collab-error-message">
+      {errorMessage}
+    </p>
+  );
+}
 
 export function CollabUnlockView({
   roomId,
@@ -36,11 +46,7 @@ export function CollabUnlockView({
           onChange={event => onPasswordChange(event.target.value)}
         />
       </label>
-      {errorMessage ? (
-        <p className="collab-error" data-testid="collab-error-message">
-          {errorMessage}
-        </p>
-      ) : null}
+      <CollabErrorMessage errorMessage={errorMessage} />
       <div className="collab-dialog-actions">
         <button type="button" className="primary-button subtle" onClick={onLeave}>
           {t('collab.leave')}
@@ -120,19 +126,7 @@ export function CollabProfileFields({
         />
       </label>
       <span className="collab-field">{t('collab.colorLabel')}</span>
-      <div className="collab-color-swatches">
-        {COLLAB_PEER_COLORS.map(swatch => (
-          <button
-            key={swatch}
-            type="button"
-            className={`collab-color-swatch ${color === swatch ? 'active' : ''}`}
-            style={{ backgroundColor: swatch }}
-            aria-label={swatch}
-            aria-pressed={color === swatch}
-            onClick={() => onColorChange(swatch)}
-          />
-        ))}
-      </div>
+      <CollabColorSwatches selectedColor={color} onSelect={onColorChange} />
     </div>
   );
 }
@@ -175,11 +169,7 @@ export function CollabCreateRoomForm({
         />
         <span>{t('collab.localModeLabel')}</span>
       </label>
-      {errorMessage ? (
-        <p className="collab-error" data-testid="collab-error-message">
-          {errorMessage}
-        </p>
-      ) : null}
+      <CollabErrorMessage errorMessage={errorMessage} />
       <div className="collab-dialog-actions">
         <button type="submit" className="primary-button" disabled={busy} data-testid="collab-create-submit">
           {t('collab.createSubmit')}
@@ -229,11 +219,7 @@ export function CollabJoinRoomForm({
           onChange={event => onJoinPasswordChange(event.target.value)}
         />
       </label>
-      {errorMessage ? (
-        <p className="collab-error" data-testid="collab-error-message">
-          {errorMessage}
-        </p>
-      ) : null}
+      <CollabErrorMessage errorMessage={errorMessage} />
       <div className="collab-dialog-actions">
         <button type="submit" className="primary-button" disabled={busy || !joinInput.trim()} data-testid="collab-join-submit">
           {t('collab.joinSubmit')}

@@ -27,7 +27,7 @@ import {
   MSG_LIVE,
   MSG_SYNC
 } from '../../src/lib/collab/collabFrameProtocol';
-import { generateRoomId, generateSaltHex, hashRoomPassword, isValidRoomId, verifyRoomPassword } from './collabProtocol';
+import { generateRoomId, generateSaltHex, hashRoomPassword, verifyRoomPassword } from './collabProtocol';
 import { CollabRoomDurableObject } from './collabRoom';
 import worker, { type Env } from './index';
 
@@ -237,11 +237,9 @@ function asBuf(bytes: Uint8Array): ArrayBuffer {
 }
 
 describe('collab protocol helpers', () => {
-  it('validates room IDs and hashes/verifies room passwords via PBKDF2', async () => {
+  it('generates room IDs and hashes/verifies room passwords via PBKDF2', async () => {
     const id = generateRoomId();
-    expect(isValidRoomId(id)).toBe(true);
-    expect(isValidRoomId('../bad')).toBe(false);
-    expect(isValidRoomId('short')).toBe(false);
+    expect(id.length).toBeGreaterThanOrEqual(12);
 
     const salt = generateSaltHex();
     const hash = await hashRoomPassword('my-secret-pw', salt);
@@ -485,7 +483,6 @@ it('enforces compact-placement-v1 room routes before accessing the durable objec
   const { roomId, placementProtocol } = (await created.json()) as { roomId: string; placementProtocol: string };
   expect(created.status).toBe(201);
   expect(isPlacementRoomId(roomId)).toBe(true);
-  expect(isValidRoomId(roomId)).toBe(false);
   expect(placementProtocol).toBe(COMPACT_PLACEMENT_PROTOCOL);
 
   stub.mockClear();

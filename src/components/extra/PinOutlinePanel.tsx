@@ -42,7 +42,7 @@ export function PinOutlinePanel({
   onReplaceGroupBatch,
   onStatus
 }: PinOutlinePanelProps) {
-  const locale = useLocale();
+  useLocale();
   const idPrefix = useId();
   const [civilMaterialCode, setCivilMaterialCode] = useState<string>(DEFAULT_CIVIL_PIN_MATERIAL_CODE);
   const [targetThickness, setTargetThickness] = useState(1.2);
@@ -110,10 +110,7 @@ export function PinOutlinePanel({
 
   const canGenerate = Boolean(resolvedMaterial && draft.pins.length >= 3 && !hasFormulaError && sampled.signedArea >= 1);
 
-  const localizedWarnings = useMemo(() => {
-    void locale;
-    return (lastResult?.warnings ?? []).map(item => t(item.key, item.params));
-  }, [lastResult, locale]);
+  const localizedWarnings = (lastResult?.warnings ?? []).map(item => t(item.key, item.params));
 
   const thicknessId = `${idPrefix}-thickness`;
   const maxLayersId = `${idPrefix}-max-layers`;

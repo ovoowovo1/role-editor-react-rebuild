@@ -1,9 +1,12 @@
 import type { ImportResult } from '../../types/role';
+import type { RoleImportWorkerRequest, RoleImportWorkerResponse } from './roleImportWorkerProtocol';
 
-type WorkerRequest = { type: 'parse-role'; bytes: ArrayBuffer };
-type WorkerSuccess = { type: 'parse-role-ok'; result: ImportResult };
-type WorkerFailure = { type: 'parse-role-error'; error: string };
-type WorkerResponse = WorkerSuccess | WorkerFailure;
+class RoleParseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RoleParseError';
+  }
+}
 
 function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
   return new Promise<ImportResult>((resolve, reject) => {
@@ -20,13 +23,15 @@ function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
         cleanup();
         reject(new Error('Role import worker did not respond.'));
       }, 30_000);
-      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      worker.onmessage = (event: MessageEvent<RoleImportWorkerResponse>) => {
         const message = event.data;
         cleanup();
         if (message?.type === 'parse-role-ok') {
           resolve(message.result);
+        } else if (message?.type === 'parse-role-error') {
+          reject(new RoleParseError(message.error));
         } else {
-          reject(new Error(message?.type === 'parse-role-error' ? message.error : 'Worker parse failed.'));
+          reject(new Error('Worker parse failed.'));
         }
       };
       worker.onerror = event => {
@@ -38,7 +43,7 @@ function parseRoleBytesInWorker(bytes: Uint8Array): Promise<ImportResult> {
         reject(new Error('Role import worker returned an unreadable message.'));
       };
       const transferableBytes = bytes.slice().buffer as ArrayBuffer;
-      const request: WorkerRequest = { type: 'parse-role', bytes: transferableBytes };
+      const request: RoleImportWorkerRequest = { type: 'parse-role', bytes: transferableBytes };
       worker.postMessage(request, [transferableBytes]);
     } catch (error) {
       cleanup();
@@ -52,7 +57,8 @@ export async function parseRoleFileWithWorkerFallback(file: File): Promise<Impor
   const bytes = new Uint8Array(buffer);
   try {
     return await parseRoleBytesInWorker(bytes);
-  } catch {
+  } catch (error) {
+    if (error instanceof RoleParseError) throw error;
     // Keep pako and the normalizer out of the successful main-thread path.
     // Only the transferred copy was detached; retry with the original read.
     const { parseRoleBytes } = await import('./roleSerializationImport');

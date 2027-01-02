@@ -46,6 +46,14 @@ export function jsonResponseWithCors(corsHeaders: CorsHeaders | null, body: unkn
   });
 }
 
+export function getClientIpKey(request: Request, fallback = 'unknown'): string {
+  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
+  if (cfIp) return cfIp;
+  const xff = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return fallback;
+}
+
 export function jsonResponse(request: Request, env: CorsEnv, body: unknown, init: ResponseInit = {}): Response {
   return jsonResponseWithCors(getCorsHeaders(request, env), body, init);
 }

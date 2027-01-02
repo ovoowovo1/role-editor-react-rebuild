@@ -1,5 +1,6 @@
 import { memo } from 'react';
-import { t } from '../../i18n';
+import { useStableController } from '../../hooks/useStableController';
+import { t, useLocale } from '../../i18n';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { RangeControl } from './RangeControl';
 
@@ -22,7 +23,14 @@ export const ReferenceImageControls = memo(function ReferenceImageControls({
   onCancel,
   onChange
 }: ReferenceImageControlsProps) {
+  useLocale();
   const range = Math.max(1, positionRange);
+  const handlers = useStableController({ onChange }, get => ({
+    onOpacityChange: (opacity: number, commit?: boolean) => get().onChange({ opacity }, commit),
+    onScaleChange: (scale: number, commit?: boolean) => get().onChange({ scale }, commit),
+    onPosXChange: (x: number, commit?: boolean) => get().onChange({ x }, commit),
+    onPosYChange: (y: number, commit?: boolean) => get().onChange({ y }, commit)
+  }));
   return (
     <div className={`range-root reference-image-controls ${disabled ? 'disabled' : ''}`}>
       <RangeControl
@@ -36,7 +44,7 @@ export const ReferenceImageControls = memo(function ReferenceImageControls({
         onBegin={onBegin}
         onCommit={onCommit}
         onCancel={onCancel}
-        onChange={(opacity, commit) => onChange({ opacity }, commit)}
+        onChange={handlers.onOpacityChange}
       />
       <RangeControl
         label={t('referenceImage.scale')}
@@ -49,7 +57,7 @@ export const ReferenceImageControls = memo(function ReferenceImageControls({
         onBegin={onBegin}
         onCommit={onCommit}
         onCancel={onCancel}
-        onChange={(scale, commit) => onChange({ scale }, commit)}
+        onChange={handlers.onScaleChange}
       />
       <div className="position-row">
         <RangeControl
@@ -65,7 +73,7 @@ export const ReferenceImageControls = memo(function ReferenceImageControls({
           onBegin={onBegin}
           onCommit={onCommit}
           onCancel={onCancel}
-          onChange={(x, commit) => onChange({ x }, commit)}
+          onChange={handlers.onPosXChange}
         />
         <RangeControl
           label={t('referenceImage.posY')}
@@ -80,7 +88,7 @@ export const ReferenceImageControls = memo(function ReferenceImageControls({
           onBegin={onBegin}
           onCommit={onCommit}
           onCancel={onCancel}
-          onChange={(y, commit) => onChange({ y }, commit)}
+          onChange={handlers.onPosYChange}
         />
       </div>
     </div>

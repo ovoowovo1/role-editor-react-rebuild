@@ -35,55 +35,52 @@ export default function AutoCreateMseChartCanvas({ points }: AutoCreateMseChartC
     [points]
   );
 
-  const options = useMemo<ChartOptions<'line'>>(
-    () => ({
-      animation: false,
-      maintainAspectRatio: false,
-      normalized: true,
-      responsive: true,
-      interaction: {
-        intersect: false,
-        mode: 'index'
-      },
-      plugins: {
-        legend: {
-          display: false
-        },
-        tooltip: {
-          callbacks: {
-            label: context => `MSE ${formatNumber(Number(context.parsed.y), 6)}`
-          },
-          displayColors: false
-        }
-      },
-      scales: {
-        x: {
-          display: false,
-          grid: {
-            display: false
-          }
-        },
-        y: {
-          border: {
-            display: false
-          },
-          grid: {
-            color: 'rgba(188, 239, 255, 0.12)'
-          },
-          ticks: {
-            color: 'rgba(216, 248, 255, 0.72)',
-            maxTicksLimit: 4,
-            callback: value => formatNumber(Number(value), 5)
-          }
-        }
-      }
-    }),
-    []
-  );
-
   return (
     <div className="auto-create-mse-chart-canvas" data-testid="auto-create-mse-chart-canvas">
-      <Line data={data} options={options} />
+      <Line data={data} options={MSE_CHART_OPTIONS} />
     </div>
   );
 }
+
+const MSE_CHART_OPTIONS: ChartOptions<'line'> = {
+  animation: false,
+  maintainAspectRatio: false,
+  normalized: true,
+  responsive: true,
+  interaction: {
+    intersect: false,
+    mode: 'index'
+  },
+  plugins: {
+    legend: {
+      display: false
+    },
+    tooltip: {
+      callbacks: {
+        label: context => `MSE ${formatNumber(Number(context.parsed.y), 6)}`
+      },
+      displayColors: false
+    }
+  },
+  scales: {
+    x: {
+      display: false,
+      grid: {
+        display: false
+      }
+    },
+    y: {
+      border: {
+        display: false
+      },
+      grid: {
+        color: 'rgba(188, 239, 255, 0.12)'
+      },
+      ticks: {
+        color: 'rgba(216, 248, 255, 0.72)',
+        maxTicksLimit: 4,
+        callback: value => formatNumber(Number(value), 5)
+      }
+    }
+  }
+};

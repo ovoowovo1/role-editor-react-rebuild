@@ -99,7 +99,7 @@ describe('keyboard bulk decoration deletion', () => {
     expect(removeSelectedDecos(role, [HEAD_LAYER_ID, 'missing'])).toBeNull();
   });
 
-  it('matches the old group walk for a cyclic legacy graph', () => {
+  it('prunes cyclic groups safely when fewer than two live descendants remain', () => {
     const role = makeRoleDocument({
       decorations: ['a', 'b', 'c', 'd'].map(id => makeDecorationLayer(id)),
       groups: [
@@ -124,10 +124,10 @@ describe('keyboard bulk decoration deletion', () => {
       ]
     });
     const selected = ['b', 'd'];
-    const before = removeSelectedBefore(role, selected);
     const after = removeSelectedDecos(role, selected);
     expect(after).not.toBeNull();
-    expect(after).toEqual({ ...before, updatedAt: after?.updatedAt });
+    expect(after?.decorations.map(d => d.id)).toEqual(['a', 'c']);
+    expect(after?.groups).toEqual([]);
   });
 
   it.each([90, 250])('preserves nested deletion and full history with %i nesting levels', depth => {
@@ -157,7 +157,7 @@ describe('keyboard bulk decoration deletion', () => {
     expect(applyRoleHistoryPatch(undo, history.patch, 'after')).toEqual(after);
   });
 
-  it('keeps legacy original nested count with overlapping and deleted descendants', () => {
+  it('prunes empty parent groups and dangling child-group references after deleting nested descendants', () => {
     const role = makeRoleDocument({
       decorations: ['a', 'b', 'c', 'd', 'e'].map(id => makeDecorationLayer(id)),
       groups: [
@@ -185,10 +185,9 @@ describe('keyboard bulk decoration deletion', () => {
       ]
     });
     const selected = ['a', 'b', 'c', 'e'];
-    const before = removeSelectedBefore(role, selected),
-      after = removeSelectedDecos(role, selected);
-    expect(after).toEqual({ ...before, updatedAt: after?.updatedAt });
-    expect(after?.groups.map(group => group.id)).toEqual(['root']);
+    const after = removeSelectedDecos(role, selected);
+    expect(after).not.toBeNull();
+    expect(after?.groups).toEqual([]);
   });
 
   it('keeps selection history and image order through bulk delete, undo and redo', () => {

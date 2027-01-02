@@ -1,5 +1,4 @@
 import { memo, useEffect, useId, useRef, useState } from 'react';
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { isRangeValueKey } from '../../lib/keyboardShortcuts';
 import type { RangeControlProps } from './types';
 
@@ -25,8 +24,10 @@ export const RangeControl = memo(function RangeControl({
   const activeSessionRef = useRef(false);
   const cancelledRange = useRef(false);
   const cancelNumberOnBlur = useRef(false);
-  const onCommitRef = useCommittedRef(onCommit);
-  const onCancelRef = useCommittedRef(onCancel);
+  const onCommitRef = useRef(onCommit);
+  const onCancelRef = useRef(onCancel);
+  onCommitRef.current = onCommit;
+  onCancelRef.current = onCancel;
   const [numberDraft, setNumberDraft] = useState<string | null>(null);
 
   useEffect(() => {
@@ -60,8 +61,9 @@ export const RangeControl = memo(function RangeControl({
   };
 
   const finishRange = () => {
+    const hadSession = activeSessionRef.current;
     activeSessionRef.current = false;
-    if (!cancelledRange.current) onCommit();
+    if (hadSession && !cancelledRange.current) onCommit();
   };
 
   return (

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react';
+import { lazy, Suspense } from 'react';
 import { t } from '../../i18n';
 import type { AutoCreateTwroleProgress } from '../../lib/conversion/autoCreateTwrole';
 import { formatNumber } from './autoCreatePanelUtils';
@@ -55,20 +55,20 @@ interface AutoCreateMseChartProps {
 }
 
 export function AutoCreateMseChart({ points }: AutoCreateMseChartProps) {
-  const stats = useMemo(() => {
-    if (points.length === 0) return null;
+  let stats: { latest: number; min: number; max: number } | null = null;
+  if (points.length > 0) {
     let min = points[0].mse;
     let max = points[0].mse;
     for (const point of points) {
       min = Math.min(min, point.mse);
       max = Math.max(max, point.mse);
     }
-    return {
+    stats = {
       latest: points[points.length - 1].mse,
       min,
       max
     };
-  }, [points]);
+  }
 
   return (
     <div className="auto-create-mse-chart" aria-label={t('autoCreate.mseChart.title')} data-testid="auto-create-mse-chart">

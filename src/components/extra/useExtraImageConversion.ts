@@ -1,4 +1,5 @@
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from 'react';
+import { useAsyncRunGuard } from '../../hooks/useAsyncRunGuard';
 import { t, useLocale } from '../../i18n';
 import {
   convertImageFileToDecos,
@@ -29,7 +30,7 @@ export function useExtraImageConversion({
   onError(message: string | null): void;
   onOptionsChanged(): void;
 }) {
-  const locale = useLocale();
+  useLocale();
   const [quality, setQuality] = useState<ImageToDecoQuality>(DEFAULT_IMAGE_QUALITY);
   const [options, setOptions] = useState<ImageToDecoConversionOptions>(DEFAULT_IMAGE_OPTIONS);
   const [file, setFile] = useState<File | null>(null);
@@ -38,24 +39,15 @@ export function useExtraImageConversion({
   const [progress, setProgress] = useState<ImageToDecoProgress | null>(null);
   const [converting, setConverting] = useState(false);
   const [inserted, setInserted] = useState(false);
-  const convertSeqRef = useRef(0);
-  const mountedRef = useRef(true);
-
-  useLayoutEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      convertSeqRef.current += 1;
-    };
-  }, []);
+  const runGuard = useAsyncRunGuard();
 
   const invalidateConversion = useCallback(() => {
-    convertSeqRef.current++;
+    runGuard.cancel();
     setConverting(false);
     setProgress(null);
     setResult(null);
     setInserted(false);
-  }, []);
+  }, [runGuard]);
 
   useEffect(() => {
     invalidateConversion();
@@ -75,10 +67,7 @@ export function useExtraImageConversion({
   const visiblePreview = result?.previewDataUrl ?? previewUrl;
   const canConvert = Boolean(file && !converting && decoOptions.length);
   const canInsert = Boolean(result?.decorations.length && !inserted);
-  const summary = useMemo(() => {
-    void locale;
-    return imageResultStats(result, t);
-  }, [locale, result]);
+  const summary = imageResultStats(result, t);
 
   const setPreset = (mode: ImageToDecoQuality) => {
     setQuality(mode);
@@ -108,8 +97,8 @@ export function useExtraImageConversion({
 
   const convert = async () => {
     if (!file) return;
-    const seq = ++convertSeqRef.current;
-    const isStale = () => !mountedRef.current || convertSeqRef.current !== seq;
+    const seq = runGuard.begin();
+    const isStale = () => !runGuard.isCurrent(seq);
     setConverting(true);
     onError(null);
     setResult(null);

@@ -164,7 +164,7 @@ function sameScales(a: RoleDocument['partScales'], b: RoleDocument['partScales']
   return sameRecord(a, b, ['head', 'hand', 'foot', 'cape']);
 }
 
-function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+export function sameStringArray(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {

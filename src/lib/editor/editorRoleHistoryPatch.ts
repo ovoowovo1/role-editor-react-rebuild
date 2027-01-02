@@ -1,6 +1,6 @@
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { decorationTransformsBetween, editDecorationArrayByIds } from './decorationEdits';
-import type { HistoryIdPool, HistoryValueChange, RoleHistoryEntry, RoleHistoryPatch } from './editorHistoryTypes';
+import { type HistoryIdPool, type HistoryValueChange, type RoleHistoryEntry, type RoleHistoryPatch, sameStringArray } from './editorHistoryTypes';
 import { cloneGroup } from './groupTree';
 import { diffPersistentDecorationArray } from './persistentDecorationArray';
 import {
@@ -93,15 +93,6 @@ function cloneGroupValue(group: DecorationGroup): DecorationGroup {
 }
 
 const EMPTY_GROUPS: readonly DecorationGroup[] = [];
-
-function sameStringOrder(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return false;
-  }
-  return true;
-}
 
 /** Ordinary edits retain membership and order; only structural edits need ID maps and order arrays. */
 function diffHistoryCollection<T extends { id: string }>(
@@ -243,7 +234,7 @@ export function createRoleHistoryPatch(before: RoleDocument, after: RoleDocument
   const patch = createEmptyRoleHistoryPatch(idPool);
 
   diffRoleMetaIntoPatch(before, after, patch);
-  if (!sameStringOrder(before.layerOrder, after.layerOrder)) {
+  if (!sameStringArray(before.layerOrder, after.layerOrder)) {
     patch.layerOrder = {
       before: Uint32Array.from(before.layerOrder ?? [], id => internHistoryId(idPool, id)),
       after: Uint32Array.from(after.layerOrder ?? [], id => internHistoryId(idPool, id))

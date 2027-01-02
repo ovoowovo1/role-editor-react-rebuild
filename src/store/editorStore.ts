@@ -14,9 +14,6 @@ export interface EditorStoreState {
   stageScale: number;
   insertDraftSettings: InsertDraftSettings;
   status: string;
-  collabDialogOpen: boolean;
-  recoveryOpen: boolean;
-  exportPngOpen: boolean;
 
   setRoleDirect(nextRole: RoleDocument): void;
   toggleGroupCollapsed(groupId: string): void;
@@ -26,9 +23,6 @@ export interface EditorStoreState {
   setStageScale(value: number): void;
   setInsertDraftSettings(settings: InsertDraftSettings): void;
   setStatus(message: string | ((current: string) => string)): void;
-  setCollabDialogOpen(open: boolean): void;
-  setRecoveryOpen(open: boolean): void;
-  setExportPngOpen(open: boolean): void;
   resetEditorStore(): void;
 }
 
@@ -39,10 +33,7 @@ function createInitialState() {
     selectedTab: 'deco' as PartTab,
     stageScale: EDITOR_STAGE_MIN_SCALE,
     insertDraftSettings: DEFAULT_INSERT_SETTINGS,
-    status: t('status.ready'),
-    collabDialogOpen: false,
-    recoveryOpen: false,
-    exportPngOpen: false
+    status: t('status.ready')
   };
 }
 
@@ -106,18 +97,6 @@ export const useEditorStore = create<EditorStoreState>()(
 
       setStatus(message) {
         set(state => ({ status: typeof message === 'function' ? message(state.status) : message }), false, 'shell/setStatus');
-      },
-
-      setCollabDialogOpen(open) {
-        set({ collabDialogOpen: open }, false, 'shell/setCollabDialogOpen');
-      },
-
-      setRecoveryOpen(open) {
-        set({ recoveryOpen: open }, false, 'shell/setRecoveryOpen');
-      },
-
-      setExportPngOpen(open) {
-        set({ exportPngOpen: open }, false, 'shell/setExportPngOpen');
       },
 
       resetEditorStore() {

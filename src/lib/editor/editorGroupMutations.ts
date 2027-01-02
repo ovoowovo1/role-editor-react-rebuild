@@ -62,13 +62,13 @@ export function applyGroupVisibilityToDraft(draft: RoleDocument, groupId: string
   return layerIds;
 }
 
-export function setGroupVisibleInRole(current: RoleDocument, groupId: string, visible: boolean): void {
-  applyGroupVisibilityToDraft(current, groupId, visible);
+export function setGroupVisibleInRole(current: RoleDocument, groupId: string, visible: boolean): boolean {
+  return applyGroupVisibilityToDraft(current, groupId, visible) !== null;
 }
 
 export function applyBaseGroupVisibilityUpdate(role: RoleDocument, groupId: string, visible: boolean): RoleDocument {
   const draft: RoleDocument = { ...role };
-  setGroupVisibleInRole(draft, groupId, visible);
+  if (!setGroupVisibleInRole(draft, groupId, visible)) return role;
   return syncGroups(touch(draft));
 }
 

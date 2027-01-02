@@ -23,25 +23,25 @@ function isGzipBytes(bytes: Uint8Array): boolean {
   return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
+function tryDecodeGzipJson(bytes: Uint8Array): unknown | null {
+  try {
+    const text = ungzip(bytes, { to: 'string' }) as string;
+    const payload = JSON.parse(text) as unknown;
+    return payload || null;
+  } catch {
+    return null;
+  }
+}
+
 export function decodeRolePayload(bytes: Uint8Array): unknown {
   if (bytes.length > 2 && bytes[0] === TWROLE_HEADER[0] && bytes[1] === TWROLE_HEADER[1]) {
-    try {
-      const text = ungzip(bytes.subarray(2), { to: 'string' }) as string;
-      const payload = JSON.parse(text) as unknown;
-      if (payload) return payload;
-    } catch {
-      // Fall through to report a normalized Error instead of raw pako string.
-    }
+    const payload = tryDecodeGzipJson(bytes.subarray(2));
+    if (payload) return payload;
   }
 
   if (isGzipBytes(bytes)) {
-    try {
-      const text = ungzip(bytes, { to: 'string' }) as string;
-      const payload = JSON.parse(text) as unknown;
-      if (payload) return payload;
-    } catch {
-      // Fall through to text/base64 attempts.
-    }
+    const payload = tryDecodeGzipJson(bytes);
+    if (payload) return payload;
   }
 
   const text = new TextDecoder().decode(bytes).trim();
@@ -51,13 +51,8 @@ export function decodeRolePayload(bytes: Uint8Array): unknown {
   if (text) {
     const decoded = tryDecodeBase64(text);
     if (decoded && isGzipBytes(decoded)) {
-      try {
-        const jsonText = ungzip(decoded, { to: 'string' }) as string;
-        const payload = JSON.parse(jsonText) as unknown;
-        if (payload) return payload;
-      } catch {
-        // Fall through to the stable unsupported-format error below.
-      }
+      const payload = tryDecodeGzipJson(decoded);
+      if (payload) return payload;
     }
   }
 

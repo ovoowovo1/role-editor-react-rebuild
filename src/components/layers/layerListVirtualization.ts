@@ -271,24 +271,9 @@ export function canJoinTargetGroup(
   const row = target.row;
   if (row.type === 'reference-image' || row.type === 'spacer') return false;
   const targetGroup = row.group;
-  if (!targetGroup || (row.type === 'group' && row.collapsed) || collapsedGroupIds?.has(targetGroup.id)) return false;
-  if (lockedGroupIds?.has(targetGroup.id)) return false;
+  if (!targetGroup || (row.type === 'group' && row.collapsed)) return false;
   if (row.type !== 'group' && !row.grouped) return false;
-  const activeGroupId = groupIdFromRowId(activeRowId);
-  if (activeGroupId) {
-    const targetGroupId = targetGroup.id;
-    return (
-      targetGroupId !== activeGroupId &&
-      !(queries ? queries.isDescendant(activeGroupId, targetGroupId) : isGroupDescendant(groups, activeGroupId, targetGroupId))
-    );
-  }
-  const activeLayerId = layerIdFromRowId(activeRowId);
-  return Boolean(
-    activeLayerId &&
-      !(queries
-        ? queries.containsLayer(targetGroup, activeLayerId)
-        : membersForGroup(targetGroup).some(member => member.type === 'layer' && member.id === activeLayerId))
-  );
+  return canJoinGroupId(activeRowId, targetGroup.id, groups, false, queries, collapsedGroupIds, lockedGroupIds);
 }
 
 export function canJoinGroupId(
@@ -319,6 +304,16 @@ export function canJoinGroupId(
   );
 }
 
+function sortDropStateForTarget(target: DraggableTarget, virtualY: number): Pick<LayerDragState, 'overRowId' | 'intent' | 'placement'> {
+  const yInRow = virtualY - target.top;
+  const height = Math.max(1, target.bottom - target.top);
+  return {
+    overRowId: target.rowId,
+    intent: 'sort',
+    placement: yInRow < height / 2 ? 'before' : 'after'
+  };
+}
+
 export function dropStateForTarget(
   target: DraggableTarget,
   virtualY: number,
@@ -331,24 +326,12 @@ export function dropStateForTarget(
   lockedGroupIds?: ReadonlySet<string>
 ): Pick<LayerDragState, 'overRowId' | 'intent' | 'placement' | 'joinGroupId' | 'parentGroupId' | 'anchorGroupId'> {
   if (target.row.type === 'reference-image' || target.row.type === 'spacer') {
-    const yInRow = virtualY - target.top;
-    const height = Math.max(1, target.bottom - target.top);
-    return {
-      overRowId: target.rowId,
-      intent: 'sort',
-      placement: yInRow < height / 2 ? 'before' : 'after'
-    };
+    return sortDropStateForTarget(target, virtualY);
+  }
+  if (mode === 'pointer' && activeRowId && isReferenceImageRowId(activeRowId)) {
+    return sortDropStateForTarget(target, virtualY);
   }
   const rowGroup = target.row.group;
-  if (activeRowId && isReferenceImageRowId(activeRowId) && mode === 'pointer' && rowGroup) {
-    const yInRow = virtualY - target.top;
-    const height = Math.max(1, target.bottom - target.top);
-    return {
-      overRowId: target.rowId,
-      intent: 'sort',
-      placement: yInRow < height / 2 ? 'before' : 'after'
-    };
-  }
   if (mode === 'pointer' && rowGroup) {
     const yInRow = virtualY - target.top;
     const height = Math.max(1, target.bottom - target.top);
@@ -381,21 +364,7 @@ export function dropStateForTarget(
         joinGroupId: rowGroup.id
       };
     }
-    return {
-      overRowId: target.rowId,
-      intent: 'sort',
-      placement: yInRow < height / 2 ? 'before' : 'after'
-    };
-  }
-
-  if (mode === 'pointer' && activeRowId && isReferenceImageRowId(activeRowId)) {
-    const yInRow = virtualY - target.top;
-    const height = Math.max(1, target.bottom - target.top);
-    return {
-      overRowId: target.rowId,
-      intent: 'sort',
-      placement: yInRow < height / 2 ? 'before' : 'after'
-    };
+    return sortDropStateForTarget(target, virtualY);
   }
 
   return {

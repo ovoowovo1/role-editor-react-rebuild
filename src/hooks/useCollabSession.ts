@@ -1,4 +1,4 @@
-import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import type { CollabSessionEngine } from '../lib/collab/collabSession';
 import { loadCollabRuntime } from '../lib/collab/loadCollabRuntime';
@@ -11,7 +11,6 @@ import type {
   DragPreview,
   JoinRoomOptions,
   PeerMotionSource,
-  RemotePeerPresence,
   RoleCollabBridge
 } from '../types/collab';
 import type { RoleDocument } from '../types/role';
@@ -26,6 +25,7 @@ import {
 } from './collabProfileStorage';
 import { useCollabHistoryBridge } from './useCollabHistoryBridge';
 import { useCollabPageLifecycle } from './useCollabPageLifecycle';
+import { useCollabPeerPresence } from './useCollabPeerPresence';
 import { useStableController } from './useStableController';
 
 export { buildCollabShareUrl, COLLAB_PEER_COLORS, parseRoomInput };
@@ -50,28 +50,7 @@ export function useCollabSession(options: UseCollabSessionOptions) {
     profile: loadStoredProfile()
   }));
   const [motion] = useState<PeerMotionSource>(() => ({ current: [] }));
-  const [layerPeers, setLayerPeers] = useState<RemotePeerPresence[]>([]);
-  const [remotePeers, setRemotePeers] = useState<RemotePeerPresence[]>([]);
-  const [departure, setDeparture] = useState<string[]>([]);
-  const previousPeers = useRef<RemotePeerPresence[]>([]);
-
-  useEffect(() => {
-    if (state.status !== 'connected') {
-      previousPeers.current = [];
-      setDeparture(current => (current.length ? [] : current));
-      return;
-    }
-    const online = new Set(remotePeers.map(peer => peer.clientId));
-    const left = previousPeers.current.filter(peer => !online.has(peer.clientId));
-    previousPeers.current = remotePeers;
-    if (left.length) setDeparture(names => [...names, ...left.map(peer => peer.name)]);
-  }, [remotePeers, state.status]);
-
-  useEffect(() => {
-    if (!departure.length) return;
-    const timer = window.setTimeout(() => setDeparture([]), 4500);
-    return () => window.clearTimeout(timer);
-  }, [departure]);
+  const presence = useCollabPeerPresence(state.status);
 
   const engineRef = useRef<CollabSessionEngine | null>(null);
   const profileRef = useRef<CollabPeerProfile>(state.profile);
@@ -102,8 +81,7 @@ export function useCollabSession(options: UseCollabSessionOptions) {
         engineRef.current = null;
       }
       motion.current = [];
-      setLayerPeers([]);
-      setRemotePeers([]);
+      presence.clearPeers();
     };
 
     const connectEngine = async (
@@ -182,16 +160,7 @@ export function useCollabSession(options: UseCollabSessionOptions) {
           },
           onPeersChange: peers => {
             motion.current = peers;
-            setLayerPeers(previous =>
-              previous.length === peers.length &&
-              peers.every((peer, i) => {
-                const old = previous[i];
-                return peer.clientId === old.clientId && peer.name === old.name && peer.color === old.color && peer.selectedIds === old.selectedIds;
-              })
-                ? previous
-                : peers
-            );
-            setRemotePeers(peers);
+            presence.updatePeers(peers);
           }
         }
       });
@@ -332,24 +301,12 @@ export function useCollabSession(options: UseCollabSessionOptions) {
     });
   }, [actions]);
 
-  const remotePeersByLayerId = useMemo(() => {
-    const map = new Map<string, RemotePeerPresence[]>();
-    for (const peer of layerPeers) {
-      for (const layerId of peer.selectedIds) {
-        const list = map.get(layerId);
-        if (list) list.push(peer);
-        else map.set(layerId, [peer]);
-      }
-    }
-    return map;
-  }, [layerPeers]);
-
   return {
     motion,
     state,
-    remotePeers,
-    remotePeersByLayerId,
-    departureNotice: departure.map(name => t('collab.peerLeft', { name })).join(' · '),
+    remotePeers: presence.remotePeers,
+    remotePeersByLayerId: presence.remotePeersByLayerId,
+    departureNotice: presence.departureNotice,
     canRecover: actions.canRecover,
     captureFileScope: actions.captureFileScope,
     createRoom: actions.createRoom,

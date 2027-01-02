@@ -8,6 +8,7 @@ import {
   decodeControlFrame,
   encodeControlFrame,
   encodePrefixedFrame,
+  encodeTextBytes,
   MSG_AWARENESS,
   MSG_CONTROL,
   MSG_LIVE,
@@ -19,16 +20,17 @@ import { compactRelay } from '../../src/lib/collab/compactTransformRelay';
 import { isQueueableMotion } from '../../src/lib/collab/liveBatch';
 import { COMPACT_PLACEMENT_PROTOCOL, PLACEMENT_UPGRADE_MESSAGE, supportsPlacementRoom } from '../../src/lib/collab/placementRoomProtocol';
 import { encodePendingStoreUpdate, getPendingDeleteSet, getPendingStructsUpdate } from '../../src/lib/collab/yjsInternals';
+import { encodeAwarenessRemovalFrame, MAX_AWARENESS_BYTES, updateSocketAwarenessClocks } from './collabAwareness';
 import { generateSaltHex, generateSecureToken, hashRoomPassword, sha256Hex, validateCreateRoomPassword } from './collabProtocol';
+import { readAttachment, readSocketFlags, type SocketAttachment, SocketRateLimiter, writeAttachment } from './collabSocketState';
 import { FULL_SYNC_BURST_MS, fullSyncReplyCache } from './fullSyncReplyCache';
+import { getClientIpKey } from './http';
 import { createLiveMotionRelay } from './liveMotionRelay';
 import { type AuthenticateRoomResult, CollabRoomAuth, MAX_FAILED_WS_AUTH_ATTEMPTS, type RoomTokenRole } from './roomAuth';
 import { asUint8Array, CollabRoomStorage, initRoomTables, MAX_ROOM_STORAGE_BYTES, RoomStorageQuotaError } from './roomStorage';
 
 export type { AuthenticateRoomResult, RoomTokenRole };
 
-const MAX_CLIENT_CLOCKS_PER_SOCKET = 32;
-const MAX_AWARENESS_BYTES = 16 * 1024;
 export const MAX_ROOM_PEERS = 16;
 export const MAX_WS_CONTROL_FRAME_BYTES = 64 * 1024;
 export const MAX_WS_FRAME_BYTES = 4 * 1024 * 1024;
@@ -36,27 +38,6 @@ export const WS_RATE_LIMIT_PER_SEC = 60;
 export const WS_RATE_LIMIT_BURST = 120;
 export const ROOM_IDLE_TTL_MS = 3 * 60 * 60 * 1000;
 const ALARM_TOUCH_THROTTLE_MS = 60_000;
-
-interface SocketRateBucket {
-  tokens: number;
-  lastRefillAt: number;
-}
-
-interface SocketFlags {
-  authed: boolean;
-  liveBatch: boolean;
-  compactTransform: boolean;
-}
-
-interface SocketAttachment {
-  authed: boolean;
-  role?: RoomTokenRole;
-  clientKey?: string;
-  liveBatch?: boolean;
-  compactTransform?: boolean;
-  failedAuthAttempts?: number;
-  clientClocks: Record<string, number>;
-}
 
 export interface InitRoomInput {
   password?: string;
@@ -75,43 +56,10 @@ export interface RoomInfoResult {
   peerCount: number;
 }
 
-function readSocketFlags(ws: WebSocket): SocketFlags {
-  const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null;
-  return {
-    authed: Boolean(raw?.authed),
-    liveBatch: raw?.liveBatch === true,
-    compactTransform: raw?.compactTransform === true
-  };
-}
-
-function readAttachment(ws: WebSocket): SocketAttachment {
-  const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null;
-  const rawClocks = raw?.clientClocks && typeof raw.clientClocks === 'object' ? raw.clientClocks : {};
-  const clientClocks: Record<string, number> = {};
-  for (const [k, v] of Object.entries(rawClocks)) {
-    if (typeof v === 'number' && Number.isFinite(v)) clientClocks[k] = v;
-  }
-  const failedAuthAttempts =
-    typeof raw?.failedAuthAttempts === 'number' && Number.isFinite(raw.failedAuthAttempts) ? Math.max(0, Math.floor(raw.failedAuthAttempts)) : 0;
-  return {
-    authed: Boolean(raw?.authed),
-    ...(raw?.role === 'host' || raw?.role === 'editor' ? { role: raw.role } : {}),
-    ...(typeof raw?.clientKey === 'string' && raw.clientKey ? { clientKey: raw.clientKey } : {}),
-    liveBatch: raw?.liveBatch === true,
-    compactTransform: raw?.compactTransform === true,
-    ...(failedAuthAttempts > 0 ? { failedAuthAttempts } : {}),
-    clientClocks
-  };
-}
-
-function writeAttachment(ws: WebSocket, next: SocketAttachment): void {
-  ws.serializeAttachment(next);
-}
-
 export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   private readonly auth: CollabRoomAuth;
   private readonly storage: CollabRoomStorage;
-  private readonly rateBuckets = new WeakMap<WebSocket, SocketRateBucket>();
+  private readonly rateLimiter = new SocketRateLimiter(WS_RATE_LIMIT_PER_SEC, WS_RATE_LIMIT_BURST);
   private lastFullSyncAt = -Infinity;
   private lastAlarmTouchAt = -Infinity;
 
@@ -130,22 +78,6 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (typeof this.ctx.storage.setAlarm === 'function') {
       void this.ctx.storage.setAlarm(now + ROOM_IDLE_TTL_MS);
     }
-  }
-
-  private consumeRateToken(ws: WebSocket, now = Date.now()): boolean {
-    let bucket = this.rateBuckets.get(ws);
-    if (!bucket) {
-      bucket = { tokens: WS_RATE_LIMIT_BURST, lastRefillAt: now };
-      this.rateBuckets.set(ws, bucket);
-    }
-    const elapsedSec = Math.max(0, (now - bucket.lastRefillAt) / 1000);
-    bucket.tokens = Math.min(WS_RATE_LIMIT_BURST, bucket.tokens + elapsedSec * WS_RATE_LIMIT_PER_SEC);
-    bucket.lastRefillAt = now;
-    if (bucket.tokens < 1) {
-      return false;
-    }
-    bucket.tokens -= 1;
-    return true;
   }
 
   async alarm(): Promise<void> {
@@ -273,21 +205,8 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   private broadcastAwarenessRemoval(sender: WebSocket, clientClocks: Record<string, number>): void {
-    const validEntries: Array<[number, number]> = [];
-    for (const [rawId, clock] of Object.entries(clientClocks)) {
-      const clientId = Number(rawId);
-      if (!Number.isFinite(clientId) || !Number.isFinite(clock)) continue;
-      validEntries.push([clientId, clock]);
-    }
-    if (!validEntries.length) return;
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, validEntries.length);
-    for (const [clientId, clock] of validEntries) {
-      encoding.writeVarUint(enc, clientId);
-      encoding.writeVarUint(enc, clock + 1);
-      encoding.writeVarString(enc, 'null');
-    }
-    this.broadcastToOthers(sender, encodePrefixedFrame(MSG_AWARENESS, encoding.toUint8Array(enc)));
+    const frame = encodeAwarenessRemovalFrame(clientClocks);
+    if (frame) this.broadcastToOthers(sender, frame);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -304,7 +223,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       return new Response('Room is full', { status: 503 });
     }
     const hasPassword = Boolean(meta.password_hash);
-    const clientKey = request.headers.get('CF-Connecting-IP')?.trim() || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'ws';
+    const clientKey = getClientIpKey(request, 'ws');
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
@@ -323,7 +242,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    const bytes = typeof message === 'string' ? new TextEncoder().encode(message) : new Uint8Array(message);
+    const bytes = typeof message === 'string' ? encodeTextBytes(message) : new Uint8Array(message);
     if (bytes.length < 1) return;
 
     if (bytes.length > MAX_WS_FRAME_BYTES || (bytes[0] === MSG_CONTROL && bytes.length > MAX_WS_CONTROL_FRAME_BYTES)) {
@@ -332,7 +251,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       return;
     }
 
-    if (!this.consumeRateToken(ws)) {
+    if (!this.rateLimiter.consume(ws)) {
       this.safeSend(ws, encodeControlFrame({ type: 'error', message: 'Rate limit exceeded' }));
       this.safeClose(ws, 4009, 'Rate limit exceeded');
       return;
@@ -520,40 +439,10 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
     if (bytes.length > MAX_AWARENESS_BYTES) return;
     this.motionRelay.discard(ws);
     // Track client IDs + clocks announced on this socket so we can remove them on disconnect.
-    try {
-      const decoder = decoding.createDecoder(payload);
-      const count = decoding.readVarUint(decoder);
-      const nextClocks = { ...attachment.clientClocks };
-      let clockCount = Object.keys(nextClocks).length;
-      let changed = false;
-      for (let i = 0; i < count; i += 1) {
-        const clientId = decoding.readVarUint(decoder);
-        const clock = decoding.readVarUint(decoder);
-        const stateJson = decoding.readVarString(decoder);
-        const key = String(clientId);
-        if (stateJson === 'null') {
-          if (key in nextClocks) {
-            delete nextClocks[key];
-            clockCount -= 1;
-            changed = true;
-          }
-        } else if (key in nextClocks) {
-          if (nextClocks[key] !== clock) {
-            nextClocks[key] = clock;
-            changed = true;
-          }
-        } else if (clockCount < MAX_CLIENT_CLOCKS_PER_SOCKET) {
-          nextClocks[key] = clock;
-          clockCount += 1;
-          changed = true;
-        }
-      }
-      if (changed) {
-        writeAttachment(ws, { ...attachment, clientClocks: nextClocks });
-      }
-    } catch {
-      // Drop malformed awareness frames instead of rebroadcasting invalid bytes.
-      return;
+    const updated = updateSocketAwarenessClocks(payload, attachment.clientClocks);
+    if (!updated.ok) return;
+    if (updated.changed) {
+      writeAttachment(ws, { ...attachment, clientClocks: updated.nextClocks });
     }
     this.broadcastToOthers(ws, bytes);
   }

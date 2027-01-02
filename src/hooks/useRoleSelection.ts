@@ -1,5 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { sameStringArray } from '../lib/editor/editorHistoryTypes';
 import { selectionIdsToRestoreForRole } from '../lib/editor/editorRoleCommands';
 import { selectedLayerIdsForGroup } from '../lib/editor/editorSelectionCommands';
 import {
@@ -43,15 +44,6 @@ export interface RoleSelectionState {
   selectGroup(groupId: string, additive?: boolean): void;
 }
 
-function sameStringIds(a: readonly string[], b: readonly string[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 export function useRoleSelection(options: UseRoleSelectionOptions): RoleSelectionState {
   const { role, activeRoleTxRef } = options;
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([]);
@@ -88,7 +80,7 @@ export function useRoleSelection(options: UseRoleSelectionOptions): RoleSelectio
 
   const stableSelectedDecorations = useStableArray(orderedIndexedDecorations(role.decorations, index, stableSelectedIds));
   const baseSelectedDecorations = useStableArray(
-    sameStringIds(stableSelectedIds, selectedDecorationIds)
+    sameStringArray(stableSelectedIds, selectedDecorationIds)
       ? stableSelectedDecorations
       : orderedIndexedDecorations(role.decorations, index, selectedDecorationIds)
   );

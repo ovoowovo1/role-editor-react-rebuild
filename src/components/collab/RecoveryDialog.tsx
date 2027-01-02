@@ -24,7 +24,7 @@ export default function RecoveryDialog(props: Props) {
   const { room, onClose } = props;
   // Keep the displayed comparison stable while peers continue editing.
   const [role, setPreview] = useState(props.role);
-  const en = useLocale() === 'en';
+  useLocale();
   const [entries, setEntries] = useState<RecoveryEntry[]>();
   const [error, setError] = useState(false);
   const [index, select] = useState(0);
@@ -65,20 +65,16 @@ export default function RecoveryDialog(props: Props) {
   }
 
   return (
-    <Modal open title={t('collab.recovery')} onClose={onClose} closeLabel={en ? 'Close' : '關閉'} size="medium" testId="recovery-dialog">
+    <Modal open title={t('collab.recovery')} onClose={onClose} closeLabel={t('collab.recoveryClose')} size="medium" testId="recovery-dialog">
       {error ? (
-        <p role="alert">{en ? 'Cannot read local history.' : '無法讀取本機紀錄。'}</p>
+        <p role="alert">{t('collab.recoveryReadError')}</p>
       ) : !entries ? (
         '…'
       ) : !entries.length ? (
-        en ? (
-          'No local edits yet.'
-        ) : (
-          '尚無本機修改。'
-        )
+        t('collab.recoveryEmpty')
       ) : (
         <>
-          <p>{en ? 'This browser only. Applying a value creates a shared edit.' : '僅限此瀏覽器。套用欄位會新增一筆共享修改。'}</p>
+          <p>{t('collab.recoveryNotice')}</p>
           <select
             data-testid="recovery-entry"
             aria-label={t('collab.recovery')}
@@ -95,7 +91,7 @@ export default function RecoveryDialog(props: Props) {
               </option>
             ))}
           </select>
-          {stale && <p role="alert">{en ? 'The role changed. Review again.' : '角色已變更，請重新核對。'}</p>}
+          {stale && <p role="alert">{t('collab.recoveryStale')}</p>}
           {changes.slice(start, start + PAGE).map(change => {
             const target = recoveryPreview(role, change);
             const expected = target && Reflect.get(target, change.field);
@@ -108,22 +104,22 @@ export default function RecoveryDialog(props: Props) {
                   {display(change.before)} → {display(change.after)}
                 </div>
                 {!target || locked(change) ? (
-                  <small>{en ? 'Read only' : '僅供查閱'}</small>
+                  <small>{t('collab.recoveryReadOnly')}</small>
                 ) : (
                   <>
                     <div>
-                      {en ? 'Current' : '目前'} {display(expected)}
+                      {t('collab.recoveryCurrent')} {display(expected)}
                     </div>
                     {(['before', 'after'] as const).map(side => (
                       <button
                         type="button"
                         className="primary-button subtle"
                         key={side}
-                        data-testid={'recover-' + change.field + '-' + side}
+                        data-testid={`recover-${change.field}-${side}`}
                         disabled={expected === change[side]}
                         onClick={() => apply(change, expected, change[side])}
                       >
-                        {side === 'before' ? (en ? 'Apply previous' : '套用修改前的值') : en ? 'Apply edited' : '套用修改後的值'}
+                        {side === 'before' ? t('collab.recoveryApplyBefore') : t('collab.recoveryApplyAfter')}
                       </button>
                     ))}
                   </>
@@ -134,10 +130,10 @@ export default function RecoveryDialog(props: Props) {
           {changes.length > PAGE && (
             <>
               <button type="button" disabled={!start} onClick={() => setStart(start - PAGE)}>
-                {en ? 'Previous' : '上一頁'}
+                {t('collab.recoveryPreviousPage')}
               </button>
               <button type="button" disabled={start + PAGE >= changes.length} onClick={() => setStart(start + PAGE)}>
-                {en ? 'Next' : '下一頁'}
+                {t('collab.recoveryNextPage')}
               </button>
             </>
           )}

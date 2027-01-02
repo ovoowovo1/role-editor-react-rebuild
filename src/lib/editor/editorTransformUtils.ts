@@ -3,7 +3,7 @@ import type { DecorationGroup, DecorationLayer, RoleDocument, TransformValues } 
 import { round } from '../math';
 import { cachedLayerIndex, editDecorations, layerIndex } from './decorationEdits';
 import type { DecorationTransformTarget, RoleHistoryEntry } from './editorHistoryTypes';
-import { createGroupTreeIndex, type GroupTreeIndex, membersForGroup } from './groupTree';
+import { createGroupTreeIndex, membersForGroup } from './groupTree';
 import { normalizeLayerOrder } from './layerOrdering';
 
 export type { DecorationTransformTarget, LocalHistoryEntry, RoleHistoryEntry } from './editorHistoryTypes';
@@ -116,23 +116,21 @@ export function removeSelectedDecos(role: RoleDocument, selectedIds: string[]): 
   if (previousGroups.length) {
     const validIds = new Set(decorations.map(deco => deco.id));
     validIds.add(HEAD_LAYER_ID);
-    let tree: GroupTreeIndex | undefined;
-    for (const group of previousGroups) {
-      const members: NonNullable<DecorationGroup['members']> = [];
-      let itemCount = 0;
-      for (const member of membersForGroup(group)) {
-        if (member.type === 'layer') {
-          if (!validIds.has(member.id) || selected.has(member.id)) continue;
-          itemCount++;
-        } else if (itemCount < 2) {
-          // Only the minimum size matters. Reuse capped descendant results
-          // from the original graph, including the legacy cycle-safe walk.
-          tree ??= createGroupTreeIndex(previousGroups, 2);
-          itemCount += tree.descendantLayerIds(member.id).length;
-        }
-        members.push(member);
+    const filteredGroups: DecorationGroup[] = previousGroups.map(group => ({
+      ...group,
+      members: membersForGroup(group).filter(member => member.type === 'group' || (validIds.has(member.id) && !selected.has(member.id)))
+    }));
+    const tree = createGroupTreeIndex(filteredGroups, 2);
+    const survivingGroupIds = new Set<string>();
+    for (const group of filteredGroups) {
+      if (tree.descendantLayerIds(group.id).length >= 2) {
+        survivingGroupIds.add(group.id);
       }
-      if (itemCount >= 2) groups.push({ ...group, members });
+    }
+    for (const group of filteredGroups) {
+      if (!survivingGroupIds.has(group.id)) continue;
+      const members = membersForGroup(group).filter(member => member.type === 'layer' || survivingGroupIds.has(member.id));
+      groups.push({ ...group, members });
     }
   }
 

@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useId } from 'react';
 import { t } from '../../i18n';
 import { DEFAULT_PIN_FORMULA, PIN_OUTLINE_FORMULA_PRESETS } from '../../lib/conversion/pinOutlineFormula';
 import { defaultCurveControlPoint, getEdgeConfig } from '../../lib/conversion/pinOutlineGeometry';
@@ -19,14 +19,11 @@ export function usePinEdgeSelection(
 ) {
   const edgeCount = draft.pins.length >= 3 ? draft.pins.length : draft.pins.length === 2 ? 1 : 0;
 
-  const activeEdgeIndex = useMemo(() => {
-    if (edgeCount === 0) return -1;
-    if (draft.selectedEdgePinId) {
-      const idx = draft.pins.findIndex(pin => pin.id === draft.selectedEdgePinId);
-      if (idx >= 0 && idx < edgeCount) return idx;
-    }
-    return 0;
-  }, [draft.pins, draft.selectedEdgePinId, edgeCount]);
+  let activeEdgeIndex = -1;
+  if (edgeCount > 0) {
+    const idx = draft.selectedEdgePinId ? draft.pins.findIndex(pin => pin.id === draft.selectedEdgePinId) : -1;
+    activeEdgeIndex = idx >= 0 && idx < edgeCount ? idx : 0;
+  }
 
   const activeEdgeStartPin = activeEdgeIndex >= 0 ? draft.pins[activeEdgeIndex] : null;
   const activeEdgeEndPin = activeEdgeIndex >= 0 ? draft.pins[(activeEdgeIndex + 1) % draft.pins.length] : null;

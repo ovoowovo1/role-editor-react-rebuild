@@ -9,16 +9,23 @@ interface LegacyCampGender {
   gender: GenderCode;
 }
 
-const CAMP_GENDER_BY_LEGACY_DR: Record<number, LegacyCampGender> = {
-  0: { camp: 'skydow', gender: 'male' },
-  1: { camp: 'skydow', gender: 'female' },
-  4: { camp: 'royal', gender: 'male' },
-  5: { camp: 'royal', gender: 'female' },
-  8: { camp: 'third', gender: 'male' },
-  9: { camp: 'third', gender: 'female' },
-  13: { camp: 'civil', gender: 'male' },
-  14: { camp: 'civil', gender: 'female' }
-};
+export const LEGACY_CAMP_BASE_DR: ReadonlyArray<{ camp: string; aliases: readonly string[]; baseDr: number }> = [
+  { camp: 'skydow', aliases: ['camp1', '天影十字軍'], baseDr: 0 },
+  { camp: 'royal', aliases: ['camp2', '皇家騎士團'], baseDr: 4 },
+  { camp: 'third', aliases: ['camp3', '第三勢力'], baseDr: 8 },
+  { camp: 'civil', aliases: ['camp4', '無關陣營'], baseDr: 13 }
+];
+
+const CAMP_GENDER_BY_LEGACY_DR: Record<number, LegacyCampGender> = Object.fromEntries(
+  LEGACY_CAMP_BASE_DR.flatMap(({ camp, baseDr }) => [
+    [baseDr, { camp, gender: 'male' as const }],
+    [baseDr + 1, { camp, gender: 'female' as const }]
+  ])
+);
+
+export const LEGACY_DR_BY_CAMP: Record<string, number> = Object.fromEntries(
+  LEGACY_CAMP_BASE_DR.flatMap(({ camp, aliases, baseDr }) => [[camp, baseDr], ...aliases.map(alias => [alias, baseDr] as const)])
+);
 
 export function getLegacyCampGender(payload: unknown): LegacyCampGender | null {
   const rawDr = readPath(payload, ['data', 'dr']) ?? readPath(payload, ['dr']);

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { COLLAB_PEER_COLORS } from '../../hooks/useCollabSession';
 import { t, useLocale } from '../../i18n';
 import type { CollabPeerProfile, CollabRoomState, RemotePeerPresence } from '../../types/collab';
+import { CollabColorSwatches } from './CollabColorSwatches';
 
 interface CollabToolbarProps {
   state: CollabRoomState;
@@ -159,19 +159,7 @@ export const CollabToolbar = memo(function CollabToolbar({
               }
             }}
           />
-          <div className="collab-color-swatches">
-            {COLLAB_PEER_COLORS.map(color => (
-              <button
-                key={color}
-                type="button"
-                className={`collab-color-swatch ${state.profile.color === color ? 'active' : ''}`}
-                style={{ backgroundColor: color }}
-                aria-label={color}
-                aria-pressed={state.profile.color === color}
-                onClick={() => onUpdateProfile({ color })}
-              />
-            ))}
-          </div>
+          <CollabColorSwatches selectedColor={state.profile.color} onSelect={color => onUpdateProfile({ color })} />
           <button
             type="button"
             className="primary-button"

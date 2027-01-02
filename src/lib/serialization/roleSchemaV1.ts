@@ -16,7 +16,7 @@ import {
   readRotationDegrees
 } from './roleSerializationLegacy';
 
-interface PartSelection {
+export interface PartSelection {
   id: string;
   frame: number;
   scale: number;
@@ -39,21 +39,14 @@ function resolveDecoOption(code: unknown): PartOption | null {
   return findOptionByCode('deco', normalized) ?? null;
 }
 
-function readHeadScaleFields(input: unknown, fallbackScale: number): { scaleX: number; scaleY: number } {
-  const inputRecord = asRecord(input);
+function readLayerTransformFields(inputRecord: Record<string, unknown> | null, fallbackScale: number): HeadLayerTransform {
+  const position = asRecord(readProperty(inputRecord, 'position'));
   const scaleRecord = asRecord(readProperty(inputRecord, 'scale'));
-  return readImportedScales(
+  const { scaleX, scaleY } = readImportedScales(
     readProperty(scaleRecord, 'x') ?? readProperty(inputRecord, 'scaleX') ?? readProperty(inputRecord, 'sx'),
     readProperty(scaleRecord, 'y') ?? readProperty(inputRecord, 'scaleY') ?? readProperty(inputRecord, 'sy'),
     fallbackScale
   );
-}
-
-export function readHeadLayer(input: unknown, fallbackScale = 1): HeadLayerTransform {
-  const inputRecord = asRecord(input);
-  if (!inputRecord) return defaultHeadLayer(fallbackScale);
-  const position = asRecord(readProperty(inputRecord, 'position'));
-  const { scaleX, scaleY } = readHeadScaleFields(inputRecord, fallbackScale);
   return {
     x: safeNumber(readProperty(position, 'x') ?? readProperty(inputRecord, 'x'), 0),
     y: safeNumber(readProperty(position, 'y') ?? readProperty(inputRecord, 'y'), 0),
@@ -63,6 +56,12 @@ export function readHeadLayer(input: unknown, fallbackScale = 1): HeadLayerTrans
     visible: readProperty(inputRecord, 'visible') !== false,
     opacity: clamp(safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1), 0, 1)
   };
+}
+
+export function readHeadLayer(input: unknown, fallbackScale = 1): HeadLayerTransform {
+  const inputRecord = asRecord(input);
+  if (!inputRecord) return defaultHeadLayer(fallbackScale);
+  return readLayerTransformFields(inputRecord, fallbackScale);
 }
 
 export function normalizeDecoration(input: unknown, index: number, seenIds?: Set<string>): DecorationLayer {
@@ -75,14 +74,6 @@ export function normalizeDecoration(input: unknown, index: number, seenIds?: Set
   const candidateId = trimmedId && trimmedId !== HEAD_LAYER_ID ? trimmedId : createId('deco');
   const id = seenIds && seenIds.has(candidateId) ? createId('deco') : candidateId;
   seenIds?.add(id);
-  const rotation = readRotationDegrees(inputRecord);
-  const position = asRecord(readProperty(inputRecord, 'position'));
-  const scale = asRecord(readProperty(inputRecord, 'scale'));
-  const { scaleX, scaleY } = readImportedScales(
-    readProperty(scale, 'x') ?? readProperty(inputRecord, 'scaleX') ?? readProperty(inputRecord, 'sx'),
-    readProperty(scale, 'y') ?? readProperty(inputRecord, 'scaleY') ?? readProperty(inputRecord, 'sy'),
-    1
-  );
 
   const rawAssetId = readProperty(inputRecord, 'assetId');
   const resolvedId = option?.id ?? (typeof rawAssetId === 'string' && !isMissingDecoAssetId(rawAssetId) ? rawAssetId : null) ?? makeMissingDecoAssetId(code);
@@ -94,13 +85,7 @@ export function normalizeDecoration(input: unknown, index: number, seenIds?: Set
     code,
     assetId: resolvedId,
     name: resolvedName,
-    x: safeNumber(readProperty(position, 'x') ?? readProperty(inputRecord, 'x'), 0),
-    y: safeNumber(readProperty(position, 'y') ?? readProperty(inputRecord, 'y'), 0),
-    scaleX,
-    scaleY,
-    rotation,
-    visible: readProperty(inputRecord, 'visible') !== false,
-    opacity: clamp(safeNumber(readProperty(inputRecord, 'opacity') ?? readProperty(inputRecord, 'alpha'), 1), 0, 1)
+    ...readLayerTransformFields(inputRecord, 1)
   };
 }
 export function normalizeGender(value: unknown, fallback: GenderCode = 'male'): GenderCode {
@@ -129,7 +114,7 @@ export function normalizeRoleDocumentWithMeta(rawRole: unknown, envelope?: unkno
     const rawPartCode = asCoercedString(readProperty(rawPartRecord, 'f') ?? readProperty(rawPartRecord, 'frame') ?? rawPart);
     const recognizedPart = rawPart !== undefined && findOptionByCode(tab, rawPartCode) !== undefined;
     const rawTarget = recognizedPart ? rawPart : (rawFrame ?? rawPart ?? base.parts[tab]);
-    const resolved = resolvePart(tab, rawTarget, defaultPartScales()[tab]);
+    const resolved = resolvePart(tab, rawTarget, partScales[tab]);
     parts[tab] = resolved.id;
     partFrames[tab] = resolved.frame;
     partScales[tab] = sanitizePartScale(readProperty(rawPartScales, tab), resolved.scale);

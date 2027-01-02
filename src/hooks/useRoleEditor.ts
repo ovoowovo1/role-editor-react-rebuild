@@ -7,7 +7,7 @@ import type { RoleCollabBridge } from '../types/collab';
 import { useEditorCommands } from './useEditorCommands';
 import { useEditorDerivedState } from './useEditorDerivedState';
 import { useEditorState } from './useEditorState';
-import { type GlobalHistoryController, useGlobalHistory } from './useGlobalHistory';
+import { type GlobalHistoryController, useOptionalGlobalHistory } from './useGlobalHistory';
 
 export type { InsertDraftPlacement, InsertDraftScopes, InsertDraftSettings };
 
@@ -18,8 +18,7 @@ export interface UseRoleEditorOptions {
 }
 
 export function useRoleEditor(options: UseRoleEditorOptions = {}) {
-  const fallbackHistory = useGlobalHistory();
-  const globalHistory = options.history ?? fallbackHistory;
+  const globalHistory = useOptionalGlobalHistory(options.history);
   const collabBridge = options.collabBridge;
   const layerViewState = options.layerViewState;
 
@@ -51,7 +50,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
             lockedGroupIds: lockedGroupInput
           })
         : EMPTY_LOCK_RESOLUTION,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- decoIndex + groups capture structural membership
+    // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
     [decoIndex, lockedGroupInput, lockedLayerInput, role.groups]
   );
   const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedLayerIds);
@@ -85,6 +84,20 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
     lockedLayerIds: lockResolution.effectiveLockedLayerIds
   });
 
+  const {
+    stableSelectedIds,
+    stableSelectedDecorations,
+    editValues,
+    selectionScaleMin,
+    selectionScaleMax,
+    selectionRatioMin,
+    selectionRatioMax,
+    clipboardCount,
+    canUndo,
+    canRedo,
+    methods
+  } = commands;
+
   return useMemo(
     () => ({
       role,
@@ -92,91 +105,54 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
       setRoleDirect,
       selectedTab,
       setSelectedTab,
-      selectedDecorationIds: commands.stableSelectedIds,
-      selectedDecorations: commands.stableSelectedDecorations,
+      selectedDecorationIds: stableSelectedIds,
+      selectedDecorations: stableSelectedDecorations,
       visibleOptionsByTab: derived.visibleOptionsByTab,
       groups: role.groups ?? [],
       collapsedGroupIds,
       canGroupSelected: derived.canGroupSelected,
-      editValues: commands.editValues,
-      selectionScaleMin: commands.selectionScaleMin,
-      selectionScaleMax: commands.selectionScaleMax,
-      selectionRatioMin: commands.selectionRatioMin,
-      selectionRatioMax: commands.selectionRatioMax,
-      clipboardCount: commands.clipboardCount,
+      editValues,
+      selectionScaleMin,
+      selectionScaleMax,
+      selectionRatioMin,
+      selectionRatioMax,
+      clipboardCount,
       stageScale,
       setStageScale,
       stageMinScale: EDITOR_STAGE_MIN_SCALE,
       stageMaxScale: EDITOR_STAGE_MAX_SCALE,
-      canUndo: commands.canUndo,
-      canRedo: commands.canRedo,
-      beginTransient: commands.beginTransient,
-      commitTransient: commands.commitTransient,
-      commitRecovery: commands.commitRecovery,
+      canUndo,
+      canRedo,
       lockResolution,
       lockedLayerIds: lockResolution.effectiveLockedLayerIds,
       lockedGroupIds: lockResolution.effectiveLockedGroupIds,
-      cancelTransient: commands.cancelTransient,
-      applyUndoEntry: commands.applyUndoEntry,
-      applyRedoEntry: commands.applyRedoEntry,
-      restoreHistorySelection: commands.restoreHistorySelection,
-      undo: commands.undo,
-      redo: commands.redo,
-      clearRedo: commands.clearRedo,
       insertDraftSettings,
       setInsertDraftSettings,
-      choosePart: commands.choosePart,
-      updatePartById: commands.updatePartById,
-      selectDecoration: commands.selectDecoration,
-      clearSelection: commands.clearSelection,
-      selectMultipleDecorations: commands.selectMultipleDecorations,
-      selectAllDecorations: commands.selectAllDecorations,
-      commitDrag: commands.commitDrag,
-      updateDecoration: commands.updateDecoration,
-      updateSelectedTransform: commands.updateSelectedTransform,
-      nudgeSelected: commands.nudgeSelected,
-      rotateSelectedBy: commands.rotateSelectedBy,
-      scaleSelectedBy: commands.scaleSelectedBy,
-      ratioSelectedBy: commands.ratioSelectedBy,
-      flipSelected: commands.flipSelected,
-      flipSelectedVertical: commands.flipSelectedVertical,
-      setSelectedVisible: commands.setSelectedVisible,
-      toggleDecorationVisibility: commands.toggleDecorationVisibility,
-      selectGroup: commands.selectGroup,
-      groupSelected: commands.groupSelected,
-      toggleGroupCollapsed: commands.toggleGroupCollapsed,
-      renameGroup: commands.renameGroup,
-      toggleGroupVisibility: commands.toggleGroupVisibility,
-      ungroup: commands.ungroup,
-      deleteDecoration: commands.deleteDecoration,
-      deleteSelected: commands.deleteSelected,
-      copySelected: commands.copySelected,
-      pasteClipboard: commands.pasteClipboard,
-      mirrorCopyHorizontalSelected: commands.mirrorCopyHorizontalSelected,
-      mirrorCopyVerticalSelected: commands.mirrorCopyVerticalSelected,
-      centerMirrorCopyHorizontalSelected: commands.centerMirrorCopyHorizontalSelected,
-      centerMirrorCopyVerticalSelected: commands.centerMirrorCopyVerticalSelected,
-      reorderDecorations: commands.reorderDecorations,
-      moveSelectedToBoundary: commands.moveSelectedToBoundary,
-      changeCamp: commands.changeCamp,
-      changeGender: commands.changeGender,
-      newDesign: commands.newDesign,
-      importRole: commands.importRole,
-      mergeImportedRole: commands.mergeImportedRole,
-      insertDecorationBatch: commands.insertDecorationBatch,
-      replaceDecorationGroupBatch: commands.replaceDecorationGroupBatch
+      ...methods
     }),
     [
+      canRedo,
+      canUndo,
+      clipboardCount,
       collapsedGroupIds,
-      commands,
       derived,
-      lockResolution,
+      editValues,
       insertDraftSettings,
+      lockResolution,
+      methods,
       role,
+      roleRef,
       selectedTab,
+      selectionRatioMax,
+      selectionRatioMin,
+      selectionScaleMax,
+      selectionScaleMin,
       setInsertDraftSettings,
+      setRoleDirect,
       setSelectedTab,
       setStageScale,
+      stableSelectedDecorations,
+      stableSelectedIds,
       stageScale
     ]
   );

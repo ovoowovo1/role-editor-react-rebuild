@@ -1,5 +1,6 @@
 import { memo } from 'react';
-import { t } from '../../i18n';
+import { useStableController } from '../../hooks/useStableController';
+import { t, useLocale } from '../../i18n';
 import type { TransformValues } from '../../types/role';
 import { RangeControl } from './RangeControl';
 
@@ -30,9 +31,17 @@ export const TransformRangePanel = memo(function TransformRangePanel({
   onCancelTransient,
   onTransformChange
 }: TransformRangePanelProps) {
+  useLocale();
   const pr = Math.max(1, positionRange);
   const preview = Boolean(onCancelTransient);
-  const handleBegin = () => onBeginTransient(preview);
+  const handlers = useStableController({ onBeginTransient, onTransformChange, preview }, get => ({
+    handleBegin: () => get().onBeginTransient(get().preview),
+    onRotateChange: (rotate: number, commit?: boolean) => get().onTransformChange({ rotate }, commit),
+    onScaleChange: (scale: number, commit?: boolean) => get().onTransformChange({ scale }, commit),
+    onRatioChange: (ratio: number, commit?: boolean) => get().onTransformChange({ ratio }, commit),
+    onPosXChange: (posX: number, commit?: boolean) => get().onTransformChange({ posX }, commit),
+    onPosYChange: (posY: number, commit?: boolean) => get().onTransformChange({ posY }, commit)
+  }));
 
   return (
     <div className="range-root">
@@ -44,10 +53,10 @@ export const TransformRangePanel = memo(function TransformRangePanel({
         max={180}
         step={0.25}
         disabled={disabled}
-        onBegin={handleBegin}
+        onBegin={handlers.handleBegin}
         onCommit={onCommitTransient}
         onCancel={onCancelTransient}
-        onChange={(rotate, commit) => onTransformChange({ rotate }, commit)}
+        onChange={handlers.onRotateChange}
       />
       <RangeControl
         label={t('edit.scale')}
@@ -57,10 +66,10 @@ export const TransformRangePanel = memo(function TransformRangePanel({
         max={selectionScaleMax}
         step={0.001}
         disabled={disabled}
-        onBegin={handleBegin}
+        onBegin={handlers.handleBegin}
         onCommit={onCommitTransient}
         onCancel={onCancelTransient}
-        onChange={(scale, commit) => onTransformChange({ scale }, commit)}
+        onChange={handlers.onScaleChange}
       />
       <RangeControl
         label={t('edit.ratio')}
@@ -70,10 +79,10 @@ export const TransformRangePanel = memo(function TransformRangePanel({
         max={selectionRatioMax}
         step={0.001}
         disabled={disabled}
-        onBegin={handleBegin}
+        onBegin={handlers.handleBegin}
         onCommit={onCommitTransient}
         onCancel={onCancelTransient}
-        onChange={(ratio, commit) => onTransformChange({ ratio }, commit)}
+        onChange={handlers.onRatioChange}
       />
       <div className="position-row">
         <RangeControl
@@ -84,12 +93,12 @@ export const TransformRangePanel = memo(function TransformRangePanel({
           max={pr}
           step={0.1}
           disabled={disabled}
-          onBegin={handleBegin}
+          onBegin={handlers.handleBegin}
           onCommit={onCommitTransient}
           onCancel={onCancelTransient}
           numberMin={null}
           numberMax={null}
-          onChange={(posX, commit) => onTransformChange({ posX }, commit)}
+          onChange={handlers.onPosXChange}
         />
         <RangeControl
           label={t('edit.posY')}
@@ -99,12 +108,12 @@ export const TransformRangePanel = memo(function TransformRangePanel({
           max={pr}
           step={0.1}
           disabled={disabled}
-          onBegin={handleBegin}
+          onBegin={handlers.handleBegin}
           onCommit={onCommitTransient}
           onCancel={onCancelTransient}
           numberMin={null}
           numberMax={null}
-          onChange={(posY, commit) => onTransformChange({ posY }, commit)}
+          onChange={handlers.onPosYChange}
         />
       </div>
     </div>

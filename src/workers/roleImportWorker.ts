@@ -1,18 +1,15 @@
+import type { RoleImportWorkerFailure, RoleImportWorkerRequest, RoleImportWorkerSuccess } from '../lib/serialization/roleImportWorkerProtocol';
 import { parseRoleBytes } from '../lib/serialization/roleSerializationImport';
 
-type WorkerRequest = { type: 'parse-role'; bytes: ArrayBuffer };
-type WorkerSuccess = { type: 'parse-role-ok'; result: ReturnType<typeof parseRoleBytes> };
-type WorkerFailure = { type: 'parse-role-error'; error: string };
-
-self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+self.onmessage = (event: MessageEvent<RoleImportWorkerRequest>) => {
   const message = event.data;
-  if (!message || message.type !== 'parse-role') return;
+  if (message?.type !== 'parse-role') return;
   try {
     const result = parseRoleBytes(new Uint8Array(message.bytes));
-    const payload: WorkerSuccess = { type: 'parse-role-ok', result };
+    const payload: RoleImportWorkerSuccess = { type: 'parse-role-ok', result };
     self.postMessage(payload);
   } catch (error) {
-    const payload: WorkerFailure = {
+    const payload: RoleImportWorkerFailure = {
       type: 'parse-role-error',
       error: error instanceof Error ? error.message : String(error)
     };

@@ -3,53 +3,9 @@ import type { DecorationLayer } from './role';
 
 export type BlackAreaFillZone = 'target' | 'dump';
 
-export type BlackAreaFillStrategyId = 'edge-flush' | 'block-tiling' | 'outside-in' | 'wavefront-lns';
-
-export const BLACK_AREA_FILL_STRATEGIES: readonly BlackAreaFillStrategyId[] = ['edge-flush', 'block-tiling', 'outside-in', 'wavefront-lns'];
-
-export type BlackAreaFillPhase = 'cover' | 'optimize-deterministic' | 'optimize-search';
-
-/**
- * Compact per-pixel cell code for the live left-panel preview canvas:
- * 0 = outside blue target polygon
- * 1 = target area still uncovered
- * 2 = target area covered with solid black
- * 3 = inner orange non-black dump pocket
- * 4 = blue target outer border
- * 5 = orange dump border
- */
-export type BlackAreaFillPreviewCell = 0 | 1 | 2 | 3 | 4 | 5;
-
-export interface BlackAreaFillPreviewFrame {
-  width: number;
-  height: number;
-  cells: Uint8Array;
-}
-
 export interface BlackAreaFillStagePreview {
   decorations: DecorationLayer[];
   hideGroupId: string | null;
-}
-
-export interface BlackAreaFillStrategySnapshot {
-  strategy: BlackAreaFillStrategyId;
-  phase: BlackAreaFillPhase;
-  layerCount: number;
-  phase1LayerCount: number | null;
-  phase1Saturated: boolean;
-  bestLayerCount: number;
-  coveredRatio: number;
-  visibleGaps: number;
-  targetCoverage: number;
-  outsideSpillPixels: number;
-  nonBlackLeakPixels: number;
-  elapsedMs: number;
-  trials: number;
-  lastImprovementMs: number;
-  decorations: DecorationLayer[];
-  preview: BlackAreaFillPreviewFrame | null;
-  done: boolean;
-  error: string | null;
 }
 
 export interface BlackAreaFillDraft {

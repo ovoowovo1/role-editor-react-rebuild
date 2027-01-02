@@ -1,29 +1,29 @@
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform, RoleDocument, RolePartFrames, RolePartScales, RoleParts } from '../../types/role';
 import type { HistoryValueChange, RoleHistoryPatch } from './editorHistoryTypes';
 
-export const DECORATION_FIELD_KEYS = ['code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'] as const satisfies readonly (keyof Omit<
+const DECORATION_FIELD_KEYS = ['code', 'assetId', 'name', 'x', 'y', 'scaleX', 'scaleY', 'rotation', 'opacity'] as const satisfies readonly (keyof Omit<
   DecorationLayer,
   'id' | 'visible'
 >)[];
 
-export type DecorationNonVisibleKey = (typeof DECORATION_FIELD_KEYS)[number];
+type DecorationNonVisibleKey = (typeof DECORATION_FIELD_KEYS)[number];
 
 export const GROUP_FIELD_KEYS = ['name', 'members', 'visible'] as const;
 export type GroupFieldKey = (typeof GROUP_FIELD_KEYS)[number];
 
-export const HEAD_LAYER_KEYS = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'] as const satisfies readonly (keyof HeadLayerTransform)[];
+const HEAD_LAYER_KEYS = ['x', 'y', 'scaleX', 'scaleY', 'rotation', 'visible', 'opacity'] as const satisfies readonly (keyof HeadLayerTransform)[];
 
-export type HeadLayerKey = (typeof HEAD_LAYER_KEYS)[number];
+type HeadLayerKey = (typeof HEAD_LAYER_KEYS)[number];
 
-export function rolePartsEqual(a: RoleParts, b: RoleParts): boolean {
+function rolePartsEqual(a: RoleParts, b: RoleParts): boolean {
   return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
 }
 
-export function rolePartNumbersEqual(a: RolePartFrames | RolePartScales, b: RolePartFrames | RolePartScales): boolean {
+function rolePartNumbersEqual(a: RolePartFrames | RolePartScales, b: RolePartFrames | RolePartScales): boolean {
   return a.head === b.head && a.hand === b.hand && a.foot === b.foot && a.cape === b.cape;
 }
 
-export function setDecorationField<K extends DecorationNonVisibleKey>(
+function setDecorationField<K extends DecorationNonVisibleKey>(
   target: Partial<Omit<DecorationLayer, 'id' | 'visible'>>,
   key: K,
   value: DecorationLayer[K]
@@ -31,7 +31,7 @@ export function setDecorationField<K extends DecorationNonVisibleKey>(
   target[key] = value;
 }
 
-export function setHeadLayerPatchField<K extends HeadLayerKey>(
+function setHeadLayerPatchField<K extends HeadLayerKey>(
   target: RoleHistoryPatch['headLayer'],
   key: K,
   before: HeadLayerTransform[K],
@@ -41,7 +41,7 @@ export function setHeadLayerPatchField<K extends HeadLayerKey>(
   (target as Record<HeadLayerKey, HistoryValueChange<HeadLayerTransform[HeadLayerKey]> | undefined>)[key] = entry;
 }
 
-export function setHeadLayerValue<K extends HeadLayerKey>(target: HeadLayerTransform, key: K, value: HeadLayerTransform[K]): void {
+function setHeadLayerValue<K extends HeadLayerKey>(target: HeadLayerTransform, key: K, value: HeadLayerTransform[K]): void {
   target[key] = value;
 }
 

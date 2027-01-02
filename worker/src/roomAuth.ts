@@ -117,6 +117,29 @@ export class CollabRoomAuth {
     this.sql.exec('DELETE FROM auth_failures WHERE key = ?', key);
   }
 
+  private async verifyPasswordWithLockout(
+    meta: RoomMetaRow,
+    password: string | undefined,
+    clientKey: string,
+    now: number
+  ): Promise<{ ok: true } | { ok: false; locked: boolean; lockedUntil?: number; retryAfterSeconds?: number }> {
+    const lock = this.checkLockout(clientKey, now);
+    if (lock.locked) {
+      return { ok: false, locked: true, lockedUntil: lock.lockedUntil, retryAfterSeconds: lock.retryAfterSeconds };
+    }
+    if (password && password.length <= MAX_ROOM_PASSWORD_LENGTH && meta.password_salt && meta.password_hash) {
+      const valid = await verifyRoomPassword(password.trim(), meta.password_salt, meta.password_hash);
+      if (valid) {
+        this.clearAuthFailures(clientKey);
+        return { ok: true };
+      }
+    }
+    const failure = this.recordAuthFailure(clientKey, now);
+    return failure.lockedUntil > now
+      ? { ok: false, locked: true, lockedUntil: failure.lockedUntil, retryAfterSeconds: failure.retryAfterSeconds }
+      : { ok: false, locked: false };
+  }
+
   async authenticatePassword(password: string, clientKey = 'global'): Promise<AuthenticateRoomResult> {
     if (password.length > MAX_ROOM_PASSWORD_LENGTH) return { ok: false };
     const now = Date.now();
@@ -129,12 +152,10 @@ export class CollabRoomAuth {
     if (!meta.password_hash || !meta.password_salt) {
       return { ok: true, authToken: await this.issueAuthToken(now, 'editor'), role: 'editor' };
     }
-    const valid = await verifyRoomPassword(password.trim(), meta.password_salt, meta.password_hash);
-    if (!valid) {
-      const failure = this.recordAuthFailure(clientKey, now);
-      return failure.lockedUntil > now ? { ok: false, lockedUntil: failure.lockedUntil, retryAfterSeconds: failure.retryAfterSeconds } : { ok: false };
+    const result = await this.verifyPasswordWithLockout(meta, password, clientKey, now);
+    if (!result.ok) {
+      return result.locked ? { ok: false, lockedUntil: result.lockedUntil, retryAfterSeconds: result.retryAfterSeconds } : { ok: false };
     }
-    this.clearAuthFailures(clientKey);
     return { ok: true, authToken: await this.issueAuthToken(now, 'editor'), role: 'editor' };
   }
 
@@ -147,19 +168,8 @@ export class CollabRoomAuth {
     if (!meta.password_hash) return { ok: true, role: 'editor' };
     const tokenResult = await this.verifyAuthToken(token);
     if (tokenResult.ok) return tokenResult;
-    const now = Date.now();
-    const lock = this.checkLockout(clientKey, now);
-    if (lock.locked) {
-      return { ok: false, locked: true, retryAfterSeconds: lock.retryAfterSeconds };
-    }
-    if (password && password.length <= MAX_ROOM_PASSWORD_LENGTH && meta.password_salt && meta.password_hash) {
-      const valid = await verifyRoomPassword(password.trim(), meta.password_salt, meta.password_hash);
-      if (valid) {
-        this.clearAuthFailures(clientKey);
-        return { ok: true, role: 'editor' };
-      }
-    }
-    const failure = this.recordAuthFailure(clientKey, now);
-    return failure.lockedUntil > now ? { ok: false, locked: true, retryAfterSeconds: failure.retryAfterSeconds } : { ok: false };
+    const result = await this.verifyPasswordWithLockout(meta, password, clientKey, Date.now());
+    if (result.ok) return { ok: true, role: 'editor' };
+    return result.locked ? { ok: false, locked: true, retryAfterSeconds: result.retryAfterSeconds } : { ok: false };
   }
 }

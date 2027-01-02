@@ -1,15 +1,4 @@
-import {
-  forwardRef,
-  memo,
-  type MouseEvent as ReactMouseEvent,
-  type UIEvent as ReactUIEvent,
-  useCallback,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react';
+import { forwardRef, memo, type MouseEvent as ReactMouseEvent, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GROUP_ROW_PREFIX, HEAD_LAYER_ID, HEAD_ROW_ID, ITEM_ROW_PREFIX } from '../../constants/layers';
 import { t, useLocale } from '../../i18n';
 import { getDevTestHooks } from '../../lib/dev/testHooks';
@@ -20,19 +9,14 @@ import type { RemotePeerPresence } from '../../types/collab';
 import type { ReferenceImageLayer } from '../../types/referenceImage';
 import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
+import { LayerListHeader } from './LayerListHeader';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
 import { applyLayerSelection, createLayerSelectionState, type LayerRowSnapshot, mergeReferenceImageRows, projectLayerRows } from './layerListModels';
-import {
-  buildVirtualGeometry,
-  updateVirtualWindow,
-  VIRTUAL_DRAG_OVERSCAN_ROWS,
-  type VirtualLayerRow,
-  type VirtualWindow,
-  virtualItemsInWindow
-} from './layerListVirtualization';
+import { buildVirtualGeometry, type VirtualLayerRow, virtualItemsInWindow } from './layerListVirtualization';
 import { SelectLayerDialog } from './SelectLayerDialog';
 import { useLayerListDrag } from './useLayerListDrag';
 import { useLayerListScrollToSelected } from './useLayerListScrollToSelected';
+import { useLayerListVirtualWindow } from './useLayerListVirtualWindow';
 import { sameDecorationListInput, sameDecorationRow, sameReferenceImageRow, useStableLayerListInput } from './useStableLayerListInput';
 
 export interface LayerListViewActions {
@@ -84,6 +68,11 @@ export interface LayerListProps {
 const EMPTY_REFERENCE_IMAGES: ReferenceImageLayer[] = [];
 const EMPTY_LAYER_ORDER: readonly string[] = [];
 const EMPTY_COLLAPSED_GROUP_IDS: ReadonlySet<string> = new Set();
+const EMPTY_DECORATIONS: readonly DecorationLayer[] = [];
+const EMPTY_GROUPS: DecorationGroup[] = [];
+const EMPTY_HEAD_LAYER: HeadLayerTransform = { visible: true, x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 };
+const EMPTY_ROLE_LAYER_ORDER: string[] = [];
+const EMPTY_HEAD_OPTION_ID = '';
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const LAYER_SPACER: VirtualLayerRow = {
   key: 'layer-spacer',
@@ -118,19 +107,19 @@ export const LayerList = memo(
     ref
   ) {
     useLocale();
-    const storeDecorations = useEditorStore(state => state.role.decorations);
-    const storeHeadLayer = useEditorStore(state => state.role.headLayer);
-    const storeRoleLayerOrder = useEditorStore(state => state.role.layerOrder);
-    const storeHeadOptionId = useEditorStore(state => state.role.parts.head);
-    const storeGroups = useEditorStore(state => state.role.groups);
-    const storeCollapsedGroupIds = useEditorStore(state => state.collapsedGroupIds);
+    const storeDecorations = useEditorStore(state => (decorationsProp !== undefined ? EMPTY_DECORATIONS : state.role.decorations));
+    const storeHeadLayer = useEditorStore(state => (headLayerProp !== undefined ? EMPTY_HEAD_LAYER : state.role.headLayer));
+    const storeRoleLayerOrder = useEditorStore(state => (roleLayerOrderProp !== undefined ? EMPTY_ROLE_LAYER_ORDER : state.role.layerOrder));
+    const storeHeadOptionId = useEditorStore(state => (headOptionIdProp !== undefined ? EMPTY_HEAD_OPTION_ID : state.role.parts.head));
+    const storeGroups = useEditorStore(state => (groupsProp !== undefined ? EMPTY_GROUPS : state.role.groups));
+    const storeCollapsedGroupIds = useEditorStore(state => (collapsedGroupIdsProp !== undefined ? EMPTY_COLLAPSED_GROUP_IDS : state.collapsedGroupIds));
     const storeToggleGroupCollapsed = useEditorStore(state => state.toggleGroupCollapsed);
 
     const decorations = decorationsProp ?? storeDecorations;
     const headLayer = headLayerProp ?? storeHeadLayer;
     const roleLayerOrder = roleLayerOrderProp ?? storeRoleLayerOrder;
     const headOptionId = headOptionIdProp ?? storeHeadOptionId;
-    const groups = groupsProp ?? storeGroups ?? [];
+    const groups = groupsProp ?? storeGroups ?? EMPTY_GROUPS;
     const collapsedGroupIds = collapsedGroupIdsProp ?? storeCollapsedGroupIds ?? EMPTY_COLLAPSED_GROUP_IDS;
 
     const {
@@ -172,11 +161,7 @@ export const LayerList = memo(
     const onUnlockAllLayers = layerViewActions?.unlockAllLayers;
     if (import.meta.env.DEV) getDevTestHooks()?.onLayerListRender?.();
     const [selectItemsOpen, setSelectItemsOpen] = useState(false);
-    const closeSelectItems = useCallback(() => setSelectItemsOpen(false), []);
-    const [viewportWindow, setViewportWindow] = useState<VirtualWindow>(() => ({
-      startIndex: 0,
-      endIndex: VIRTUAL_DRAG_OVERSCAN_ROWS + 1
-    }));
+    const closeSelectItems = () => setSelectItemsOpen(false);
     const scrollRef = useRef<HTMLDivElement | null>(null);
 
     const decorationRows = useStableLayerListInput(decorations, sameDecorationRow, sameDecorationListInput);
@@ -233,20 +218,7 @@ export const LayerList = memo(
       [effectiveLockedGroupIds, effectiveLockedLayerIds, groups]
     );
 
-    const updateWindow = useCallback(
-      (scrollTop: number, viewportHeight: number) => {
-        setViewportWindow(previous => updateVirtualWindow(previous, virtualGeometry, scrollTop, viewportHeight, VIRTUAL_DRAG_OVERSCAN_ROWS));
-      },
-      [virtualGeometry]
-    );
-
-    const handleScroll = useCallback(
-      (event: ReactUIEvent<HTMLDivElement>) => {
-        const { scrollTop, clientHeight } = event.currentTarget;
-        updateWindow(scrollTop, clientHeight);
-      },
-      [updateWindow]
-    );
+    const { viewportWindow, updateWindow, handleScroll } = useLayerListVirtualWindow(scrollRef, virtualGeometry);
 
     const isRowLocked = useCallback(
       (rowId: string): boolean => {
@@ -314,21 +286,6 @@ export const LayerList = memo(
       [dragState, onClearSelection, selectedIds.length, selectedReferenceImageId]
     );
 
-    const updateSizeRef = useRef<() => void>(() => undefined);
-    useLayoutEffect(() => {
-      const scrollEl = scrollRef.current;
-      if (!scrollEl) return;
-      const updateSize = () => {
-        const viewportHeight = scrollEl.clientHeight;
-        const maxScrollTop = Math.max(0, scrollEl.scrollHeight - viewportHeight);
-        if (scrollEl.scrollTop > maxScrollTop) scrollEl.scrollTop = maxScrollTop;
-        updateWindow(scrollEl.scrollTop, viewportHeight);
-      };
-
-      updateSizeRef.current = updateSize;
-      updateSize();
-    }, [updateWindow]);
-
     const scrollToSelected = useLayerListScrollToSelected({
       scrollRef,
       decorations,
@@ -347,49 +304,21 @@ export const LayerList = memo(
 
     useImperativeHandle(ref, () => ({ scrollToSelected }), [scrollToSelected]);
 
-    useLayoutEffect(() => {
-      const scrollEl = scrollRef.current;
-      if (!scrollEl) return;
-      const resizeObserver = new ResizeObserver(() => updateSizeRef.current());
-      resizeObserver.observe(scrollEl);
-      return () => resizeObserver.disconnect();
-    }, []);
-
     return (
       <aside className="edit-list" aria-label={t('layers.title')}>
-        <div className="layer-list-title">
-          <strong>{t('layers.title')}</strong>
-          <span>{layerCount}</span>
-        </div>
-        <div className="layer-tools">
-          <button type="button" data-testid="group-selected-button" disabled={!canGroupSelected} onClick={onGroupSelected} title={t('layers.groupTitle')}>
-            {t('layers.group')}
-          </button>
-          <button type="button" onClick={() => setSelectItemsOpen(true)} title={t('layers.selectTitle')}>
-            {t('layers.select')}
-          </button>
-          <small>{groups.length ? t('layers.hintGroups', { count: groups.length, plural: groups.length === 1 ? '' : 's' }) : t('layers.hintNoGroups')}</small>
-        </div>
-        {isSoloActive || hasAnyLocked ? (
-          <div className="layer-view-banner" role="status" aria-live="polite">
-            {isSoloActive ? (
-              <div className="layer-view-banner-item solo">
-                <span>{t('layers.soloActiveCount', { count: soloCount })}</span>
-                <button type="button" data-testid="clear-all-solo-button" onClick={onClearAllSolo}>
-                  {t('layers.clearAllSolo')}
-                </button>
-              </div>
-            ) : null}
-            {hasAnyLocked ? (
-              <div className="layer-view-banner-item lock">
-                <span>{t('layers.lockedCount', { count: lockedCount })}</span>
-                <button type="button" data-testid="unlock-all-layers-button" onClick={onUnlockAllLayers}>
-                  {t('layers.unlockAll')}
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <LayerListHeader
+          layerCount={layerCount}
+          groupCount={groups.length}
+          canGroupSelected={canGroupSelected}
+          isSoloActive={isSoloActive}
+          soloCount={soloCount}
+          hasAnyLocked={hasAnyLocked}
+          lockedCount={lockedCount}
+          onGroupSelected={onGroupSelected}
+          onOpenSelectItems={() => setSelectItemsOpen(true)}
+          onClearAllSolo={onClearAllSolo}
+          onUnlockAllLayers={onUnlockAllLayers}
+        />
 
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Blank-space deselection on the scroll surface; child controls remain interactive. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: The global Escape shortcut already provides keyboard deselection. */}

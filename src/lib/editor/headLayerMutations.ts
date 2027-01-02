@@ -303,7 +303,8 @@ export function setGroupVisibilityIncludingHead(role: RoleDocument, groupId: str
 }
 
 export function ungroupIncludingHead(role: RoleDocument, groupId: string): RoleDocument {
-  const { groups, decorations, descendantIds } = buildUngroupedRoleDraft(role, groupId);
+  const { groups, decorations, descendantIds, found } = buildUngroupedRoleDraft(role, groupId);
+  if (!found) return role;
   return {
     ...role,
     groups,

@@ -10,15 +10,10 @@ import { validateDumpsInsideTarget } from '../../lib/conversion/blackAreaFillGeo
 import { type FillSession, startBlackFillV2 } from '../../lib/conversion/blackAreaFillWorkerClient';
 import { loadDecorationsAtlasRgba } from '../../lib/conversion/decorationRaster';
 import type { InsertDraftSettings } from '../../lib/editor/editorInsertSettings';
-import {
-  type BlackAreaFillDraft,
-  type BlackAreaFillStagePreview,
-  DEFAULT_BLACK_AREA_FILL_OPTIONS,
-  getActiveDumpIndex,
-  getDumpDrafts
-} from '../../types/blackAreaFill';
+import { type BlackAreaFillDraft, type BlackAreaFillStagePreview, getActiveDumpIndex, getDumpDrafts } from '../../types/blackAreaFill';
 import type { DecorationLayer, PartOption, RoleDocument } from '../../types/role';
 import { canReplaceExistingGroup } from './PinDraftControls';
+import { useBlackAreaFillSettings } from './useBlackAreaFillSettings';
 
 export interface BlackAreaFillResumeSnapshot {
   signature: string;
@@ -56,33 +51,14 @@ export function useBlackAreaFillSession({
   const [whiteGroupId, setWhiteGroupId] = useState<string | null>(null);
   const lastGroupId = whiteCamp ? whiteGroupId : blackGroupId;
 
-  const [blackThreshold, setBlackThreshold] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.blackThreshold);
-  const [targetCoveragePercent, setTargetCoveragePercent] = useState(100);
-  const [minDecoScale, setMinDecoScale] = useState(0.05);
-  const [maxLeakPercent, setMaxLeakPercent] = useState(0.02);
-  const [stallCompactMinutes, setStallCompactMinutes] = useState(5);
-  const [compactMaxDropPercent, setCompactMaxDropPercent] = useState(0);
-  const [minLayerGainCells, setMinLayerGainCells] = useState(256);
+  const session = useRef<FillSession | null>(null);
+  const { whiteCap, requestedLayers, settings } = useBlackAreaFillSettings(whiteCamp, ratio => {
+    session.current?.setCompactDropBudget?.(ratio);
+  });
+
   const [paused, setPaused] = useState(false);
   const [sessionMode, setSessionMode] = useState<'coverage' | 'compact'>('coverage');
   const [resumeSnapshot, setResumeSnapshot] = useState<BlackAreaFillResumeSnapshot | null>(null);
-  const [preferredLayerCount, setPreferredLayerCount] = useState(DEFAULT_BLACK_AREA_FILL_OPTIONS.preferredLayerCount);
-  const [unlimitedBudget, setUnlimitedBudget] = useState(true);
-  const [syncStagePreview, setSyncStagePreview] = useState(true);
-  const [concentrateCyan, setConcentrateCyan] = useState(true);
-  const [whiteLimit, setWhiteLimit] = useState('500');
-  const [whiteUnlimited, setWhiteUnlimited] = useState(false);
-  const whiteCap = whiteUnlimited ? undefined : Number(whiteLimit);
-  const validWhiteCap = whiteCap === undefined || (Number.isSafeInteger(whiteCap) && whiteCap >= 1);
-  const [strictLimit, setStrictLimit] = useState(true);
-  const requestedLayers = whiteCamp ? (whiteCap ?? Infinity) : unlimitedBudget ? Infinity : preferredLayerCount;
-  const [gapPatchRounds, setGapPatchRounds] = useState(6);
-  const [gapPatchSamples, setGapPatchSamples] = useState(120);
-  const [gapPatchMaterials, setGapPatchMaterials] = useState(10);
-  const [beamWidth, setBeamWidth] = useState(4);
-  const [beamCandidates, setBeamCandidates] = useState(4);
-  const [refineResolution, setRefineResolution] = useState(180);
-  const [groupName, setGroupName] = useState(() => t('extra.blackAreaFill.defaultGroupName'));
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<BlackFillV2Progress | null>(null);
   const [lastResult, setLastResult] = useState<BlackFillV2Result | null>(null);
@@ -90,7 +66,6 @@ export function useBlackAreaFillSession({
 
   const lastDiagnosticRef = useRef<DiagnosticGrid | null>(null);
   const lastBestRef = useRef<BlackFillV2Result | null>(null);
-  const session = useRef<FillSession | null>(null);
   const generation = useRef(0);
   const generationRole = useRef<RoleDocument | null>(null);
   const replaceExistingRef = useRef(false);
@@ -113,31 +88,31 @@ export function useBlackAreaFillSession({
 
   useEffect(() => {
     onPreviewChangeRef.current?.(
-      running && generationRole.current === role && syncStagePreview && activeDecorations?.length
+      running && generationRole.current === role && settings.syncStagePreview && activeDecorations?.length
         ? {
             decorations: activeDecorations,
             hideGroupId: replaceExistingRef.current ? lastGroupId : null
           }
         : null
     );
-  }, [activeDecorations, lastGroupId, role, running, syncStagePreview]);
+  }, [activeDecorations, lastGroupId, role, running, settings.syncStagePreview]);
 
   const dumpDrafts = useMemo(() => getDumpDrafts(draft), [draft]);
   const activeDumpIndex = getActiveDumpIndex(draft);
   const containment = useMemo(() => validateDumpsInsideTarget(draft.target, dumpDrafts), [draft.target, dumpDrafts]);
 
-  const canGenerate = Boolean(!running && decoOptions.length > 0 && (!whiteCamp || validWhiteCap) && containment.isContained);
+  const canGenerate = Boolean(!running && decoOptions.length > 0 && (!whiteCamp || settings.validWhiteCap) && containment.isContained);
   const canReplaceExisting = canReplaceExistingGroup(lastGroupId, role);
 
   const draftSignature = useMemo(
     () =>
       JSON.stringify({
         whiteCamp: whiteCamp ?? 'black',
-        blackThreshold,
+        blackThreshold: settings.blackThreshold,
         target: draft.target.pins.map(p => [p.x, p.y]),
         dumps: dumpDrafts.map(d => d.pins.map(p => [p.x, p.y]))
       }),
-    [whiteCamp, blackThreshold, draft.target.pins, dumpDrafts]
+    [whiteCamp, settings.blackThreshold, draft.target.pins, dumpDrafts]
   );
 
   const canResumeApplied = Boolean(
@@ -171,10 +146,24 @@ export function useBlackAreaFillSession({
     finish();
     const text = message
       ? t(whiteCamp ? 'extra.whiteFill.failed' : 'status.blackAreaFillFailed', { message })
-      : t(whiteCamp === 'third' && concentrateCyan ? 'extra.whiteFill.noPocketFit' : whiteCamp ? 'extra.whiteFill.empty' : 'status.blackAreaFillEmpty');
+      : t(
+          whiteCamp === 'third' && settings.concentrateCyan ? 'extra.whiteFill.noPocketFit' : whiteCamp ? 'extra.whiteFill.empty' : 'status.blackAreaFillEmpty'
+        );
     setError(text);
     onStatus(text);
   };
+
+  const buildBlackCampTuningOptions = () =>
+    whiteCamp
+      ? {}
+      : {
+          gapPatchRounds: settings.gapPatchRounds,
+          gapPatchSamples: settings.gapPatchSamples,
+          gapPatchMaterials: settings.gapPatchMaterials,
+          beamWidth: settings.beamWidth,
+          beamCandidates: settings.beamCandidates,
+          refineResolution: settings.refineResolution
+        };
 
   const handleCopyDiagnostics = async () => {
     try {
@@ -182,29 +171,20 @@ export function useBlackAreaFillSession({
         draft,
         whiteCamp,
         options: {
-          blackThreshold,
-          targetCoveragePercent,
-          minDecoScale,
-          maxLeakPercent,
-          stallCompactMinutes,
-          compactMaxDropPercent,
-          minLayerGainCells,
+          blackThreshold: settings.blackThreshold,
+          targetCoveragePercent: settings.targetCoveragePercent,
+          minDecoScale: settings.minDecoScale,
+          maxLeakPercent: settings.maxLeakPercent,
+          stallCompactMinutes: settings.stallCompactMinutes,
+          compactMaxDropPercent: settings.compactMaxDropPercent,
+          minLayerGainCells: settings.minLayerGainCells,
           precision: progress?.precision ?? lastPrecision.current,
           preferredLayerCount: Number.isFinite(requestedLayers) ? requestedLayers : 'infinity',
-          unlimitedBudget: whiteCamp ? whiteCap === undefined : unlimitedBudget,
-          strictLimit: !whiteCamp && !unlimitedBudget ? strictLimit : null,
+          unlimitedBudget: whiteCamp ? whiteCap === undefined : settings.unlimitedBudget,
+          strictLimit: !whiteCamp && !settings.unlimitedBudget ? settings.strictLimit : null,
           whiteLimit: whiteCamp ? (whiteCap ?? 'infinity') : null,
-          concentrateCyan: whiteCamp === 'third' ? concentrateCyan : null,
-          ...(whiteCamp
-            ? {}
-            : {
-                gapPatchRounds,
-                gapPatchSamples,
-                gapPatchMaterials,
-                beamWidth,
-                beamCandidates,
-                refineResolution
-              })
+          concentrateCyan: whiteCamp === 'third' ? settings.concentrateCyan : null,
+          ...buildBlackCampTuningOptions()
         },
         result: lastResult ?? progress?.best ?? lastBestRef.current,
         diagnostic: progress?.diagnostic ?? lastDiagnosticRef.current
@@ -231,7 +211,7 @@ export function useBlackAreaFillSession({
       const { count, groupId } = onReplaceGroupBatch(
         replaceExistingRef.current ? lastGroupId : null,
         result.decorations,
-        groupName.trim() || t(whiteCamp ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName')
+        settings.groupName.trim() || t(whiteCamp ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName')
       );
       if (groupId) {
         if (whiteCamp) setWhiteGroupId(groupId);
@@ -281,27 +261,18 @@ export function useBlackAreaFillSession({
           underlay: decorationsBelow(role, insertDraftSettings, replaceExisting ? lastGroupId : null),
           options: {
             precisionSearch: true,
-            blackThreshold,
-            targetCoverage: targetCoveragePercent / 100,
+            blackThreshold: settings.blackThreshold,
+            targetCoverage: settings.targetCoveragePercent / 100,
             preferredLayerCount: requestedLayers,
-            minDecoScale,
-            maxLeakRatio: maxLeakPercent / 100,
-            stallCompactSeconds: stallCompactMinutes * 60,
-            compactMaxDropRatio: compactMaxDropPercent / 100,
-            minLayerGainCells,
-            concentrateCyan: whiteCamp === 'third' && concentrateCyan,
-            maxLayerCount: whiteCamp ? whiteCap : !unlimitedBudget && strictLimit ? preferredLayerCount : undefined,
+            minDecoScale: settings.minDecoScale,
+            maxLeakRatio: settings.maxLeakPercent / 100,
+            stallCompactSeconds: settings.stallCompactMinutes * 60,
+            compactMaxDropRatio: settings.compactMaxDropPercent / 100,
+            minLayerGainCells: settings.minLayerGainCells,
+            concentrateCyan: whiteCamp === 'third' && settings.concentrateCyan,
+            maxLayerCount: whiteCamp ? whiteCap : !settings.unlimitedBudget && settings.strictLimit ? settings.preferredLayerCount : undefined,
             positionRange: role.positionRange ?? DEFAULT_POSITION_RANGE,
-            ...(whiteCamp
-              ? {}
-              : {
-                  gapPatchRounds,
-                  gapPatchSamples,
-                  gapPatchMaterials,
-                  beamWidth,
-                  beamCandidates,
-                  refineResolution
-                })
+            ...buildBlackCampTuningOptions()
           }
         },
         update => {
@@ -348,21 +319,16 @@ export function useBlackAreaFillSession({
     setUseWhite(value);
     setLastResult(null);
     setError(null);
-    setGroupName(t(value ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName'));
+    settings.setGroupName(t(value ? 'extra.whiteFill.defaultGroupName' : 'extra.blackAreaFill.defaultGroupName'));
   };
 
   useEffect(() => {
     if (useWhite && !whiteCamp) {
       setUseWhite(false);
-      setGroupName(t('extra.blackAreaFill.defaultGroupName'));
+      settings.setGroupName(t('extra.blackAreaFill.defaultGroupName'));
       setLastResult(null);
     }
-  }, [useWhite, whiteCamp]);
-
-  const handleCompactMaxDropPercentChange = (next: number) => {
-    setCompactMaxDropPercent(next);
-    session.current?.setCompactDropBudget?.(next / 100);
-  };
+  }, [useWhite, whiteCamp, settings.setGroupName]);
 
   return {
     camp,
@@ -383,51 +349,7 @@ export function useBlackAreaFillSession({
     canReplaceExisting,
     canResumeApplied,
     resumeSnapshot,
-    settings: {
-      blackThreshold,
-      setBlackThreshold,
-      targetCoveragePercent,
-      setTargetCoveragePercent,
-      minDecoScale,
-      setMinDecoScale,
-      maxLeakPercent,
-      setMaxLeakPercent,
-      stallCompactMinutes,
-      setStallCompactMinutes,
-      compactMaxDropPercent,
-      handleCompactMaxDropPercentChange,
-      minLayerGainCells,
-      setMinLayerGainCells,
-      preferredLayerCount,
-      setPreferredLayerCount,
-      unlimitedBudget,
-      setUnlimitedBudget,
-      syncStagePreview,
-      setSyncStagePreview,
-      concentrateCyan,
-      setConcentrateCyan,
-      whiteLimit,
-      setWhiteLimit,
-      whiteUnlimited,
-      setWhiteUnlimited,
-      validWhiteCap,
-      strictLimit,
-      setStrictLimit,
-      gapPatchRounds,
-      setGapPatchRounds,
-      gapPatchSamples,
-      setGapPatchSamples,
-      gapPatchMaterials,
-      setGapPatchMaterials,
-      beamWidth,
-      setBeamWidth,
-      beamCandidates,
-      setBeamCandidates,
-      refineResolution,
-      setRefineResolution,
-      groupName,
-      setGroupName
-    },
+    settings,
     runGenerate,
     handleStopAndApply,
     handleCancel,
