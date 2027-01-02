@@ -44,6 +44,8 @@
       "!{workspaceRoot}/e2e/editorImportExport.e2e.ts",
       "!{workspaceRoot}/e2e/editorInsertAndAttributes.e2e.ts",
       "!{workspaceRoot}/e2e/editorLayerFlow.e2e.ts",
+      "!{workspaceRoot}/e2e/editorLayerSoloLockAndGroups.e2e.ts",
+      "!{workspaceRoot}/e2e/editorShortcutsLocaleAndModals.e2e.ts",
       "!{workspaceRoot}/e2e/editorWeaponAtlas.e2e.ts",
       "!{workspaceRoot}/e2e/editorExtraFeatures.e2e.ts"
     ],
@@ -59,6 +61,7 @@
       "!{workspaceRoot}/e2e/colorBlockLayout.e2e.ts",
       "!{workspaceRoot}/e2e/editorAutoCreate.e2e.ts",
       "!{workspaceRoot}/e2e/editorBlackAreaFill.e2e.ts",
+      "!{workspaceRoot}/e2e/editorExportAndExtraTools.e2e.ts",
       "!{workspaceRoot}/e2e/editorPinOutline.e2e.ts",
       "!{workspaceRoot}/e2e/hooksLifecycle.e2e.ts",
       "!{workspaceRoot}/e2e/roleFileQueue.e2e.ts"
