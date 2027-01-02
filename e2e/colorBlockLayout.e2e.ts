@@ -145,3 +145,47 @@ test('loads color block presets only on first use and reuses them after switchin
   await expect(page.locator('.color-block-choice')).toHaveCount(colorBlockPresets.length);
   expect(requests).toBe(1);
 });
+
+test('inserting a color block creates one collapsed group, preserves later layer numbers, indents children, and blocks 1:1 re-grouping', async ({ page }) => {
+  const monitor = watchPageErrors(page);
+  const populatedPresets: ColorBlockPreset[] = [
+    {
+      id: 'cb-blue',
+      camp: 'royal',
+      name: 'Blue Color Block',
+      label: 'royal Blue',
+      color: '#1d4ed8',
+      deco: [
+        { c: '001', x: 0, y: 0, sx: 1, sy: 1, r: 0 },
+        { c: '001', x: 10, y: 0, sx: 1, sy: 1, r: 0 },
+        { c: '001', x: 20, y: 0, sx: 1, sy: 1, r: 0 }
+      ]
+    }
+  ];
+
+  await page.route('**/api/color-block-presets**', async route => {
+    await route.fulfill({ json: populatedPresets });
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('tab-color-block-button').click();
+  await page.locator('.color-block-choice').first().click();
+
+  const groupRows = page.locator('[data-testid^="group-row-"]');
+  await expect(groupRows).toHaveCount(1);
+  await expect(groupRows.first()).toContainText('royal Blue');
+  await expect(page.getByTestId('layer-row-head').locator('.layer-badge')).toHaveText('4');
+
+  await groupRows.first().click();
+  await expect(page.getByTestId('group-selected-button')).toBeDisabled();
+
+  await page.locator('[data-testid^="group-toggle-"]').first().click();
+  await expect(page.locator('.layer-row.group-child')).toHaveCount(3);
+  const groupLeft = await groupRows.first().evaluate(el => el.getBoundingClientRect().left);
+  const childLeft = await page
+    .locator('.layer-row.group-child')
+    .first()
+    .evaluate(el => el.getBoundingClientRect().left);
+  expect(childLeft).toBeGreaterThan(groupLeft + 6);
+  expectNoPageErrors(monitor);
+});

@@ -127,7 +127,7 @@ describe('layer list row models', () => {
     expect(rows[0].type === 'group' ? rows[0].descendantIds : undefined).toEqual(['a', HEAD_LAYER_ID, 'b']);
   });
 
-  it('hides collapsed group children', () => {
+  it('hides collapsed group children while preserving layer indices for subsequent rows', () => {
     const rows = buildLayerRowModels({
       decorations: [layer('a'), layer('b')],
       groups: [
@@ -141,6 +141,35 @@ describe('layer list row models', () => {
     });
 
     expect(rows.map(row => row.type)).toEqual(['group', 'head']);
+    expect(rows[1].type === 'head' ? rows[1].index : -1).toBe(2);
+  });
+
+  it('keeps layer indices identical whether nested groups are expanded or collapsed', () => {
+    const groups = [
+      group('outer', [{ type: 'group', id: 'inner' }]),
+      group('inner', [
+        { type: 'layer', id: 'a' },
+        { type: 'layer', id: 'b' }
+      ]),
+      group('second', [
+        { type: 'layer', id: 'c' },
+        { type: 'layer', id: 'd' }
+      ])
+    ];
+    const input = {
+      decorations: [layer('a'), layer('b'), layer('c'), layer('d')],
+      groups,
+      roleLayerOrder: ['a', 'b', 'c', 'd', HEAD_LAYER_ID]
+    };
+
+    const expanded = buildLayerRowModels(input);
+    const collapsedOuter = buildLayerRowModels({ ...input, collapsedGroupIds: new Set(['outer', 'second']) });
+    const collapsedInner = buildLayerRowModels({ ...input, collapsedGroupIds: new Set(['inner', 'second']) });
+
+    const headIndex = (rows: ReturnType<typeof buildLayerRowModels>) => rows.find(row => row.type === 'head')?.index;
+    expect(headIndex(expanded)).toBe(4);
+    expect(headIndex(collapsedOuter)).toBe(4);
+    expect(headIndex(collapsedInner)).toBe(4);
   });
 
   it('applies empty, single, multiple, and very large selection semantics after structure building', () => {

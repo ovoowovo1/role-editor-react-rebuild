@@ -213,10 +213,10 @@ function groupSelectionTarget(role: RoleDocument, selectedIds: string[]): GroupS
     const parent = groups.find(group => group.id === parentGroupId);
     if (!parent) return null;
     const selectedItemIds = new Set(itemIds);
-    const orderedParentIds = membersForGroup(parent)
-      .filter(member => member.type === 'layer' && selectedItemIds.has(member.id))
-      .map(member => member.id);
-    return orderedParentIds.length >= 2 ? { itemIds: orderedParentIds, parentGroupId } : null;
+    const parentMembers = membersForGroup(parent);
+    const orderedParentIds = parentMembers.filter(member => member.type === 'layer' && selectedItemIds.has(member.id)).map(member => member.id);
+    const hasUnselectedMember = parentMembers.some(member => member.type !== 'layer' || !selectedItemIds.has(member.id));
+    return orderedParentIds.length >= 2 && hasUnselectedMember ? { itemIds: orderedParentIds, parentGroupId } : null;
   }
   return { itemIds, parentGroupId };
 }
@@ -250,7 +250,15 @@ export function hasGroupableSelectedLayerIds(groups: DecorationGroup[], selected
     }
   }
 
-  return parentGroupId !== undefined;
+  if (parentGroupId === undefined) return false;
+  if (parentGroupId !== null) {
+    const parent = groups.find(group => group.id === parentGroupId);
+    if (!parent) return false;
+    const hasUnselectedMember = membersForGroup(parent).some(member => member.type !== 'layer' || !selected.has(member.id));
+    if (!hasUnselectedMember) return false;
+  }
+
+  return true;
 }
 
 export function createGroupFromLayerSelection(role: RoleDocument, selectedIds: string[]): RoleDocument | null {

@@ -84,8 +84,8 @@ function wrapImportedGroups(
   copied: DecorationLayer[],
   importedGroups: DecorationGroup[],
   idMap: Map<string, string>
-): DecorationGroup | null {
-  if (copied.length < 2) return null;
+): { wrapperGroup: DecorationGroup | null; rootCollapsedGroupId: string | null } {
+  if (copied.length < 2) return { wrapperGroup: null, rootCollapsedGroupId: null };
 
   const topLevelIds = topLevelGroupIds(importedGroups);
   const importedGroupsById = groupById(importedGroups);
@@ -111,13 +111,19 @@ function wrapImportedGroups(
     members.push({ type: 'layer', id: copiedId });
   }
 
-  if (!members.length) return null;
-  return {
+  if (!members.length) return { wrapperGroup: null, rootCollapsedGroupId: null };
+  // If a single imported top-level group already owns every copied decoration,
+  // reuse it directly instead of creating a redundant 1:1 outer wrapper group.
+  if (members.length === 1 && members[0].type === 'group') {
+    return { wrapperGroup: null, rootCollapsedGroupId: members[0].id };
+  }
+  const wrapperGroup: DecorationGroup = {
     id: nextGroupId(),
     name: incoming.name.trim() || nextGroupName(baseRole),
     members,
     visible: true
   };
+  return { wrapperGroup, rootCollapsedGroupId: wrapperGroup.id };
 }
 
 export function mergeImportedDecorationsIntoRole(
@@ -137,9 +143,9 @@ export function mergeImportedDecorationsIntoRole(
   const baseRole = insertDecorations(role, copied, settings);
   const remapped = remapImportedGroupsWithCollapsed(incoming, idMap, group => group.name, incomingCollapsedGroupIds);
   const importedGroups = remapped.groups;
-  const wrapperGroup = wrapImportedGroups(baseRole, incoming, copied, importedGroups, idMap);
+  const { wrapperGroup, rootCollapsedGroupId } = wrapImportedGroups(baseRole, incoming, copied, importedGroups, idMap);
   const groups = wrapperGroup ? [...(baseRole.groups ?? []), wrapperGroup, ...importedGroups] : [...(baseRole.groups ?? []), ...importedGroups];
-  const collapsedGroupIds = wrapperGroup ? [wrapperGroup.id, ...remapped.collapsedGroupIds] : remapped.collapsedGroupIds;
+  const collapsedGroupIds = rootCollapsedGroupId ? Array.from(new Set([rootCollapsedGroupId, ...remapped.collapsedGroupIds])) : remapped.collapsedGroupIds;
 
   const incomingRange =
     typeof incoming.positionRange === 'number' && Number.isFinite(incoming.positionRange) && incoming.positionRange > 0

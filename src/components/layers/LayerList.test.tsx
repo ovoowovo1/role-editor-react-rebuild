@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { t } from '../../i18n';
 import { useEditorStore } from '../../store/editorStore';
 import { makeDecorationLayer, makeRoleDocument } from '../../test/roleFixtures';
 import { LayerList, type LayerListActions } from './LayerList';
@@ -47,5 +48,38 @@ describe('LayerList', () => {
 
     fireEvent.click(row2);
     expect(actions.onSelect).toHaveBeenCalledWith('d2', false);
+  });
+
+  it('keeps head layer number accurate and allows selecting collapsed group layers by number', () => {
+    const role = makeRoleDocument({
+      decorations: [makeDecorationLayer('d1'), makeDecorationLayer('d2')],
+      groups: [
+        {
+          id: 'g1',
+          name: 'Group 1',
+          visible: true,
+          members: [
+            { type: 'layer', id: 'd1' },
+            { type: 'layer', id: 'd2' }
+          ]
+        }
+      ],
+      layerOrder: ['d1', 'd2', HEAD_LAYER_ID]
+    });
+    useEditorStore.getState().setRoleDirect(role);
+    const actions = makeActions();
+
+    render(<LayerList selectedIds={[]} collapsedGroupIds={new Set(['g1'])} canGroupSelected={false} actions={actions} />);
+
+    expect(screen.queryByTestId('layer-row-d1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('layer-row-head').querySelector('.layer-badge')).toHaveTextContent('3');
+
+    fireEvent.click(screen.getByRole('button', { name: t('layers.select') }));
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByRole('textbox');
+    fireEvent.change(input, { target: { value: '1-2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('layers.selectButton') }));
+
+    expect(actions.onSelectMany).toHaveBeenCalledWith(['d1', 'd2']);
   });
 });

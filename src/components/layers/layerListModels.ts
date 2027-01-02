@@ -172,7 +172,12 @@ export function buildLayerRowModels({ decorations, groups, roleLayerOrder, colla
       itemCount: descendants.length,
       descendantIds: descendants
     });
-    if (isCollapsed) return;
+    if (isCollapsed) {
+      for (const id of descendants) {
+        if (virtualLayerById.has(id)) layerIndex += 1;
+      }
+      return;
+    }
     // Rank once per member, preserving the original stable member order.
     const members = groupTree
       .members(group)

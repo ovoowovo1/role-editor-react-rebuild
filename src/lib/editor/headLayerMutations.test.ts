@@ -175,21 +175,29 @@ describe('head layer mutations', () => {
       group('second', [
         { type: 'layer', id: 'c' },
         { type: 'layer', id: 'd' }
+      ]),
+      group('third', [
+        { type: 'layer', id: 'e' },
+        { type: 'layer', id: 'f' },
+        { type: 'layer', id: 'g' }
       ])
     ];
 
-    expect(hasGroupableSelectedLayerIds(groups, ['a', 'b'], false)).toBe(true);
+    expect(hasGroupableSelectedLayerIds(groups, ['a', 'b'], false)).toBe(false);
+    expect(hasGroupableSelectedLayerIds(groups, ['e', 'f'], false)).toBe(true);
+    expect(hasGroupableSelectedLayerIds(groups, ['e', 'f', 'g'], false)).toBe(false);
     expect(hasGroupableSelectedLayerIds(groups, ['a', 'c'], false)).toBe(false);
-    expect(hasGroupableSelectedLayerIds(groups, ['a', 'b'], true)).toBe(false);
+    expect(hasGroupableSelectedLayerIds(groups, ['e', 'f'], true)).toBe(false);
     expect(hasGroupableSelectedLayerIds(groups, ['a'], false)).toBe(false);
-    expect(hasGroupableSelectedLayerIds(groups, ['a', 'a'], false)).toBe(false);
+    expect(hasGroupableSelectedLayerIds(groups, ['e', 'e'], false)).toBe(false);
   });
 
   it('keeps grouping eligibility tied to the selected layers after presentation and topology changes', () => {
     const selected = ['a', 'b'];
     const first = group('first', [
       { type: 'layer', id: 'a' },
-      { type: 'layer', id: 'b' }
+      { type: 'layer', id: 'b' },
+      { type: 'layer', id: 'e' }
     ]);
     const other = group('other', [
       { type: 'layer', id: 'c' },
@@ -204,7 +212,7 @@ describe('head layer mutations', () => {
     expect(hasGroupableSelectedLayerIds([first, other], selected, false)).toBe(true);
   });
 
-  it('allows grouping layers with the same nested direct parent', () => {
+  it('allows grouping a proper subset of layers with the same nested direct parent', () => {
     const groups = [
       group('parent', [
         { type: 'group', id: 'child' },
@@ -212,12 +220,44 @@ describe('head layer mutations', () => {
       ]),
       group('child', [
         { type: 'layer', id: 'a' },
-        { type: 'layer', id: 'b' }
+        { type: 'layer', id: 'b' },
+        { type: 'layer', id: 'd' }
       ])
     ];
 
     expect(hasGroupableSelectedLayerIds(groups, ['a', 'b'], false)).toBe(true);
+    expect(hasGroupableSelectedLayerIds(groups, ['a', 'b', 'd'], false)).toBe(false);
     expect(hasGroupableSelectedLayerIds(groups, ['a', 'c'], false)).toBe(false);
+  });
+
+  it('rejects creating a redundant 1:1 child group covering every member of its parent', () => {
+    const current = role({
+      decorations: [layer('a'), layer('b')],
+      groups: [
+        group('only', [
+          { type: 'layer', id: 'a' },
+          { type: 'layer', id: 'b' }
+        ])
+      ]
+    });
+
+    expect(createGroupFromLayerSelection(current, ['a', 'b'])).toBeNull();
+  });
+
+  it('allows grouping all direct layers of a parent when the parent also contains a child group', () => {
+    const groups = [
+      group('parent', [
+        { type: 'group', id: 'child' },
+        { type: 'layer', id: 'c' },
+        { type: 'layer', id: 'd' }
+      ]),
+      group('child', [
+        { type: 'layer', id: 'a' },
+        { type: 'layer', id: 'b' }
+      ])
+    ];
+
+    expect(hasGroupableSelectedLayerIds(groups, ['c', 'd'], false)).toBe(true);
   });
 
   it('creates a nested group while preserving the parent member order', () => {

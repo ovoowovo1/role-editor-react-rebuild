@@ -529,7 +529,9 @@
   .layer-list-virtual-row .layer-group,
   .layer-list-virtual-row .layer-spacer {
     height: 100%;
-    margin: 0;
+    margin-top: 0;
+    margin-right: 0;
+    margin-bottom: 0;
     min-height: 0;
     box-sizing: border-box;
   }

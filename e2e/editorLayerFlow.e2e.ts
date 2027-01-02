@@ -117,6 +117,11 @@ test('pointer-drops a group into another group and restores the nested group thr
   await page.mouse.up();
   await expect(childGroup).toHaveAttribute('data-depth', '1');
   await expect(page.locator('.layer-row.group-child')).toHaveCount(4);
+  const [parentLeft, childGroupLeft] = await Promise.all([
+    parentGroup.evaluate(el => el.getBoundingClientRect().left),
+    childGroup.evaluate(el => el.getBoundingClientRect().left)
+  ]);
+  expect(childGroupLeft).toBeGreaterThan(parentLeft + 10);
 
   await page.getByTestId('undo-button').click();
   await expect(childGroup).toHaveAttribute('data-depth', '0');
@@ -125,6 +130,11 @@ test('pointer-drops a group into another group and restores the nested group thr
   await page.getByTestId('redo-button').click();
   await expect(childGroup).toHaveAttribute('data-depth', '1');
   await expect(page.locator('.layer-row.group-child')).toHaveCount(4);
+  const [redoParentLeft, redoChildGroupLeft] = await Promise.all([
+    parentGroup.evaluate(el => el.getBoundingClientRect().left),
+    childGroup.evaluate(el => el.getBoundingClientRect().left)
+  ]);
+  expect(redoChildGroupLeft).toBeGreaterThan(redoParentLeft + 10);
   expectNoPageErrors(monitor);
 });
 

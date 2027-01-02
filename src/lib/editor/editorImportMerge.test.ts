@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HEAD_LAYER_ID } from '../../constants/layers';
+import { colorBlockToRole } from '../../data/colorBlocks';
 import type { DecorationGroup, DecorationLayer, RoleDocument } from '../../types/role';
 import { insertDecorationBatchIntoRole, mergeImportedDecorationsIntoRole, remapImportedGroups, replaceDecorationGroupBatchIntoRole } from './editorImportMerge';
 import { DEFAULT_INSERT_SETTINGS } from './editorInsertSettings';
@@ -50,7 +51,7 @@ function role(patch: Partial<RoleDocument> = {}): RoleDocument {
 }
 
 describe('editor import merge helpers', () => {
-  it('copies imported decorations and remaps imported groups', () => {
+  it('copies imported decorations and remaps a single full-coverage group without double wrapping', () => {
     const incoming = role({
       name: 'Imported Role',
       decorations: [layer('a'), layer('b')],
@@ -66,15 +67,40 @@ describe('editor import merge helpers', () => {
 
     expect(result?.copiedIds).toHaveLength(2);
     expect(result?.role.decorations.map(item => item.id)).toEqual(result?.copiedIds);
-    expect(result?.role.groups).toHaveLength(2);
+    expect(result?.role.groups).toHaveLength(1);
+    expect(result?.role.groups[0].id).not.toBe('oldGroup');
     expect(result?.role.groups[0]).toMatchObject({
-      name: 'Imported Role',
+      name: 'oldGroup',
       visible: true,
-      members: [{ type: 'group' }]
+      members: result?.copiedIds.map(id => ({ type: 'layer', id }))
     });
-    expect(result?.collapsedGroupIds).toContain(result?.role.groups[0].id);
-    expect(result?.role.groups[1].id).not.toBe('oldGroup');
-    expect(result?.role.groups[1].members).toEqual(result?.copiedIds.map(id => ({ type: 'layer', id })));
+    expect(result?.collapsedGroupIds).toEqual([result?.role.groups[0].id]);
+  });
+
+  it('merges color blocks into one collapsed group per block without double wrapping', () => {
+    let current = role();
+    for (const label of ['third Black', 'third Blue']) {
+      const presetRole = colorBlockToRole(
+        {
+          id: label,
+          camp: 'third',
+          name: `${label} Color Block`,
+          label,
+          color: '#000000',
+          deco: [
+            { c: 'deco-a', x: 0, y: 0, sx: 1, sy: 1, r: 0 },
+            { c: 'deco-b', x: 1, y: 1, sx: 1, sy: 1, r: 0 }
+          ]
+        },
+        current
+      );
+      const merged = mergeImportedDecorationsIntoRole(current, presetRole, DEFAULT_INSERT_SETTINGS);
+      expect(merged?.collapsedGroupIds).toHaveLength(1);
+      current = merged!.role;
+    }
+
+    expect(current.groups).toHaveLength(2);
+    expect(current.groups.map(item => item.name)).toEqual(['third Black', 'third Blue']);
   });
 
   it('wraps ungrouped imported decorations in a collapsed group', () => {
@@ -378,13 +404,11 @@ it.each([90, 250])('preserves deep imported topology, collapsed IDs and history 
   if (!result) throw new Error('Expected an import');
   expect(result.copiedIds).toHaveLength(100);
   expect(result.role.decorations).toHaveLength(102);
-  expect(result.role.groups).toHaveLength(depth + 1);
-  const wrapper = result.role.groups[0],
-    root = result.role.groups[1],
+  expect(result.role.groups).toHaveLength(depth);
+  const root = result.role.groups[0],
     leaf = result.role.groups.at(-1);
-  expect(wrapper.members).toEqual([{ type: 'group', id: root.id }]);
   expect(leaf?.members).toEqual(result.copiedIds.map(id => ({ type: 'layer', id })));
-  expect(result.collapsedGroupIds).toEqual([wrapper.id, root.id, leaf?.id]);
+  expect(result.collapsedGroupIds).toEqual([root.id, leaf?.id]);
   const entry = makeRoleHistoryEntry(base, result.role, [], result.copiedIds);
   if (entry?.kind !== 'patch') throw new Error('Expected a history patch');
   const restored = applyRoleHistoryPatch(result.role, entry.patch, 'before');

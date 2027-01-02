@@ -11,7 +11,14 @@ import { REFERENCE_IMAGE_LAYER_PREFIX } from '../../types/referenceImage';
 import type { DecorationGroup, DecorationLayer, HeadLayerTransform } from '../../types/role';
 import { LayerListHeader } from './LayerListHeader';
 import { GroupHeaderRow, HeadRow, LayerItemRow, ReferenceImageRow } from './LayerRows';
-import { applyLayerSelection, createLayerSelectionState, type LayerRowSnapshot, mergeReferenceImageRows, projectLayerRows } from './layerListModels';
+import {
+  applyLayerSelection,
+  buildLayerRowModels,
+  createLayerSelectionState,
+  type LayerRowSnapshot,
+  mergeReferenceImageRows,
+  projectLayerRows
+} from './layerListModels';
 import { buildVirtualGeometry, type VirtualLayerRow, virtualItemsInWindow } from './layerListVirtualization';
 import { SelectLayerDialog } from './SelectLayerDialog';
 import { useLayerListDrag } from './useLayerListDrag';
@@ -179,7 +186,7 @@ export const LayerList = memo(
     const selectableLayerNumbers = useMemo(
       () =>
         selectItemsOpen
-          ? rowModels
+          ? buildLayerRowModels({ decorations: decorationRows, groups, roleLayerOrder })
               .filter(row => row.type === 'head' || row.type === 'item')
               .map(row => ({
                 number: (row.index ?? 0) + 1,
@@ -187,7 +194,7 @@ export const LayerList = memo(
               }))
               .filter(row => row.id)
           : [],
-      [rowModels, selectItemsOpen]
+      [decorationRows, groups, roleLayerOrder, selectItemsOpen]
     );
 
     const selectLayerIds = useCallback(
