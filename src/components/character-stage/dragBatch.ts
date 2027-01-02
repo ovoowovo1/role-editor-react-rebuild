@@ -59,7 +59,8 @@ export function beginDragBatch(scene: StageSceneState, drag: DragPreview) {
     cacheBounded(group.root, resolution);
   }
   const origin = drag.items[0];
-  const point = positions.get(origin.id)!;
+  const point = positions.get(origin.id);
+  if (!point) return null;
   const dx = point.x - origin.x,
     dy = point.y - origin.y;
   return {

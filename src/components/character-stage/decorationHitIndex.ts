@@ -86,8 +86,12 @@ export function flushTranslations(index: DecorationHitIndex): void {
     if (!old) touched.set(index.wideEntries, null);
     else
       for (let row = old.minCellY; row <= old.maxCellY; row++) {
-        const buckets = index.rows.get(row)!;
-        for (let col = old.minCellX; col <= old.maxCellX; col++) touched.set(buckets.get(col)!, [row, col]);
+        const buckets = index.rows.get(row);
+        if (!buckets) continue;
+        for (let col = old.minCellX; col <= old.maxCellX; col++) {
+          const bucket = buckets.get(col);
+          if (bucket) touched.set(bucket, [row, col]);
+        }
       }
   }
   for (const [bucket, cell] of touched) {
@@ -95,9 +99,11 @@ export function flushTranslations(index: DecorationHitIndex): void {
     for (const item of bucket) if (!moved.has(item)) bucket[size++] = item;
     bucket.length = size;
     if (!size && cell) {
-      const row = index.rows.get(cell[0])!;
-      row.delete(cell[1]);
-      if (!row.size) index.rows.delete(cell[0]);
+      const row = index.rows.get(cell[0]);
+      if (row) {
+        row.delete(cell[1]);
+        if (!row.size) index.rows.delete(cell[0]);
+      }
     }
   }
   for (const entry of moved) insertEntry(index, entry);

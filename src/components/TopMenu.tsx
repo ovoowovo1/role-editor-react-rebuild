@@ -134,7 +134,7 @@ export const TopMenu = memo(function TopMenu({
                 >
                   <span>{t('menu.mergeFile')}</span>
                 </button>
-                <div className="vscode-menu-separator" role="separator" />
+                <hr className="vscode-menu-separator" />
                 <button
                   type="button"
                   className="vscode-menu-item"
@@ -181,7 +181,7 @@ export const TopMenu = memo(function TopMenu({
                   <span>{t('menu.redoShort')}</span>
                   <kbd>Ctrl+Y</kbd>
                 </button>
-                <div className="vscode-menu-separator" role="separator" />
+                <hr className="vscode-menu-separator" />
                 <button
                   type="button"
                   className="vscode-menu-item"
@@ -217,7 +217,7 @@ export const TopMenu = memo(function TopMenu({
                 <button type="button" className="vscode-menu-item" role="menuitem" onClick={() => runAndClose(onOpenShortcuts)}>
                   <span>{t('menu.shortcutsTitle')}</span>
                 </button>
-                <div className="vscode-menu-separator" role="separator" />
+                <hr className="vscode-menu-separator" />
                 <button type="button" className="vscode-menu-item" role="menuitem" onClick={() => runAndClose(onToggleLocale)}>
                   <span>{t('menu.switchLanguage')}</span>
                 </button>
@@ -225,14 +225,14 @@ export const TopMenu = memo(function TopMenu({
             ) : null}
           </div>
         </div>
-        <div className="icon-actions vscode-quick-history" role="group" aria-label={t('menu.history')}>
+        <fieldset className="icon-actions vscode-quick-history" aria-label={t('menu.history')}>
           <button type="button" title={t('menu.undo')} aria-label={t('menu.undo')} data-testid="undo-button" disabled={!canUndo} onClick={onUndo}>
             ↶
           </button>
           <button type="button" title={t('menu.redo')} aria-label={t('menu.redo')} data-testid="redo-button" disabled={!canRedo} onClick={onRedo}>
             ↷
           </button>
-        </div>
+        </fieldset>
       </div>
 
       <div className="menu-context-area">

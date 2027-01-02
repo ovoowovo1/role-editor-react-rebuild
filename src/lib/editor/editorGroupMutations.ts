@@ -48,7 +48,9 @@ export function applyGroupVisibilityToDraft(draft: RoleDocument, groupId: string
   const groupIds = new Set([groupId]);
   const pending = [groupId];
   while (pending.length) {
-    const current = firstById.get(pending.pop()!);
+    const nextId = pending.pop();
+    if (!nextId) continue;
+    const current = firstById.get(nextId);
     if (!current) continue;
     for (const member of membersForGroup(current)) {
       if (member.type !== 'group' || groupIds.has(member.id)) continue;

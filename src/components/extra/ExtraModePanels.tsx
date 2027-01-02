@@ -10,13 +10,13 @@ interface ExtraModeSwitchProps {
 export function ExtraModeSwitch({ toolMode, onChange }: ExtraModeSwitchProps) {
   return (
     <div className="extra-section extra-section-first">
-      <div className="extra-segmented extra-mode-switch" role="group" aria-label={t('extra.mode')}>
+      <fieldset className="extra-segmented extra-mode-switch" aria-label={t('extra.mode')}>
         {(['image', 'brush'] as ExtraToolMode[]).map(mode => (
           <button key={mode} type="button" className={toolMode === mode ? 'selected' : ''} onClick={() => onChange(mode)}>
             {t(`extra.mode.${mode}`)}
           </button>
         ))}
-      </div>
+      </fieldset>
     </div>
   );
 }

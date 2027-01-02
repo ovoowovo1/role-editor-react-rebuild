@@ -203,7 +203,7 @@ export function PinOutlinePanel({
         <div className="pin-outline-row">
           <span>{t('extra.pinOutline.precision')}</span>
         </div>
-        <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.precision')}>
+        <fieldset className="extra-segmented" aria-label={t('extra.pinOutline.precision')}>
           {PRECISIONS.map(item => (
             <button
               key={item}
@@ -215,7 +215,7 @@ export function PinOutlinePanel({
               {t(`extra.pinOutline.precision.${item}`)}
             </button>
           ))}
-        </div>
+        </fieldset>
 
         <details className="pin-outline-disclosure">
           <summary>{t('extra.pinOutline.advancedSummary')}</summary>

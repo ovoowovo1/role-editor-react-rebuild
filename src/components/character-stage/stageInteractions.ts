@@ -140,7 +140,7 @@ export function createStagePointerHandlers(refs: StageRuntimeRefs, onRenderReque
       return;
     }
 
-    if (!scene || !scene.decorationInteractionEnabled) return;
+    if (!scene?.decorationInteractionEnabled) return;
 
     const additive = Boolean(event.shiftKey || event.ctrlKey || event.metaKey);
     if (refs.dragRef.current || !isPassThroughTarget) return;

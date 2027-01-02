@@ -186,7 +186,10 @@ export function localOrderUpdates(
       if (!current.has(id)) return false;
       if (!i) return true;
       const prev = target[i - 1];
-      return (compareOrderKeys(current.get(prev)!, current.get(id)!) || compareOrderKeys(prev, id)) < 0;
+      const prevKey = current.get(prev);
+      const currKey = current.get(id);
+      if (prevKey === undefined || currKey === undefined) return false;
+      return (compareOrderKeys(prevKey, currKey) || compareOrderKeys(prev, id)) < 0;
     })
   )
     return new Map<string, string>();
@@ -232,7 +235,7 @@ export function localOrderUpdates(
 
   // Keep current order, including remote additions. Insert each changed run
   // after its predecessor, or before its successor when it has no predecessor.
-  const ordered = [...fixed.keys()].sort((a, b) => compareOrderKeys(fixed.get(a)!, fixed.get(b)!) || compareOrderKeys(a, b));
+  const ordered = [...fixed.keys()].sort((a, b) => compareOrderKeys(fixed.get(a) ?? '', fixed.get(b) ?? '') || compareOrderKeys(a, b));
   const merged: string[] = [];
   for (const id of ordered) {
     if (id === first) merged.push(...prefix);

@@ -237,7 +237,7 @@ export function replaceDecorationGroupBatchIntoRole(
     }
     remainingOrder.push(id);
   }
-  const insertOrderIndex = anchorOrderIndex >= 0 ? anchorOrderIndex : 0;
+  const insertOrderIndex = Math.max(anchorOrderIndex, 0);
 
   // Group visibility is stored on both the group and its member layers.
   // Replacing a hidden result must not reveal freshly generated layers.

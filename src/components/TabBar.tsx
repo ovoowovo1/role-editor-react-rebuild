@@ -11,9 +11,9 @@ interface TabBarProps {
 
 export const TabBar = memo(function TabBar({ value, onChange }: TabBarProps) {
   useLocale();
-  const tabListRef = useRef<HTMLElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
 
@@ -31,7 +31,7 @@ export const TabBar = memo(function TabBar({ value, onChange }: TabBarProps) {
   };
 
   return (
-    <nav ref={tabListRef} className="top-bar" aria-label={t('tabs.rolePart')} role="tablist" onKeyDown={handleKeyDown}>
+    <div ref={tabListRef} className="top-bar" aria-label={t('tabs.rolePart')} role="tablist" onKeyDown={handleKeyDown}>
       {TOP_BAR_MODES.map(mode => (
         <button
           key={mode}
@@ -47,6 +47,6 @@ export const TabBar = memo(function TabBar({ value, onChange }: TabBarProps) {
           {t(TOP_BAR_I18N_KEYS[mode])}
         </button>
       ))}
-    </nav>
+    </div>
   );
 });

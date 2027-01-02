@@ -175,11 +175,11 @@ export function ExtraPanel({
             </div>
           </div>
         ) : entry === 'referenceImage' ? (
-          <div id="extra-panel-reference-image" role="region" aria-label={t('extra.entry.referenceImage')}>
+          <section id="extra-panel-reference-image" aria-label={t('extra.entry.referenceImage')}>
             <ReferenceImagePanel onAddReferenceImage={onAddReferenceImage ?? (async () => undefined)} />
-          </div>
+          </section>
         ) : entry === 'pinOutline' ? (
-          <div id="extra-panel-pin-outline" role="region" aria-label={t('extra.entry.pinOutline')}>
+          <section id="extra-panel-pin-outline" aria-label={t('extra.entry.pinOutline')}>
             <PinOutlinePanel
               decoOptions={decoOptions}
               role={role}
@@ -194,9 +194,9 @@ export function ExtraPanel({
               onReplaceGroupBatch={replaceGroupBatch}
               onStatus={onStatus}
             />
-          </div>
+          </section>
         ) : entry === 'blackAreaFill' ? (
-          <div id="extra-panel-black-area-fill" role="region" aria-label={t('extra.entry.blackAreaFill')}>
+          <section id="extra-panel-black-area-fill" aria-label={t('extra.entry.blackAreaFill')}>
             <BlackAreaFillPanel
               insertDraftSettings={insertDraftSettings}
               decoOptions={decoOptions}
@@ -218,9 +218,9 @@ export function ExtraPanel({
               onReplaceGroupBatch={replaceGroupBatch}
               onStatus={onStatus}
             />
-          </div>
+          </section>
         ) : (
-          <div id="extra-panel-image-to-twrole" role="region" aria-label={t('extra.entry.imageToTwrole')}>
+          <section id="extra-panel-image-to-twrole" aria-label={t('extra.entry.imageToTwrole')}>
             <div className="extra-section extra-section-first extra-tool-tabs">
               <div className="extra-segmented extra-tool-tab-list" role="tablist" aria-label={t('extra.method.label')}>
                 {toolTabs.map(tab => (
@@ -309,7 +309,7 @@ export function ExtraPanel({
                 {controller.error ? <div className="extra-message error">{controller.error}</div> : null}
               </div>
             )}
-          </div>
+          </section>
         )}
       </div>
     </section>

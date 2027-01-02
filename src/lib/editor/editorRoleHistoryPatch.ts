@@ -350,7 +350,9 @@ function applyDecorationFieldOnlyChanges<C>(
 function applyFieldOnlyChanges<T extends { id: string }, C>(items: T[], changes: Map<string, C>, update: (item: T, change: C) => T): T[] {
   if (changes.size === 0) return items;
   if (changes.size === 1) {
-    const [id, change] = changes.entries().next().value!;
+    const entry = changes.entries().next().value;
+    if (!entry) return items;
+    const [id, change] = entry;
     const index = items.findIndex(item => item.id === id);
     if (index === -1) return items;
     const next = items.slice();

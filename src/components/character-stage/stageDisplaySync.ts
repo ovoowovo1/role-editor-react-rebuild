@@ -98,6 +98,7 @@ export function useStageDisplaySync({
   // Interaction is independent from role and selection updates. Running this
   // first also means displays created in the same commit inherit the right mode.
   useEffect(() => {
+    void sceneVersion;
     const scene = sceneRef.current;
     if (!scene) return;
     const pinActive = pinOutlineMode !== 'off';
@@ -114,6 +115,7 @@ export function useStageDisplaySync({
     key: ''
   });
   useEffect(() => {
+    void sceneVersion;
     const scene = sceneRef.current;
     if (!scene) return;
     if (lastSyncedActorPartsRef.current.scene === scene && lastSyncedActorPartsRef.current.key === actorPartsKey) {
@@ -184,6 +186,7 @@ export function useStageDisplaySync({
   }, [motion, appRef, sceneRef, roleRef, dragRef]);
 
   useEffect(() => {
+    void [role.headLayer, role.partFrames?.head, role.partScales?.head, role.parts.head, sceneVersion];
     let cleanupTextureListeners: (() => void) | undefined;
     const syncDisplays = (repairDependentPaths: boolean) => {
       const currentScene = sceneRef.current;
@@ -231,8 +234,11 @@ export function useStageDisplaySync({
       cleanupTextureListeners?.();
     };
   }, [
+    appRef,
     cancelDeferredStageSync,
     dragRef,
+    headGlowAlwaysOnRef,
+    layerOrderRef,
     role.decorations,
     referenceImages,
     lockedReferenceImageIds,
@@ -250,6 +256,7 @@ export function useStageDisplaySync({
   ]);
 
   useEffect(() => {
+    void sceneVersion;
     const scene = sceneRef.current;
     if (!scene) return;
     // A large role update can defer display synchronization. Do not rebuild
@@ -284,6 +291,7 @@ export function useStageDisplaySync({
   });
 
   useEffect(() => {
+    void [referenceImages, sceneVersion];
     const scene = sceneRef.current;
     if (!scene) return;
     syncDisguiseChildOrder(scene, role, layerOrder);

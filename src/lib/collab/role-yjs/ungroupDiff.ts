@@ -86,7 +86,7 @@ export function retireLatentDeferredClaims(
       if (!key.startsWith('g:')) continue;
       const hidden = groupMap.get(key.slice(2));
       const generation = hidden?.get(GROUP_LINEAGE);
-      if (!hidden || hidden.get(DEFERRED_UNGROUP) !== true || typeof generation !== 'string' || !active.has(generation)) {
+      if (hidden?.get(DEFERRED_UNGROUP) !== true || typeof generation !== 'string' || !active.has(generation)) {
         continue;
       }
       const hiddenMembers = hidden.get('members');

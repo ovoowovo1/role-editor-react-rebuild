@@ -296,7 +296,7 @@ export class CollabRoomDurableObject<E = unknown> extends DurableObject<E> {
       writeAttachment(ws, { ...attachment, liveBatch: true });
       return;
     }
-    if (!control || control.type !== 'auth' || attachment.authed) return;
+    if (control?.type !== 'auth' || attachment.authed) return;
 
     const meta = this.auth.getRoomMeta();
     if (!meta) {

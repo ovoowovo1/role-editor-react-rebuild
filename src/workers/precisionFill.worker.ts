@@ -354,7 +354,7 @@ async function run(request: FillRequest, resumeDecorations?: readonly Decoration
         checked = 'empty';
       } else if (incoming) {
         checked = await verifier.checkSeed(stack, best, compact, strictWhiteArtifacts);
-      } else if (budgetTrim && best && best.result.verification) {
+      } else if (budgetTrim && best?.result.verification) {
         const { total } = best.result.verification;
         checked = await verifier.check(stack, best, true, Math.ceil(total * 0.99));
         if (

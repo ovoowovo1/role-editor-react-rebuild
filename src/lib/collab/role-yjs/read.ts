@@ -202,7 +202,7 @@ export function projectRoleDocument(
       group.members = group.members.flatMap(member => {
         if (member.type !== 'group' || !dissolved.has(member.id)) return [member];
         const hidden = groupMap.get(member.id);
-        if (!hidden || hidden.get(DEFERRED_UNGROUP) !== true) return [];
+        if (hidden?.get(DEFERRED_UNGROUP) !== true) return [];
         // A winning promotion may have been undone while another ungroup
         // still survives. Its latent children remain visible in the parent.
         return readGroup(member.id, hidden).members.filter(child => {

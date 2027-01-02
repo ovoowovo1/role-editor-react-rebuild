@@ -181,13 +181,14 @@ export function syncDecorationsWithLayerOrder(decorations: readonly DecorationLa
     const id = layerOrder[index];
     if (id === HEAD_LAYER_ID) continue;
     const bucket = queues.get(id);
-    if (bucket && bucket.length > 0) {
-      ordered.push(bucket.shift()!);
+    const next = bucket?.shift();
+    if (next) {
+      ordered.push(next);
     }
   }
   for (const bucket of queues.values()) {
-    while (bucket.length > 0) {
-      ordered.push(bucket.shift()!);
+    for (let next = bucket.shift(); next; next = bucket.shift()) {
+      ordered.push(next);
     }
   }
   return ordered;

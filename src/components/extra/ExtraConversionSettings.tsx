@@ -41,13 +41,13 @@ export function ExtraConversionSettings({
     <>
       <div className="extra-section">
         <div className="extra-section-title">{t('extra.quality')}</div>
-        <div className="extra-segmented" role="group" aria-label={t('extra.quality')}>
+        <fieldset className="extra-segmented" aria-label={t('extra.quality')}>
           {qualityModes.map(mode => (
             <button key={mode} type="button" className={quality === mode ? 'selected' : ''} onClick={() => onPreset(mode)}>
               {t(`extra.quality.${mode}`)}
             </button>
           ))}
-        </div>
+        </fieldset>
       </div>
 
       {toolMode === 'brush' ? (

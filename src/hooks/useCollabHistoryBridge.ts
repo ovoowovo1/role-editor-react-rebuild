@@ -75,7 +75,14 @@ export function useCollabHistoryBridge(
       let draft = session.draft;
       if (shouldCommit) {
         const retained = engine.retainDecorationIds(session.sourceRole, [...draft.keys()]);
-        if (retained.length !== draft.size) draft = new Map(retained.map(id => [id, session.draft.get(id)!]));
+        if (retained.length !== draft.size) {
+          const entries: [string, NonNullable<ReturnType<typeof session.draft.get>>][] = [];
+          for (const id of retained) {
+            const entry = session.draft.get(id);
+            if (entry) entries.push([id, entry]);
+          }
+          draft = new Map(entries);
+        }
       }
       const after = shouldCommit ? applyTransformDraft(before, draft) : before;
       const changed = shouldCommit && engine.applyLocalDiff(before, after, txId);

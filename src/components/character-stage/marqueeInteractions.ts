@@ -14,7 +14,7 @@ export interface MarqueeSelectionState {
 export function drawMarqueeSelectionBox(refs: StageRuntimeRefs, marquee: MarqueeSelectionState | null): void {
   const graphic = refs.sceneRef.current?.marqueeSelectionGraphic;
   if (!graphic) return;
-  if (!marquee || !marquee.moved) {
+  if (!marquee?.moved) {
     graphic.clear();
     graphic.visible = false;
     return;
@@ -72,7 +72,7 @@ export function updateMarqueeSelection(
 
 export function commitMarqueeSelection(marquee: MarqueeSelectionState | null, refs: StageRuntimeRefs): boolean {
   drawMarqueeSelectionBox(refs, null);
-  if (!marquee || !marquee.moved) return false;
+  if (!marquee?.moved) return false;
 
   const scene = refs.sceneRef.current;
   if (!scene) return false;

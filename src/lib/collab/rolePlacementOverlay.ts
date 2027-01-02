@@ -41,7 +41,13 @@ export function placementOverlay(groups: YEntities, layers: YEntities, head?: Y.
       // Two-field slots in an older snapshot still need a raw membership.
       const dest = claim.parent === null ? undefined : groups.get(claim.parent);
       const order =
-        dest && (claim.order === undefined ? memberships.get(claim.parent!)?.get(key) : claim.generation === groupGeneration(dest) ? claim.order : undefined);
+        claim.parent !== null && dest
+          ? claim.order === undefined
+            ? memberships.get(claim.parent)?.get(key)
+            : claim.generation === groupGeneration(dest)
+              ? claim.order
+              : undefined
+          : undefined;
       if (claim.parent !== null && order === undefined) continue;
       if (claim.sequence < rank) continue;
       if (!winners || claim.sequence > rank) {

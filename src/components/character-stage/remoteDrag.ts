@@ -124,7 +124,8 @@ export function syncRemoteDrags(
     // Even a stationary newest preview must claim its layers before older peers.
     const claimed = last.overlaps ? new Set<string>() : null;
     for (const { clientId, dragPreview, dragOrder } of claimed ? active.reverse() : active) {
-      const cached = last.peers.get(clientId)!;
+      const cached = last.peers.get(clientId);
+      if (!cached) continue;
       const stationary = motionOnly && cached.preview === dragPreview;
       if (!claimed && stationary && dragOrder === cached.order) continue;
       // Unchanged private points cannot have moved. Shared points still need
@@ -211,7 +212,8 @@ export function syncRemoteDrags(
     }
   }
   for (const [id, value] of transforms) {
-    const layer = layers.get(id)!;
+    const layer = layers.get(id);
+    if (!layer) continue;
     const previousValue = previousTransforms?.get(id) ?? layer;
     const changed = !sameDimensions(previousValue, value);
     if (changed) scene.decorationHitIndex = null;

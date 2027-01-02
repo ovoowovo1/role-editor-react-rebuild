@@ -201,7 +201,8 @@ export function tryApplySimpleLayerDiff(doc: Y.Doc, ctx: ReadyWriteContext, befo
     }
     for (let i = p; i < aDecos.length - s; i += 1) {
       const deco = aDecos[i];
-      const orderKey = keyById.get(deco.id)!;
+      const orderKey = keyById.get(deco.id);
+      if (orderKey === undefined) continue;
       const entry = new Y.Map<unknown>();
       writeDecorationMap(entry, deco, orderKey);
       decoMap.set(deco.id, entry);

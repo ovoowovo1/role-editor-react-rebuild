@@ -86,8 +86,7 @@ export function syncPeerGlows(scene: StageSceneState, peers: readonly RemotePeer
     // These may add/remove a glow or replace its silhouette, not simply
     // transform an existing visual. Fall back to the normal reconciliation.
     if (
-      changes &&
-      changes.every(index => {
+      changes?.every(index => {
         const before = previous.decorations[index];
         const after = decorations[index];
         return isGlowVisible(before) === isGlowVisible(after) && before.assetId === after.assetId && before.code === after.code;

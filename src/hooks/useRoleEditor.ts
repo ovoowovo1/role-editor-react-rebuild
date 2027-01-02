@@ -42,6 +42,7 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
   const decoIndex = layerIndex(role.decorations);
   const lockedLayerInput = layerViewState?.lockedLayerIds;
   const lockedGroupInput = layerViewState?.lockedGroupIds;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
   const lockResolution = useMemo(
     () =>
       lockedLayerInput && lockedGroupInput
@@ -50,7 +51,6 @@ export function useRoleEditor(options: UseRoleEditorOptions = {}) {
             lockedGroupIds: lockedGroupInput
           })
         : EMPTY_LOCK_RESOLUTION,
-    // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
     [decoIndex, lockedGroupInput, lockedLayerInput, role.groups]
   );
   const lockedLayerIdsRef = useRef<ReadonlySet<string>>(lockResolution.effectiveLockedLayerIds);

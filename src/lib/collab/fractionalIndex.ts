@@ -209,7 +209,8 @@ export function tryDenseLayerEdgeBatch(left: string | null, right: string | null
   const ordinary = ordinaryKeys ?? generateNKeysBetween(left, right, count);
   const dense = new Array<string>(count);
   const nextEdge = deepTail ? generateAppendKey : generatePrependKey;
-  let edge = (left ?? right)!;
+  let edge = deepTail ? (left ?? '') : (right ?? '');
+  if (!edge) return;
   let extra = 0;
   for (let i = 0; i < count; i++) {
     edge = nextEdge(edge);

@@ -152,6 +152,7 @@ export function useLayerStackController({ editor, reference, lockedReferenceImag
   const groupTree = useMemo(() => createGroupTreeIndex(groups), [groups]);
 
   useEffect(() => {
+    void reference.images.length;
     reference.syncRoleLayerOrder(roleLayerOrder);
   }, [reference.images.length, reference.syncRoleLayerOrder, roleLayerOrder]);
 

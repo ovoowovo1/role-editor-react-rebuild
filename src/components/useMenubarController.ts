@@ -1,18 +1,17 @@
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useCommittedRef } from '../hooks/useCommittedRef';
 
+function getEnabledMenuItems(dropdown: HTMLDivElement | null): HTMLButtonElement[] {
+  if (!dropdown) return [];
+  return Array.from(dropdown.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+}
+
 export function useMenubarController<MenuId extends string>(menuOrder: readonly MenuId[]) {
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
   const openMenuRef = useCommittedRef<MenuId | null>(openMenu);
   const menubarRef = useRef<HTMLDivElement | null>(null);
   const triggerRefs = useRef<Partial<Record<MenuId, HTMLButtonElement | null>>>({});
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-
-  const getEnabledMenuItems = () => {
-    const dropdown = dropdownRef.current;
-    if (!dropdown) return [];
-    return Array.from(dropdown.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
-  };
 
   useEffect(() => {
     if (!openMenu) return;
@@ -42,7 +41,7 @@ export function useMenubarController<MenuId extends string>(menuOrder: readonly 
         return;
       }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-        const items = getEnabledMenuItems();
+        const items = getEnabledMenuItems(dropdownRef.current);
         if (!items.length) return;
         event.preventDefault();
         event.stopPropagation();
@@ -88,7 +87,7 @@ export function useMenubarController<MenuId extends string>(menuOrder: readonly 
       event.preventDefault();
       setOpenMenu(menu);
       window.requestAnimationFrame(() => {
-        getEnabledMenuItems()[0]?.focus();
+        getEnabledMenuItems(dropdownRef.current)[0]?.focus();
       });
     } else if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && !openMenu) {
       event.preventDefault();

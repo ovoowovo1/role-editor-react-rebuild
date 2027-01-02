@@ -71,7 +71,7 @@ export function AutoCreateMseChart({ points }: AutoCreateMseChartProps) {
   }
 
   return (
-    <div className="auto-create-mse-chart" aria-label={t('autoCreate.mseChart.title')} data-testid="auto-create-mse-chart">
+    <section className="auto-create-mse-chart" aria-label={t('autoCreate.mseChart.title')} data-testid="auto-create-mse-chart">
       <div className="auto-create-mse-chart-header">
         <strong>{t('autoCreate.mseChart.title')}</strong>
         {stats ? (
@@ -99,6 +99,6 @@ export function AutoCreateMseChart({ points }: AutoCreateMseChartProps) {
           {t('autoCreate.mseChart.empty')}
         </div>
       )}
-    </div>
+    </section>
   );
 }

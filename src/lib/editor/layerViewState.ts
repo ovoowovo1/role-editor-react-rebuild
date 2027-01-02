@@ -125,7 +125,8 @@ function collectDescendantGroupIds(groupTree: GroupTreeIndex, rootGroupId: strin
   const stack: string[] = [rootGroupId];
   const seen = new Set<string>([rootGroupId]);
   while (stack.length) {
-    const currentId = stack.pop()!;
+    const currentId = stack.pop();
+    if (!currentId) continue;
     const group = groupTree.byId.get(currentId);
     if (!group) continue;
     for (const member of groupTree.members(group)) {
@@ -293,13 +294,13 @@ export function ancestorGroupIdsWithLockedDescendants(
       cursor = parentGroupByChildGroup.get(cursor);
     }
   };
-  if (hasLockedLayers) {
-    for (const layerId of lockedLayerIds!) {
+  if (hasLockedLayers && lockedLayerIds) {
+    for (const layerId of lockedLayerIds) {
       markAncestors(directParentByLayer.get(layerId));
     }
   }
-  if (hasLockedGroups) {
-    for (const groupId of lockedGroupIds!) {
+  if (hasLockedGroups && lockedGroupIds) {
+    for (const groupId of lockedGroupIds) {
       markAncestors(parentGroupByChildGroup.get(groupId));
     }
   }
@@ -436,7 +437,7 @@ export function applySoloVisibilityToRole(
       resolvedFromCache = true;
     } else if (cached.base.length === role.decorations.length) {
       const sparseChanges = decorationTransformsBetween(cached.base, role.decorations);
-      if (sparseChanges && sparseChanges.every(i => i >= 0 && i < role.decorations.length && cached.base[i]?.id === role.decorations[i]?.id)) {
+      if (sparseChanges?.every(i => i >= 0 && i < role.decorations.length && cached.base[i]?.id === role.decorations[i]?.id)) {
         const updates = new Map<number, DecorationLayer>();
         const actualChanged: number[] = [];
         let changedMaskDelta = false;

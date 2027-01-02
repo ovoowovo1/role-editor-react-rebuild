@@ -72,7 +72,7 @@ export function normalizeDecoration(input: unknown, index: number, seenIds?: Set
   const rawId = readProperty(inputRecord, 'id');
   const trimmedId = typeof rawId === 'string' ? rawId.trim() : '';
   const candidateId = trimmedId && trimmedId !== HEAD_LAYER_ID ? trimmedId : createId('deco');
-  const id = seenIds && seenIds.has(candidateId) ? createId('deco') : candidateId;
+  const id = seenIds?.has(candidateId) ? createId('deco') : candidateId;
   seenIds?.add(id);
 
   const rawAssetId = readProperty(inputRecord, 'assetId');

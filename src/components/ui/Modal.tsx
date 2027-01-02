@@ -82,7 +82,7 @@ export function Modal({
           dialog.removeAttribute('open');
         }
       }
-      if (previouslyFocused && previouslyFocused.isConnected && previouslyFocused !== document.body) {
+      if (previouslyFocused?.isConnected && previouslyFocused !== document.body) {
         previouslyFocused.focus({ preventScroll: true });
       }
     };

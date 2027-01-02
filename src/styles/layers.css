@@ -163,6 +163,19 @@
     grid-column: -2;
   }
 
+  .layer-icon-button,
+  .layer-delete {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    color: var(--text-white);
+    cursor: pointer;
+  }
+
+  .layer-icon-button {
+    background: var(--surface-glass-lg);
+  }
+
   .layer-row-actions .layer-icon-button,
   .layer-row-actions .layer-delete,
   .group-row-actions .layer-icon-button {
@@ -238,10 +251,6 @@
     cursor: pointer;
   }
 
-  .layer-view-banner-item button:hover {
-    background: var(--border-glass-md);
-  }
-
   .drag-handle {
     width: 1.375rem;
     height: 2.875rem;
@@ -297,19 +306,6 @@
     font-size: var(--text-xs);
   }
 
-  .layer-icon-button,
-  .layer-delete {
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: 999px;
-    color: var(--text-white);
-    cursor: pointer;
-  }
-
-  .layer-icon-button {
-    background: var(--surface-glass-lg);
-  }
-
   .layer-spacer {
     width: 100%;
     min-height: 92px;
@@ -347,6 +343,10 @@
   .layer-tools button:disabled {
     opacity: 0.35;
     cursor: not-allowed;
+  }
+
+  .layer-view-banner-item button:hover {
+    background: var(--border-glass-md);
   }
 
   .layer-tools small {

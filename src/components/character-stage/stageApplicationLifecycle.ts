@@ -20,7 +20,7 @@ export function cancelStageRender(app: Application | null | undefined): void {
 }
 
 export function isPixiAppUsable(app: Application | null | undefined): app is Application {
-  return Boolean(app && app.stage && !app.stage.destroyed && app.renderer);
+  return Boolean(app?.stage && !app.stage.destroyed && app.renderer);
 }
 
 /**

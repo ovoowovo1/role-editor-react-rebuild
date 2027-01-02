@@ -10,7 +10,7 @@ test('Strict Mode leaves one collaboration page listener and removes it on unmou
   await page.route('**/src/main.tsx*', async route => {
     const response = await route.fetch();
     const source = await response.text();
-    const body = source.replace(/([\w$.]+\.createRoot\(document\.getElementById\(["']root["']\)\))\.render\(/, '(window.editorRoot = $1).render(');
+    const body = source.replace(/([\w$.]+\.createRoot\([^)]+\))\.render\(/, '(window.editorRoot = $1).render(');
     expect(body).not.toBe(source);
     await route.fulfill({ response, body });
   });

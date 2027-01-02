@@ -42,7 +42,7 @@ export function hitTestStageDecoration(
 
 export function applyStageHoverMove(position: StagePointerPosition, refs: StageRuntimeRefs, clearHover: () => void, onRenderRequest?: () => void): void {
   const scene = refs.sceneRef.current;
-  if (!scene || !scene.decorationInteractionEnabled) return;
+  if (!scene?.decorationInteractionEnabled) return;
   if (refs.stageDecoClickSelectRef?.current === false) {
     clearHover();
     return;

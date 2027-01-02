@@ -39,7 +39,7 @@ function scheduleSharedAppDispose(): void {
 }
 
 function isSharedAppUsable(app: Application | null): app is Application {
-  if (!app || !app.stage || app.stage.destroyed || !app.renderer) return false;
+  if (!app?.stage || app.stage.destroyed || !app.renderer) return false;
   const gl = (app.renderer as { gl?: WebGLRenderingContext }).gl;
   if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return false;
   return true;
@@ -86,15 +86,17 @@ function safeDimension(value: number): number {
   return Math.max(1, Math.ceil(value));
 }
 
-function actorPreviewClipOptions(option: PartOption): CreateGafClipOptions {
+function actorPreviewClipOptions(frame: number, category: PartOption['category']): CreateGafClipOptions {
   return {
-    initialFrame: option.frame!,
-    ...(option.category === 'cape' ? { nestedTimelineFrame: 'first' as const } : {})
+    initialFrame: frame,
+    ...(category === 'cape' ? { nestedTimelineFrame: 'first' as const } : {})
   };
 }
 
 async function renderActorPartPreview(option: PartOption): Promise<string | null> {
   if (!shouldUseActorPartRuntimePreview(option)) return null;
+  const { actorLibrary, frame } = option;
+  if (!actorLibrary || frame === undefined) return null;
 
   try {
     await Assets.load(gafSources.actorTexture);
@@ -106,11 +108,11 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
     const failedTextures = new Set<string>();
     const clip = createGafClip(
       failedTextures,
-      option.actorLibrary!,
+      actorLibrary,
       actorRuntimeManifest,
       gafSources.actorTexture,
-      actorAtlasFrames[option.actorLibrary!] ?? [],
-      actorPreviewClipOptions(option)
+      actorAtlasFrames[actorLibrary] ?? [],
+      actorPreviewClipOptions(frame, option.category)
     );
 
     let app: Application | null = null;
@@ -138,7 +140,7 @@ async function renderActorPartPreview(option: PartOption): Promise<string | null
       app = null;
       return null;
     } finally {
-      if (app && app.stage && !app.stage.destroyed && clip.parent === app.stage) {
+      if (app?.stage && !app.stage.destroyed && clip.parent === app.stage) {
         app.stage.removeChild(clip);
       }
       if (!clip.destroyed) {

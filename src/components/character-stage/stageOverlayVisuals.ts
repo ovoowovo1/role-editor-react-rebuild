@@ -368,7 +368,7 @@ export function drawPinOutlineOverlay(scene: PinOutlineOverlayScene, state: PinO
 
   // Draw active polygon interior tint FIRST when editing outer blackTarget so inner orange dump zones render cleanly on top.
   const drawActiveFillFirst = state.activeTheme === 'blackTarget' && secondaryList.some(item => item.theme === 'blackDump');
-  if (drawActiveFillFirst && sampled && sampled.isClosed) {
+  if (drawActiveFillFirst && sampled?.isClosed) {
     drawFilledPolygon(graphic, sampled.polygon, colors.fill, interactive ? colors.fillAlphaInteractive : colors.fillAlphaIdle);
   }
 

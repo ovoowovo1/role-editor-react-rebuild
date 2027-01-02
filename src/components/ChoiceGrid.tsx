@@ -38,6 +38,7 @@ export const ChoiceGrid = memo(function ChoiceGrid({ tab, options, selectedOptio
   }, []);
 
   useLayoutEffect(() => {
+    void tab;
     const node = parentRef.current;
     if (!node) return;
     node.scrollTop = 0;

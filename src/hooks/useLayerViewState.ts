@@ -41,9 +41,9 @@ export function useResolvedLayerViewState(
   // layerIndex(role.decorations) preserves referential identity across point/transform edits,
   // avoiding redundant O(N) scans during 60fps drag or slider interactions on 3000+ layers.
   const decoIndex = layerIndex(role.decorations);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
   const resolved = useMemo(
     () => resolveLayerViewState(role, store.state, referenceImages, precomputedLocks),
-    // biome-ignore lint/correctness/useExhaustiveDependencies: decoIndex + groups capture structural membership
     [decoIndex, precomputedLocks, referenceImages, role.groups, store.state]
   );
 

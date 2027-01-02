@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_POSITION_RANGE } from '../../constants/editor';
 import { normalizeCampCode } from '../../data/options';
-import { useCommittedRef } from '../../hooks/useCommittedRef';
 import { t } from '../../i18n';
 import { decorationsBelow } from '../../lib/conversion/black-fill-v2/backdrop';
 import type { BlackFillV2Progress, BlackFillV2Result } from '../../lib/conversion/black-fill-v2/types';
@@ -69,7 +68,8 @@ export function useBlackAreaFillSession({
   const generation = useRef(0);
   const generationRole = useRef<RoleDocument | null>(null);
   const replaceExistingRef = useRef(false);
-  const onPreviewChangeRef = useCommittedRef(onPreviewChange);
+  const onPreviewChangeRef = useRef(onPreviewChange);
+  onPreviewChangeRef.current = onPreviewChange;
   const lastPrecision = useRef<BlackFillV2Progress['precision']>(undefined);
 
   const activeDecorations = progress?.best?.decorations;

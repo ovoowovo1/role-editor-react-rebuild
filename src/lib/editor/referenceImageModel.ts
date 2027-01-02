@@ -42,8 +42,8 @@ export function createReferenceImageLayer(
 export function patchReferenceImageLayer(image: ReferenceImageLayer, patch: ReferenceImageTransformPatch, positionRange: number): ReferenceImageLayer {
   let next = image;
   if (patch.x !== undefined || patch.y !== undefined) {
-    const x = Number.isFinite(patch.x) ? patch.x! : image.x;
-    const y = Number.isFinite(patch.y) ? patch.y! : image.y;
+    const x = typeof patch.x === 'number' && Number.isFinite(patch.x) ? patch.x : image.x;
+    const y = typeof patch.y === 'number' && Number.isFinite(patch.y) ? patch.y : image.y;
     const position = clampToDisc(x, y, positionRange);
     if (position.x !== image.x || position.y !== image.y) next = { ...next, x: position.x, y: position.y };
   }

@@ -58,22 +58,24 @@ export function AutoCreateSourceFilter({
           {t('autoCreate.filter.excludeVisible')}
         </button>
       </div>
-      <div className="auto-create-title-list" role="list" aria-label={t('autoCreate.filter.listLabel')}>
+      <ul className="auto-create-title-list" aria-label={t('autoCreate.filter.listLabel')}>
         {visibleSourceTitleItems.length ? (
           visibleSourceTitleItems.map(item => {
             const checked = !excludedTitleSet.has(item.title);
             return (
-              <label key={item.title} role="listitem" className={checked ? 'auto-create-title-row' : 'auto-create-title-row excluded'} title={item.title}>
-                <input type="checkbox" checked={checked} disabled={running} onChange={event => onToggleTitle(item.title, event.currentTarget.checked)} />
-                <span className="auto-create-title-name">{item.title}</span>
-                <span className="auto-create-title-count">{formatNumber(item.count)}</span>
-              </label>
+              <li key={item.title}>
+                <label className={checked ? 'auto-create-title-row' : 'auto-create-title-row excluded'} title={item.title}>
+                  <input type="checkbox" checked={checked} disabled={running} onChange={event => onToggleTitle(item.title, event.currentTarget.checked)} />
+                  <span className="auto-create-title-name">{item.title}</span>
+                  <span className="auto-create-title-count">{formatNumber(item.count)}</span>
+                </label>
+              </li>
             );
           })
         ) : (
-          <div className="auto-create-title-empty">{t('autoCreate.filter.noMatch')}</div>
+          <li className="auto-create-title-empty">{t('autoCreate.filter.noMatch')}</li>
         )}
-      </div>
+      </ul>
       {filteredOptionCount === 0 ? <div className="extra-message warning auto-create-filter-warning">{t('autoCreate.filter.emptyWarning')}</div> : null}
     </div>
   );

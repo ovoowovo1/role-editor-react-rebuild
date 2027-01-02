@@ -103,7 +103,7 @@ export const CollabToolbar = memo(function CollabToolbar({
         {state.hasPassword ? <span aria-hidden="true">🔒</span> : null}
       </button>
 
-      <div className="collab-peers" data-testid="collab-peer-list" aria-label={t('collab.onlinePeers')}>
+      <fieldset className="collab-peers" data-testid="collab-peer-list" aria-label={t('collab.onlinePeers')}>
         <button
           ref={avatarButtonRef}
           type="button"
@@ -132,7 +132,7 @@ export const CollabToolbar = memo(function CollabToolbar({
           </span>
         ))}
         {remotePeers.length > 5 ? <span className="collab-peer-more">+{remotePeers.length - 5}</span> : null}
-      </div>
+      </fieldset>
 
       {editingProfile ? (
         <div ref={popoverRef} className="collab-profile-popover" data-testid="collab-profile-popover">

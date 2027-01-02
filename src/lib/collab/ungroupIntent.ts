@@ -201,7 +201,7 @@ export function* liveUngroupIntents(doc: Y.Doc): Generator<UngroupIntent> {
 // Writers are independent, so a concurrent observer cannot overwrite another.
 const ROOT_EXIT = '!r.';
 const rootExitPrefix = (client: number) => ROOT_EXIT + client.toString(36) + '.';
-export const isRootExitField = (key: string | null): boolean => key !== null && key.startsWith(ROOT_EXIT);
+export const isRootExitField = (key: string | null): boolean => Boolean(key?.startsWith(ROOT_EXIT));
 
 export function recordRootExit(doc: Y.Doc, entity: Y.Map<unknown>, exit: { id: Y.ID }): void {
   const key = rootExitPrefix(exit.id.client) + doc.clientID.toString(36);

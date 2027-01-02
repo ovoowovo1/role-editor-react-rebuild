@@ -43,6 +43,7 @@ export function useStageOverlaySync({
   facingQuarterTurns: number;
 }): void {
   useEffect(() => {
+    void sceneVersion;
     const scene = sceneRef.current;
     if (!scene || brushDrawRef.current) return;
     drawBrushFillOverlay(scene, brushFillMask);
@@ -50,6 +51,7 @@ export function useStageOverlaySync({
   }, [appRef, brushDrawRef, brushFillMask, sceneRef, sceneVersion]);
 
   useEffect(() => {
+    void sceneVersion;
     const scene = sceneRef.current;
     if (!scene || pinOutlineDragRef.current) return;
     drawPinOutlineOverlay(

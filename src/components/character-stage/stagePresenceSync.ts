@@ -33,6 +33,7 @@ export function useStagePresenceSync({
   remotePeers: readonly RemotePeerPresence[];
 }): void {
   useEffect(() => {
+    void [facingQuarterTurns, remotePeers, sceneVersion, stageScale];
     const scene = sceneRef.current;
     if (!scene) return;
     syncRemoteDrags(scene, role, peersRef.current, dragRef.current, false, motion?.localTransformIds);

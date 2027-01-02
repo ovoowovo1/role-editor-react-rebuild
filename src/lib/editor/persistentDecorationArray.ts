@@ -87,7 +87,8 @@ function createPersistentProxy(state: VectorState): DecorationLayer[] {
       if (prop === Symbol.iterator) {
         return function* () {
           for (let i = 0; i < state.length; i += 1) {
-            yield getAt(state, i)!;
+            const item = getAt(state, i);
+            if (item !== undefined) yield item;
           }
         };
       }

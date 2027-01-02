@@ -22,7 +22,8 @@ export function createTransformDraft(before: DecorationTransformTarget[], after:
 
 export function applyTransformDraft(role: RoleDocument, draft: TransformDraft): RoleDocument {
   return editDecorations(role, draft.keys(), item => {
-    const patch = draft.get(item.id)!;
+    const patch = draft.get(item.id);
+    if (!patch) return item;
     return fields.some(key => patch[key] !== undefined && patch[key] !== item[key]) ? { ...item, ...patch } : item;
   });
 }

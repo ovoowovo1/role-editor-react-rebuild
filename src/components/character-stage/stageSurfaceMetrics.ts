@@ -51,6 +51,7 @@ export function useStageSurfaceMetrics(
   }, [sceneRef, stageScale, viewportRef]);
 
   useLayoutEffect(() => {
+    void stageScale;
     const viewport = viewportRef.current;
     if (!viewport) return;
 

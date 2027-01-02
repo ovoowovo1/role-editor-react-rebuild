@@ -82,6 +82,7 @@ export const AssetPreview = memo(function AssetPreview({ option, size = 50, clas
       <span
         className={`atlas-preview atlas-preview--missing ${className}`}
         style={{ width: size, height: size }}
+        role="img"
         title={t('asset.missingTexture')}
         aria-label={t('asset.missingLabel')}
       >

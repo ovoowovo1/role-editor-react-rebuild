@@ -53,6 +53,7 @@ export function EditorShell() {
   });
   const previousRoomIdRef = useRef<string | null>(collab.state.roomId);
   useEffect(() => {
+    void [collab.state.roomId, collab.state.status];
     shellUiStore.getState().setRecoveryOpen(false);
   }, [collab.state.roomId, collab.state.status, shellUiStore]);
   useEffect(() => {

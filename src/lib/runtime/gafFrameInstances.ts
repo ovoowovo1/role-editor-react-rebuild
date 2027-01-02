@@ -16,8 +16,10 @@ const binaryPoolsByManifest = new WeakMap<GafRuntimeManifest, DataView>();
 function binaryMatrixPool(manifest: GafRuntimeManifest): DataView {
   const cached = binaryPoolsByManifest.get(manifest);
   if (cached) return cached;
-
-  const raw = atob(manifest.matrixPoolFloat32LE!);
+  if (!manifest.matrixPoolFloat32LE) {
+    throw new Error('Missing GAF Float32 matrix pool.');
+  }
+  const raw = atob(manifest.matrixPoolFloat32LE);
   if (raw.length % BYTES_PER_PACKED_MATRIX !== 0) {
     throw new Error('Invalid GAF Float32 matrix pool length.');
   }
@@ -40,7 +42,10 @@ function readMatrix(pool: readonly GafPackedMatrix[] | undefined, binary: DataVi
       ty: binary.getFloat32(offset + 20, true)
     };
   }
-  const [a, b, c, d, tx, ty] = pool![index];
+  if (!pool) {
+    throw new Error('Missing GAF matrix pool.');
+  }
+  const [a, b, c, d, tx, ty] = pool[index];
   return { a, b, c, d, tx, ty };
 }
 

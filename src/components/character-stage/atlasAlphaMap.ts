@@ -67,7 +67,7 @@ function resolveResourceDimensions(baseTexture: BaseTexture, source: CanvasImage
  * Does not cache `null` while `baseTexture.valid` is false so late-loaded textures work.
  */
 export function getAtlasAlphaMap(baseTexture: BaseTexture | null | undefined): AtlasAlphaMap | null {
-  if (!baseTexture || !baseTexture.valid) return null;
+  if (!baseTexture?.valid) return null;
   if (alphaMapCache.has(baseTexture)) {
     return alphaMapCache.get(baseTexture) ?? null;
   }
@@ -207,7 +207,7 @@ function multiplyAffine(parent: AffineMatrix2D, child: AffineMatrix2D): AffineMa
 function isSpriteLike(node: Container): node is Sprite {
   if (node instanceof Sprite) return true;
   const candidate = node as unknown as Partial<Sprite>;
-  return Boolean(candidate.texture && candidate.texture.baseTexture && candidate.texture.frame && candidate.anchor);
+  return Boolean(candidate.texture?.baseTexture && candidate.texture.frame && candidate.anchor);
 }
 
 function collectSpriteShapes(node: Container, parentMatrix: AffineMatrix2D, parentAlpha: number, out: SpriteHitShape[]): void {
@@ -259,7 +259,7 @@ function collectSpriteShapes(node: Container, parentMatrix: AffineMatrix2D, pare
 
 export function extractContainerSpriteShapes(root: Container): SpriteHitShape[] {
   const shapes: SpriteHitShape[] = [];
-  if (!root || !root.children || root.children.length === 0) return shapes;
+  if (!root?.children || root.children.length === 0) return shapes;
   collectSpriteShapes(root, IDENTITY_MATRIX, 1, shapes);
   return shapes;
 }

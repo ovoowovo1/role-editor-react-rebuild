@@ -118,7 +118,7 @@ export function BlackAreaFillZoneEditor({
         <div className="pin-outline-row">
           <strong>{t('extra.blackAreaFill.zoneTitle')}</strong>
         </div>
-        <div className="extra-segmented" role="group" aria-label={t('extra.blackAreaFill.zoneTitle')}>
+        <fieldset className="extra-segmented" aria-label={t('extra.blackAreaFill.zoneTitle')}>
           <button
             type="button"
             className={activeZone === 'target' ? 'selected' : ''}
@@ -141,7 +141,7 @@ export function BlackAreaFillZoneEditor({
             <span aria-hidden="true" className="black-fill-zone-dot dump" />
             {t(whiteCamp ? 'extra.whiteFill.zone.dump' : 'extra.blackAreaFill.zone.dump')} ({activeDumpDraft.pins.length})
           </button>
-        </div>
+        </fieldset>
         <div className="black-fill-dump-list" data-testid="black-fill-dump-list">
           <div className="pin-outline-row">
             <strong>{t(whiteCamp ? 'extra.whiteFill.dumpListTitle' : 'extra.blackAreaFill.dumpListTitle')}</strong>
@@ -149,7 +149,7 @@ export function BlackAreaFillZoneEditor({
               {t(whiteCamp ? 'extra.whiteFill.addDump' : 'extra.blackAreaFill.addDump')}
             </button>
           </div>
-          <div className="black-fill-dump-items" role="list">
+          <ul className="black-fill-dump-items">
             {dumpDrafts.map((item, idx) => {
               const isSelected = activeZone === 'dump' && idx === activeDumpIndex;
               const res = containment.dumpResults[idx];
@@ -158,7 +158,7 @@ export function BlackAreaFillZoneEditor({
                   (!res?.dumpClosed || res.outOfBoundsPinIds.size > 0 || res.outOfBoundsEdgePinIds.size > 0 || Object.keys(res.dumpEdgeErrors).length > 0)
               );
               return (
-                <div key={getDumpDraftKey(item)} className="pin-outline-row black-fill-dump-row" role="listitem">
+                <li key={getDumpDraftKey(item)} className="pin-outline-row black-fill-dump-row">
                   <button
                     type="button"
                     className={`primary-button subtle black-fill-dump-button${isSelected ? ' selected' : ''}${hasErr ? ' has-error' : ''}`}
@@ -183,10 +183,10 @@ export function BlackAreaFillZoneEditor({
                   >
                     ×
                   </button>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
         <details className="pin-outline-disclosure">
           <summary>{t('extra.pinOutline.helpSummary')}</summary>

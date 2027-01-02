@@ -96,7 +96,7 @@ interface PinStageModeButtonsProps {
 
 export function PinStageModeButtons({ mode, testIdPrefix, disabled = false, includeAriaPressed = false, onModeChange }: PinStageModeButtonsProps) {
   return (
-    <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.stageModeLabel')}>
+    <fieldset className="extra-segmented" aria-label={t('extra.pinOutline.stageModeLabel')}>
       {PIN_INTERACTION_MODES.map(item => (
         <button
           key={item}
@@ -110,7 +110,7 @@ export function PinStageModeButtons({ mode, testIdPrefix, disabled = false, incl
           {t(`extra.pinOutline.mode.${item}`)}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }
 
@@ -124,7 +124,7 @@ interface PinEdgeModeButtonsProps {
 
 export function PinEdgeModeButtons({ edgeModes, activeMode, disabled = false, includeAriaPressed = false, onSelectMode }: PinEdgeModeButtonsProps) {
   return (
-    <div className="extra-segmented" role="group" aria-label={t('extra.pinOutline.edgeModeLabel')}>
+    <fieldset className="extra-segmented" aria-label={t('extra.pinOutline.edgeModeLabel')}>
       {edgeModes.map(edgeMode => (
         <button
           key={edgeMode}
@@ -137,7 +137,7 @@ export function PinEdgeModeButtons({ edgeModes, activeMode, disabled = false, in
           {t(`extra.pinOutline.edgeMode.${edgeMode}`)}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }
 
